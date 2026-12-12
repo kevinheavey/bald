@@ -1,4 +1,4 @@
-use bald_elf_replace_copies::{LinkOrder, ObjectIndex};
+use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -364,24 +364,24 @@ pub fn plan(
         .collect();
     // A name keeps its address whichever changed object defines it now.
     let mut pinned: FxHashMap<Vec<u8>, Pinned> = FxHashMap::default();
-    let mut owner: FxHashMap<&[u8], usize> = FxHashMap::default();
+    let mut owner: FxHashMap<&[u8], ObjectIndex> = FxHashMap::default();
     for (k, (_, old)) in objects.iter().enumerate() {
         for (name, &at) in &old.globals {
             pinned.entry(name.clone()).or_insert(at);
-            owner.entry(name.as_slice()).or_insert(k);
+            owner.entry(name.as_slice()).or_insert(ObjectIndex(k));
         }
     }
     pinned.retain(|name, _| !options.unused.contains(name));
     for name in options.promotions {
         let original = owner.get_mut(name.as_slice()).ok_or("missing original weak definition")?;
-        if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {
+        if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[original.0].contains(name.as_slice()) {
             return Err("the original weak function is no longer independently placed".into());
         }
-        *original = bald_elf_replace_copies::strong_owner(
+        *original = ObjectIndex(bald_elf_replace_copies::strong_owner(
             name,
             objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
-        )?;
-        if !defines[*original].contains(name.as_slice()) {
+        )?);
+        if !defines[original.0].contains(name.as_slice()) {
             return Err("the strong function would be discarded".into());
         }
         pinned.remove(name);
@@ -428,9 +428,8 @@ pub fn plan(
         let elsewhere = |name: &[u8]| {
             owner
                 .get(name)
-                .copied()
-                .filter(|&o| o != k && defines[o].contains(name))
-                .map(|o| objects[o].1.globals.get(name).is_some_and(|pin| pin.weak))
+                .filter(|o| o.0 != k && defines[o.0].contains(name))
+                .map_or(Incumbent::Absent, |o| Incumbent::of(objects[o.0].1.globals.get(name)))
         };
         // Folded sections keep the address of their twin.
         let old = objects[k].1;
@@ -474,11 +473,9 @@ pub fn plan(
     if plan.retemplate {
         return Ok(plan);
     }
-    plan.shared_ownership = plan
-        .defined
-        .iter()
-        .enumerate()
-        .any(|(k, names)| names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != k)));
+    plan.shared_ownership = plan.defined.iter().enumerate().any(|(k, names)| {
+        names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != ObjectIndex(k)))
+    });
     let reused = reused.holds();
     for (_, old) in objects {
         for &(start, size, executable) in old.replaced() {
@@ -557,7 +554,7 @@ fn definitions_of<'o>(
     (object, present): (&Object<'o>, Option<&FxHashMap<usize, u64>>),
     discarded: &[bool],
     pinned: &FxHashMap<Vec<u8>, Pinned>,
-    elsewhere: &dyn Fn(&[u8]) -> Option<bool>,
+    elsewhere: &dyn Fn(&[u8]) -> Incumbent,
     claimed: &mut FxHashSet<&'o [u8]>,
     (image_globals, imports, output): ImageNames<'_>,
     in_old: &dyn Fn(u64) -> bool,
@@ -593,8 +590,8 @@ fn definitions_of<'o>(
             continue;
         }
         let incumbent = elsewhere(name);
-        if incumbent.is_some() || !claimed.insert(name) {
-            if symbol.binding() != STB_WEAK || incumbent == Some(true) {
+        if incumbent != Incumbent::Absent || !claimed.insert(name) {
+            if symbol.binding() != STB_WEAK || incumbent == Incumbent::WeakPin {
                 return Err(format!("{} is defined by two changed objects", String::from_utf8_lossy(name)).into());
             }
             continue;

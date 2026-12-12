@@ -181,12 +181,38 @@ pub fn record_groups<'a>(
     }
 }
 
+#[derive(PartialEq, Eq)]
+pub enum Incumbent {
+    Absent,
+    WeakPin,
+    OtherOwner,
+}
+impl Incumbent {
+    pub fn of(pin: Option<&entry::Pinned>) -> Self {
+        if pin.is_some_and(|pin| pin.weak) { Self::WeakPin } else { Self::OtherOwner }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Candidate {
+    Weak(ObjectIndex),
+    Strong(ObjectIndex),
+}
+impl Candidate {
+    fn object(self) -> ObjectIndex {
+        match self {
+            Self::Weak(i) | Self::Strong(i) => i,
+        }
+    }
+}
+const _: () = assert!(size_of::<Candidate>() <= size_of::<(usize, bool)>());
+
 /// Elect a replacement only where the old owner is absent. A live
 /// incumbent still goes through the normal promotion and collision checks.
 pub fn elect<'a: 'o, 'o>(
     objects: impl Iterator<Item = &'o Object<'a>>,
     defines: &[FxHashSet<&'o [u8]>],
-    owner: &mut FxHashMap<&'o [u8], usize>,
+    owner: &mut FxHashMap<&'o [u8], ObjectIndex>,
     order: &dyn Fn(ObjectIndex) -> Option<LinkOrder>,
 ) -> Result<(), String> {
     let mut choices = FxHashMap::default();
@@ -196,28 +222,29 @@ pub fn elect<'a: 'o, 'o>(
                 continue;
             }
             let name = object.symbol_name(i);
-            if !defines[k].contains(name) || owner.get(name).is_some_and(|&o| defines[o].contains(name)) {
+            if !defines[k].contains(name) || owner.get(name).is_some_and(|&o| defines[o.0].contains(name)) {
                 continue;
             }
-            let weak = s.binding() == bald_elf_types::STB_WEAK;
-            let (prior, was_weak) = choices.entry(name).or_insert((k, weak));
-            if *prior == k {
+            let here = ObjectIndex(k);
+            let candidate =
+                if s.binding() == bald_elf_types::STB_WEAK { Candidate::Weak(here) } else { Candidate::Strong(here) };
+            let prior = choices.entry(name).or_insert(candidate);
+            if prior.object() == here {
                 continue;
             }
-            if weak && *was_weak {
-                let (a, b) = order(ObjectIndex(k))
-                    .zip(order(ObjectIndex(*prior)))
-                    .ok_or("unknown order of competing weak copies")?;
-                if a < b {
-                    *prior = k;
+            match (candidate, *prior) {
+                (Candidate::Weak(a), Candidate::Weak(b)) => {
+                    let (a, b) = order(a).zip(order(b)).ok_or("unknown order of competing weak copies")?;
+                    if a < b {
+                        *prior = candidate;
+                    }
                 }
-            } else if !weak {
-                *prior = k;
-                *was_weak = false;
+                (Candidate::Strong(_), _) => *prior = candidate,
+                (Candidate::Weak(_), Candidate::Strong(_)) => {}
             }
         }
     }
-    owner.extend(choices.into_iter().map(|(name, (k, _))| (name, k)));
+    owner.extend(choices.into_iter().map(|(name, c)| (name, c.object())));
     Ok(())
 }
 
