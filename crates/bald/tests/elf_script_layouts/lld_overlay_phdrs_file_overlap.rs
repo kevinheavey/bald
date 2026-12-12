@@ -3,15 +3,12 @@
 //! them the same file offset and rejected the layout ("section .ov1 file
 //! range overlaps with .ov2"). GNU ld lays them out by load address, one after
 //! the other in the file, and so does Bald (LLD #222577).
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 #[test]
 fn overlay_members_follow_each_other_in_the_file() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "a.s",
         ".globl _start\n_start: ret\n.section .fast,\"ax\"\n.quad 1\n.section .mydata,\"aw\"\n.quad 2, 3\n\

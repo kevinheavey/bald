@@ -119,10 +119,7 @@ fn pr_12001_defsym_definition_stops_archive_extraction() {
 /// at the intended address.
 #[test]
 fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -258,10 +255,7 @@ fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
 /// function.
 #[test]
 fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let absptr = gas(
         &t,
         "as",
@@ -558,10 +552,7 @@ fn pr_12339_arm_plt_call_to_warning_symbol_runs() {
 /// ld-scripts/defined5).
 #[test]
 fn pr_12356_script_assignment_overrides_object_definition() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object =
         gas(&t, "as", &[], "defined5.s", "\t.globl\tdefined\n\t.data\n\t.byte 0\n\t.text\n\t.byte 0\ndefined:\n");
     write(
@@ -683,10 +674,7 @@ fn pr_12369_lto_optimized_out_ir_symbols_are_not_in_symtab() {
 /// each reported exactly once.
 #[test]
 fn pr_12380_failed_script_assert_is_reported_once() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "x.s", "\t.text\n\tnop\n");
     write(&t, "top.lds", "ASSERT(2 * 2 == 5, \"violation of the fundamental laws\");\n");
     write(&t, "inner.lds", "SECTIONS { .text : { *(.text) ASSERT(. == 99, \"dot is not 99\"); } }\n");
@@ -751,10 +739,7 @@ fn pr_12439_regular_archive_between_ir_objects() {
 /// name, get different IDs (sha1 and md5), and identical links the same ID.
 #[test]
 fn pr_12451_build_id_covers_section_contents() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let build_id = |object: &Path, style: &str, name: &str| -> String {
         let out = t.path(name);
         assert_success(&ld(&[format!("--build-id={style}").as_str()], &[object], &out));

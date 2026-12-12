@@ -57,10 +57,7 @@ fn check(t: &TestDir, source: &str, libraries: &[&str], expected: &str, other_co
 
 #[test]
 fn a_copy_alias_does_not_replace_an_executable_definition() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     library(
         &t,
         "provider",
@@ -83,10 +80,7 @@ fn a_copy_alias_does_not_replace_an_executable_definition() {
 
 #[test]
 fn a_copy_does_not_export_its_protected_alias() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     library(
         &t,
         "provider",
@@ -111,10 +105,7 @@ fn a_copy_does_not_export_its_protected_alias() {
 
 #[test]
 fn a_copy_alias_uses_the_first_retained_provider() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     for (name, variable, value) in [("a", "first", 7), ("b", "second", 11)] {
         library(
             &t,

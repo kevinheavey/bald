@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! Merged strings packed into `.rodata` beside a 16-byte-aligned constant
 //! need no 16-byte holes between them.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn merged_strings_are_not_padded_to_a_constants_alignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "p1.s",
         ".globl _start\n.text\n_start: ret\n\

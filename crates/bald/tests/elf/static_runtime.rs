@@ -246,11 +246,7 @@ void _start(void) {{ exit(pf(2)); }}"
 
 #[test]
 fn output_symtab_works_with_nm() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!(
@@ -378,11 +374,7 @@ void _start(void) {{
 
 #[test]
 fn merge_constants_preserve_strictest_duplicate_alignment() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // One cst8 fragment per dedup shard leaves the align-1 cst16 below eight
     // bytes into its shard; the identical align-16 copy may share it only if
     // the shared address is 16-aligned.
@@ -424,11 +416,7 @@ fn merge_constants_preserve_strictest_duplicate_alignment() {
 
 #[test]
 fn merge_constants_keep_duplicate_alignment_when_gc_compacts_them() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Section GC re-places the surviving merge fragments. An align-8 owner
     // that an align-16 copy shares must keep 16-byte alignment once the dead
     // strings before it in its shard are gone and live odd-length strings

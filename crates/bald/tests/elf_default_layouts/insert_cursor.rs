@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr_opt};
 use std::process::Command;
 
@@ -46,10 +46,7 @@ fn cursor_after(address: u64, statement: &str) -> u64 {
 
 #[test]
 fn gnu_insert_cursor_and_bss_padding_follow_default_statement_positions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let mut cases = Vec::new();
     for anchor in [".data", ".rodata"] {
         for tail in [". = ALIGN(0x100);", ". = ALIGN(0x1000);", ". = . + 0x40;"] {

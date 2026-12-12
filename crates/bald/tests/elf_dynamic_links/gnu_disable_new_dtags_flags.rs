@@ -2,7 +2,7 @@
 //! Under `--disable-new-dtags` GNU ld writes DT_FLAGS only when the output
 //! needs DF_STATIC_TLS, and then with every flag; otherwise DT_BIND_NOW and
 //! DT_SYMBOLIC stand alone and the other DF_ flags are dropped.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 fn tags(t: &TestDir, args: &[&str]) -> Vec<String> {
@@ -18,10 +18,7 @@ fn tags(t: &TestDir, args: &[&str]) -> Vec<String> {
 
 #[test]
 fn legacy_dtags_follow_gnu_ld() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut plain = TestDir::new();
+    let Some(mut plain) = TestDir::x86_64_quiet() else { return };
     plain.compile("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     assert_eq!(tags(&plain, &["-z", "origin"]), ["(FLAGS_1) Flags: ORIGIN"]);
     assert_eq!(tags(&plain, &["-z", "now"]), ["(BIND_NOW)", "(FLAGS_1) Flags: NOW"]);

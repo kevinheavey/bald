@@ -39,11 +39,7 @@ fn chroot_tree(t: &mut TestDir) -> PathBuf {
 /// stay in the working directory, and the option works wherever it appears.
 #[test]
 fn chroot_resolves_absolute_paths_under_the_root() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let root = chroot_tree(&mut t);
     let link = [
         "/src/start.o",
@@ -86,11 +82,7 @@ fn chroot_resolves_absolute_paths_under_the_root() {
 /// files at their logical paths so the replay needs no root.
 #[test]
 fn repro_writes_a_reproducer_beside_the_output() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let root = chroot_tree(&mut t);
     let chroot = format!("--chroot={}", root.display());
     for (args, output, tar) in [
@@ -131,11 +123,7 @@ fn repro_writes_a_reproducer_beside_the_output() {
 /// files, and `-Map` and `-o` keep only their file names.
 #[test]
 fn reproduce_replays_absolute_script_paths_from_the_tar() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = t.obj("start.s", START, &[]);
     let bar = t.obj("bar.s", BAR, &[]);
     let dir = std::fs::canonicalize(t.path("")).unwrap();
@@ -188,11 +176,7 @@ fn reproduce_replays_absolute_script_paths_from_the_tar() {
 /// response file: GNU rules would drop the backslash in this soname.
 #[test]
 fn repro_response_quoting_matches_the_replay() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let bar = t.obj("bar.s", BAR, &[]);
     let dir = t.dir.path().to_owned();
     let args = ["-shared", "-soname", r"lib\bar.so", bar.to_str().unwrap()];
@@ -217,10 +201,7 @@ fn repro_response_quoting_matches_the_replay() {
 
 #[test]
 fn repro_records_the_explicit_gnu_driver() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let input = t.obj("bar.s", BAR, &[]);
     let root = t.dir.path();
     assert_success(
@@ -257,11 +238,7 @@ fn run_mode_is_refused_by_name() {
 /// writes; --perf is the phase timing --stats prints.
 #[test]
 fn process_lifetime_options_do_not_change_the_output() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", START, &[]);
     t.compile("bar.s", BAR, &["-g"]);
     let baseline = std::fs::read(t.link_ok(&["--separate-debug-file"])).unwrap();
@@ -294,11 +271,7 @@ fn process_lifetime_options_do_not_change_the_output() {
 /// runtimes write their data.
 #[test]
 fn no_quick_exit_runs_exit_handlers() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", START, &[]);
     t.compile("bar.s", BAR, &[]);
     let src = t.path("marker.c");
@@ -329,11 +302,7 @@ fn no_quick_exit_runs_exit_handlers() {
 /// FIFO, is written through rather than replaced.
 #[test]
 fn outputs_that_are_not_regular_files_are_written_through() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -366,11 +335,7 @@ fn outputs_that_are_not_regular_files_are_written_through() {
 /// for a writer. ld.lld and GNU ld keep no cache, so they finish too.
 #[test]
 fn a_fifo_beside_the_output_holds_no_relink_cache() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -403,11 +368,7 @@ fn a_fifo_beside_the_output_holds_no_relink_cache() {
 /// over it.
 #[test]
 fn cache_option_matches_the_variable_and_wins_over_it() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -448,11 +409,7 @@ fn cache_option_matches_the_variable_and_wins_over_it() {
 /// in ld.bfd and gold.
 #[test]
 fn symbolic_link_outputs_are_written_through() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -498,11 +455,7 @@ fn symbolic_link_outputs_are_written_through() {
 /// refuse a loop.
 #[test]
 fn ld_lld_replaces_a_symbolic_link_output() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -529,11 +482,7 @@ fn ld_lld_replaces_a_symbolic_link_output() {
 /// hard links.
 #[test]
 fn symbolic_link_loops_and_descriptor_outputs() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -586,11 +535,7 @@ fn symbolic_link_loops_and_descriptor_outputs() {
 /// `--dependency-file` rule's target, which is what ninja checks for.
 #[test]
 fn symbolic_link_outputs_keep_their_name() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         "void _start(void) { __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }",
@@ -617,11 +562,7 @@ fn symbolic_link_outputs_keep_their_name() {
 /// name, and the input keeps its bytes.
 #[test]
 fn inputs_that_are_the_output_file_are_refused() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
     let original = std::fs::read(&object).unwrap();
     let dir = t.path("");
@@ -694,11 +635,7 @@ fn inputs_that_are_the_output_file_are_refused() {
 /// replaced, leaving the input alone. Only the GNU drivers refuse these.
 #[test]
 fn ld_lld_links_an_input_that_is_the_output() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
     let original = std::fs::read(&object).unwrap();
     let dir = t.path("");

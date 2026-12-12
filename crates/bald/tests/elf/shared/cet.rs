@@ -24,11 +24,7 @@ fn notes(path: &Path) -> String {
 /// (slot -> PLT0 -> resolver) must still bind.
 #[test]
 fn ibt_outputs_get_landing_pads_in_the_plt_and_still_bind_lazily() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let library = t.path("libget.so");
     let source = t.path("get.c");
     std::fs::write(&source, "int get(void) { return 41; }").unwrap();
@@ -69,11 +65,7 @@ fn ibt_outputs_get_landing_pads_in_the_plt_and_still_bind_lazily() {
 
 #[test]
 fn ibt_and_shstk_requests_mark_the_output_and_cet_report_names_inputs() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -102,11 +94,7 @@ void _start(void) { exit(5); }
 /// unreadable to readelf and to the loader.
 #[test]
 fn i386_program_properties_use_the_elf32_layout() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("start.c");
     std::fs::write(&source, "void _start(void) { __asm__ volatile(\"int $0x80\" :: \"a\"(1), \"b\"(3)); }").unwrap();
     let object = t.path("start.o");
@@ -134,11 +122,7 @@ fn i386_program_properties_use_the_elf32_layout() {
 
 #[test]
 fn rewrite_endbr_drops_landing_pads_only_from_directly_called_functions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = r"
 #include <stdio.h>
 __attribute__((noinline)) int direct_only(int x) { return x * 3; }

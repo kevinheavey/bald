@@ -114,10 +114,7 @@ fn allow_multiple_definition() {
 
 #[test]
 fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main =
         t.obj("cycle-main.s", ".text\n.globl _start\n_start: call foo\n mov %eax,%edi\n mov $60,%eax\n syscall\n", &[]);
     let foo = t.obj("cycle-foo.s", ".text\n.globl foo\nfoo: call bar\n ret\n", &[]);
@@ -1232,10 +1229,7 @@ fn copy_aliases_stay_with_their_provider_across_many_imports() {
 }
 
 fn check_defsym_order(options: &[&str], expected: i32, partial: bool) {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "ordered.s",
         ".text\n.globl _start\n_start: mov $result,%edi\n mov $60,%eax\n syscall\n.globl target\n.set target,3\n",
@@ -1310,10 +1304,7 @@ fn octal_defsym_values_reach_the_running_program() {
 
 #[test]
 fn overwritten_undefined_defsym_targets_are_still_errors() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("undefined.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let (_, output) = t.link(&["--defsym=result=missing", "--defsym=result=2"]);
     assert!(!output.status.success());
@@ -1676,11 +1667,7 @@ fn common_read_between_two_providers_takes_the_later_definition() {
 /// references drained speculatively.
 #[test]
 fn references_in_a_group_extract_one_provider_of_a_name() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Exit with bar() + 10 * baz().
     t.compile(
         "main.s",
@@ -2086,11 +2073,7 @@ fn a_reference_back_into_its_group_settles_on_the_group_second_pass() {
 /// scan from there reaches the second archive's member first.
 #[test]
 fn a_provider_extracted_for_one_name_settles_its_other_names() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Exit with geta() + 10 * y().
     t.compile(
         "main.s",
@@ -2180,11 +2163,7 @@ fn warn_backrefs_reports_members_gnu_ld_would_not_extract() {
 /// warning on that lazy definition, as a traditional linker would extract it.
 #[test]
 fn lld_warn_backrefs_skips_names_a_later_archive_defines() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let first = t.obj("f1.s", &define_foo(".globl", 1), &[]);
     t.archive("lib1.a", &[&first], "rcs");
     let last = t.obj("f3.s", &define_foo(".globl", 3), &[]);
@@ -2216,11 +2195,7 @@ fn lld_warn_backrefs_skips_names_a_later_archive_defines() {
 /// The provider choice holds for LTO archive members too.
 #[test]
 fn lto_archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let ir = ["-O2", "-flto", "-fno-fat-lto-objects"];
     let compile = |name: &str, source: &str| {
         let src = t.path(name);
@@ -2257,11 +2232,7 @@ fn lto_archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
 /// would collide with it.
 #[test]
 fn own_default_version_keeps_an_archive_definition_out() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl foo_v2\nfoo_v2:\n mov $2, %eax\n ret\n.symver foo_v2, foo@@V2\n\
@@ -2329,11 +2300,7 @@ fn default_version_unifies_with_common_hidden_and_defsym_names() {
 /// one, and an alias of a weak definition is GLOBAL, as in GNU ld and lld.
 #[test]
 fn defsym_alias_shares_a_common_and_is_global() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.s",
         ".text\n.globl _start\n_start:\n lea q0(%rip), %rax\n lea q2(%rip), %rcx\n \
@@ -2390,11 +2357,7 @@ fn defsym_alias_of_a_linker_made_symbol_is_exported() {
 /// outside the group has been passed for good.
 #[test]
 fn common_after_an_archive_in_the_same_group_takes_the_member_definition() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n", &[]);
     let archive = t.archive("lib.a", &[&member], "rcs");
     let late = t.obj(
@@ -2421,11 +2384,7 @@ fn common_after_an_archive_in_the_same_group_takes_the_member_definition() {
 /// is GLOBAL, as in GNU ld and lld.
 #[test]
 fn defsym_alias_of_a_common_is_an_object_in_dynsym_and_shares_its_slot_under_r() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("lib.s", ".data\n.quad q2\n.comm q0,4,4\n.weak f0\n.type f0,@function\n.text\nf0:\n ret\n", &[]);
     let symbol = |listing: &str, name: &str| -> String {
         let suffix = format!(" {name}");
@@ -2458,11 +2417,7 @@ fn defsym_alias_of_a_common_is_an_object_in_dynsym_and_shares_its_slot_under_r()
 /// archive. A script read inside `--start-group` belongs to that group.
 #[test]
 fn script_group_upgrades_a_common_like_start_group() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
     t.obj(
@@ -2506,11 +2461,7 @@ fn script_group_upgrades_a_common_like_start_group() {
 /// provider still takes a definition such an archive offers.
 #[test]
 fn common_takes_the_definition_of_an_archive_read_again_after_it() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
     t.archive("other.a", &[&member], "rcs");
@@ -2547,11 +2498,7 @@ fn common_takes_the_definition_of_an_archive_read_again_after_it() {
 /// after the script comes after all of its entries.
 #[test]
 fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
     t.obj(
@@ -2691,11 +2638,7 @@ fn archives_after_a_claimed_file_upgrade_a_later_common() {
 /// writes it.
 #[test]
 fn defsym_aliases_have_size_zero_like_gnu_ld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "sizes.s",
         ".globl _start, f, w\n.weak w\n.type f,@function\n.type w,@object\n\
@@ -2734,11 +2677,7 @@ fn defsym_aliases_have_size_zero_like_gnu_ld() {
 /// type only for a bare symbol, `f + 1` in `f`'s section).
 #[test]
 fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "assigned.s",
         ".globl _start, f, w\n.type f,@function\n.type w,@object\n\
@@ -2831,11 +2770,7 @@ fn exits_as_in_gnu_ld(t: &TestDir, cases: &[(&[&str], Option<i32>)]) {
 /// archive's member that defines the name only weakly stays out.
 #[test]
 fn member_common_keeps_other_providers_of_its_name_out() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("m.s", ".data\n.comm c,4,4\n.globl d\nd: .long 1\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
     let common = t.obj("m0.s", ".data\n.comm s2,8,8\n.globl s0\ns0: .long 5\n", &[]);
@@ -2866,11 +2801,7 @@ fn member_common_keeps_other_providers_of_its_name_out() {
 /// nor does it move a reference read before the common off that member.
 #[test]
 fn weak_member_does_not_upgrade_a_late_common() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let data = |binding: &str, value: u8| format!(".data\n{binding} x\n.type x,@object\n.size x,4\nx: .long {value}\n");
     let first = t.obj("first.s", &data(".globl", 2), &[]);
     t.archive("first.a", &[&first], "rcs");
@@ -2920,11 +2851,7 @@ fn weak_member_does_not_upgrade_a_late_common() {
 /// undefined and extracts its provider.
 #[test]
 fn a_grouped_common_leaves_earlier_references_undefined() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     // Exits with x, and with the weak member's mark, if extracted.
     t.obj("main.s", &format!(".text\n.globl _start\n_start:\n call y\n{EXIT}"), &[]);
@@ -2952,11 +2879,7 @@ fn a_grouped_common_leaves_earlier_references_undefined() {
 /// with the member the rescan extracted.
 #[test]
 fn strong_object_before_the_rescan_keeps_a_late_common_from_upgrading() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let data = |value: u8| format!(".data\n.globl x\n.type x,@object\n.size x,4\nx: .long {value}\n");
     let member = t.obj("m.s", &data(9), &[]);
     t.archive("lib.a", &[&member], "rcs");
@@ -2982,11 +2905,7 @@ fn strong_object_before_the_rescan_keeps_a_late_common_from_upgrading() {
 /// it has passed for good, as in lld too.
 #[test]
 fn member_common_takes_no_definition_from_a_passed_archive() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let strong = t.obj("m1.s", ".data\n.globl y\ny: .long 1\n", &[]);
     t.archive("lib1.a", &[&strong], "rcs");
     // Only the member reads y, after main.o pulled it in for f.
@@ -3010,11 +2929,7 @@ fn member_common_takes_no_definition_from_a_passed_archive() {
 /// not settle it first. Script `GROUP` alike.
 #[test]
 fn group_reference_after_its_provider_takes_it_on_the_next_pass() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let strong = t.obj("m1.s", ".data\n.globl s2\ns2: .long 4\n", &[]);
     t.archive("a1.a", &[&strong], "rcs");
     let weak = t.obj("m2.s", ".data\n.weak s2\ns2: .long 10\n.globl s3\ns3: .long 11\n", &[]);
@@ -3041,11 +2956,7 @@ fn group_reference_after_its_provider_takes_it_on_the_next_pass() {
 /// keeps lazy, rather than the one GNU ld's scan reaches first.
 #[test]
 fn ld_lld_extracts_the_first_provider_on_the_command_line() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let foo = |value: u8| format!(".text\n.globl foo\nfoo:\n mov ${value}, %eax\n ret\n");
     let first = t.obj("f1.s", &foo(1), &[]);
     t.archive("lib1.a", &[&first], "rcs");
@@ -3079,11 +2990,7 @@ fn ld_lld_extracts_the_first_provider_on_the_command_line() {
 /// collided where LLD 23 links, and a weak one took the place of lld's.
 #[test]
 fn ld_lld_extracts_depth_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let def = |bind: &str, name: &str, value: u8| format!(".text\n{bind} {name}\n{name}:\n mov ${value}, %eax\n ret\n");
     // c.o calls b, whose member also defines a: its own call to a then
     // finds a defined.
@@ -3135,11 +3042,7 @@ fn ld_lld_extracts_depth_first() {
 /// first name, so the two collide as in ld.bfd.
 #[test]
 fn member_commons_are_upgraded_in_scan_order() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let commons = t.obj("m0.s", ".data\n.comm a,8,8\n.comm b,8,8\n", &[]);
     let strong_b = t.obj("m1.s", ".data\n.globl b\nb: .long 3\n", &[]);
     t.archive("lib0.a", &[&commons, &strong_b], "rcs");
@@ -3155,11 +3058,7 @@ fn member_commons_are_upgraded_in_scan_order() {
 /// extracts nothing for it; read after the scan, it collides.
 #[test]
 fn strong_object_keeps_a_member_common_from_upgrading() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let common = t.obj("m.s", ".text\n.globl f\nf:\n mov x(%rip), %eax\n ret\n.comm x,4,4\n", &[]);
     t.archive("lib.a", &[&common], "rcs");
     let data = |value: u8| format!(".data\n.globl x\n.type x,@object\n.size x,4\nx: .long {value}\n");
@@ -3182,11 +3081,7 @@ fn strong_object_keeps_a_member_common_from_upgrading() {
 /// drivers do unless given `--no-fortran-common`.
 #[test]
 fn ld_lld_upgrades_commons_only_with_fortran_common() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.obj("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
     let common = t.obj("mc.s", ".text\n.globl f\nf:\n mov x(%rip), %eax\n ret\n.comm x,4,4\n", &[]);
@@ -3270,11 +3165,7 @@ fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
 /// object or from an extracted archive member.
 #[test]
 fn equal_absolute_redefinitions_are_not_duplicates() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let abs = |value: u64| format!(".globl x\n.set x, {value}\n");
     let start = ".globl _start\n_start: call y\n";
     let a5 = t.obj("a5.s", &format!("{start}{}", abs(5)), &[]);
@@ -3334,11 +3225,7 @@ fn equal_absolute_redefinitions_are_not_duplicates() {
 /// ld.lld.
 #[test]
 fn script_assignments_of_thread_locals_and_commons_are_typed_as_them() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "tls.s",
         ".globl tv\n.type tv,@object\n.section .tdata,\"awT\",@progbits\n\
@@ -3381,11 +3268,7 @@ fn script_assignments_of_thread_locals_and_commons_are_typed_as_them() {
 /// GNU omits unreferenced undefined weak symbols; LLD retains those entries.
 #[test]
 fn linked_images_list_undefined_globals_in_symtab_like_lld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.compile(
         "lib.s",
         ".globl lib_f, lib_d\n.type lib_f,@function\n.type lib_d,@object\n\
@@ -3520,10 +3403,7 @@ x: .long 9\n";
 
 #[test]
 fn ld_lld_weak_archive_definitions_follow_reference_extraction() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let helper = t.obj("helper.s", ".data\n.weak x\nx: .long 42\n.text\n.globl helper\nhelper: ret\n", &[]);
     let reader = t.obj(
         "reader.s",
@@ -3594,10 +3474,7 @@ fn static_reference_pair(t: &TestDir) -> (PathBuf, PathBuf) {
 /// ld does, and any other relocation to the name still does in both.
 #[test]
 fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let start = ".globl _start\n_start: ret\n.globl nosuch\n.reloc ., R_X86_64_NONE, nosuch\n";
     let none = t.obj("none.s", start, &[]);
     let abs = t.obj("abs.s", &format!("{start}.reloc ., R_X86_64_64, nosuch\n"), &[]);
@@ -3624,10 +3501,7 @@ fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
 /// or `.bss` definition leaves the library out, as GNU ld does.
 #[test]
 fn as_needed_libraries_answer_a_common_only_with_strong_data() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let start = t.obj("start.s", ".globl _start\n_start: ret\n.comm cvar,4,4\n", &[]);
     for (name, source, needed) in [
         ("libdata.so", ".data\n.globl cvar\n.type cvar,@object\ncvar: .long 7\n", true),

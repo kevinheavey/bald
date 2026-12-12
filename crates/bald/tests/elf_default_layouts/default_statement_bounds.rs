@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
 use std::process::Command;
 
 #[test]
 fn explicit_vmas_and_default_statement_bounds() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "bounds.s",
         ".text\n.balign 32\n.globl _start\n_start: mov data_value(%rip),%edi\n\
@@ -45,10 +42,7 @@ fn explicit_vmas_and_default_statement_bounds() {
 
 #[test]
 fn exported_end_keeps_section_identity_after_alignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("end.s", ".text\n.globl _start\n_start: ret\n.data\n.long 3\n", &[]);
     let image = t.path("image");
     output_ok(
@@ -62,10 +56,7 @@ fn exported_end_keeps_section_identity_after_alignment() {
 
 #[test]
 fn copy_storage_follows_moved_bss() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("library.s", ".data\n.globl value\n.type value,@object\n.size value,8\nvalue: .quad 42\n", &[]);
     let shared = t.path("libvalue.so");
     output_ok(
@@ -90,10 +81,7 @@ fn copy_storage_follows_moved_bss() {
 
 #[test]
 fn gnu_large_code_contributes_to_etext() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("large.s", ".text\n.globl _start\n_start: ret\n.section .ltext,\"axl\",@progbits\n.space 32\n.globl code_end\ncode_end:\n.data\n.quad _etext\n", &[]);
     let image = t.path("large");
     output_ok(Command::new(bald_bfd_executable()).arg("--no-fork").arg(&object).arg("-o").arg(&image), "large text");
@@ -102,10 +90,7 @@ fn gnu_large_code_contributes_to_etext() {
 
 #[test]
 fn positional_outputs_follow_default_end_assignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "tail.s",
         ".text\n.globl _start\n_start: ret\n.bss\n.zero 16\n.globl bss_end\nbss_end:\n.section .tag,\"aw\"\n.quad 1\n",
@@ -125,10 +110,7 @@ fn positional_outputs_follow_default_end_assignment() {
 
 #[test]
 fn lld_header_markers_and_custom_overwrites() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let alias = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &alias).unwrap();
     let object = t.obj("headers.s", ".text\n.globl _start\n_start: ret\n.data\n.quad __executable_start, __dso_handle, __ehdr_start\n.section .foo,\"a\"\n.quad 1\n", &[]);
@@ -145,10 +127,7 @@ fn lld_header_markers_and_custom_overwrites() {
 
 #[test]
 fn empty_data_and_relro_bounds_keep_the_writable_cursor() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("empty.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let image = t.path("empty");
     for flags in [vec!["--gc-sections", "-n"], vec!["-pie", "-E"]] {
@@ -171,10 +150,7 @@ fn empty_data_and_relro_bounds_keep_the_writable_cursor() {
 
 #[test]
 fn empty_interp_anchors_writable_orphans_after_alignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("anchor.s", ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.globl datum\ndatum: .quad 1\n.bss\n.zero 8\n", &[]);
     let script = t.path("anchor.ld");
     std::fs::write(
@@ -304,10 +280,7 @@ fn shared_target_bounds_are_exported_or_imported_as_the_script_requires() {
 
 #[test]
 fn rodata_segment_is_ignored_without_separate_code() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("noseparate.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.zero 8\n", &[]);
     let ordinary = t.path("ordinary");
     let requested = t.path("requested");

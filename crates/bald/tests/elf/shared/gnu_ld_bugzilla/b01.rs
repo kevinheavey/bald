@@ -28,10 +28,7 @@ fn b01_section(sections: &str, name: &str) -> (u64, usize) {
 /// Checks the link fails with an ordinary diagnostic that names the symbol.
 #[test]
 fn pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -148,10 +145,7 @@ fn pr_51_ppc64_elfv1_wrap_malloc_calls_wrapper_and_real() {
 /// Checks an N_EXCL stab survives `ld -r` and a final link unchanged.
 #[test]
 fn pr_91_existing_n_excl_stab_survives_relinking() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -179,10 +173,7 @@ fn pr_91_existing_n_excl_stab_survives_relinking() {
 /// Checks the executable links and the weak call reaches the definition.
 #[test]
 fn pr_113_weak_undefined_resolved_by_differently_sized_definition() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     for sub in ["one", "two"] {
         std::fs::create_dir_all(t.path(sub)).unwrap();
     }
@@ -215,10 +206,7 @@ fn pr_113_weak_undefined_resolved_by_differently_sized_definition() {
 /// Checks the library links and has valid PT_TLS and PT_GNU_RELRO headers.
 #[test]
 fn pr_159_i386_shared_relro_tls_has_room_for_program_headers() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -251,10 +239,7 @@ fn pr_159_i386_shared_relro_tls_has_room_for_program_headers() {
 /// Checks `ld -r` succeeds in both orders, keeping one definition.
 #[test]
 fn pr_161_linkonce_and_comdat_group_of_same_name_combine_in_ld_r() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let body = ".globl __i686.get_pc_thunk.bx\n\t.hidden __i686.get_pc_thunk.bx\n\
                 \t.type __i686.get_pc_thunk.bx,@function\n__i686.get_pc_thunk.bx:\n\tmovl (%esp), %ebx\n\tret\n";
     let x = gas(
@@ -287,10 +272,7 @@ fn pr_161_linkonce_and_comdat_group_of_same_name_combine_in_ld_r() {
 /// into the kept function.
 #[test]
 fn pr_247_gcc_except_table_reference_to_discarded_linkonce_is_accepted() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let linkonce = "\t.section .gnu.linkonce.t.f,\"ax\",@progbits\n\t.globl f\n\t.type f,@function\n\
                     f:\tmovl $7, %eax\n.L1:\tret\n.L2:\n\
                     \t.section .gcc_except_table,\"a\",@progbits\n\t.long .L1-f\n\t.quad .L1\n\t.quad .L2\n";
@@ -322,10 +304,7 @@ fn pr_247_gcc_except_table_reference_to_discarded_linkonce_is_accepted() {
 /// exception tables need this).
 #[test]
 fn pr_247_lld_mode_links_dead_except_table_records() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     // An inline function's code in a COMDAT group, its exception table
     // outside the group: the second copy's table points into a discarded
     // section, as in GCC 14's LoongArch output.
@@ -354,10 +333,7 @@ fn pr_247_lld_mode_links_dead_except_table_records() {
 /// reloc sections, with no section 0 and no readelf complaints.
 #[test]
 fn pr_251_ld_r_keeps_reloc_sections_in_section_group() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -391,10 +367,7 @@ fn pr_251_ld_r_keeps_reloc_sections_in_section_group() {
 /// Checks the link succeeds and both script symbols get `.data`'s address.
 #[test]
 fn pr_338_script_assignment_of_previously_undefined_symbol() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let foo = cc(
         &t,
         "gcc",
@@ -425,10 +398,7 @@ fn pr_338_script_assignment_of_previously_undefined_symbol() {
 /// Checks both sections keep their name and each holds its own contents.
 #[test]
 fn pr_349_ld_r_keeps_same_named_sections_with_different_flags() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let one = gas(&t, "as", &[], "pr349-1.s", " .section \".abcxyz\",\"ax\",%progbits\n .long 1\n");
     let two = gas(&t, "as", &[], "pr349-2.s", " .section \".abcxyz\",\"\",%progbits\n .long 2\n");
     let out = t.path("pr349.o");

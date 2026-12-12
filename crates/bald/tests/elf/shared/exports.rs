@@ -227,11 +227,7 @@ fn a_dropped_as_needed_librarys_reference_to_an_excluded_definition_links() {
 /// under, and either reference linker that is installed.
 #[test]
 fn a_dropped_as_needed_library_exports_nothing_under_gnu_ld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut library = |name: &str, source: &str, extra: &[&str]| {
         let object = t.obj(&format!("{name}.s"), source, &[]);
         let path = t.path(&format!("lib{name}.so"));

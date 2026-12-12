@@ -3,10 +3,7 @@ use bald_test_support_base::elf_tools::available;
 
 #[test]
 fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = t.path("session.c");
     std::fs::write(&source, include_str!("lto_session.c")).unwrap();
     let plugin = t.path("session.so");

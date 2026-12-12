@@ -57,10 +57,7 @@ fn gnu_extensions_claim_the_gnu_osabi() {
 /// always, but as ordinary sections, writing no SHT_GROUP and no SHF_GROUP.
 #[test]
 fn force_group_allocation_writes_no_groups() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("g1.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl a\na: call f\n", &[]);
     t.compile("g2.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl b\nb: call f\n", &[]);
     let script = t.path("force.ld");
@@ -241,11 +238,7 @@ fn relocatable_output_past_65k_sections_uses_extended_indices() {
 /// absolute. GNU mode rejects that unrepresentable dynamic section index.
 #[test]
 fn final_link_past_65k_sections_uses_extended_symbol_indices() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let count = 66_000;
     let mut asm = String::with_capacity(count * 64);
     for i in 0..count {

@@ -92,11 +92,7 @@ fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
 
 #[test]
 fn gotoff_imports_get_copy_storage_and_canonical_function_addresses() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let provider = t.obj(
         "provider.s",
         ".text\n.globl function\n.type function,@function\nfunction: mov $7,%eax\n ret\n\
@@ -141,11 +137,7 @@ fn gotoff_imports_get_copy_storage_and_canonical_function_addresses() {
 
 #[test]
 fn shared_gotoff_references_require_local_binding() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     check_preemptible_references(
         t.dir.path(),
         &Target {

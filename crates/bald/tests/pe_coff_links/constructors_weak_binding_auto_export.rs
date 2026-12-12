@@ -1,6 +1,6 @@
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, bald, bald_as_lld_link, header_field, pe_section, read_at_rva, readobj, run, run_err, tools,
+    P, bald, bald_as_lld_link, header_field, pe_section, read_at_rva, readobj, run, run_err,
 };
 
 fn word(bytes: &[u8]) -> u64 {
@@ -9,10 +9,7 @@ fn word(bytes: &[u8]) -> u64 {
 
 #[test]
 fn mingw_runtime_lists_override_libgcc_bss_fallbacks() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (triple, prefix, width, pointer) in
         [("x86_64-windows-gnu", "", 8, ".quad"), ("i686-windows-gnu", "_", 4, ".long")]
     {
@@ -47,10 +44,7 @@ fn mingw_runtime_lists_override_libgcc_bss_fallbacks() {
 
 #[test]
 fn gnu_ignores_msvc_default_libraries_and_live_mismatch_directives() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let root = t.assemble("root", "x86_64-windows-msvc", ".text\n.globl entry\nentry: jmp pulled\n.section .drectve,\"yn\"\n.ascii \" /DEFAULTLIB:missing /FAILIFMISMATCH:mode=one\"\n");
     let member = t.assemble(
         "member",
@@ -77,10 +71,7 @@ fn gnu_ignores_msvc_default_libraries_and_live_mismatch_directives() {
 
 #[test]
 fn gnu_weak_aliases_keep_the_first_zero_or_defined_fallback() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let zero = t.cc_target(
         "x86_64-windows-gnu", "weak_reference.c",
         "__attribute__((weak)) int chosen(void);\nint (*pointer)(void) = chosen;\nint entry(void) { return pointer ? pointer() : 0; }\n",
@@ -102,10 +93,7 @@ fn gnu_weak_aliases_keep_the_first_zero_or_defined_fallback() {
 
 #[test]
 fn i386_cdecl_startup_and_extra_underscore_rtti_names_are_auto_exported() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("exports", "i686-windows-gnu", ".text\n.globl _DllMain, _DllEntryPoint, _DllMainCRTStartup, _DllMain@12, ___rtti_visible, __rtti_hidden\n_DllMain: ret\n_DllEntryPoint: ret\n_DllMainCRTStartup: ret\n_DllMain@12: ret\n___rtti_visible: ret\n__rtti_hidden: ret\n");
     for reference in [true, false] {
         let dll = t.path("exports.dll");
@@ -128,10 +116,7 @@ fn i386_cdecl_startup_and_extra_underscore_rtti_names_are_auto_exported() {
 
 #[test]
 fn gnu_definition_quotes_and_code_data_declarations_preserve_image_attributes() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object =
         t.assemble("definition", "x86_64-windows-gnu", ".text\n.globl entry, f\nentry: ret\nf: ret\n.data\n.long 42\n");
     let definition = t.path("quoted.def");

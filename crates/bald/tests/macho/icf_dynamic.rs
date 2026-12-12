@@ -149,10 +149,7 @@ fn icf_relocation_targets_follow_overridden_weak_definitions() {
 
 #[test]
 fn icf_relocation_addends_are_constants_rather_than_atom_ids() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     // Addends 1 and 2 happen to name the two identical leading code atoms
     // when misread as section ordinals. They must remain distinct values.
     let mut source = String::from(".text\n.globl _p,_q\n_p:\nmov w0,#11\nret\n_q:\nmov w0,#11\nret\n");
@@ -177,10 +174,7 @@ fn icf_relocation_addends_are_constants_rather_than_atom_ids() {
 
 #[test]
 fn icf_relocation_absolute_symbols_compare_by_value() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let objects: Vec<_> = [("a", 11), ("b", 42), ("c", 11)]
         .into_iter()
         .map(|(name, value)| {
@@ -475,11 +469,7 @@ fn icf_preserves_exception_handling() {
 /// deduplication folds, never its exported functions.
 #[test]
 fn icf_safe_folds_what_no_addrsig_table_observes() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let body = |name: &str, k: u32| format!("{name}(int x){{ return x*{k}+3; }}\n");
     let mut src = String::new();
     for (pair, k, prefix) in [
@@ -795,11 +785,7 @@ fn bss_reads_as_zero_at_startup() {
 /// another segment's, which would then show through as its bss.
 #[test]
 fn segment_file_ranges_follow_one_another() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // Initialised data and a large bss make a zerofill tail in __DATA.
     let o = t.cc(
         "lock.c",
@@ -881,11 +867,7 @@ fn rpath_is_emitted_and_dyld_finds_the_dylib() {
 #[test]
 fn icf_deep_local_chains_keep_distinct_leaves_and_fold_clones() {
     use std::fmt::Write as _;
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let depth = 64;
     let mut source = String::new();
     for (prefix, leaf) in [('a', 1), ('b', 2), ('c', 1)] {

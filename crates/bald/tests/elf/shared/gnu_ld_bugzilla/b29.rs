@@ -66,10 +66,7 @@ fn b29_function_lines<'a>(disassembly: &'a str, function: &str) -> Vec<&'a str> 
 /// Checks both comma spacings in an included script assign the regions.
 #[test]
 fn pr_24730_region_alias_without_space_in_included_script() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
     write(&t, "inc.ld", "REGION_ALIAS(\"text_r\" ,rom);\nREGION_ALIAS(\"data_r\",ram);\n");
     write(
@@ -96,10 +93,7 @@ fn pr_24730_region_alias_without_space_in_included_script() {
 /// Checks the executable and PIE link and read both TLS variables.
 #[test]
 fn pr_24784_tls_gd_with_gotpcrel_indirect_call() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -124,10 +118,7 @@ fn pr_24784_tls_gd_with_gotpcrel_indirect_call() {
 /// Checks the overlay members load from the `AT` address on.
 #[test]
 fn pr_24786_overlay_leading_empty_section_lma() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -166,10 +157,7 @@ fn pr_24786_overlay_leading_empty_section_lma() {
 /// program broke. Checks the table lands after `.data` and the program walks it.
 #[test]
 fn pr_24806_insert_script_inside_unclosed_group() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -242,10 +230,7 @@ fn b29_make_dynsym_local(file: &Path, symbol: &str) {
 /// against such a library and runs.
 #[test]
 fn pr_24857_dynsym_local_past_sh_info_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object =
         cc(&t, "gcc", &["-fPIC"], "l.c", "int used_fn(void) { return 7; }\nint unused_fn(void) { return 8; }\n");
     let lib = t.path("libl.so");
@@ -265,10 +250,7 @@ fn pr_24857_dynsym_local_past_sh_info_in_shared_library() {
 /// Checks each instruction yields `f`, either relaxed or through a GOT slot in the image.
 #[test]
 fn pr_24881_gotpcrelx_in_binary_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -313,10 +295,7 @@ fn pr_24881_gotpcrelx_in_binary_output() {
 /// link into a working program, as does `-flto-partition=none`.
 #[test]
 fn pr_24912_lto_relocatable_link_then_final_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     for opt in ["-O0", "-O2"] {
         let helper = cc(&t, "gcc", &[opt, "-flto"], "h.c", "int helper(int x) { return x * 6; }\n");
         let main = cc(
@@ -348,10 +327,7 @@ fn pr_24912_lto_relocatable_link_then_final_link() {
 /// runs, and contributes readable DWARF.
 #[test]
 fn pr_24951_thin_archive_with_compressed_debug_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let member = cc(&t, "gcc", &["-g", "-gz=zlib"], "thinmember.c", "int lib_value(void) { return 42; }\n");
     let sections = readelf_stdout(&["-SW"], &member);
     assert!(sections.lines().any(|l| l.contains(".debug_info") && l.contains(" C ")), "{sections}");
@@ -377,10 +353,7 @@ fn pr_24951_thin_archive_with_compressed_debug_sections() {
 /// Checks only the live function's one-byte entry remains.
 #[test]
 fn pr_25021_gc_drops_non_alloc_link_order_of_dead_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -406,10 +379,7 @@ fn pr_25021_gc_drops_non_alloc_link_order_of_dead_section() {
 /// Checks the link succeeds and `.bar`, `.zed` and `.moo` are gone.
 #[test]
 fn pr_25022_discard_drops_dependent_link_order_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -552,10 +522,7 @@ fn pr_25062_arm_tls_gotdesc_negative_addend() {
 /// after `.sec3`.
 #[test]
 fn pr_25081_empty_aligned_section_keeps_lma_with_vma() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -835,10 +802,7 @@ fn pr_25243_arm_exidx_start_after_unaligned_extab() {
 /// its own line with no percentage and no NaN/inf.
 #[test]
 fn pr_25244_print_memory_usage_zero_length_region() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".globl _start\n.text\n_start: ret\n");
     write(
         &t,
@@ -865,10 +829,7 @@ fn pr_25244_print_memory_usage_zero_length_region() {
 /// exports both versions and each resolves to its own definition.
 #[test]
 fn pr_25294_lto_shared_library_keeps_symver_definitions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -908,10 +869,7 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
 /// diagnostic naming the sections whose load addresses are that far apart.
 #[test]
 fn pr_25151_far_raw_image_names_the_spanning_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

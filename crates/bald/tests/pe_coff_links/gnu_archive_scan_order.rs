@@ -40,10 +40,7 @@ fn archive_provider_follows_reference_and_groups_rescan() {
 
 #[test]
 fn whole_archive_members_match_script_file_patterns() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = t.assemble("entry", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n");
     let member = t.assemble("member", "x86_64-windows-gnu", ".section .ta,\"dr\"\n.long 42\n");
     t.llvm_ar("libmembers.a", &[&member]);

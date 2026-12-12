@@ -14,11 +14,7 @@ use std::{path::PathBuf, process::Command};
 /// symbol-table index. Rebase collection must not look it up as a symbol.
 #[test]
 fn local_pointer_relocation_is_not_treated_as_a_symbol() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc(
         "local-pointer.S",
         ".section __DATA,__data\n\
@@ -113,11 +109,7 @@ fn arm64_simd_pageoff12_immediate_is_scaled() {
 /// FDE's `pc_begin` (`func - .`) that addend is most of the answer.
 #[test]
 fn subtractor_pairs_apply_the_stored_addend() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // A difference taken at a non-zero offset from the section start: that
     // offset is the addend.
     let o = t.cc(
@@ -207,11 +199,7 @@ fn subtractor_pairs_with_section_based_ends() {
 /// is its own, not its name's.
 #[test]
 fn same_named_locals_get_their_own_slots() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let got = |n: u32| {
         t.cc(
             &format!("g{n}.s"),
@@ -256,11 +244,7 @@ fn same_named_locals_get_their_own_slots() {
 /// exported as absolute, as ld64 and lld do.
 #[test]
 fn absolute_symbols_resolve_and_export() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let definitions = t.cc(
         "abs.s",
         ".section __TEXT,__text,regular,pure_instructions\n\
@@ -295,11 +279,7 @@ fn absolute_symbols_resolve_and_export() {
 /// underflowed).
 #[test]
 fn aliases_export_what_their_targets_do() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc(
         "alias.s",
         ".section __TEXT,__text,regular,pure_instructions\n\
@@ -528,11 +508,7 @@ fn chained_fixups_stay_in_writable_segments_and_point_somewhere_real() {
 /// arrive in.
 #[test]
 fn weak_definition_yields_to_strong_in_either_order() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let weak = t.cc("wk.c", "__attribute__((weak)) int contested(int x){ return x + 139; }");
     let strong = t.cc("st.c", "int contested(int x){ return x * 6; }");
     let user = t.cc("us.c", "int contested(int); int _start(void){ return contested(3); }");
@@ -823,11 +799,7 @@ fn bundle_defines_its_own_header_symbol() {
 /// would tell tools and dyld those slots are this image's own.
 #[test]
 fn weak_definition_slots_name_their_symbol() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a = t.cc_with(
         "a.c",
         "__attribute__((weak)) int weak_value = 5;\n__attribute__((weak)) int shared_weak(int x) { return x + 2; }\nint use_a(int x) { return shared_weak(x) + weak_value; }\n",
@@ -977,10 +949,7 @@ fn weak_alias_references_use_weak_binding() {
 /// Synthetic definitions have no input symbol to supply their alias's address.
 #[test]
 fn synthetic_definition_aliases_keep_their_exports() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let object = t.cc("synthetic.c", "int function(void) { return 42; }");
     let out = t.link_to_ok(
         "synthetic.dylib",
@@ -998,10 +967,7 @@ fn synthetic_definition_aliases_keep_their_exports() {
 /// cross assembler ignores @AUTH, so set those documented input fields.
 #[test]
 fn authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let object = t.cc_for(
         "arm64e-apple-macos13",
         "auth.s",

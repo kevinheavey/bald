@@ -106,10 +106,7 @@ fn loads(image: &Path) -> (Vec<(u64, u64)>, Vec<String>) {
 
 #[test]
 fn symbols_of_removed_sections_move_to_a_neighbour_as_gnu_ld_moves_them() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = object(&mut t);
     // `.empty2` and `.empty4` hold only assignments and are removed; ld's
     // `_bfd_nearby_section` gives `e2s` the writable `.data` after it
@@ -143,10 +140,7 @@ fn symbols_of_removed_sections_move_to_a_neighbour_as_gnu_ld_moves_them() {
 
 #[test]
 fn lld_inputless_sections_inherit_the_previous_sections_flags() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = object(&mut t);
     // ld.lld copies allocation and writability from the last section with
     // inputs: `.data2` after `.bss` is writable, `.ro2` after `.myr` not.
@@ -163,10 +157,7 @@ fn lld_inputless_sections_inherit_the_previous_sections_flags() {
 
 #[test]
 fn a_change_of_memory_region_starts_a_new_load_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = object(&mut t);
     // On one 64 KiB page, `.bss` in RAM would join the ROM sections' LOAD,
     // which then covered `.data`'s RAM LOAD too: a loader zero-filling it
@@ -183,10 +174,7 @@ fn a_change_of_memory_region_starts_a_new_load_segment() {
 
 #[test]
 fn region_counter_follows_the_last_section_placed_in_the_region() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = object(&mut t);
     // `.vec` at the region's origin, below `.data`, leaves RAM's counter
     // at its end: the orphan `.text` and `.vec2` follow it, as in ld.
@@ -206,10 +194,7 @@ fn region_counter_follows_the_last_section_placed_in_the_region() {
 
 #[test]
 fn hand_written_overlays_at_one_address_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = object(&mut t);
     // The manual's overlay without `OVERLAY`: sections sharing an address
     // switch off ld's address-overlap check.
@@ -224,10 +209,7 @@ fn hand_written_overlays_at_one_address_link() {
 
 #[test]
 fn orphans_do_not_follow_sections_that_only_reserve_space() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = object(&mut t);
     // `.zz` only moves `.`: when ld places orphans it has no flags, so the
     // orphan `.myb` goes after `.data`, the last allocated section.

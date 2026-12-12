@@ -35,10 +35,7 @@ fn b46_symbol_value(symbols: &str, name: &str) -> Option<u64> {
 /// Checks that such a relocation in a note-like section is a clean error.
 #[test]
 fn pr_34444_got_relocation_in_non_alloc_section_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -56,10 +53,7 @@ fn pr_34444_got_relocation_in_non_alloc_section_is_rejected() {
 /// delimit an empty range (the excluded contents are not in the output).
 #[test]
 fn pr_34448_start_stop_of_excluded_section_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -99,10 +93,7 @@ fn pr_34449_coff_common_symbol_in_elf_relocatable_link() {
 /// section of the same name. Checks no crash, and both contributions survive.
 #[test]
 fn pr_34450_link_order_section_without_link_in_relocatable_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let a = gas(
         &t,
         "as",
@@ -192,10 +183,7 @@ fn pr_34525_aarch64_bti_veneer_to_script_defined_target() {
 /// definition's type and size.
 #[test]
 fn pr_34585_overriding_definition_keeps_its_own_type_and_size() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let crti = gas(&t, "as", &[], "crti.s", "\t.section .fini,\"ax\",@progbits\n\t.globl _fini\n_fini:\n\tpush %rax\n");
     let crtn = gas(&t, "as", &[], "crtn.s", "\t.section .fini,\"ax\",@progbits\n\tpop %rax\n\tret\n");
     let weak = gas(
@@ -288,10 +276,7 @@ fn pr_34681_aarch64_eh_frame_mapping_symbols_stay_in_section() {
 /// internal error in cmdline_check_object_only_section. Checks a clean error.
 #[test]
 fn pr_34711_executable_as_relocatable_input_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "t.s", ".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n");
     let exe = t.path("test");
     assert_success(&ld(&[], &[&object], &exe));
@@ -328,10 +313,7 @@ fn pr_34787_arm_abs32_against_null_symbol_in_pie() {
 /// Checks both alignments survive a relocatable link.
 #[test]
 fn pr_34791_large_common_alignment_survives_relocatable_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "c.s", "\t.comm big,4,1099511627776\n\t.comm huge,4,9223372036854775808\n");
     let out = t.path("r.o");
     assert_success(&ld(&["-r"], &[&object], &out));
@@ -345,10 +327,7 @@ fn pr_34791_large_common_alignment_survives_relocatable_link() {
 /// too long"). Checks links do not crash and any output's CFI parses cleanly.
 #[test]
 fn pr_34794_cie_version_4_is_not_corrupted() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -383,10 +362,7 @@ fn pr_34794_cie_version_4_is_not_corrupted() {
 /// segfaulted `ld -r` in bfd_elf_set_group_contents. Checks no crash.
 #[test]
 fn pr_34796_empty_comdat_group_in_relocatable_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -415,10 +391,7 @@ fn pr_34796_empty_comdat_group_in_relocatable_link() {
 /// symbol is refused rather than resolved to a meaningless TP offset.
 #[test]
 fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -435,10 +408,7 @@ fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
 /// versions of `fmod`. Checks the link fails or emits at most one `fmod@@`.
 #[test]
 fn pr_34550_one_default_version_per_symbol() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

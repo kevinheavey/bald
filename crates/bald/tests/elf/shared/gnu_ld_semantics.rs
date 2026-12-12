@@ -446,10 +446,7 @@ fn a_protected_variable_in_a_library_cannot_be_copied() {
 
 #[test]
 fn z_defs_allows_weak_and_ignored_undefined_references_and_f_names_a_filter() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "w.c", "extern int w __attribute__((weak));\nint get(void) { return &w ? w : 1; }\n");
     write(&t, "s.c", "extern int s;\nint get(void) { return s; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "w.c", "-Wl,-z,defs", "-o", "libw.so"]);
@@ -528,10 +525,7 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
 
 #[test]
 fn start_stop_visibility_takes_every_elf_visibility() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "v.c",
@@ -604,10 +598,7 @@ fn a_librarys_own_interp_section_gets_a_program_header() {
 
 #[test]
 fn sort_section_orders_input_sections_by_name_or_alignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "s1.c",
@@ -656,10 +647,7 @@ fn sort_section_orders_input_sections_by_name_or_alignment() {
 
 #[test]
 fn raw_output_formats_write_what_gnu_ld_writes() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "r.s",
@@ -712,11 +700,7 @@ fn raw_output_formats_write_what_gnu_ld_writes() {
 /// executable, or a GOT load, is fine.
 #[test]
 fn pc_relative_reference_to_absolute_symbol_is_refused_in_pic_output() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let direct = t.obj(
         "direct.s",
         ".text\n.globl f\nf: leaq abs1(%rip), %rax\nret\n.globl abs1\n.hidden abs1\nabs1 = 0x5000\n",
@@ -765,11 +749,7 @@ fn pc_relative_reference_to_absolute_symbol_is_refused_in_pic_output() {
 /// and a position-dependent executable takes them all.
 #[test]
 fn call_to_absolute_symbol_is_refused_in_pic_output() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let tail = ".globl abs1\nabs1 = 0x5000\n";
     let source = |instruction: &str, hidden: bool| {
         let hidden = if hidden { ".hidden abs1\n" } else { "" };
@@ -816,11 +796,7 @@ fn call_to_absolute_symbol_is_refused_in_pic_output() {
 /// data's address. GNU ld and lld refuse; -Bsymbolic binds it locally.
 #[test]
 fn pc_relative_reference_to_preemptible_symbol_is_refused_in_shared_library() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.obj("direct.s", ".text\n.globl f\nf: leaq dat(%rip), %rax\nret\n.data\n.globl dat\ndat: .quad 1\n", &[]);
     let link = |extra: &[&str]| {
@@ -847,10 +823,7 @@ fn pc_relative_reference_to_preemptible_symbol_is_refused_in_shared_library() {
 /// symbol"), while calling the function, or PIC code, still works.
 #[test]
 fn canonical_plt_for_protected_function_is_refused() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "l.c",
@@ -886,10 +859,7 @@ fn canonical_plt_for_protected_function_is_refused() {
 /// a position-dependent executable takes it.
 #[test]
 fn pie_refuses_32_bit_absolute_reference_to_dso_data() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "l.c", "int dv = 5;\n");
     write(
         &t,
@@ -921,10 +891,7 @@ fn pie_refuses_32_bit_absolute_reference_to_dso_data() {
 /// but GNU mode still refuses the 8- and 16-bit fields in PIC output.
 #[test]
 fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     for (name, rtype, use_) in [
         ("b", "R_X86_64_8", ".byte A"),
         ("w", "R_X86_64_16", ".word A"),
@@ -959,10 +926,7 @@ fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
 /// as GNU ld does: the symbol itself has no name.
 #[test]
 fn diagnostics_name_section_symbols_by_their_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "m.s",
@@ -987,10 +951,7 @@ fn diagnostics_name_section_symbols_by_their_section() {
 /// stub's code bytes. GNU ld refuses the first in a PIE.
 #[test]
 fn pc_relative_address_of_an_import_is_its_canonical_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "l.c",

@@ -9,11 +9,7 @@ use std::process::Command;
 
 #[test]
 fn tls_local_exec() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "tls_le.c",
         &format!(
@@ -123,11 +119,7 @@ int bump_local(int d) { local_acc += d; return local_acc; }
 
 #[test]
 fn comdat_groups_deduplicate() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!(
@@ -243,11 +235,7 @@ fn text_bytes(exe: &Path) -> Vec<u8> {
 /// including `add $imm` where `lea` would need a SIB byte.
 #[test]
 fn initial_exec_relaxes_to_local_exec_in_executables() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ie.s",
         r#"
@@ -284,11 +272,7 @@ tv: .zero 8
 /// APX GOT and TLS rewrites follow each personality's relocation policy.
 #[test]
 fn apx_got_and_tls_relocations_relax_like_their_legacy_forms() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("apx.s");
     std::fs::write(
         &source,
@@ -397,11 +381,7 @@ tv: .zero 8
 /// mold, not a silent zero the program would call.
 #[test]
 fn reference_to_a_symbol_only_in_a_discarded_comdat_copy_is_an_error() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "winner.s",
         ".section .text.foo,\"axG\",@progbits,grp,comdat\n.globl foo\nfoo: ret\n\
@@ -468,11 +448,7 @@ fn weak_reference_to_a_discarded_comdat_copy_binds_to_zero() {
 /// reference binds to zero, as in GNU ld and lld.
 #[test]
 fn weak_reference_to_a_name_only_in_a_discarded_weak_comdat_copy_is_zero() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("o2.s", ".section .text.G,\"axG\",@progbits,G,comdat\n.weak b\nb: ret\n", &[]);
     t.compile(
         "o1.s",
@@ -491,11 +467,7 @@ fn weak_reference_to_a_name_only_in_a_discarded_weak_comdat_copy_is_zero() {
 /// objects and shared libraries alike.
 #[test]
 fn tls_type_mismatches_are_refused() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let tls_ref =
         t.obj("tls_ref.s", ".globl _start\n_start:\n movq x@gottpoff(%rip), %rcx\n mov $60, %eax\n syscall\n", &[]);
     let weak_tls_ref = t.obj(
@@ -599,11 +571,7 @@ fn tls_type_mismatches_are_refused() {
 /// Matching opcodes alone must never let it discard an unrelated call.
 #[test]
 fn tls_rewrites_validate_the_paired_resolver_relocation() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for (model, sequence) in [
         ("gd", ".byte 0x66\nleaq x@tlsgd(%rip), %rdi\n.byte 0x66,0x66,0x48\ncall wrong\n"),
         ("ld", "leaq x@tlsld(%rip), %rdi\ncall wrong\n"),

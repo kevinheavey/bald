@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! GNU ld moves `.` to a removed output section's address, and an empty
 //! section it then strips leaves `.` there.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn a_stripped_section_after_a_removed_one_keeps_its_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "a.s",
         ".globl _start\n.text\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n\

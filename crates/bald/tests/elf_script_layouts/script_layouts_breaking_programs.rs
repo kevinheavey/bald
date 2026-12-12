@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
 use std::path::Path;
 use std::process::Command;
@@ -42,11 +42,7 @@ fn load_flags(image: &Path) -> Vec<String> {
 /// in after the named section and every section keeps its default address.
 #[test]
 fn insert_without_sections_keeps_the_default_layout() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "start.s",
         ".text\n.globl _start\n_start: movq $my_const, %rdi\n mov $60, %eax\n syscall\n\
@@ -75,11 +71,7 @@ fn insert_without_sections_keeps_the_default_layout() {
 /// data page and making `.rodata` writable.
 #[test]
 fn insert_with_leading_assignment_stays_in_the_data_segment() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "table.s",
         ".text\n.globl _start\n_start: lea __tab_start(%rip), %rax\n lea __tab_end(%rip), %rbx\n\
@@ -152,11 +144,7 @@ fn segments_of(image: &Path, section: &str) -> Vec<String> {
 /// after the image's last allocated section.
 #[test]
 fn section_after_pinned_nonalloc_sections_continues_the_image() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "tail.s",
         ".text\n.globl _start\n_start: mov myval(%rip), %edi\n mov $60, %eax\n syscall\n\
@@ -190,11 +178,7 @@ fn section_after_pinned_nonalloc_sections_continues_the_image() {
 /// `__init_array_end` (and `DT_INIT_ARRAYSZ`): the constructor never ran.
 #[test]
 fn lld_overwrite_sections_keeps_default_output_names() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "ctors.s",
         ".text\n.globl _start\n_start: lea __init_array_start(%rip), %rax\n\

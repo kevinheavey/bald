@@ -2,16 +2,13 @@
 //! After GNU's LD -> LE relaxation `%rax` holds the thread pointer, so a
 //! `movabsq $x@dtpoff, %rdx` in the sequence must be TP-relative, as
 //! DTPOFF32 already was.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::bald_as_ld;
 use std::process::Command;
 
 #[test]
 fn dtpoff64_in_relaxed_code_is_thread_pointer_relative() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let dir = bald_as_ld(&t);
     std::fs::write(
         t.path("a.s"),

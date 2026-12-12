@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::loader_probe::{Lookup, check};
 use std::path::Path;
@@ -28,11 +28,7 @@ fn version_script(t: &TestDir) -> String {
 
 #[test]
 fn version_folding_preserves_tls_type_conflicts() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for tls_definition in [false, true] {
         for explicit_version in [false, true] {
             let provider = t.obj(
@@ -69,11 +65,7 @@ fn version_folding_preserves_tls_type_conflicts() {
 
 #[test]
 fn matching_tls_versions_still_link() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let script = version_script(&t);
     for version in ["@V", "@@V"] {
         // A distinct implementation name avoids GNU's duplicate self-alias rule.
@@ -117,11 +109,7 @@ fn matching_tls_versions_still_link() {
 /// (GNU ld 2.44 refuses it; GNU ld PR 33665).
 #[test]
 fn default_tls_version_self_alias_folds_in_both_dialects() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let script = version_script(&t);
     let object = t.obj(
         "self.s",
@@ -139,11 +127,7 @@ fn default_tls_version_self_alias_folds_in_both_dialects() {
 
 #[test]
 fn losing_default_version_still_constrains_visibility() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let plain = t.obj("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
     let script = version_script(&t);
     for visibility in ["hidden", "internal", "protected"] {
@@ -177,11 +161,7 @@ fn losing_default_version_still_constrains_visibility() {
 
 #[test]
 fn versioned_weak_definition_cannot_change_the_tls_model() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let script = version_script(&t);
     for tls_winner in [false, true] {
         let mut object = |name: &str, symbol: &str, tls: bool, weak: bool| {
@@ -213,11 +193,7 @@ fn versioned_weak_definition_cannot_change_the_tls_model() {
 
 #[test]
 fn absolute_defsym_overrides_default_version_export() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let script = version_script(&t);
     for binding in ["globl", "weak"] {
         let versioned = t.obj(
@@ -243,11 +219,7 @@ fn absolute_defsym_overrides_default_version_export() {
 
 #[test]
 fn explicit_version_keeps_its_body_when_a_plain_definition_came_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let plain = t.obj("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $11,%eax\nret\n", &[]);
     let versioned = t.obj(
         "versioned.s",
@@ -268,10 +240,7 @@ fn explicit_version_keeps_its_body_when_a_plain_definition_came_first() {
 
 #[test]
 fn multiple_version_dependencies_emit_complete_reversed_auxiliary_chains() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("versions.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
     let script = t.path("versions.map");
     std::fs::write(&script, "V1 {}; V2 {}; V3 { foo; } V2 V1;").unwrap();

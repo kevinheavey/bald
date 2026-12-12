@@ -11,10 +11,7 @@ use std::process::Command;
 
 #[test]
 fn a_weak_reference_to_a_dropped_library_stays_undefined() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     let b = t.obj("b.c", "int foo(void) { return 2; }\n", &["-fPIC"]);
     let map = t.path("b.map");

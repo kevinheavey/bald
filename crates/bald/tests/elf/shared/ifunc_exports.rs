@@ -16,11 +16,7 @@ fn bsymbolic_functions_leaves_an_ifunc_preemptible() {
 }
 
 fn check_preemptible_ifunc(flags: &[&str]) {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let lib_src = t.path("l.c");
     std::fs::write(
         &lib_src,
@@ -63,10 +59,7 @@ fn check_preemptible_ifunc(flags: &[&str]) {
 
 #[test]
 fn symbolic_functions_keeps_ifunc_data_words_symbolic() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let src = t.path("word.c");
     std::fs::write(&src, "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn;\n").unwrap();
     let library = t.path("libword.so");
@@ -85,10 +78,7 @@ fn symbolic_functions_keeps_ifunc_data_words_symbolic() {
 
 #[test]
 fn symbolic_functions_splits_ifunc_got_and_data_binding() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let src = t.path("mixed.c");
     std::fs::write(&src, "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn; int (*get(void))(int){return ifn;}\n").unwrap();
     let library = t.path("libmixed.so");

@@ -140,10 +140,7 @@ fn pr_10378_sh_relax_switch8_entries_match_label_distances() {
 /// Checks the empty section's symbols stay page-aligned with the orphan below.
 #[test]
 fn pr_10429_assignment_before_empty_output_section_stays_with_it() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -399,10 +396,7 @@ fn pr_11088_ppc64_gc_sections_collects_call_to_hidden_function() {
 /// `(.text+0x...)`.
 #[test]
 fn pr_10957_relocation_errors_report_section_and_offset() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

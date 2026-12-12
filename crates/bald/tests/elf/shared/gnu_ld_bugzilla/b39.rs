@@ -236,10 +236,7 @@ const B39_PR31956B: &str = "struct CMUnitTest { void *test_func; };\nextern void
 /// Checks both orders of the two LTO objects link and run, and the malloc wrapper links and runs.
 #[test]
 fn pr_31956_lto_wrapper_definitions_are_kept() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let a = cc(&t, "gcc", &["-O2", "-flto"], "pr31956a.c", B39_PR31956A);
     let b = cc(&t, "gcc", &["-O2", "-flto"], "pr31956b.c", B39_PR31956B);
     for (name, inputs) in [("ab", [&a, &b]), ("ba", [&b, &a])] {
@@ -268,10 +265,7 @@ fn pr_31956_lto_wrapper_definitions_are_kept() {
 /// Checks each executable link is refused with a diagnostic, or (APX) left unrelaxed.
 #[test]
 fn pr_32017_invalid_tls_transition_sequences_are_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let tdata64 = ".globl foo\n.section .tdata,\"awT\",@progbits\n.align 8\n\
                    .type foo, @object\n.size foo, 8\nfoo: .quad 100\n";
     let tdata32 = ".section .tdata,\"awT\",@progbits\n.align 4\n.type foo, @object\n.size foo, 4\nfoo: .long 100\n";
@@ -313,10 +307,7 @@ fn pr_32017_invalid_tls_transition_sequences_are_rejected() {
 /// Checks i386 and x86-64 raw binaries come out with the expected bytes.
 #[test]
 fn pr_32067_oformat_binary_through_the_driver() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "start.s", ".text\n.globl _start\n_start: call foo\n hlt\n.section .note.GNU-stack\n");
     write(&t, "pr32067.s", ".text\n.globl foo\nfoo:\n ret\n.section .note.GNU-stack\n");
     for mode in ["-m32", "-m64"] {
@@ -349,10 +340,7 @@ fn b39_pr32083_inputs(t: &TestDir) -> (PathBuf, PathBuf) {
 /// Checks the link succeeds and the program runs.
 #[test]
 fn pr_32083_lto_common_with_archive_listed_twice_links() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let (exec, lib) = b39_pr32083_inputs(&t);
     let exe = t.path("y");
     assert_success(&link_with(driver(&t, "gcc"), &["-fcommon", "-flto"], &[&exec, &lib, &lib], &exe));
@@ -410,10 +398,7 @@ fn pr_32183_riscv_pcrel_to_a_preemptible_symbol_in_a_shared_library() {
 /// Checks the property note is in a non-executable PT_LOAD.
 #[test]
 fn pr_32191_rosegment_keeps_the_property_note_out_of_the_code_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj = gas(
         &t,
         "as",
@@ -449,10 +434,7 @@ fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
 /// Checks the IBT PLT entries' CFA changes after the push at offset 9 and `.plt.sec` keeps sp+8.
 #[test]
 fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     if !b39_sframe_tools(&t) {
         return;
     }
@@ -491,10 +473,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
 /// Checks the link succeeds and every PLT section is covered by SFrame FDEs.
 #[test]
 fn pr_32297_sframe_ibtplt_with_address_taken_function() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     if !b39_sframe_tools(&t) {
         return;
     }
@@ -508,10 +487,7 @@ fn pr_32297_sframe_ibtplt_with_address_taken_function() {
 /// Checks every PLT section (including any `.plt.got`) is covered by SFrame FDEs, lazy and with `-z now`.
 #[test]
 fn pr_32298_sframe_covers_every_plt_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     if !b39_sframe_tools(&t) {
         return;
     }
@@ -528,10 +504,7 @@ fn pr_32298_sframe_covers_every_plt_section() {
 /// Checks the dependency file names both the object and the library.
 #[test]
 fn pr_32300_dependency_file_lists_objects_and_libraries() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let foo_object = cc(&t, "gcc", &["-fPIC"], "foo.c", "int foo(void){return 1;}\n");
     assert_success(&ld(&["-shared"], &[&foo_object], &t.path("libfoo.so")));
     let main = cc(&t, "gcc", &["-fPIC"], "main.c", "int foo(void); int bar(void){return foo()-1;}\n");
@@ -550,10 +523,7 @@ fn pr_32300_dependency_file_lists_objects_and_libraries() {
 /// Checks SHF_ALLOC sections are contiguous and, with `--rosegment`, at most three PT_LOADs are used.
 #[test]
 fn pr_32341_alloc_section_indices_stay_contiguous() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj = gas(
         &t,
         "as",
@@ -585,10 +555,7 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
 /// Checks an unused `__wrap_parse_line` is not in the output.
 #[test]
 fn pr_31956_unused_lto_wrapper_is_dropped() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "void __wrap_parse_line(void) {}\nint main (void) { return 0; }\n";
     let d = cc(&t, "gcc", &["-O2", "-flto"], "pr31956d.c", source);
     let exe = t.path("d");
@@ -602,10 +569,7 @@ fn pr_31956_unused_lto_wrapper_is_dropped() {
 /// Checks the build-id note lies within the first page, in the PT_LOAD at file offset 0.
 #[test]
 fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj = gas(&t, "as", &[], "s.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (name, flags) in [
         ("exe", &["--rosegment", "-z", "separate-code"][..]),
@@ -629,10 +593,7 @@ fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
 /// Checks x86-64 and i386 shared links of such calls are refused.
 #[test]
 fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxation() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let cases = [
         (
             "x64.s",
@@ -662,10 +623,7 @@ fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxati
 /// Checks `func` from the unused member is not defined in the executable.
 #[test]
 fn pr_32083_common_does_not_pull_an_lto_archive_member() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let (exec, lib) = b39_pr32083_inputs(&t);
     let exe = t.path("y1");
     assert_success(&link_with(driver(&t, "gcc"), &["-fcommon", "-flto"], &[&exec, &lib], &exe));
@@ -679,10 +637,7 @@ fn pr_32083_common_does_not_pull_an_lto_archive_member() {
 /// Checks the link is refused or the program works.
 #[test]
 fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = t.path("m.c");
     std::fs::write(
         &main,

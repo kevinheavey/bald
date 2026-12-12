@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr_opt};
 use std::process::Command;
 
 #[test]
 fn only_data_archive_definitions_upgrade_a_common_symbol() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("common.s", ".text\n.globl _start\n_start: ret\n.comm common,8,8\n", &[]);
     for kind in ["function", "gnu_indirect_function", "object"] {
         let source = format!(
@@ -42,10 +39,7 @@ fn only_data_archive_definitions_upgrade_a_common_symbol() {
 
 #[test]
 fn lld_forced_roots_are_read_before_libraries_and_late_entry_roots() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let provider = t.obj("forced.s", ".text\n.globl forced\nforced: ret\n.globl marker\n.set marker,23\n", &[]);
     let archive = t.path("libforced.a");
     output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&provider), "ar");
@@ -68,10 +62,7 @@ fn lld_forced_roots_are_read_before_libraries_and_late_entry_roots() {
 
 #[test]
 fn lld_fortran_common_only_consults_archives_read_after_the_common() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("common-order.s", ".text\n.globl _start\n_start: ret\n.comm common,8,8\n", &[]);
     let provider = t.obj(
         "data-order.s",
@@ -106,10 +97,7 @@ fn lld_fortran_common_only_consults_archives_read_after_the_common() {
 
 #[test]
 fn an_unneeded_dso_does_not_shadow_an_archive_definition() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("need.s", ".text\n.globl _start\n_start: call value\n", &[]);
     let provider = t.obj("value.s", ".text\n.globl value\nvalue: ret\n.globl marker\n.set marker,23\n", &[]);
     let archive = t.path("libvalue.a");
@@ -134,10 +122,7 @@ fn an_unneeded_dso_does_not_shadow_an_archive_definition() {
 
 #[test]
 fn common_group_upgrades_require_new_undefined_names_and_a_fresh_map_walk() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("gm.s", ".text\n.globl _start\n_start: call x; call y\n", &[]);
     let weak = t.obj("gw.s", ".text\n.globl x\nx: ret\n.weak s4\ns4: ret\n", &[]);
     let data = t.obj("gd.s", ".data\n.globl s4\n.type s4,@object\ns4: .quad 7\n.globl gd_m\n.set gd_m,23\n", &[]);
@@ -187,10 +172,7 @@ fn common_group_upgrades_require_new_undefined_names_and_a_fresh_map_walk() {
 
 #[test]
 fn gnu_common_binding_matches_provider_kind_and_input_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj(
         "dso-common.s",
         ".text\n.globl _start\n_start: mov common(%rip),%edi; mov $60,%eax; syscall\n.comm common,8,8\n",
@@ -248,10 +230,7 @@ fn gnu_common_binding_matches_provider_kind_and_input_order() {
 
 #[test]
 fn permitted_unresolved_references_do_not_extract_backward_in_gnu_mode() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("backward-main.s", ".text\n.globl _start\n_start: call helper\n", &[]);
     let provider =
         t.obj("backward-provider.s", ".text\n.globl helper\nhelper: ret\n.globl marker\n.set marker,23\n", &[]);
@@ -285,10 +264,7 @@ fn permitted_unresolved_references_do_not_extract_backward_in_gnu_mode() {
 /// reference still does.
 #[test]
 fn permitted_shlib_references_do_not_extract_backward_in_gnu_mode() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".text\n.globl g\ng: jmp helper@PLT\n", &[]);
     let library_so = t.path("libd.so");
     output_ok(
@@ -338,10 +314,7 @@ fn an_as_needed_library_before_an_archive_shadows_its_member() {
 }
 
 fn as_needed_archive_shadow(dense: bool) {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let provider = t.obj("foo.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
     let libfoo = t.path("libfoo.so");
     output_ok(
@@ -406,10 +379,7 @@ fn as_needed_archive_shadow(dense: bool) {
 /// drain.
 #[test]
 fn a_dropped_as_needed_library_extracts_nothing_backward() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".text\n.globl f4\n.type f4,@function\nf4: jmp helper@PLT\n", &[]);
     let library_so = t.path("libd.so");
     output_ok(
@@ -441,10 +411,7 @@ fn a_dropped_as_needed_library_extracts_nothing_backward() {
 
 #[test]
 fn copying_needed_entries_requires_a_kept_parent() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let child = t.obj("child.s", ".text\n.globl bfun\nbfun: ret\n", &[]);
     let parent = t.obj("parent.s", ".text\n.globl afun\nafun: ret\n", &[]);
     let child_so = t.path("libchild.so");
@@ -481,10 +448,7 @@ fn copying_needed_entries_requires_a_kept_parent() {
 #[test]
 fn large_dso_seed_probes_preserve_order_as_needed_and_hidden_references() {
     use std::fmt::Write as _;
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let mut source = ".text\n.globl foo\nfoo: mov $37,%eax\n ret\n".to_owned();
     for i in 0..16_384 {
         writeln!(source, ".globl pad_{i}\n.set pad_{i},{i}").unwrap();
@@ -546,10 +510,7 @@ fn large_dso_seed_probes_preserve_order_as_needed_and_hidden_references() {
 
 #[test]
 fn wrapped_references_grow_the_undefined_list_during_group_replay() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("wrap-main.s", ".globl _start,foo\n_start: call x; call y; ret\nfoo: ret\n", &[]);
     let wrapper = t.obj("wrap.s", ".globl __wrap_foo\n__wrap_foo: ret\n", &[]);
     // The weak/COMMON competition forces ordered replay. A simple pair of

@@ -51,10 +51,7 @@ fn gdb_index_preserves_lookup_when_only_some_units_have_pubnames() {
 /// included (LLD #85616), selected archive members included.
 #[test]
 fn split_stack_objects_link_in_both_personalities() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let split = t.obj(
         "split.s",
         ".text\n.globl split_function\nsplit_function: ret\n\

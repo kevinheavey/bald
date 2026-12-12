@@ -87,10 +87,7 @@ fn pr_31100_riscv_ifunc_resolver_calls_executable_function() {
 /// Checks the 8-byte hex fill, the truncated `$`-hex fill and an over-long fill.
 #[test]
 fn pr_31120_wide_fill_values() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--64"], "f.s", ".text\n.byte 1,1,1,1\n");
     write(
         &t,
@@ -111,10 +108,7 @@ fn pr_31120_wide_fill_values() {
 /// Checks the unknown `-z` option fails the link wherever the flag is.
 #[test]
 fn pr_31289_fatal_warnings_covers_earlier_options() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--64"], "s.s", ".globl _start\n_start: ret\n");
     let exe = t.path("a");
     let out = ld(&["-z", "bad-option1", "--fatal-warnings"], &[&object], &exe);
@@ -135,10 +129,7 @@ fn pr_31289_fatal_warnings_covers_earlier_options() {
 /// Checks the link fails and prints no deprecation note.
 #[test]
 fn pr_31299_fatal_execstack_warning_has_no_deprecation_note() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--64"], "x.s", ".globl f\nf: ret\n");
     let lib = t.path("x.so");
     let out = ld(&["-shared", "-z", "stack-size=0x123400", "--warn-execstack", "--fatal-warnings"], &[&object], &lib);

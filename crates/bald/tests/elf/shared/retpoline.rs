@@ -33,11 +33,7 @@ fn disassemble(image: &Path, section: &str) -> String {
 /// the reference ld.lld's byte for byte, `.got.plt`'s lazy slots included.
 #[test]
 fn retpoline_plts_match_lld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let script = t.path("pinned.lds");
     std::fs::write(&script, PINNED).unwrap();
     for bits in ["64", "32"] {
@@ -87,11 +83,7 @@ fn retpoline_plts_match_lld() {
 /// have glibc rewrite the entries into indirect branches.
 #[test]
 fn retpolineplt_refuses_forced_ibt_and_mark_plt() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", ".globl _start\n_start:\n ret\n", &[]);
     for other in ["force-ibt", "ibt", "mark-plt"] {
         for args in [["-z", other, "-z", "retpolineplt"], ["-z", "retpolineplt", "-z", other]] {
@@ -140,11 +132,7 @@ int plugin(int x) { return lib_a(x) + lib_b(x) + ifn(x); }
 /// the retpoline PLT outranks the IBT one, as in lld.
 #[test]
 fn retpoline_plts_bind_lazily_and_run() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let dir = t.dir.path().to_str().unwrap().to_owned();
     let source = |name: &str, text: &str| {
         let path = t.path(name);
@@ -226,11 +214,7 @@ void _start(void) {
 /// target back in %eax with the caller's %eax restored.
 #[test]
 fn i386_iplt_stubs_run_through_the_retpoline_thunk() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-m32", "-ffreestanding", "-fno-pic", "-fno-stack-protector", "-O1"];
     let src = t.path("free.c");
     std::fs::write(&src, FREESTANDING).unwrap();

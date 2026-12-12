@@ -120,10 +120,7 @@ fn runs_hello(exe: &Path) {
 
 #[test]
 fn section_order_lays_out_groups_addresses_and_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bare(&mut t);
     // No EHDR/PHDR: the headers sit unmapped at the start of the file, and
     // the text starts on the next page of it, congruent to 0x10000000.
@@ -158,10 +155,7 @@ fn section_order_lays_out_groups_addresses_and_symbols() {
 
 #[test]
 fn section_order_maps_headers_and_moves_the_address() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = "#include <stdio.h>\n\
          extern char text_start[], image_end[];\n\
          int counter = 3;\n\
@@ -194,10 +188,7 @@ fn section_order_maps_headers_and_moves_the_address() {
 
 #[test]
 fn section_order_refuses_what_it_cannot_lay_out() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bare(&mut t);
     for (args, message) in [
         (&["--section-order=TEXT DATA"][..], "missing section specification for"),
@@ -227,10 +218,7 @@ fn section_order_refuses_what_it_cannot_lay_out() {
 
 #[test]
 fn section_align_sets_output_section_alignment() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bare(&mut t);
     let exe = t.link_ok(&["--section-align=.data=0x100", "--section-align", ".bss=64", "--section-align=.text=8"]);
     assert_eq!(run(&exe).status.code(), Some(34));
@@ -249,10 +237,7 @@ fn section_align_sets_output_section_alignment() {
 /// stays decimal unless prefixed.
 #[test]
 fn section_and_segment_addresses_are_hexadecimal() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bare(&mut t);
     for (args, name, addr) in [
         // Above mmap_min_addr, so the program still runs.
@@ -310,10 +295,7 @@ fn section_and_segment_addresses_are_hexadecimal() {
 
 #[test]
 fn physical_image_base_numbers_the_load_image() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Exits 0 when `__phys_start_mysec` is in the load image at 0x08xxxxxx
     // and `__start_mysec` where the section runs, at 0x40000000.
     t.compile(
@@ -355,10 +337,7 @@ fn physical_image_base_numbers_the_load_image() {
 /// -Ttext-segment=0x400000`) as ET_EXEC: it cannot be loaded anywhere else.
 #[test]
 fn pie_at_a_fixed_text_segment_is_an_executable() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("exit.s", ".globl _start\n_start: mov $60, %eax\n mov $34, %edi\n syscall\n", &[]);
     let e_type = |exe: &Path| {
         let bytes = std::fs::read(exe).unwrap();
@@ -372,10 +351,7 @@ fn pie_at_a_fixed_text_segment_is_an_executable() {
 
 #[test]
 fn filler_fills_the_gaps_between_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bare(&mut t);
     // The gap after the text segment's last section, up to the next page.
     let gap = |exe: &Path| {
@@ -398,10 +374,7 @@ fn filler_fills_the_gaps_between_sections() {
 
 #[test]
 fn keep_text_section_prefix_keeps_hot_and_cold_code_apart() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let names = |exe: &Path| -> Vec<String> {
         sections(exe).into_iter().map(|s| s.name).filter(|n| n.starts_with(".text")).collect()
     };
@@ -433,10 +406,7 @@ fn keep_text_section_prefix_keeps_hot_and_cold_code_apart() {
 
 #[test]
 fn separate_code_options_decide_the_padding_between_segments() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let link = |flag: Option<&str>| {
         let flags: Vec<String> = flag.map(|f| format!("-Wl,-z,{f}")).into_iter().collect();
         let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
@@ -471,10 +441,7 @@ fn separate_code_options_decide_the_padding_between_segments() {
 
 #[test]
 fn rodata_and_ldata_segments_go_where_asked() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     for spelling in [
         "-Wl,-Trodata-segment=0x800000",
         "-Wl,-Trodata-segment,0x800000",
@@ -533,10 +500,7 @@ fn rodata_and_ldata_segments_go_where_asked() {
 /// (as in GNU ld and lld). The arrays are NOBITS: nothing big hits the disk.
 #[test]
 fn medium_model_got_loads_past_2_gib_keep_their_slots() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = "#include <stdio.h>\n\
          char big1[2500u << 20], big2[2500u << 20];\n\
          int main(void) {\n\
@@ -567,10 +531,7 @@ fn assert_loads_apart(exe: &Path) -> Vec<Load> {
 /// acceptance. A static image with actual metadata overlap remains refused.
 #[test]
 fn text_at_the_image_base_keeps_runtime_mappings_safe() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let check_mapping = |image: &Path| {
         let output = run(image);
         assert!(output.status.success(), "{output:?}");
@@ -657,10 +618,7 @@ fn text_at_the_image_base_keeps_runtime_mappings_safe() {
 /// is valid when the mappings agree; overlapping code mappings are refused.
 #[test]
 fn an_orphan_placed_below_the_image_loads_first() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = "#include <stdio.h>\n\
          __attribute__((section(\".farcode\"), noinline)) int far_fn(int x) { return x + 5; }\n\
          int data_var = 37;\n\
@@ -706,10 +664,7 @@ fn an_orphan_placed_below_the_image_loads_first() {
 /// at the base.
 #[test]
 fn a_named_section_below_the_image_carries_the_headers() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let qemu = Path::new("/usr/bin/qemu-x86_64-static");
     for flags in [&["-no-pie"][..], &["-static"]] {
         for (option, name, addr) in [
@@ -784,10 +739,7 @@ fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
 /// offset congruent to the address modulo the page instead, and runs.
 #[test]
 fn headers_below_a_placed_text_follow_the_separation_mode() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "start.s",
         ".text\n.globl _start\n_start:\nmovl $42, %edi\nmovl $60, %eax\nsyscall\n\
@@ -834,10 +786,7 @@ fn headers_below_a_placed_text_follow_the_separation_mode() {
 /// moves. Reject a .text start that overlaps those runtime prefix sections.
 #[test]
 fn pie_text_rejects_overlapping_runtime_prefix_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     for start in ["0x1000", "0x100"] {
         let option = format!("-Wl,-Ttext={start}");
         let options = ["-fPIE", "-pie", option.as_str()];
@@ -862,10 +811,7 @@ fn pie_text_rejects_overlapping_runtime_prefix_sections() {
 /// image.
 #[test]
 fn a_nobits_only_load_names_an_offset_inside_the_file() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 16\n", &[]);
     for (bss, offset) in [(0xa_0000, 0), (0xa_0010, 0x10)] {
         let script = write_file(
@@ -897,10 +843,7 @@ const LARGE_RODATA: &str = ".globl _start\n.text\n_start:\n\
 /// base, where Bald kept it as a stray LOAD far from the rest of the image.
 #[test]
 fn large_rodata_follows_a_moved_text() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("large.s", LARGE_RODATA, &[]);
     for (flavor, args) in [
         (&[][..], &["-Ttext=0x100000"][..]),
@@ -942,10 +885,7 @@ fn large_rodata_follows_a_moved_text() {
 /// `--no-rosegment`.
 #[test]
 fn noseparate_code_folds_read_only_data_into_the_text_as_gnu_ld_does() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bare(&mut t);
     for (flavor, args, merged) in [
         (&[][..], &["-z", "noseparate-code"][..], true),
@@ -993,10 +933,7 @@ const NOTED: &str = ".globl _start\n.text\n_start:\n\
 /// permissions into a LOAD.
 #[test]
 fn read_only_loads_without_code_stay_non_executable() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("noted.s", NOTED, &[]);
     for (flavor, args) in [
         (&[][..], &["-z", "noseparate-code", "-Ttext=0x100000"][..]),
@@ -1040,10 +977,7 @@ fn read_only_loads_without_code_stay_non_executable() {
 /// `read_only_loads_without_code_stay_non_executable`.)
 #[test]
 fn lld_no_rosegment_maps_the_headers_with_the_code() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("noted-rw.s", &format!("{NOTED}.data\n.quad 0\n"), &[]);
     for args in [
         &["--no-rosegment"][..],
@@ -1091,10 +1025,7 @@ fn lld_no_rosegment_maps_the_headers_with_the_code() {
 /// page between LOADs, which faults; bald keeps one RWE LOAD there.)
 #[test]
 fn lld_script_segments_follow_permissions_not_page_gaps() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "gaps.s",
         ".globl _start\n.text\n_start:\n mov ro(%rip), %rdi\n add rw(%rip), %rdi\n\
@@ -1137,10 +1068,7 @@ fn lld_script_segments_follow_permissions_not_page_gaps() {
 /// leaves its headers unloaded, at its own compact file offset.
 #[test]
 fn lld_magic_layouts_leave_the_headers_unloaded() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "magic.s",
         ".globl _start\n.text\n_start:\n mov ro(%rip), %rdi\n add rw(%rip), %rdi\n\

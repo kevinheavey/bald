@@ -28,11 +28,7 @@ fn link_bald_machine(t: &P, out: &str, machine: &str, inputs: &[&Path]) -> PathB
 /// ADDR32NB (.pdata). The machine is inferred from the object.
 #[test]
 fn arm64_object_links_to_valid_pe() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc_arm64(
         "ae.c",
         r"
@@ -61,11 +57,7 @@ int entry(void){ int r = helper(5); return fp(r) + global; }
 /// establish runtime order; command-line concatenation gives the wrong image.
 #[test]
 fn grouped_section_contributions_are_lexically_ordered() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let late = ".text\n.globl entry\nentry:\n ret\n\
                 .section .rdata$ZZZ,\"dr\"\n.quad 0x5a5a5a5a5a5a5a5a\n\
                 .section .rdata$MMM,\"dr\"\n.quad 0x1111111111111111\n";
@@ -98,11 +90,7 @@ fn grouped_section_contributions_are_lexically_ordered() {
 /// leaving their fields untouched corrupts the consumer's section/offset pair.
 #[test]
 fn allocated_section_relative_relocations_match_lld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (tag, target, machine) in
         [("amd64", "x86_64-pc-windows-msvc", "x64"), ("arm64", "aarch64-pc-windows-msvc", "arm64")]
     {
@@ -138,11 +126,7 @@ fn allocated_section_relative_relocations_match_lld() {
 /// so neither half can accidentally pass while left as zero.
 #[test]
 fn clang_tls_section_relative_relocations_match_lld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = "extern __declspec(thread) int tls_value; unsigned _tls_index;\n\
                   void __dyn_tls_on_demand_init(void){}\n\
                   int entry(void){ return tls_value; }\n";
@@ -186,10 +170,7 @@ fn clang_tls_section_relative_relocations_match_lld() {
 /// Verify both the encoded instruction and its executed result.
 #[test]
 fn arm64_high_section_relative_addends_are_byte_offsets() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (offset, addend) in [(0x5120, 1), (0x5fff, 2), (0x6000, 3), (0x2ff8, 0x10), (0x2000, 0xff0)] {
         let expected = (offset + addend) >> 12;
         let object = t.cc_target(
@@ -223,11 +204,7 @@ fn arm64_high_section_relative_addends_are_byte_offsets() {
 /// encoding differs from scalar load/store sizes.
 #[test]
 fn arm64_page_relocations_preserve_addends_and_vector_scale() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let code = t.cc_arm64(
         "vector_page.c",
         "typedef unsigned char v16 __attribute__((vector_size(16)));\n\
@@ -265,10 +242,7 @@ fn arm64_page_relocations_preserve_addends_and_vector_scale() {
 /// not be mistaken for a zero addend or included in the addend respectively.
 #[test]
 fn arm64_branch_addends_reach_adjusted_bodies() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (kind, instruction, bits) in [("jump", "b", 28), ("cond", "b.eq", 21), ("test", "tbz w0,#3,", 16)] {
         for (far, padding) in [(false, 0), (true, 1u32 << (bits - 1))] {
             if far && bits == 28 {
@@ -313,10 +287,7 @@ fn arm64_branch_addends_reach_adjusted_bodies() {
 
 #[test]
 fn arm64_shared_veneers_keep_each_adjusted_target() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let code = t.cc_target(
         "aarch64-pc-windows-msvc",
         "shared_addends.s",
@@ -374,11 +345,7 @@ target:
 /// large fixture or output files.
 #[test]
 fn arm64_out_of_range_branches_use_veneers() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let cases = [
         ("branch26", "b target", "IMAGE_REL_ARM64_BRANCH26", 0x0800_0000u64),
         ("branch19", "b.eq target", "IMAGE_REL_ARM64_BRANCH19", 0x0010_0000),
@@ -420,11 +387,7 @@ fn arm64_out_of_range_branches_use_veneers() {
 
 #[test]
 fn arm64_far_call_executes_through_veneer() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_target(
         "aarch64-pc-windows-msvc",
         "far_call.s",
@@ -448,11 +411,7 @@ fn arm64_far_call_executes_through_veneer() {
 /// target share a thunk.
 #[test]
 fn arm64_range_thunks_sit_next_to_their_branches() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_target(
         "aarch64-pc-windows-msvc",
         "islands.s",
@@ -477,10 +436,7 @@ fn arm64_range_thunks_sit_next_to_their_branches() {
 
 #[test]
 fn arm64_effective_targets_cross_both_branch_limits_after_edits() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (bits, instruction) in [(16u32, "tbz w0,#3,"), (21, "b.eq")] {
         let limit = 1i64 << (bits - 1);
         for backwards in [false, true] {
@@ -582,11 +538,7 @@ fn arm64_effective_targets_cross_both_branch_limits_after_edits() {
 /// fields truncate the page delta and land at 0x200000000 instead.)
 #[test]
 fn arm64_force_unresolved_branches_and_pages_target_null() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_target(
         "aarch64-pc-windows-msvc",
         "unresolved.s",
@@ -616,11 +568,7 @@ fn arm64_force_unresolved_branches_and_pages_target_null() {
 
 #[test]
 fn arm64_branch_to_misaligned_symbol_is_rejected() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let code =
         t.cc_target("aarch64-pc-windows-msvc", "misaligned_branch.s", ".text\n.globl entry\nentry:\n b target\n");
     let target =
@@ -631,11 +579,7 @@ fn arm64_branch_to_misaligned_symbol_is_rejected() {
 
 #[test]
 fn arm64_pe_payload_executes_under_qemu() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc_arm64(
         "run.c",
         r"
@@ -662,11 +606,7 @@ int entry(void) { return dispatch(33); }
 /// built the same way as x86-64.
 #[test]
 fn arm64_imports_from_a_dll() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     if !has("llvm-dlltool") {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -740,11 +680,7 @@ fn arm64_import_tables_after_an_odd_descriptor_count_are_aligned() {
 /// to win when two DLLs export the same name.
 #[test]
 fn duplicate_import_name_uses_the_first_library() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(first) = t.import_lib("first", &["same_name"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -791,11 +727,7 @@ fn ordinal_only_import_sets_the_pe32plus_ordinal_flag() {
 /// A PE image has one machine type, so AMD64 and ARM64 objects cannot mix.
 #[test]
 fn mixed_coff_machines_are_rejected() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let amd64 = t.cc("x64.c", "int entry(void){return 1;}\n");
     let arm64 = t.cc_arm64("arm64.c", "int other(void){return 2;}\n");
     let error = run_err(bald("entry", &t.path("mixed.exe")).args([&amd64, &arm64]));
@@ -804,10 +736,7 @@ fn mixed_coff_machines_are_rejected() {
 
 #[test]
 fn delayed_imports_preserve_arm64_integer_vector_and_indirect_result_arguments() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let provider = t.cc_arm64(
         "delay-provider.c",
         "int sum(void){return 0;} int mixed(void){return 0;} int aggregate(void){return 0;}",
@@ -882,11 +811,7 @@ int entry(void){
 /// dash. ld.lld's other MinGW emulations name targets Bald does not link.
 #[test]
 fn ld_lld_arm64pe_emulation_links_arm64_mingw() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_arm64("m.c", "int mainCRTStartup(void){ return 7; }\n");
     let image = t.path("m.exe");
     run(Command::new(bald_executable())
@@ -912,10 +837,7 @@ fn ld_lld_arm64pe_emulation_links_arm64_mingw() {
 
 #[test]
 fn arm64_branch_addends_reserve_thunks() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     // The largest positive immediate fits the field by itself; adding
     // target's final position puts the destination just outside reach.
     for (instruction, bits, kind) in [(0x9400_0000u32, 26, 3u16), (0x5400_0000, 19, 15), (0x3600_0000, 14, 16)] {

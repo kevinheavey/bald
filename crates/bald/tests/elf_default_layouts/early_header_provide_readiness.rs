@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
 use std::path::Path;
 use std::process::Command;
@@ -15,10 +15,7 @@ const SCRIPT: &str = "SECTIONS { PROVIDE(s1 = 0x2000); \
 /// ordinary expression demand, or either unconditional assignment, resolves it.
 #[test]
 fn gnu_early_headers_preserve_ordered_provide_readiness() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("input.s", ".section .note.GNU-stack,\"\",@progbits\n", &[]);
     let native_reference = t.obj("reference.s", ".section .refs,\"a\",@progbits\n.quad s2\n", &[]);
     let reference = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "/usr/bin/ld".into());

@@ -215,10 +215,7 @@ fn merge_gc_keeps_live_sections_across_fragment_count_boundaries() {
 
 #[test]
 fn gc_sections_collects_fixed_size_merge_constants() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "constants.s",
         r#"
@@ -466,10 +463,7 @@ fn cyclic_response_files_are_rejected_without_crashing() {
 
 #[test]
 fn nested_response_files_honor_mid_token_escapes() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("response.s", ".text\n.globl _start\n_start:\n mov $60,%eax\n mov $42,%edi\n syscall\n", &[]);
     let spaced_obj = t.path("object with spaces.o");
     std::fs::rename(obj, &spaced_obj).unwrap();
@@ -493,10 +487,7 @@ fn nested_response_files_honor_mid_token_escapes() {
 
 #[test]
 fn response_files_honor_mid_token_quotes_and_gnu_whitespace() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj =
         t.compile("response-grammar.s", ".text\n.globl _start\n_start:\n mov $60,%eax\n mov $42,%edi\n syscall\n", &[]);
     let spaced_obj = t.path("quoted 'single' \"double\" \\ object with spaces.o");
@@ -1110,11 +1101,7 @@ merge_roots:
 /// exports are no GC roots there. A PIE, static or not, keeps them.
 #[test]
 fn export_dynamic_roots_nothing_without_a_dynamic_symbol_table() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "exports.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
@@ -1141,11 +1128,7 @@ fn export_dynamic_roots_nothing_without_a_dynamic_symbol_table() {
 /// and lld, rather than exporting a collected one as an absolute zero.
 #[test]
 fn dynamic_list_exports_are_gc_roots_in_an_executable() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "exports.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
@@ -1179,11 +1162,7 @@ fn dynamic_list_exports_are_gc_roots_in_an_executable() {
 /// GNU ld and lld, and export (and keep) those definitions too.
 #[test]
 fn dynamic_list_cpp_entries_export_from_an_executable() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "cpp.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n\

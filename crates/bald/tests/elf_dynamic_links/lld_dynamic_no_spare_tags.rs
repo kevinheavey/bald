@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 //! LLD writes `.dynamic` with no spare DT_NULL entries; GNU ld adds five.
 //! GNU ld accepts an explicit count with `--spare-dynamic-tags`.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 fn dynamic_size(t: &TestDir, args: &[&str]) -> u64 {
@@ -13,10 +13,7 @@ fn dynamic_size(t: &TestDir, args: &[&str]) -> u64 {
 
 #[test]
 fn only_gnu_mode_pads_dynamic() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let lld = dynamic_size(&t, &["-flavor", "ld.lld", "-pie"]);
     let gnu = dynamic_size(&t, &["-flavor", "ld.bfd", "-pie"]);

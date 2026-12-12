@@ -1,6 +1,6 @@
 use bald_test_support_pe::pe::{
     P, bald, bald_as_lld_link, export_rva, lld_link, pe_data_directory, pe_has_section, pe_section, readobj, run,
-    run_err, stderr, tools,
+    run_err, stderr,
 };
 use std::path::Path;
 
@@ -44,10 +44,7 @@ fn exports(image: &Path) -> Vec<String> {
 
 #[test]
 fn input_edata_is_the_export_table_in_both_personalities() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("e", TRIPLE, EDATA);
     let dll = t.path("lld.dll");
     let output = bald_as_lld_link(t.dir.path())
@@ -78,10 +75,7 @@ fn input_edata_is_the_export_table_in_both_personalities() {
 
 #[test]
 fn lnk_info_sections_are_discarded_in_lld_personalities() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let source = INFO.replace("\"dr\"", "\"dri\"");
     let object = t.assemble("i", TRIPLE, &source);
     let exe = t.path("i.exe");
@@ -97,10 +91,7 @@ fn lnk_info_sections_are_discarded_in_lld_personalities() {
 
 #[test]
 fn section_shared_data_keeps_bss_attributes() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble(
         "d",
         TRIPLE,
@@ -136,10 +127,7 @@ counter: .long 0
 
 #[test]
 fn executable_with_exports_gets_an_import_library() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let link = |name: &str, extra: &[&str]| {
         run(bald_as_lld_link(t.dir.path())
@@ -156,10 +144,7 @@ fn executable_with_exports_gets_an_import_library() {
 
 #[test]
 fn bare_input_names_are_searched_and_get_obj() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let sub = t.path("sub");
     std::fs::create_dir(&sub).unwrap();
@@ -186,10 +171,7 @@ fn bare_input_names_are_searched_and_get_obj() {
 
 #[test]
 fn bare_drectve_tokens_are_refused() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble(
         "bare",
         TRIPLE,
@@ -211,10 +193,7 @@ bar: ret
 
 #[test]
 fn link_precedes_and_underscore_link_follows_the_command_line() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let exe = t.path("i.exe");
     let command = || {
@@ -236,10 +215,7 @@ fn link_precedes_and_underscore_link_follows_the_command_line() {
 
 #[test]
 fn librarian_mode_is_refused_clearly() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     // `/lib` must come first, before the helper's `--no-fork`.
     bald_as_lld_link(t.dir.path());
@@ -255,10 +231,7 @@ fn librarian_mode_is_refused_clearly() {
 /// that CRT's thunk library, whose registration nothing references.
 #[test]
 fn infer_asan_libs_adds_the_runtime_for_the_crt() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let library = |name: &str, src: &str| {
         let object = t.cc(&format!("{name}.c"), src);
         t.llvm_lib(&format!("{name}.lib"), &[&object])
@@ -303,10 +276,7 @@ fn infer_asan_libs_adds_the_runtime_for_the_crt() {
 /// supplied library, and a `.idata$2` section that holds no import descriptors.
 #[test]
 fn link_exe_spellings_and_non_descriptor_idata() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = t.assemble(
         "main.obj",
         TRIPLE,
@@ -333,10 +303,7 @@ fn link_exe_spellings_and_non_descriptor_idata() {
 /// `/ENTRY` must identify the right function in the image.
 #[test]
 fn named_and_disabled_entry_requests_reach_the_pe_header() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("dll.obj", TRIPLE, ".text\n.globl first, second\nfirst: ret\nsecond: nop\nret\n");
     let cases: &[(&[&str], Option<&str>, Option<&str>)] = &[
         (&["/entry:first", "/ENTRY:second"], Some("second"), Some("second")),

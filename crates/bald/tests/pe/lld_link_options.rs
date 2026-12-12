@@ -284,11 +284,7 @@ fn debug_directory_options_match_lld_link() {
 /// debug directory entry, of zeros without a PDB.
 #[test]
 fn last_debug_option_decides_pdb_dwarf_and_symbol_table() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags("x86_64-pc-windows-msvc", "dw.c", "int main(void){ return 42; }\n", &["-gdwarf"]);
     let facts = |image: &Path| {
         let pdb = image.with_extension("pdb");
@@ -379,11 +375,7 @@ fn debug_symtab_lists_linker_symbols_inputs_use() {
 /// /DEBUG value, even an undone one, is DWARF.
 #[test]
 fn long_section_names_only_for_discardable_sections() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = t.path("long.s");
     fs::write(
         &source,
@@ -440,11 +432,7 @@ fn long_section_names_only_for_discardable_sections() {
 /// and /DEFAULTLIB: and a self /MERGE do nothing. As lld-link.
 #[test]
 fn drectve_image_settings_match_lld_link() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "pragma.c",
         "#pragma comment(linker, \"/SUBSYSTEM:WINDOWS,6.2 /STACK:0x300000,0x3000\")\n\
@@ -492,11 +480,7 @@ fn drectve_image_settings_match_lld_link() {
 /// leaves /ENTRY, /SUBSYSTEM, /STACK and /RELEASE to the command line.
 #[test]
 fn gnu_style_links_ignore_drectve_image_settings() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags(
         "x86_64-w64-mingw32",
         "pragma.c",
@@ -1800,10 +1784,7 @@ fn reproduce_without_out_is_not_replayed() {
 /// bytes the layout placed after the structure.
 #[test]
 fn load_config_larger_than_its_section_is_rejected() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     // Later data keeps the output section large enough that only the input
     // section's bound catches a Size past the 0x100 bytes present.
     let source = |size: u32| {
@@ -1835,10 +1816,7 @@ fn load_config_larger_than_its_section_is_rejected() {
 /// carry no initialized-data flag their inputs lack.
 #[test]
 fn section_option_replaces_memory_attributes() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("data.c", "int value = 1;\nint main(void){ return value; }\n");
     let characteristics = |image: &Path, name: &str| {
         let dump = readobj(&["--sections"], image);
@@ -1880,11 +1858,7 @@ fn section_option_replaces_memory_attributes() {
 /// change nothing in the image.
 #[test]
 fn link_exe_compatibility_options_are_ignored() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("m.c", "int mainCRTStartup(void){ return 0; }\n");
     let ignored = [
         "/ERRORREPORT:PROMPT",
@@ -1935,11 +1909,7 @@ fn link_exe_compatibility_options_are_ignored() {
 /// its own name, so a line copied from `ld.lld -###` links.
 #[test]
 fn dash_options_after_lldmingw_are_lld_links() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_target("x86_64-w64-mingw32", "m.c", "int mainCRTStartup(void){ return 42; }\n");
     let image = t.path("m.exe");
     run(Command::new(bald_executable())
@@ -1963,11 +1933,7 @@ fn dash_options_after_lldmingw_are_lld_links() {
 /// it held, as link.exe and lld-link do.
 #[test]
 fn stub_replaces_the_dos_program() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("m.c", "int mainCRTStartup(void){ return 42; }\n");
     let mut stub = b"MZ".to_vec();
     stub.extend((2u8..105).map(|byte| byte.wrapping_mul(7)));
@@ -2009,11 +1975,7 @@ fn stub_replaces_the_dos_program() {
 /// directories, which Bald does not search, are the only difference.
 #[test]
 fn print_search_paths_lists_lld_links_order() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("m.c", "int mainCRTStartup(void){ return 0; }\n");
     let listing = |mut command: Command| {
         let output = command
@@ -2043,11 +2005,7 @@ fn print_search_paths_lists_lld_links_order() {
 /// their own, with lld-link's warning for a name given twice.
 #[test]
 fn section_layout_orders_output_sections_as_lld_link_does() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("m.c", "int g = 5;\nconst int c = 7;\nint mainCRTStartup(void){ return g + c; }\n");
     fs::write(t.path("layout.txt"), ".data\n.rdata extra words\n\n.data\n").unwrap();
     let sections = |mut command: Command, image: &str| {
@@ -2088,11 +2046,7 @@ fn assert_exits(image: &Path, code: i32) {
 /// ld, report only what a kept section refers to.
 #[test]
 fn undefined_symbols_no_kept_section_uses_are_errors_as_in_lld_link() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = t.path("u.s");
     fs::write(
         &source,
@@ -2209,11 +2163,7 @@ fn pdbstream_adds_a_named_stream() {
 /// a profile.
 #[test]
 fn print_symbol_order_lists_the_call_graph_order() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "cg.c",
@@ -2243,10 +2193,7 @@ fn print_symbol_order_lists_the_call_graph_order() {
 
 #[test]
 fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = t.cc("overlay-main.c", "int answer(void); int entry(void){return answer();}\n");
     let member = t.cc("overlay-member.c", "int answer(void){return 42;}\n");
     let actual = t.path("actual");
@@ -2341,10 +2288,7 @@ fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
 /// LLVM's ASCII padding and literal-space suffix rules remain unchanged.
 #[test]
 fn section_layout_byte_identities_match_lld_after_file_edits() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let source = t.path("layout-bytes.s");
     fs::write(&source, ".section .text,\"xr\"\n.globl entry\nentry: ret\n.section .foo,\"dr\"\n.long 11\n.section .bar,\"dr\"\n.long 22\n").unwrap();
     let object = t.path("layout-bytes.obj");

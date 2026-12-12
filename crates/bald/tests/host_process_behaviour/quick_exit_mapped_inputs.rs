@@ -1,15 +1,12 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use std::process::Command;
 
 #[test]
 fn large_inputs_produce_the_same_image_across_exit_paths() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let first = t.obj("first.s", ".text\n.globl _start\n_start: call other\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .debug_padding,\"\",@progbits\n.zero 157286405\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let second = t.obj("second.s", ".text\n.globl other\nother: mov $42,%eax\nret\n.section .debug_padding,\"\",@progbits\n.zero 157286409\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     assert!(std::fs::metadata(&first).unwrap().len() + std::fs::metadata(&second).unwrap().len() > 256 << 20);

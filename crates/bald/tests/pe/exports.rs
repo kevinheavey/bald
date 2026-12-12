@@ -171,11 +171,7 @@ fn definition_constant_and_description_match_the_references() {
 /// whichever comes last: the DLL exports nothing.
 #[test]
 fn exclude_all_symbols_wins_over_export_all_symbols() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("exclude.c", "int get(void){ return 1; }\n");
     for flags in [["--exclude-all-symbols", "--export-all-symbols"], ["--export-all-symbols", "--exclude-all-symbols"]]
     {
@@ -199,11 +195,7 @@ fn exclude_all_symbols_wins_over_export_all_symbols() {
 /// bare name is the import's address slot, like `__imp_`.
 #[test]
 fn constant_imports_bind_their_bare_name_to_the_slot() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("constant.c", "int value = 42;\n");
     let definition = t.path("constant.def");
     fs::write(&definition, "LIBRARY constant.dll\nEXPORTS\n value CONSTANT\n").unwrap();
@@ -284,11 +276,7 @@ fn executable_sections_without_cnt_code_export_code() {
 /// member's ordinal/hint field holds the ordinal the export named, or 0.
 #[test]
 fn lld_link_import_hints_are_explicit_ordinals_or_zero() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("hints.c", "int a(void){ return 1; }\nint b(void){ return 2; }\nint c(void){ return 3; }\n");
     let definition = t.path("hints.def");
     fs::write(&definition, "LIBRARY hints\nEXPORTS\n a\n b @7\n c @9 NONAME\n").unwrap();
@@ -302,11 +290,7 @@ fn lld_link_import_hints_are_explicit_ordinals_or_zero() {
 /// (names sorted, ordinals assigned, IMAGE_FILE_DLL set). Verified vs lld-link.
 #[test]
 fn dll_output_exports_declspec_symbols() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc(
         "d.c",
         r"
@@ -344,11 +328,7 @@ int internal(int x){ return x; }
 /// library so a second image can bind and call it through the Windows loader.
 #[test]
 fn dll_export_aliases_resolve_targets_and_feed_import_libraries() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "alias.c",
         "#pragma comment(linker, \"/export:answer=internal_answer\")\n\
@@ -385,11 +365,7 @@ fn dll_export_aliases_resolve_targets_and_feed_import_libraries() {
 /// corresponding address from the DLL itself.
 #[test]
 fn explicit_export_ordinals_noname_and_private_match_lld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "ordinal_exports.c",
         r#"
@@ -465,11 +441,7 @@ int internal_data = 9;
 
 #[test]
 fn invalid_export_requests_are_diagnosed() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (tag, source, expected) in [
         (
             "duplicate",
@@ -507,11 +479,7 @@ fn invalid_export_requests_are_diagnosed() {
 /// this DLL and generated definition files preserve the forwarding contract.
 #[test]
 fn forwarded_exports_match_lld_and_bind_through_the_loader() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "forwarder.c",
         "#pragma comment(linker, \"-export:forwarded=KERNEL32.GetCurrentProcessId\")\n\
@@ -840,11 +808,7 @@ fn module_definition_exports_match_lld_and_bind_at_runtime() {
 /// GNU ld's export directory and import library both name the `LIBRARY`.
 #[test]
 fn extensionless_library_names_take_dll() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("library_name.c", "int answer(void){ return 42; }\n");
     let definition = t.path("library_name.def");
     std::fs::write(&definition, "LIBRARY mylib\nEXPORTS answer\n").unwrap();
@@ -881,11 +845,7 @@ fn extensionless_library_names_take_dll() {
 /// 0x200000 and `STACKSIZE 0200000,010` reserves 64 KiB.
 #[test]
 fn definition_numbers_with_a_leading_zero_are_octal() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("octal.c", "int answer(void){ return 42; }\n");
     let definition = t.path("octal.def");
     fs::write(&definition, "LIBRARY octal BASE=010000000\nSTACKSIZE 0200000,010\nEXPORTS answer\n").unwrap();
@@ -910,11 +870,7 @@ fn definition_numbers_with_a_leading_zero_are_octal() {
 /// (the host's: `/` everywhere), whatever dots the directory has.
 #[test]
 fn library_names_lose_their_directory_in_lld_link_import_libraries() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("library_dir.c", "int answer(void){ return 42; }\n");
     let definition = t.path("library_dir.def");
     for (library, expected) in [("\"d/x\"", "x.dll"), ("d/x.y/z", "z.dll")] {
@@ -940,11 +896,7 @@ fn library_names_lose_their_directory_in_lld_link_import_libraries() {
 /// otherwise after the first input that is not the `/DEF` file.
 #[test]
 fn definition_names_the_output_without_out() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("g.c", "int answer(void){ return 42; }\n");
     for (definition, outputs) in [
         ("EXPORTS answer\n", &["g.dll", "g.lib"][..]),
@@ -974,11 +926,7 @@ fn definition_names_the_output_without_out() {
 /// expose an export directory without acquiring IMAGE_FILE_DLL semantics.
 #[test]
 fn pe_executables_honor_export_directives() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "exe_export.c",
         "__declspec(dllexport) int executable_api(void){ return 42; }\n\
@@ -999,11 +947,7 @@ fn pe_executables_honor_export_directives() {
 
 #[test]
 fn export_side_outputs_do_not_change_the_image() {
-    if !tools() {
-        eprintln!("skipping: COFF tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
         let object = t.cc_target(
             target,
@@ -1043,11 +987,7 @@ fn export_side_outputs_do_not_change_the_image() {
 /// data. A strong definition must override a tentative one in either order.
 #[test]
 fn auto_exports_include_allocated_commons_as_data() {
-    if !tools() {
-        eprintln!("skipping: COFF tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (target, machine) in [
         ("x86_64-w64-windows-gnu", "i386pep"),
         ("i686-w64-windows-gnu", "i386pe"),
@@ -1133,11 +1073,7 @@ fn auto_exports_include_allocated_commons_as_data() {
 
 #[test]
 fn explicit_i386_exports_find_decorated_common_targets() {
-    if !tools() {
-        eprintln!("skipping: COFF tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags("i686-pc-windows-msvc", "common.c", "int common;", &["-fcommon"]);
     let dll = t.path("common.dll");
     let library = t.path("common.lib");
@@ -1163,11 +1099,7 @@ fn explicit_i386_exports_find_decorated_common_targets() {
 /// undefined.
 #[test]
 fn i386_lld_link_exports_with_an_at_name_symbols_as_spelled() {
-    if !tools() {
-        eprintln!("skipping: COFF tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_target("i686-pc-windows-msvc", "mul.c", "int __stdcall mul(int a, int b) { return a * b; }");
     fs::write(t.path("mul.def"), "LIBRARY mul\nEXPORTS\n  mul@8\n").unwrap();
     let def = format!("/def:{}", t.path("mul.def").display());
@@ -1202,11 +1134,7 @@ fn i386_lld_link_exports_with_an_at_name_symbols_as_spelled() {
 /// are undefined though symbols spelled `_bar` and `foo` exist.
 #[test]
 fn i386_exports_name_c_symbols_even_beside_their_own_spelling() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = t.path("spelled.s");
     fs::write(&source, "  .text\n  .globl foo, _bar, _baz\nfoo: ret\n_bar: ret\n_baz: ret\n").unwrap();
     let object = t.path("spelled.obj");
@@ -1253,11 +1181,7 @@ fn i386_exports_name_c_symbols_even_beside_their_own_spelling() {
 
 #[test]
 fn i386_exports_resolve_weak_and_alternate_names_before_gc() {
-    if !tools() {
-        eprintln!("skipping: COFF tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (stem, source) in [
         ("weak", "__attribute__((weak)) int chosen(void){ return 42; }"),
         (
@@ -1300,11 +1224,7 @@ fn i386_exports_resolve_weak_and_alternate_names_before_gc() {
 
 #[test]
 fn i386_command_line_exports_are_gc_roots_and_safe_icf_constraints() {
-    if !tools() {
-        eprintln!("skipping: COFF tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags(
         "i686-pc-windows-msvc",
         "functions.c",
@@ -1573,11 +1493,7 @@ int three(void){ return 3; }
 /// ld, which bald's GNU-style links follow, does not look at it.
 #[test]
 fn ignored_duplicate_exports_still_need_their_targets() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "duplicate_undefined.c",
         "#pragma comment(linker, \"/export:foo\")\n\
@@ -1721,11 +1637,7 @@ fn definition_exports(t: &P, name: &str, definition: &str, gnu: bool) -> Option<
 /// lower-case one. Any other spelling is the next export.
 #[test]
 fn module_definition_attributes_are_read_as_the_reference_spells_them() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (index, (definition, gnu, expected)) in [
         ("EXPORTS\n f1 data\n", false, &["data@1", "f1@2"][..]),
         ("EXPORTS\n f1 Data\n", false, &["Data@1", "f1@2"]),
@@ -1762,11 +1674,7 @@ fn module_definition_attributes_are_read_as_the_reference_spells_them() {
 /// after the ordinal and between exports.
 #[test]
 fn module_definition_ordinals_are_read_as_the_reference_reads_them() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (index, (definition, gnu, expected)) in [
         ("EXPORTS\n f1 @ \"3\"\n", false, Some(&["f1@3"][..])),
         ("EXPORTS\n f1 @\n 3\n", false, Some(&["f1@3"])),
@@ -1810,11 +1718,7 @@ fn module_definition_ordinals_are_read_as_the_reference_reads_them() {
 /// count, where lld-link numbers them after the highest.
 #[test]
 fn gnu_style_implicit_ordinals_fill_from_the_table_base() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (index, (definition, expected)) in [
         ("EXPORTS\n f1 @10\n f2\n f3\n", &["f2@8", "f3@9", "f1@10"][..]),
         ("EXPORTS\n f1 @2\n f2\n f3\n", &["f2@1", "f1@2", "f3@3"]),
@@ -1839,11 +1743,7 @@ fn gnu_style_implicit_ordinals_fill_from_the_table_base() {
 /// first, with the last explicit ordinal and every flag.
 #[test]
 fn gnu_style_duplicate_exports_merge_as_gnu_ld_merges_them() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let definition = "EXPORTS\n f1 @3\n f1 @4 NONAME\n f2\n f2 DATA\n f3=f2\n f3=f1\n";
     let Some(_) = definition_exports(&t, "gnu_duplicates", definition, true) else {
         eprintln!("skipping: x86_64-w64-mingw32-ld unavailable");
@@ -1874,11 +1774,7 @@ fn gnu_style_duplicate_exports_merge_as_gnu_ld_merges_them() {
 /// a plain `f1` lists `f1`, and of `f2 == b` and `f2 == a` the table lists `a`.
 #[test]
 fn gnu_style_duplicate_exports_keep_the_first_listed_name() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let definition = "EXPORTS\n f1 == zz\n f1\n f2 == b\n f2 == a\n";
     let Some([bald, ld]) = definition_exports(&t, "gnu_listed_names", definition, true) else {
         eprintln!("skipping: x86_64-w64-mingw32-ld unavailable");
@@ -1945,11 +1841,7 @@ fn lldmingw_selects_mingw_semantics() {
 /// needs no SafeSEH.
 #[test]
 fn lldmingw_takes_mingw_entries_and_subsystems() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
     let x64 = assemble(
         "mingw_entries64",
@@ -2023,11 +1915,7 @@ fn bald_and_lld(t: &P, args: &[OsString]) -> [(Option<String>, String); 2] {
 /// `-lldmingw`.
 #[test]
 fn lldmingw_decorates_i386_exports_and_merges_same_size_comdats() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
     let exports = assemble(
         "mingw_i386_exports",
@@ -2206,10 +2094,7 @@ fn lldmingw_takes_lld_link_mingw_options() {
 /// GNU auto-export includes absolute definitions, with DATA import members.
 #[test]
 fn gnu_auto_exports_include_absolute_definitions() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (target, machine, reference, prefix) in [
         ("x86_64-w64-windows-gnu", "i386pep", "x86_64-w64-mingw32-ld", ""),
         ("i686-w64-windows-gnu", "i386pe", "i686-w64-mingw32-ld", "_"),
@@ -2275,11 +2160,7 @@ fn gnu_auto_exports_include_absolute_definitions() {
 /// PE32+ export safety applies to GNU-style exports too; PE32 retains wrapping.
 #[test]
 fn gnu_absolute_exports_preserve_the_target_address_contract() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let definition = t.path("absolute-contract.def");
     fs::write(&definition, "EXPORTS\nabsolute_value DATA\n").unwrap();
     let object = t.cc_target("x86_64-w64-windows-gnu", "absolute-contract.c", "void entry(void) {}\n");

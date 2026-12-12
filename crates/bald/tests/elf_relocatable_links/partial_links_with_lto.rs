@@ -2,7 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -226,11 +226,7 @@ fn mixed_partial_keeps_constructor_ownership_and_native_archive_providers() {
 /// weak-import flag (without `-u` both use `LC_LOAD_WEAK_DYLIB`).
 #[test]
 fn macho_u_option_makes_a_weak_import_strong() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = t.path("sdk");
     std::fs::create_dir_all(root.join("usr/lib")).unwrap();
     let stub = |name: &str, install: &str, symbols: &str| {

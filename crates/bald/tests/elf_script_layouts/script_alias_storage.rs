@@ -193,11 +193,7 @@ fn cross_references_own_imports_by_their_link_time_storage() {
 /// NOCROSSREFS ownership. Folding within one output section remains.
 #[test]
 fn icf_keeps_script_output_section_ownership() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF host required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".globl _start\n.section .text._start,\"ax\"\n_start:\nlea f1(%rip), %rax\n\
          lea f2(%rip), %rcx\nsub %rcx, %rax\njz same\ncall f2\nmov %eax, %edi\n\
          mov $60, %eax\nsyscall\nsame:\nmov $99, %edi\nmov $60, %eax\nsyscall\n\

@@ -2,14 +2,11 @@
 //! GNU ld adds a region an expression names in `ORIGIN()`/`LENGTH()`
 //! without declaring it, and then requires one for every loadable section
 //! (catching a misspelled region name).
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn reading_an_undeclared_region_requires_regions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("a.s", ".globl _start\n.text\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     for (script, fails) in [
         ("SECTIONS { . = 0x400000; .text : { *(.text) } } x = ORIGIN(flash);", true),

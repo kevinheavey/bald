@@ -133,10 +133,7 @@ fn pr_34135_gp_relaxation_keeps_the_hi20_anchor_of_unrelaxed_siblings() {
 /// Checks that the link succeeds and still reports the removed section.
 #[test]
 fn pr_34150_print_gc_sections_is_not_a_fatal_warning() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -349,10 +346,7 @@ fn pr_34226_discarded_got_and_data_references_link() {
 /// RW segments.
 #[test]
 fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -377,10 +371,7 @@ fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
 /// stays read-only in both `-r` and a final link.
 #[test]
 fn pr_34024_script_filled_rodata_is_not_writable() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(&t, "gcc", &[], "hello.c", "int mymod_init(void) { return 0; }\n");
     let partial = t.path("partial.ld");
     std::fs::write(&partial, "SECTIONS { .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n").unwrap();

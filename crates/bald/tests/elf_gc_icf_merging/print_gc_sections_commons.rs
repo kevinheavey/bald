@@ -3,7 +3,7 @@
 //! to stderr, naming a file's `COMMON` after that file's sections; lld
 //! writes to stdout, naming each collected common as `file:(COMMON)`
 //! before every section.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 fn report(t: &TestDir, personality: &str) -> (String, String) {
     let (_, output) = t.link(&["-flavor", personality, "--gc-sections", "--print-gc-sections", "-e", "main"]);
@@ -16,10 +16,7 @@ fn report(t: &TestDir, personality: &str) -> (String, String) {
 
 #[test]
 fn commons_are_reported_where_each_linker_reports_them() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("m.s", ".comm c1,4,4\n.globl main\nmain: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     t.compile(
         "n.s",

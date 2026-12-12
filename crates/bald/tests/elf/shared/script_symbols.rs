@@ -23,10 +23,7 @@ fn run_here(t: &TestDir, program: &[&str]) -> String {
 /// to it (GNU ld PR 32443).
 #[test]
 fn section_relative_script_symbols_are_relocated() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(t.path("s.lds"), SCRIPT).unwrap();
     std::fs::write(
         t.path("l.c"),
@@ -87,10 +84,7 @@ fn section_relative_script_symbols_are_relocated() {
 /// the library resolves it. GNU ld and lld both export it.
 #[test]
 fn defsym_absolute_is_exported_from_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(t.path("l.c"), "extern char absy[];\nchar *lib_abs(void) { return absy; }\n").unwrap();
     std::fs::write(
         t.path("m.c"),

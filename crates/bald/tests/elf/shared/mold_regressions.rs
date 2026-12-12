@@ -2,10 +2,7 @@ use super::*;
 
 #[test]
 fn undefined_references_in_discarded_sections_are_not_errors() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("dead.s", ".section .text.start,\"ax\"\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n.section .text.dead,\"ax\"\ndead: call missing\n.hidden hidden_missing\ncall hidden_missing\n", &[]);
     let exe = t.link_ok(&["--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -22,10 +19,7 @@ fn undefined_references_in_discarded_sections_are_not_errors() {
 
 #[test]
 fn default_version_definition_binds_plain_and_explicit_references() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("use.s", ".text\n.globl _start\n_start: call api\nmov %eax,%ebx\ncall explicit\nadd %ebx,%eax\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.symver explicit,api@V1\n", &[]);
     let provider = t.obj(
         "provider.s",
@@ -54,10 +48,7 @@ fn default_version_definition_binds_plain_and_explicit_references() {
 
 #[test]
 fn dso_handle_fallback_is_local_and_does_not_override_crt() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("handle.c", "extern char __dso_handle __attribute__((visibility(\"hidden\"))); void *handle(void) { return &__dso_handle; }", &["-fPIC"]);
     let output = t.path("handle.so");
     let gnu = Command::new(personality_linker(&t, false))
@@ -88,10 +79,7 @@ fn dso_handle_fallback_is_local_and_does_not_override_crt() {
 
 #[test]
 fn nocopyreloc_rejects_copy_but_accepts_got_imports() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let data = t.obj("data.c", "int external_data = 9;", &["-fPIC"]);
     let so = t.path("libdata.so");
     output_ok(Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&so).arg(data), "bald");
@@ -154,10 +142,7 @@ fn shared_start_stop_exports_are_rebased_and_bind_locally() {
 
 #[test]
 fn many_orphan_sections_copy_sparsely_and_deterministically() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let mut start = String::from(".text\n.globl _start\n_start: xor %edi,%edi\n");
     for file in 0..96 {
         let mut source = String::new();

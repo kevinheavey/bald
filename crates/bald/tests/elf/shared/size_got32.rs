@@ -110,11 +110,7 @@ fn linkers(t: &TestDir) -> Vec<(&'static str, Vec<String>)> {
 
 #[test]
 fn size_and_got32_relocations_run_against_a_library() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib_object = t.obj("lib.s", LIB, &[]);
     let lib = t.path("libsz.so");
     output_ok(
@@ -180,11 +176,7 @@ fn size_and_got32_relocations_run_in_a_static_executable() {
 /// in the field.
 #[test]
 fn unknown_sizes_become_dynamic_size_relocations() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib_object = t.obj("lib.s", LIB, &[]);
     let lib = t.path("libsz.so");
     output_ok(Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&lib).arg(&lib_object), "bald -shared");
@@ -243,11 +235,7 @@ fn unknown_sizes_become_dynamic_size_relocations() {
 /// SIZE32 uses unsigned GNU bounds and signed LLD bounds.
 #[test]
 fn size32_bounds_follow_the_driver_personality() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let fits = t.obj(
         "fits.s",
         ".data\n.globl zero\n.type zero,@object\n.size zero, 0\nzero: .byte 0\n\

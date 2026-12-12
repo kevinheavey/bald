@@ -3,15 +3,12 @@
 //! with its definer first, and leaves out hidden, internal and undefined
 //! names.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn lld_cross_reference_table_follows_input_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj(
         "a.s",
         ".globl _start, zeta, alpha, hid, intern\n.hidden hid\n.internal intern\n.weak wundef\n.text\n\

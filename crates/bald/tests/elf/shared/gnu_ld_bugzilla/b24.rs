@@ -46,10 +46,7 @@ fn b24_fde_ranges(image: &Path) -> Vec<(u64, u64)> {
 /// Checks `x` is exported from the executable and the program runs.
 #[test]
 fn pr_21382_as_needed_lto_keeps_symbol_a_shared_library_uses() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let a = cc(
         &t,
         "gcc",
@@ -77,10 +74,7 @@ fn pr_21382_as_needed_lto_keeps_symbol_a_shared_library_uses() {
 /// Checks `fdata` and `edata` are exported.
 #[test]
 fn pr_21384_dynamic_list_exports_script_assigned_symbols() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", "\t.data\n\t.byte 0\n");
     write(
         &t,
@@ -108,10 +102,7 @@ fn pr_21384_dynamic_list_exports_script_assigned_symbols() {
 /// and the x86-64 library works when the symbol is an ordinary function.
 #[test]
 fn pr_21401_z_now_shared_library_with_undefined_ifunc() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = "extern int library_func2 (void);\nint foo (void) { library_func2 (); return 0; }\n\
                   __asm__(\".type library_func2, %gnu_indirect_function\");\n";
     let foo = cc(&t, "gcc", &["-O2", "-fPIC"], "foo.c", source);
@@ -144,10 +135,7 @@ fn pr_21401_z_now_shared_library_with_undefined_ifunc() {
 /// x86-64 and i386, and the executable does not export `bar`.
 #[test]
 fn pr_21402_data_symbol_does_not_preempt_versioned_library_function() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "a.c", "extern void foo (long *);\nlong bar;\nint main (void) { foo (&bar); return 0; }\n");
     write(
         &t,
@@ -186,10 +174,7 @@ fn pr_21402_data_symbol_does_not_preempt_versioned_library_function() {
 /// frames.
 #[test]
 fn pr_21441_eh_frame_size_does_not_depend_on_input_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let foo = gas(
         &t,
         "as",
@@ -377,10 +362,7 @@ fn pr_21532_aarch64_data_address_agrees_between_executable_and_library() {
 /// `__start_scnfoo` is the start of the kept `scnfoo`.
 #[test]
 fn pr_21557_start_symbol_defined_for_script_named_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -415,10 +397,7 @@ fn pr_21557_start_symbol_defined_for_script_named_section() {
 /// Checks `scnfoo` is kept and the symbols bracket its 16 bytes.
 #[test]
 fn pr_21571_gc_keeps_section_bracketed_by_provided_start_stop() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -458,10 +437,7 @@ fn pr_21571_gc_keeps_section_bracketed_by_provided_start_stop() {
 /// names the object and the type, without crashing.
 #[test]
 fn pr_21803_unknown_relocation_type_is_a_clean_diagnostic() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -525,10 +501,7 @@ fn pr_21847_ppc64le_localentry0_call_survives_library_update() {
 /// succeeds when the script keeps `.gnu.hash`.
 #[test]
 fn pr_21910_discarded_gnu_hash_is_a_clean_error() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let lib_object = gas(
         &t,
         "as",
@@ -580,10 +553,7 @@ fn pr_21910_discarded_gnu_hash_is_a_clean_error() {
 /// the image is exactly `.prefix`'s bytes.
 #[test]
 fn pr_21914_i386_binary_output_with_section_start_orphan() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -607,10 +577,7 @@ fn pr_21914_i386_binary_output_with_section_start_orphan() {
 /// script that leaves other orphans never names `.group` among them.
 #[test]
 fn pr_21961_orphan_handling_error_ignores_group_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -637,10 +604,7 @@ fn pr_21961_orphan_handling_error_ignores_group_sections() {
 /// keeps the input alignment.
 #[test]
 fn pr_21970_subalign_belongs_to_its_own_overlay() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", "\t.text\n\t.globl _start\n_start:\n\t.byte 1\n\t.data\n\t.byte 2, 3\n");
     for (name, second, data_align) in [("two.ld", "SUBALIGN(32)", 32), ("one.ld", "", 1)] {
         write(
@@ -708,10 +672,7 @@ fn pr_21988_ppc64le_undefined_function_in_pie_is_clean_error() {
 /// one FDE covers `_start`.
 #[test]
 fn pr_22048_eh_frame_with_terminator_only_input_stays_valid() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let a = gas(&t, "as", &["--64"], "a.s", "\t.section .eh_frame,\"a\",@progbits\n\t.align 4\n\t.zero 4\n");
     let b = gas(
         &t,
@@ -734,10 +695,7 @@ fn pr_22048_eh_frame_with_terminator_only_input_stays_valid() {
 /// Checks FDEs cover both `.plt` and `.plt.sec`.
 #[test]
 fn pr_22061_i386_ibt_plt_has_unwind_info_for_both_plts() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -774,10 +732,7 @@ fn pr_22061_i386_ibt_plt_has_unwind_info_for_both_plts() {
 /// script-computed `_syssize`.
 #[test]
 fn pr_22067_binary_output_script_with_binary_input() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -863,10 +818,7 @@ fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
 /// executable, and a `-z defs` shared library does not export them.
 #[test]
 fn pr_21593_startof_and_sizeof_symbols_are_defined_and_local() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

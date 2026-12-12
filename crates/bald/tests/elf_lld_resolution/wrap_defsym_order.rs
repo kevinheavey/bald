@@ -4,14 +4,11 @@
 //! `fe`. An absolute `--defsym` anywhere on the command line makes bald
 //! rebuild the defsyms in option order, and the rebuilt assignment kept its
 //! old name: the call ran the object's `__wrap_fd` instead.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 
 #[test]
 fn a_defsym_to_a_wrapped_name_defines_the_wrapper_beside_an_absolute_defsym() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "start.s",
         ".text\n.globl _start\n_start:\n  call fd\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n\

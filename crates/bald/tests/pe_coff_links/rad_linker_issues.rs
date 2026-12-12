@@ -36,10 +36,7 @@ fn export_names(image: &Path) -> Vec<String> {
 /// `.exp` file.
 #[test]
 fn dll_with_noexp_and_many_drectve_exports() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     // More exports than half the 16-bit ordinal space, which radlink's fix
     // sizes its table for.
     const COUNT: usize = 40_000;
@@ -81,10 +78,7 @@ fn dll_with_noexp_and_many_drectve_exports() {
 /// imports it as DATA (see `exported_symbols`), unlike lld-link.
 #[test]
 fn exports_of_symbols_without_function_type_link() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (case, section) in [("text", ".text"), ("data", ".data")] {
         let object = t.assemble(
             case,
@@ -127,10 +121,7 @@ fn exports_of_symbols_without_function_type_link() {
 /// relink CMake runs after embedding the manifest must succeed too.
 #[test]
 fn cmake_incremental_override_and_manifest_file() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("main.c", "int mainCRTStartup(void) { return 42; }");
     for reference in [true, false] {
         let name = tag(reference);
@@ -159,10 +150,7 @@ fn cmake_incremental_override_and_manifest_file() {
 /// member that is not an object is ignored unless it is needed.
 #[test]
 fn archive_member_that_is_not_coff_is_ignored() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("lib.c", "int answer(void) { return 42; }");
     let metadata = t.path("lib.rmeta");
     std::fs::write(&metadata, b"rust\0\0\0\x09\0\0\0\0metadata that is not an object file").unwrap();
@@ -211,10 +199,7 @@ fn res_file(path: &Path, entries: &[(u16, u16, &[u8])]) -> PathBuf {
 /// entries and with an empty entry must both link.
 #[test]
 fn empty_resources_link() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("main.c", "int main(void) { return 42; }\nint mainCRTStartup(void) { return main(); }");
     let header_only = res_file(&t.path("header-only.res"), &[]);
     let empty_manifest = res_file(&t.path("empty-manifest.res"), &[(24, 1, b"")]);
@@ -324,10 +309,7 @@ fn icon_resources_are_embedded() {
 /// beside the output.
 #[test]
 fn default_pdb_is_written_beside_an_output_in_a_subdirectory() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("demo.c", "int mainCRTStartup(void) { return 42; }");
     for reference in [true, false] {
         let dir = t.path(tag(reference));

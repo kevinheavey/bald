@@ -3,15 +3,12 @@
 //! that only jumps on, here to a shared library's `g`. In an executable,
 //! bald took the import's value, 0, as that target and wrote `call 0`.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 #[test]
 fn a_tail_jump_to_an_import_is_followed_through_its_plt() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib = t.obj("lib.s", ".text\n.globl g\n.type g,@function\ng:\n  lea 41(%rdi), %eax\n  ret\n", &["-fPIC"]);
     let library = t.path("libg.so");
     output_ok(

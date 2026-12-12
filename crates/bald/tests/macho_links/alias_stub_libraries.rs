@@ -2,7 +2,7 @@
 //! copies of that file do, including the libraries their stubs re-export.
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -59,11 +59,7 @@ fn link(t: &Md, root: &Path, object: &Path, extra: &[&str]) -> (Output, Vec<u8>)
 
 #[test]
 fn aliased_stubs_link_as_copies_do() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O compiler or LLVM tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for(
         "arm64-apple-macos14",
         "main.s",

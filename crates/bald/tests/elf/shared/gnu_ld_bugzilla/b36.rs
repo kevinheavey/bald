@@ -43,10 +43,7 @@ fn b36_pe_field(headers: &str, field: &str) -> u64 {
 /// psABI no longer has. Checks the IBT PLT has `endbr64` and no BND prefix.
 #[test]
 fn pr_29851_ibt_plt_has_no_bnd_prefix() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -105,10 +102,7 @@ fn pr_29852_arm_just_symbols_of_executable_with_tls() {
 /// section holding the byte and the zero-filled input in the file.
 #[test]
 fn pr_29861_output_section_type_with_leading_data_overrides_nobits() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -138,10 +132,7 @@ fn pr_29861_output_section_type_with_leading_data_overrides_nobits() {
 /// Checks files come in name order and each file's sections in input order.
 #[test]
 fn pr_30079_sort_by_file_name_with_several_sections_per_file() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let mut objects = Vec::new();
     for n in ["2", "1"] {
         let source = format!(
@@ -168,10 +159,7 @@ fn pr_30079_sort_by_file_name_with_several_sections_per_file() {
 /// Checks the link succeeds and the inserted section keeps its contents.
 #[test]
 fn pr_30155_insert_before_first_section_of_later_script() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "t.s", ".text\nnop\n.data\n.long 0x12345678\n");
     write(&t, "t1.ld", "SECTIONS {\n a : {\n b = .;\n *(.data)\n }\n}\nINSERT BEFORE .text.start\n");
     write(&t, "t2.ld", "SECTIONS {\n a = .;\n .text.start 0 : { c = .; }\n}\n");
@@ -234,10 +222,7 @@ fn pr_30259_riscv_got_reference_in_non_alloc_section() {
 /// Checks the upstream testcase links and exports both names.
 #[test]
 fn pr_30281_lto_symver_alias_with_version_script() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "pr30281.c",

@@ -109,10 +109,7 @@ fn pr_32387_ppc64_tls_get_addr_through_inline_plt_call() {
 /// Checks the output `.eh_frame` ends with a ZERO terminator.
 #[test]
 fn pr_32433_eh_frame_terminator_without_crtend() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(&t, "gcc", &["-fPIC", "-O0"], "x.c", "void foo(void) {}\n");
     let lib = t.path("libfoo.so");
     assert_success(&ld(&["-shared"], &[&object], &lib));
@@ -126,10 +123,7 @@ fn pr_32433_eh_frame_terminator_without_crtend() {
 /// invalid operation". Checks relocatable and final links succeed.
 #[test]
 fn pr_32491_compress_debug_sections_with_empty_debug_str() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -261,10 +255,7 @@ fn pr_32572_aarch64_force_bti_with_text_segment_plt() {
 /// was relaxed or kept its GOT slot.
 #[test]
 fn pr_32591_gotpcrel_relaxation_out_of_range_keeps_working() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["--64", "-mrelax-relocations=yes"];
     let common = ["-melf_x86_64", "-z", "max-page-size=0x1000", "-z", "separate-code", "-T"];
     let first = gas(
@@ -328,10 +319,7 @@ fn pr_32591_gotpcrel_relaxation_out_of_range_keeps_working() {
 /// inputs.
 #[test]
 fn pr_32603_uncreatable_output_with_w_is_a_clean_error() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--64"], "a.s", ".globl _start\n_start: ret\n");
     write(&t, "afile", "");
     let output = t.path("afile").join("out");
@@ -405,10 +393,7 @@ fn pr_32659_arm_thumb_only_plt_under_lto() {
 /// allocated copy stays uncompressed and only the debug one is compressed.
 #[test]
 fn pr_32664_allocated_debug_info_with_compress_debug_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let alloc = gas(
         &t,
         "as",
@@ -445,10 +430,7 @@ fn pr_32664_allocated_debug_info_with_compress_debug_sections() {
 /// error in ldlang.c. Checks the upstream pr32690 test links and runs.
 #[test]
 fn pr_32690_pie_now_copy_relocated_rodata() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "pr32690.h",
@@ -581,10 +563,7 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
 /// Checks the library returns 42 both with and without relaxation.
 #[test]
 fn pr_32443_hidden_absolute_symbol_through_got_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",

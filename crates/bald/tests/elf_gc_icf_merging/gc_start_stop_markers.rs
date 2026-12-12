@@ -8,11 +8,7 @@ use std::process::Command;
 
 #[test]
 fn marker_queries_keep_distinct_lengths_siblings_and_missing_weak_bounds() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let long = format!("identifier_{}", "x".repeat(70));
     let mut assembly = String::from(
         ".text\n.globl _start\n.weak __start_absent\n.weak __start_decoy\n\
@@ -107,11 +103,7 @@ fn renamed_markers_become_undefined_when_their_section_is_collected() {
 
 #[test]
 fn weak_renamed_markers_of_collected_sections_are_zero() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "weak.s",
         ".text\n.globl _start\n.weak __start_my_sec\n\
@@ -138,11 +130,7 @@ fn weak_renamed_markers_of_collected_sections_are_zero() {
 
 #[test]
 fn explicit_marker_roots_survive_start_stop_gc() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "root.s",
         ".text\n.globl _start\n\

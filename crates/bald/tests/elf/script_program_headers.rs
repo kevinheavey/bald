@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_elf::elf_harness::{write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::write_file;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -91,10 +91,7 @@ fn link(t: &TestDir, linker: Linker, args: &[&str], inputs: &[&Path], name: &str
 /// cannot start), so PT_PHDR and PT_INTERP stay.
 #[test]
 fn script_without_room_for_headers_writes_no_null_program_header() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.obj("p.s", PROGRAM, &[]);
     let script = write_file(
         &t,
@@ -177,10 +174,7 @@ fn script_without_room_for_headers_writes_no_null_program_header() {
 /// GNU's file-offset policy.
 #[test]
 fn script_layouts_follow_omagic_and_nmagic_segments() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.obj("p.s", PROGRAM, &[]);
     let spread = write_file(
         &t,
@@ -260,10 +254,7 @@ fn script_layouts_follow_omagic_and_nmagic_segments() {
 /// wrote 0 for both.
 #[test]
 fn declared_header_segments_take_the_headers_alignment() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.obj("p.s", PROGRAM, &[]);
     let script = write_file(
         &t,

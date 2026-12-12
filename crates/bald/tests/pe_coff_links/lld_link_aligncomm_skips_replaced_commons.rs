@@ -4,15 +4,12 @@
 
 use crate::lld_link_fixture::Image;
 use crate::support::assemble;
-use bald_test_support_pe::pe::{P, tools};
+use bald_test_support_pe::pe::P;
 use std::process::Command;
 
 #[test]
 fn lld_link_aligncomm_skips_a_replaced_common() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     assemble(
         &t,
         "a",

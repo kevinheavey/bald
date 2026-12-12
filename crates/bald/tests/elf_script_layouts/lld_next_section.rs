@@ -3,16 +3,13 @@
 //! LLD 23 rejects it ("undefined section NEXT_SECTION"); bald's ld.lld
 //! personality evaluates it as its GNU one does.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::sym_addr;
 use std::process::Command;
 
 #[test]
 fn both_personalities_align_dot_to_the_next_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("next.s", ".text\n.globl _start\n_start: ret\n.section .d,\"aw\"\n.p2align 6\n.quad 1\n", &[]);
     let script = t.path("next.ld");
     std::fs::write(

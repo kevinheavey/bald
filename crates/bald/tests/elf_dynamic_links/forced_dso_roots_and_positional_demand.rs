@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 use crate::support::script;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::path::Path;
 use std::process::Command;
@@ -22,10 +22,7 @@ fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> std::path
 }
 #[test]
 fn forced_dso_roots_follow_gc_and_as_needed_selection() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.s", ".globl foo\n.type foo,@function\nfoo: ret\n", &[]);
     let v = script(&t, "a.map", "VA { global: foo; local: *; };");
     let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so", &v]);
@@ -58,10 +55,7 @@ fn forced_dso_roots_follow_gc_and_as_needed_selection() {
 
 #[test]
 fn earlier_script_scoped_plain_definition_stays_separate() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let v = script(&t, "v.map", "VE { global: get; local: *; }; V {};");
     for weak in [false, true] {
         let plain =
@@ -78,10 +72,7 @@ fn earlier_script_scoped_plain_definition_stays_separate() {
 
 #[test]
 fn dso_references_override_export_dynamic_symver_local_filter() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.s", ".globl call_foo\ncall_foo: jmp foo@PLT\n", &[]);
     let lib = link(&t, "libA.so", &[&a], &["-shared"]);
     let main = t.obj("main.s", ".globl _start,impl\n_start: ret\nimpl: ret\n.symver impl,foo@@V\n", &[]);
@@ -93,10 +84,7 @@ fn dso_references_override_export_dynamic_symver_local_filter() {
 
 #[test]
 fn script_override_preserves_positional_as_needed_demand() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.s", ".data\n.globl foo\nfoo: .quad 5\n", &[]);
     let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so"]);
     let main = t.obj("main.s", ".globl _start\n_start: mov foo(%rip),%eax\nret\n", &[]);
@@ -114,10 +102,7 @@ fn script_override_preserves_positional_as_needed_demand() {
 
 #[test]
 fn empty_bss_location_symbols_keep_section_identity() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("main.s", ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.long 1\n", &[]);
     let out = link(&t, "out", &[&main], &["-pie", "-E"]);
     for table in ["--dyn-syms", "--syms"] {
@@ -129,10 +114,7 @@ fn empty_bss_location_symbols_keep_section_identity() {
 
 #[test]
 fn indirect_providers_do_not_impose_version_requirements() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let c = t.obj("c.s", ".globl opt,cfun\n.type opt,@function\nopt: ret\ncfun: ret\n", &[]);
     let v = script(&t, "c.map", "VC { global: opt; cfun; local: *; };");
     let c = link(&t, "libC.so", &[&c], &["-shared", "-soname", "libC.so", &v]);
@@ -148,10 +130,7 @@ fn indirect_providers_do_not_impose_version_requirements() {
 
 #[test]
 fn undefined_tls_export_is_below_gnu_hash_symoffset() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("main.s", ".weak optional_tls\n.type optional_tls,@tls_object\n.globl _start\n_start: mov optional_tls@gottpoff(%rip),%rax\nret\n", &[]);
     for export in ["-E", "--export-dynamic-symbol=optional_tls"] {
         let out = link(&t, "out", &[&main], &["-pie", export, "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"]);

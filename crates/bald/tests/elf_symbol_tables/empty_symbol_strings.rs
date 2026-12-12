@@ -2,16 +2,12 @@
 
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 #[test]
 fn empty_symbol_strings_keep_local_relocation_targets() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "empty.s",
         ".text\nmov .Lpointer(%rip),%rax\nxor %edi,%edi\n\

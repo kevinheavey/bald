@@ -184,10 +184,7 @@ fn pr_25527_riscv_static_pie_keeps_relative_relocations() {
 /// leaves a valid ELF executable.
 #[test]
 fn pr_25540_map_file_same_as_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--64"], "m.s", ".globl _start\n_start: ret\n");
     let exe = t.path("same.out");
     let map = format!("-Map={}", exe.display());
@@ -344,10 +341,7 @@ fn pr_25806_script_input_found_next_to_the_script() {
 /// leaves no zero-sized relocation, PLT or GOT section.
 #[test]
 fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let helper = gas(&t, "as", &["--64"], "tg.s", ".globl __tls_get_addr\n__tls_get_addr: ret\n");
     let lib = t.path("libtg.so");
     assert_success(&ld(&["-shared"], &[&helper], &lib));
@@ -386,10 +380,7 @@ fn pr_25849_relaxed_away_dynamic_sections_are_not_left_empty() {
 /// 1 (VER_NDX_GLOBAL). Checks `g` shows as "Base" in `objdump -T`.
 #[test]
 fn pr_26002_unversioned_undefined_symbol_is_global_version() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "a.ver", "v1 { f; };\n");
     let def = gas(&t, "as", &["--64"], "a.s", ".globl f_v1\n.symver f_v1,f@v1\nf_v1:\ng:\n");
     let lib = t.path("a.so");
@@ -438,10 +429,7 @@ fn pr_26020_arm_pie_initial_exec_tls_has_no_none_relocation() {
 /// executable. Checks both.
 #[test]
 fn pr_26047_executable_input_refused_except_for_just_symbols() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let first = gas(&t, "as", &["--64"], "ex.s", ".globl _start, sym\n_start: ret\nsym: ret\n");
     let exe = t.path("exa");
     assert_success(&ld(&[], &[&first], &exe));
@@ -461,10 +449,7 @@ fn pr_26047_executable_input_refused_except_for_just_symbols() {
 /// kept or the link is refused, not silently dropped.
 #[test]
 fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -508,10 +493,7 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
 /// silently truncated to a 32-bit address. Checks the link is refused.
 #[test]
 fn pr_25784_i386_address_beyond_32_bits_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--32"], "high.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.path("high.t");
     std::fs::write(&script, "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n").unwrap();

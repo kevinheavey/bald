@@ -20,11 +20,7 @@ fn link_textrel_library(t: &mut TestDir, extra: &[&str]) -> (PathBuf, Output) {
 
 #[test]
 fn z_notext_text_relocations_mark_the_output_and_load() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let (library, result) = link_textrel_library(&mut t, &["-z", "notext"]);
     assert_success(&result);
     let dynamic = readelf_stdout(&["-dW"], &library);
@@ -49,11 +45,7 @@ fn z_notext_text_relocations_mark_the_output_and_load() {
 
 #[test]
 fn text_relocations_are_refused_unless_z_notext_is_last() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // GNU permits text relocations by default; explicit -z text rejects them.
     let (library, result) = link_textrel_library(&mut t, &[]);
     assert_success(&result);
@@ -81,11 +73,7 @@ fn text_relocations_are_refused_unless_z_notext_is_last() {
 
 #[test]
 fn gnu_non_pic_pie_allows_textrel_unless_z_text() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // movabs $value: an R_X86_64_64 in .text against a global.
     let get = t.obj("get.c", "int value = 7; int *get(void) { return &value; }", &["-fno-pic", "-mcmodel=large"]);
     let main = t.obj("main.c", "int *get(void); int main(void) { return *get(); }", &["-fPIE"]);

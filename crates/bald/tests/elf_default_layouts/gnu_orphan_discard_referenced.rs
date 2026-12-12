@@ -2,14 +2,11 @@
 //! `--orphan-handling=discard` discards what the script does not name, as
 //! `/DISCARD/` does, so a reference into such a section is an error in GNU
 //! ld.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn references_into_discarded_orphans_fail() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "a.s",
         ".globl _start\n_start: mov mydata(%rip), %eax\nret\n.section .mydata,\"aw\"\n.globl mydata\nmydata: .long 1\n\

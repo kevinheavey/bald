@@ -123,11 +123,7 @@ fn lldmap_lists_contributions_where_the_image_holds_them() {
 /// format, `/lldmap` in lld's.
 #[test]
 fn lld_link_map_defaults_beside_the_output() {
-    if !tools() {
-        eprintln!("skipping: clang windows target or llvm-readobj unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("main.c", "int main(void) { return 42; }\n");
     let driver = t.path("lld-link");
     #[cfg(unix)]
@@ -160,11 +156,7 @@ fn lld_link_map_defaults_beside_the_output() {
 /// objects spell them, where the default demangles them.
 #[test]
 fn lld_link_noentry_and_demangle_no() {
-    if !tools() {
-        eprintln!("skipping: clang windows target or llvm-readobj unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("lib.c", "int twice(int x) __asm__(\"_Z5twicei\");\nint twice(int x) { return 2 * x; }\n");
     let driver = t.path("lld-link");
     #[cfg(unix)]
@@ -203,11 +195,7 @@ fn lld_link_noentry_and_demangle_no() {
 /// name as `__declspec(dllimport)` and leaves malformed names mangled.
 #[test]
 fn lldmap_demangles_msvc_names() {
-    if !tools() {
-        eprintln!("skipping: clang windows target or llvm-readobj unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "names.c",
         "int f(int x, char *p) __asm__(\"?f@ns@@YAHHPEAD@Z\");\n\
@@ -239,11 +227,7 @@ fn lldmap_demangles_msvc_names() {
 /// TYPE_NO_PAD bit still means 1.
 #[test]
 fn sections_without_an_alignment_take_the_coff_default() {
-    if !tools() {
-        eprintln!("skipping: clang windows target or llvm-readobj unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let first = t.cc(
         "first.s",
         ".text\n.globl main\nmain:\nleaq aligned(%rip), %rax\nleaq packed(%rip), %rax\nret\n\

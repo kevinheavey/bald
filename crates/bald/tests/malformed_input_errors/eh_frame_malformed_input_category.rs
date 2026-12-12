@@ -1,12 +1,9 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn omitted_pc_begin_is_not_an_internal_error() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "e.s",
         ".globl _start\n_start: ret\n.section .eh_frame,\"a\",@progbits\ncie:\n.long cie_end - cie_start\n\

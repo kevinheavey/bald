@@ -160,11 +160,7 @@ fn relocatable_lto_with_the_llvm_plugin() {
 /// link ends. GNU ld's --dependency-file leaves them out.
 #[test]
 fn plugin_generated_objects_are_not_dependencies() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
     let main = mk("dm.c", "int g(void);\nint main(void) { return g(); }\n");
     let g = mk("dg.c", "int g(void) { return 0; }\n");

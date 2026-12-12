@@ -2,15 +2,12 @@
 //! the import library's member: "cannot delay-load k.lib(k.dll) due to
 //! import of data: __declspec(dllimport) dv".
 
-use bald_test_support_pe::pe::{P, tools};
+use bald_test_support_pe::pe::P;
 use std::process::Command;
 
 #[test]
 fn lld_link_refuses_delay_loading_data_in_its_words() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\ndv DATA\nfn\n").unwrap();
     let lib =
         Command::new("llvm-lib").current_dir(t.dir.path()).args(["/def:k.def", "/machine:x64", "/out:k.lib"]).output();

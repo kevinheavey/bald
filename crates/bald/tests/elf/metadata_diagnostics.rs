@@ -121,10 +121,7 @@ fn retain_symbols_file_trims_the_symbol_table_like_gnu_ld() {
 /// the program still runs, which is the only thing left to check it with.
 #[test]
 fn no_section_header_still_produces_a_running_program() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "s.c", "#include <stdio.h>\nint main(void){puts(\"headerless\");return 0;}\n");
     let exe = t.path("s.out");
     output_ok(driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).args(["-Wl,-z,nosectionheader"]), "gcc/bald");
@@ -150,10 +147,7 @@ fn no_section_header_still_produces_a_running_program() {
 /// reported-but-written under `--noinhibit-exec`.
 #[test]
 fn unresolved_reference_reporting_follows_the_flags() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("u.s", ".globl _start\n_start:\n call missing\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
 
     let (exe, out) = t.link(&[]);
@@ -181,10 +175,7 @@ fn unresolved_reference_reporting_follows_the_flags() {
 /// dependency through DT_NEEDED and a runpath does not.
 #[test]
 fn shared_library_undefined_references_are_checked() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let dir = t.path("libs");
     std::fs::create_dir_all(&dir).unwrap();
 
@@ -268,10 +259,7 @@ fn shared_library_undefined_references_are_checked() {
 /// defines for itself.
 #[test]
 fn just_symbols_borrows_another_programs_addresses() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let other_src = write_file(
         &t,
         "other.c",
@@ -320,10 +308,7 @@ fn just_symbols_borrows_another_programs_addresses() {
 /// The file may be ELF32 or big-endian.
 #[test]
 fn just_symbols_collide_with_the_links_definitions_as_in_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = t.obj("s.s", ".globl _start\n_start: ret\n", &[]);
     let abs5 = t.obj("abs5.s", ".globl x\n.set x, 5\n", &[]);
     let data = t.obj("data.s", ".data\n.long 0\n.globl x\nx: .long 2\n", &[]);
@@ -378,10 +363,7 @@ fn just_symbols_collide_with_the_links_definitions_as_in_gnu_ld() {
 /// 0, or 1 in `.debug_ranges`. The bytes are lld 23's.
 #[test]
 fn dead_reloc_in_nonalloc_chooses_the_tombstone() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("dr.s", ".globl _start\n.section .text._start,\"ax\"\n_start: ret\n.section .text.dead,\"ax\"\ndead: ret\n.section .debug_info,\"\",@progbits\n.quad dead + 4\n.long dead\n.section .debug_ranges,\"\",@progbits\n.quad dead\n.section .foo,\"\",@progbits\n.quad dead\n", &[]);
     let words = |exe: &Path, section: &str| {
         let dump = readelf_stdout(&["-x", section], exe);
@@ -430,10 +412,7 @@ fn dead_reloc_in_nonalloc_chooses_the_tombstone() {
 /// lists it as a weak undefined symbol, as gold writes it.
 #[test]
 fn weak_unresolved_symbols_turns_missing_references_weak() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(
         &t,
         "wu.c",
@@ -457,10 +436,7 @@ fn weak_unresolved_symbols_turns_missing_references_weak() {
 /// each at its (merged) address.
 #[test]
 fn discard_modes_choose_the_temporaries_symtab_keeps() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(
         &t,
         "lt.s",
@@ -555,10 +531,7 @@ fn print_gc_sections_reports_what_was_removed() {
 /// stack size, both as ld emits them.
 #[test]
 fn z_keywords_reach_the_dynamic_flags_and_the_stack() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "z.c", "int zfn(void){return 1;}\n");
     let so = t.path("z.so");
     output_ok(
@@ -670,10 +643,7 @@ fn z_keywords_reach_the_dynamic_flags_and_the_stack() {
 /// a kernel-style build runs so its script accounts for the whole image.
 #[test]
 fn orphan_handling_reports_sections_the_script_did_not_name() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "o.c",
         "__attribute__((section(\".weird\"))) int w = 3;\n\
@@ -707,10 +677,7 @@ fn orphan_handling_reports_sections_the_script_did_not_name() {
 /// ones only the linker knows, which is the point — in a rule make accepts.
 #[test]
 fn dependency_file_lists_every_input_the_link_opened() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let member = t.compile("dm.c", "int helper(void){return 3;}\n", &[]);
     t.objects.clear();
     let archive = t.archive("libdep.a", &[&member], "crs");
@@ -736,10 +703,7 @@ fn dependency_file_lists_every_input_the_link_opened() {
 /// `/dev/null`, not the file or temporary the link wrote instead.
 #[test]
 fn dependency_file_lists_scripts_and_names_the_output_as_given() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("dmain.c", "int main(void){return 0;}\n", &[]);
     let script = write_file(&t, "marker.ld", "marker = 1;\n");
     std::fs::write(t.path("real"), b"").unwrap();
@@ -767,10 +731,7 @@ fn dependency_file_lists_scripts_and_names_the_output_as_given() {
 /// a file called `-`.
 #[test]
 fn reports_named_dash_go_to_standard_output() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("dmain.c", "int main(void){return 0;}\n", &[]);
     let dir = t.path("x").parent().unwrap().to_owned();
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
@@ -792,10 +753,7 @@ fn reports_named_dash_go_to_standard_output() {
 /// trying to shrink an image actually asks.
 #[test]
 fn why_live_traces_the_chain_back_to_a_root() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "wl.c",
         r#"
@@ -833,10 +791,7 @@ void _start(void) {
 /// calls into the library it asked for and nothing else names.
 #[test]
 fn dependent_libraries_are_added_to_the_link() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(
         &t,
         "dep.c",
@@ -907,10 +862,7 @@ fn dependent_libraries_are_added_to_the_link() {
 /// asked for was never read.
 #[test]
 fn dependent_libraries_are_added_on_the_two_stage_route() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let assemble = |name: &str, source: &str| {
         let src = write_file(&t, &format!("{name}.s"), source);
         let obj = t.path(&format!("{name}.o"));
@@ -991,10 +943,7 @@ fn no_documented_option_of_another_linker_is_an_unknown_flag() {
 /// which is not an input file.
 #[test]
 fn compatibility_options_consume_their_separate_values() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("cv.s", ".globl _start\n_start:\n ret\n", &[]);
     for args in [["--debug", "files"], ["-fuse-ld", "gold"]] {
         let (_, out) = t.link(&args);
@@ -1006,10 +955,7 @@ fn compatibility_options_consume_their_separate_values() {
 /// and so does bald.
 #[test]
 fn lld_lto_option_values_are_checked_without_ir_inputs() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("lv.s", ".globl _start\n_start:\n ret\n", &[]);
     for (option, message) in [
         ("--lto-partitions=x", "number expected, but got 'x'"),
@@ -1057,10 +1003,7 @@ fn help_describes_the_library_search() {
 /// ELF link refuses `--dynamicbase` and its kind by name.
 #[test]
 fn elf_links_refuse_pe_options() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "e.c", "int main(void) { return 0; }\n");
     let obj = t.path("e.o");
     output_ok(Command::new("cc").args(["-c", "-o"]).arg(&obj).arg(&src), "cc");
@@ -1080,10 +1023,7 @@ fn elf_links_refuse_pe_options() {
 /// does bald).
 #[test]
 fn no_gnu_unique_writes_plain_globals() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let src = write_file(
         &t,
         "uniq.cc",
@@ -1117,10 +1057,7 @@ fn no_gnu_unique_writes_plain_globals() {
 /// matching symbol joins the link, and nothing else does.
 #[test]
 fn undefined_glob_extracts_every_matching_member() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let alpha = t.obj("uga.c", "int plugin_alpha(void){return 1;}\n", PLAIN);
     let beta = t.obj("ugb.c", "int plugin_beta(void){return 2;}\n", PLAIN);
     let other = t.obj("ugc.c", "int other_thing(void){return 3;}\n", PLAIN);
@@ -1152,10 +1089,7 @@ void _start(void) {
 /// four thousand, and one that does can ask for them.
 #[test]
 fn error_limit_trims_the_list_and_says_so() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::new();
     for i in 0..30 {
         source.push_str(&format!("extern int f{i}(void);\n"));
@@ -1187,10 +1121,7 @@ fn error_limit_trims_the_list_and_says_so() {
 /// Android's loader learned before the generic ABI adopted the feature.
 #[test]
 fn android_relr_tags_are_androids_numbers() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::from("static int a,b,c,d,e,f,g,h;\n");
     source.push_str("int *table[] = {&a,&b,&c,&d,&e,&f,&g,&h};\n");
     source.push_str("int *table2[] = {&a,&b,&c,&d,&e,&f,&g,&h};\n");
@@ -1289,10 +1220,7 @@ fn eh_frame_pointers_a_pic_output_cannot_hold_are_refused() {
 /// Discarded TLS debug offsets hold the literal tombstone even with live TLS.
 #[test]
 fn dead_tls_offsets_do_not_subtract_the_tls_base_from_tombstones() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("dead-tls.s", ".globl _start, live\n.section .text._start,\"ax\"\n_start: ret\n.section .tdata.live,\"awT\",@progbits\n.type live,@tls_object\nlive: .quad 1\n.section .tdata.dead,\"awT\",@progbits\n.type dead,@tls_object\ndead: .quad 2\n.section .debug_info,\"\",@progbits\n.quad dead@dtpoff + 7\n.long dead@dtpoff + 9\n", &[]);
     for (rules, expected) in [
         (Vec::new(), "00000000 00000000 00000000"),

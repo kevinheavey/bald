@@ -73,10 +73,7 @@ fn pr_389_emit_relocs_writes_valid_records() {
 /// on x86-64 and i386.
 #[test]
 fn pr_414_non_tls_reference_to_shared_tls_definition_is_diagnosed() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let tls = "\t.section .tdata,\"awT\",@progbits\n\t.globl errno_v\n\t.type errno_v,@object\n\t.size errno_v,4\n\
                errno_v:\t.long 3\n";
     let targets = [("elf_x86_64", "--64", "movl errno_v(%rip), %eax"), ("elf_i386", "--32", "movl errno_v, %eax")];
@@ -100,10 +97,7 @@ fn pr_414_non_tls_reference_to_shared_tls_definition_is_diagnosed() {
 /// either absolute with a RELATIVE dynamic relocation, or pc-relative.
 #[test]
 fn pr_418_udata4_lsda_in_shared_library_decodes_to_the_lsda() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -153,10 +147,7 @@ fn pr_418_udata4_lsda_in_shared_library_decodes_to_the_lsda() {
 /// diagnostic.
 #[test]
 fn pr_437_executable_as_link_input_is_refused() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let hello = "#include <stdio.h>\nint main(void) { printf(\"hello world\\n\"); return 0; }\n";
     write(&t, "hello.c", hello);
     let hello_c = t.path("hello.c");
@@ -175,10 +166,7 @@ fn pr_437_executable_as_link_input_is_refused() {
 /// Checks the link succeeds and the program runs through `libfoo.so`.
 #[test]
 fn pr_459_script_named_shared_library_before_trailing_bstatic() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let foo = gas(&t, "as", &[], "foo.s", "\t.globl foo\n\t.type foo,@function\nfoo:\tmovl $3, %eax\n\tret\n");
     let libfoo = t.path("libfoo.so");
     assert_success(&ld(&["-shared", "-soname", "libfoo.so"], &[&foo], &libfoo));
@@ -208,10 +196,7 @@ fn pr_459_script_named_shared_library_before_trailing_bstatic() {
 /// Checks the link is refused with an ordinary diagnostic naming the object.
 #[test]
 fn pr_477_i386_object_in_x86_64_link_is_refused() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let start = gas(&t, "as", &[], "s.s", "\t.globl _start\n_start:\tcall f\n\t.globl g\ng:\tret\n");
     let i386 =
         gas(&t, "as", &["--32"], "a32.s", "\t.data\n\t.globl v\nv:\t.long v\n\t.text\n\t.globl f\nf:\tcall g\n\tret\n");
@@ -277,10 +262,7 @@ fn pr_583_sparc64_versioned_pic_shared_libraries() {
 /// calling through it gets `foo`'s result.
 #[test]
 fn pr_584_pc32_call_to_protected_function_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -313,10 +295,7 @@ fn pr_584_pc32_call_to_protected_function_in_shared_library() {
 /// `p_memsz` 0, and covers the bytes 0 1 42.
 #[test]
 fn pr_594_non_alloc_section_in_pt_note_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -355,10 +334,7 @@ fn pr_594_non_alloc_section_in_pt_note_segment() {
 /// still fails the link.
 #[test]
 fn pr_609_fatal_warnings_ignores_informational_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = gas(
         &t,
         "as",
@@ -395,10 +371,7 @@ fn pr_609_fatal_warnings_ignores_informational_output() {
 /// variable, and a program storing and loading through it sees its value.
 #[test]
 fn pr_679_pc32_access_to_protected_data_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -494,10 +467,7 @@ fn pr_754_image_base_options_apply_with_def_file() {
 /// succeeds when it does, and both programs run.
 #[test]
 fn pr_815_as_needed_library_satisfies_shared_library_references() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "b.c", "int f(void) { return 5; }\n");
     write(&t, "a.c", "extern int f(void);\nint a(void) { return f() + 1; }\n");
     write(&t, "m.c", "extern int a(void);\nint main(void) { return a(); }\n");
@@ -530,10 +500,7 @@ fn pr_815_as_needed_library_satisfies_shared_library_references() {
 /// computes.
 #[test]
 fn pr_579_map_file_with_etherboot_style_script() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
