@@ -310,43 +310,49 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     echo
     # Short per-fuzzer budgets catch regressions; FUZZ_SECS sets soak duration.
     echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer) =="
+    source scripts/fuzz-runners.sh
+    build_fuzz_runners || exit 1
     fuzz_fail=0
-    for f in fuzz.py fuzz-semantic.py fuzz-relocatable.py fuzz-archive.py \
-             fuzz-dso.py fuzz-text.py fuzz-text-semantic.py fuzz-symbol-options.py \
-             fuzz-gc-semantic.py fuzz-icf-semantic.py fuzz-comdat-semantic.py \
-             fuzz-resolution-semantic.py fuzz-dynamic-semantic.py \
-             fuzz-lto-resolution.py fuzz-incremental.py fuzz-tls-semantic.py \
-             fuzz-script-sections.py fuzz-script-replace.py fuzz-script-lma.py \
-             fuzz-emit-relocs.py fuzz-unwind-semantic.py \
-             fuzz-init-order.py fuzz-version-binding.py fuzz-as-needed-semantic.py \
-             fuzz-response.py fuzz-macho.py \
-             fuzz-macho-semantic.py fuzz-coff.py fuzz-gc-semantic-pe.py fuzz-icf-semantic-pe.py \
-             fuzz-init-order-pe.py fuzz-tls-semantic-pe.py fuzz-unwind-semantic-pe.py \
-             fuzz-archive-members-pe.py; do
+    for f in fuzz fuzz-semantic fuzz-relocatable fuzz-archive \
+             fuzz-dso fuzz-text fuzz-text-semantic fuzz-symbol-options \
+             fuzz-gc-semantic fuzz-icf-semantic fuzz-comdat-semantic \
+             fuzz-resolution-semantic fuzz-dynamic-semantic \
+             fuzz-lto-resolution fuzz-incremental fuzz-tls-semantic \
+             fuzz-script-sections fuzz-script-replace fuzz-script-lma \
+             fuzz-emit-relocs fuzz-unwind-semantic \
+             fuzz-init-order fuzz-version-binding fuzz-as-needed-semantic \
+             fuzz-response fuzz-macho \
+             fuzz-macho-semantic fuzz-coff fuzz-gc-semantic-pe fuzz-icf-semantic-pe \
+             fuzz-init-order-pe fuzz-tls-semantic-pe fuzz-unwind-semantic-pe \
+             fuzz-archive-members-pe; do
         printf '  %-24s ' "$f"
-        out=$(uv run --managed-python --script "scripts/$f" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
+        fuzz_command "$f"
+        out=$("${runner[@]}" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
         echo "$out" | tail -1
         echo "$out" | grep -E "^(skipping|\[)" | head -3 | sed 's/^/      /'
     done
     # Exact script layouts gate on crashes and hangs only.
-    for f in fuzz-symbolized-elf.py fuzz-symbolized-pe.py fuzz-symbolized-macho.py \
-             fuzz-script-exact.py fuzz-incremental-lua.py; do
+    for f in fuzz-symbolized-elf fuzz-symbolized-pe fuzz-symbolized-macho \
+             fuzz-script-exact fuzz-incremental-lua; do
         printf '  %-24s ' "$f"
-        out=$(uv run --managed-python --script "scripts/$f" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
+        fuzz_command "$f"
+        out=$("${runner[@]}" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
         echo "$out" | tail -1
         echo "$out" | grep -E "^(skipping|[0-9]+ \[)" | head -3 | cut -c1-200 | sed 's/^/      /'
     done
     for arch in aarch64 riscv64; do
-        printf '  %-24s ' "fuzz-symbolized-elf.py ($arch)"
-        out=$(uv run --managed-python --script scripts/fuzz-symbolized-elf.py "$FUZZ_SECS" --arch "$arch" 2>&1) || fuzz_fail=1
+        printf '  %-24s ' "fuzz-symbolized-elf ($arch)"
+        fuzz_command fuzz-symbolized-elf
+        out=$("${runner[@]}" "$FUZZ_SECS" --arch "$arch" 2>&1) || fuzz_fail=1
         echo "$out" | tail -1
         echo "$out" | grep -E "^(skipping|[0-9]+ \[)" | head -3 | cut -c1-200 | sed 's/^/      /'
     done
     # PE /incremental patches against scratch links, compared by emulated
     # behaviour: a few seeds per architecture with a patch path.
     for arch in x64 arm64; do
-        printf '  %-24s ' "fuzz-pe-relink-behavior.py ($arch)"
-        out=$(uv run --managed-python --script scripts/fuzz-pe-relink-behavior.py \
+        printf '  %-24s ' "fuzz-pe-relink-behavior ($arch)"
+        fuzz_command fuzz-pe-relink-behavior
+        out=$("${runner[@]}" \
               --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS" 2>&1) || fuzz_fail=1
         echo "$out" | tail -1
         echo "$out" | grep -E "^(skipping|FINDING)" | head -3 | sed 's/^/      /'

@@ -19626,6 +19626,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-fuzz"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-test-support-host-tools",
+ "bald-test-support-incremental",
+ "bald-test-support-lld",
+ "libc",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shlex",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-test-support-host-tools"
 version = "1.0.0"
 dependencies = [
