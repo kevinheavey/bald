@@ -287,7 +287,16 @@ fn link_inner(
                         .defer(move |_| bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)));
                 }
                 if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                    bald_relink_artifact::replay(input_context.cache_read(), output, map, bytes, output_transaction)?;
+                    bald_par::temp_root(|par| {
+                        bald_relink_artifact::replay(
+                            par,
+                            input_context.cache_read(),
+                            output,
+                            map,
+                            bytes,
+                            output_transaction,
+                        )
+                    })?;
                 }
                 timer.phase("null-link");
                 return Ok(());
@@ -433,13 +442,16 @@ fn link_inner(
                             ensure_executable(output)?;
                         }
                         if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                            bald_relink_artifact::replay(
-                                input_context.cache_read(),
-                                output,
-                                map,
-                                bytes,
-                                output_transaction,
-                            )?;
+                            bald_par::temp_root(|par| {
+                                bald_relink_artifact::replay(
+                                    par,
+                                    input_context.cache_read(),
+                                    output,
+                                    map,
+                                    bytes,
+                                    output_transaction,
+                                )
+                            })?;
                         }
                         for warning in &changes.cache.warnings {
                             diagnostics.replay_warning(warning);

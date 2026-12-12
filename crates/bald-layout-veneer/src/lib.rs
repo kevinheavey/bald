@@ -372,7 +372,7 @@ fn plan_spaced(
     let aarch64 = layout.arm.is_none() && layout.ppc32.is_none() && layout.ppc64.is_none();
     let pads = if layout.bti && aarch64 {
         let targets = by_file.iter().flatten().map(|call| call.target).collect();
-        Pads::plan(files, layout, targets)?
+        Pads::plan(par, files, layout, targets)?
     } else {
         Pads::default()
     };
@@ -388,7 +388,7 @@ fn plan_spaced(
     let mut unwind = Vec::new();
     let mut sections = Vec::new();
     let bins = bald_veneer_bins::Bins::new(par, &by_file, &bases, &outputs, layout.outsecs);
-    let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(layout, files, &outputs);
+    let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(par, layout, files, &outputs);
     for ((output, inputs_end), index) in outputs.into_iter().zip(inputs_ends).zip(indices) {
         let osec = &layout.outsecs[output];
         let granule = if aarch64 { 8 } else { 4 };
@@ -435,7 +435,7 @@ fn plan_spaced(
                 .checked_sub(osec.addr)
                 .ok_or_else(|| bald_error::internal("aarch64 branch site precedes its output section"))?;
             // Prefer a forward boundary within reach.
-            let mut group_position = group_boundary(first_offset, leading_reach, |limit| boundaries.below(limit))
+            let mut group_position = group_boundary(first_offset, leading_reach, |limit| boundaries.below(par, limit))
                 .ok_or_else(|| {
                     anyhow::anyhow!(
                         "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
@@ -531,7 +531,7 @@ fn plan_spaced(
                 }
                 // A dense batch can need more stubs than its reserved gap.
                 let midpoint = first_offset + group_position.saturating_sub(first_offset) / 2;
-                let Some(position) = boundaries.below(midpoint + 1).filter(|&p| p > first_offset) else {
+                let Some(position) = boundaries.below(par, midpoint + 1).filter(|&p| p > first_offset) else {
                     if group_position.saturating_sub(first_offset).saturating_add(bytes) < range {
                         break (needed_calls, count, keys);
                     }

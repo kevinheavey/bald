@@ -187,47 +187,50 @@ pub fn run<'link>(
                 }
             })
             .unwrap_or_default();
-        let mut result = bald_resolve_run::resolve_finish(
-            diag,
-            mid,
-            bald_resolve_run::ResolveInputs {
-                storage: input_context.storage(),
-                lto_ir: resolve.lto_ir,
-                has_lto: resolve.has_lto,
-                lazy_definitions: resolve.lazy_definitions,
-                excluded_libraries: resolve.archive_visibility.map_or(&[], |policy| policy.libraries),
-                excluded_lto: resolve.archive_visibility.map(|policy| policy.lto_symbols),
-                lazy_default_versions: resolve.lazy_default_versions,
-                files,
-                discarded: &discarded,
-                dsos,
-                needed: gc.needed,
-                shared: resolve.shared,
-                dynamic: resolve.synthetic.is_dynamic(),
-                pic: resolve.pic,
-                relocatable: resolve.relocatable,
-                allocate_common: resolve.allocate_common,
-                defsyms: resolve.defsyms,
-                defsym_aliases: resolve.defsym_aliases,
-                wrap: resolve.wrap,
-                undefined: force_undefined,
-                explicit_undefined: resolve.explicit_undefined,
-                no_undefined: resolve.no_undefined,
-                unresolved: resolve.unresolved,
-                undef_action: resolve.undef_action,
-                symbols: resolve.symbols,
-                just_symbols: (&just_symbols, !resolve.lld_duplicates),
-                script_layout: resolve.script,
-                script_symbols: &script_symbols,
-                script_reads: &script_reads,
-                phys_start_stop: resolve.layout_control.physical_image_base.is_some(),
-                version_script: gc.version_script,
-                allow_multiple_definitions: resolve.allow_multiple_definitions,
-                noinhibit_exec: resolve.noinhibit_exec,
-                lld_duplicates: resolve.lld_duplicates,
-                standard_symbols: resolve.script.is_none_or(|sc| sc.insert().is_some()),
-            },
-        )?;
+        let mut result = bald_par::temp_root(|par| {
+            bald_resolve_run::resolve_finish(
+                par,
+                diag,
+                mid,
+                bald_resolve_run::ResolveInputs {
+                    storage: input_context.storage(),
+                    lto_ir: resolve.lto_ir,
+                    has_lto: resolve.has_lto,
+                    lazy_definitions: resolve.lazy_definitions,
+                    excluded_libraries: resolve.archive_visibility.map_or(&[], |policy| policy.libraries),
+                    excluded_lto: resolve.archive_visibility.map(|policy| policy.lto_symbols),
+                    lazy_default_versions: resolve.lazy_default_versions,
+                    files,
+                    discarded: &discarded,
+                    dsos,
+                    needed: gc.needed,
+                    shared: resolve.shared,
+                    dynamic: resolve.synthetic.is_dynamic(),
+                    pic: resolve.pic,
+                    relocatable: resolve.relocatable,
+                    allocate_common: resolve.allocate_common,
+                    defsyms: resolve.defsyms,
+                    defsym_aliases: resolve.defsym_aliases,
+                    wrap: resolve.wrap,
+                    undefined: force_undefined,
+                    explicit_undefined: resolve.explicit_undefined,
+                    no_undefined: resolve.no_undefined,
+                    unresolved: resolve.unresolved,
+                    undef_action: resolve.undef_action,
+                    symbols: resolve.symbols,
+                    just_symbols: (&just_symbols, !resolve.lld_duplicates),
+                    script_layout: resolve.script,
+                    script_symbols: &script_symbols,
+                    script_reads: &script_reads,
+                    phys_start_stop: resolve.layout_control.physical_image_base.is_some(),
+                    version_script: gc.version_script,
+                    allow_multiple_definitions: resolve.allow_multiple_definitions,
+                    noinhibit_exec: resolve.noinhibit_exec,
+                    lld_duplicates: resolve.lld_duplicates,
+                    standard_symbols: resolve.script.is_none_or(|sc| sc.insert().is_some()),
+                },
+            )
+        })?;
         if let Some(ir) = resolve.lto_ir {
             for (name, visibility) in &ir.definitions {
                 if *visibility != 0
@@ -257,16 +260,19 @@ pub fn run<'link>(
         }
         if !dsos.is_empty() && !resolve.relocatable {
             let warning = |text: &str| diag.warn(format_args!("{text}"));
-            bald_resolve_dso_types::finish_with_warnings(
-                &mut result,
-                (files, &discarded),
-                (dsos, gc.needed),
-                (file_indices, dso_indices, None),
-                (resolve.symbols.ld_lld, resolve.shared),
-                gc.version_script,
-                if diag.silenced() { None } else { Some(&warning) },
-                resolve.lto_ir.map_or(&[], |ir| ir.common_bindings.as_slice()),
-            )?;
+            bald_par::temp_root(|par| {
+                bald_resolve_dso_types::finish_with_warnings(
+                    par,
+                    &mut result,
+                    (files, &discarded),
+                    (dsos, gc.needed),
+                    (file_indices, dso_indices, None),
+                    (resolve.symbols.ld_lld, resolve.shared),
+                    gc.version_script,
+                    if diag.silenced() { None } else { Some(&warning) },
+                    resolve.lto_ir.map_or(&[], |ir| ir.common_bindings.as_slice()),
+                )
+            })?;
         }
         bald_resolve_dso_types::apply_common_provides(&mut result, &script_symbols, resolve.symbols.ld_lld);
         bald_par::temp_root(|par| {
@@ -585,7 +591,9 @@ pub fn run<'link>(
         ld_lld: resolve.symbols.ld_lld,
         debug: pre_layout.strip_debug,
     };
-    bald_resolve_run::diagnose_live_undefined(diag, &mut resolution, diagnostic_inputs)?;
+    bald_par::temp_root(|par| {
+        bald_resolve_run::diagnose_live_undefined(par, diag, &mut resolution, diagnostic_inputs)
+    })?;
     if let Some(before) = before_gc {
         let file = gc.collected_sections_file.map(std::fs::File::create).transpose()?;
         // GNU ld reports through its error handler, so to stderr.

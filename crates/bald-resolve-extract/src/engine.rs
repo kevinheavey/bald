@@ -339,14 +339,23 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let library_groups = std::cell::RefCell::new((Vec::new(), std::cell::OnceCell::new()));
     let ordered_gnu = |libraries: &bald_resolve_group_libraries::Libraries| {
         let mut chosen = if libraries.passes.is_empty() {
-            Chosen::in_scan_order_seeded(name_hash_keys, files, &lazy, undefined, &rename, &file_seeds, &seeded_groups)
+            Chosen::in_scan_order_seeded(
+                par,
+                name_hash_keys,
+                files,
+                &lazy,
+                undefined,
+                &rename,
+                &file_seeds,
+                &seeded_groups,
+            )
         } else {
             let views = libraries.inputs(files);
             let mut seeded = library_groups.borrow_mut();
             if seeded.0 != libraries.passes {
                 *seeded = (libraries.passes.clone(), std::cell::OnceCell::new());
             }
-            Chosen::in_scan_order_seeded(name_hash_keys, &views, &lazy, undefined, &rename, &file_seeds, &seeded.1)
+            Chosen::in_scan_order_seeded(par, name_hash_keys, &views, &lazy, undefined, &rename, &file_seeds, &seeded.1)
         };
         chosen.triggers = Some(Vec::new());
         chosen
@@ -371,7 +380,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     chosen.restart_on_conflict |= chosen.lld_watch();
     let mut selected = extract(par, &link, &lazy, live, &mut chosen, why.as_deref_mut())?;
     if ld_lld && chosen.lld_conflict() {
-        forget_attempt(&lazy, why.as_deref_mut(), recorded);
+        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
         let mut chosen = Chosen::default();
         chosen.order = DrainOrder::LldDepthFirst;
         if load_order || globs.is_some() || why.is_some() {
@@ -380,7 +389,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
     if !ld_lld && !chosen.in_order() && (chosen.contested() || !selected.order.is_sorted()) {
-        forget_attempt(&lazy, why.as_deref_mut(), recorded);
+        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
         chosen = ordered_gnu(&group_libraries);
         selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
@@ -395,7 +404,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         )
     {
         let live = selected.live.clone();
-        forget_attempt(&lazy, why.as_deref_mut(), recorded);
+        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
         chosen = ordered_gnu(&group_libraries);
         let replay = Link { demand_live: Some(&live), ..link };
         selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
@@ -417,7 +426,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         {
             continue;
         }
-        forget_attempt(&lazy, why.as_deref_mut(), recorded);
+        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
         chosen = ordered_gnu(&group_libraries);
         selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
@@ -439,7 +448,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         let mut replayed = activated.clone();
         let mut activation_scan = scan.clone();
         if later_reference && !chosen.in_order() {
-            forget_attempt(&lazy, why.as_deref_mut(), recorded);
+            forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
             chosen = ordered_gnu(&group_libraries);
             selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
@@ -472,7 +481,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                 continue;
             }
             replayed = activated.clone();
-            forget_attempt(&lazy, why.as_deref_mut(), recorded);
+            forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
             let mut rebound = resolve_lazy_members(
                 files,
                 MemberResolver {
@@ -513,7 +522,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                 break;
             };
             let live = selected.live.clone();
-            forget_attempt(&lazy, why.as_deref_mut(), recorded);
+            forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
             chosen = ordered_gnu(&group_libraries);
             let replay = Link { demand_live: Some(&live), scan: &actual, ..link };
             selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;

@@ -76,7 +76,7 @@ pub fn extracted(opts: &Options, rows: &[(String, String, String)]) -> Result<()
             text.push_str(symbol);
             text.push('\n');
         }
-        opts.write_report(path, &bald_input_file_name::restore(text.as_bytes()))
+        bald_par::temp_root(|par| opts.write_report(par, path, &bald_input_file_name::restore(text.as_bytes())))
             .with_context(|| format!("writing --why-extract {}", path.display()))?;
     }
     Ok(())
@@ -472,7 +472,7 @@ pub fn map(
         std::io::stdout().lock().write_all(&bald_input_file_name::restore(text.as_bytes()))?;
     }
     if let Some(path) = &opts.map {
-        opts.write_report(path, &bald_input_file_name::restore(text.as_bytes()))
+        bald_par::temp_root(|par| opts.write_report(par, path, &bald_input_file_name::restore(text.as_bytes())))
             .with_context(|| format!("writing --Map {}", path.display()))?;
     }
     Ok(())

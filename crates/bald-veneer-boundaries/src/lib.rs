@@ -111,6 +111,7 @@ pub struct Prebuilt<'a>(Index<'a>);
 /// size when it has none), and each output's boundary index: one pass over
 /// the placements serves both.
 pub fn inputs_ends<'view>(
+    par: &bald_par::Par,
     layout: VeneerLayout<'view, '_>,
     files: &[FileRef<'_>],
     outputs: &[OutputSectionId],
@@ -119,25 +120,23 @@ pub fn inputs_ends<'view>(
     let fresh = || (vec![None::<u64>; outputs.len()], outputs.iter().map(|_| Part::new()).collect::<Vec<_>>());
     // Each fold keeps its own 64-bucket part per output, and boundary queries
     // walk every part: let a fold span many files.
-    let folds: Vec<(Vec<Option<u64>>, Vec<Part<'view>>)> = bald_par::temp_root(|par| {
-        (par.iter(layout.placements).zip(files))
-            .with_min_len(64)
-            .fold(fresh, |(mut ends, mut parts), (placements, file)| {
-                for (part, &output) in parts.iter_mut().zip(outputs) {
-                    part.add(placements, output);
+    let folds: Vec<(Vec<Option<u64>>, Vec<Part<'view>>)> = (par.iter(layout.placements).zip(files))
+        .with_min_len(64)
+        .fold(fresh, |(mut ends, mut parts), (placements, file)| {
+            for (part, &output) in parts.iter_mut().zip(outputs) {
+                part.add(placements, output);
+            }
+            for (index, placement) in placements.iter().enumerate() {
+                let Some(at) = placement.out_sec.output_section().and_then(slot) else { continue };
+                let size = file.section_geometry(index).0;
+                if size != 0 {
+                    let end = placement.offset + size;
+                    ends[at] = Some(ends[at].map_or(end, |e: u64| e.max(end)));
                 }
-                for (index, placement) in placements.iter().enumerate() {
-                    let Some(at) = placement.out_sec.output_section().and_then(slot) else { continue };
-                    let size = file.section_geometry(index).0;
-                    if size != 0 {
-                        let end = placement.offset + size;
-                        ends[at] = Some(ends[at].map_or(end, |e: u64| e.max(end)));
-                    }
-                }
-                (ends, parts)
-            })
-            .collect()
-    });
+            }
+            (ends, parts)
+        })
+        .collect();
     let mut ends = vec![None; outputs.len()];
     let mut parts: Vec<Vec<Part<'view>>> = outputs.iter().map(|_| Vec::with_capacity(folds.len())).collect();
     for (fold_ends, fold_parts) in folds {
@@ -198,26 +197,23 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
             .collect();
         Index::of(parts)
     }
-    pub fn below(&self, limit: u64) -> Option<u64> {
+    pub fn below(&self, par: &bald_par::Par, limit: u64) -> Option<u64> {
         // Empty orphan inputs can sit after a script's trailing assignments.
         // A veneer follows the last payload, ahead of those assignments.
         let limit = limit.min(self.end.next_multiple_of(4).saturating_add(1));
         let count = self.ends.partition_point(|&end| end < limit);
         let input_end = count.checked_sub(1).map(|i| self.ends[i]);
         if !self.enabled {
-            return bald_par::temp_root(|par| self.layout.boundary_below(par, self.output, limit, self.end))
-                .max(input_end);
+            return self.layout.boundary_below(par, self.output, limit, self.end).max(input_end);
         }
         let output = self.output;
         // A `OnceCell` (one thread, no waiting): building it in parallel
         // cannot hang.
-        bald_par::temp_root(|par| {
-            let index = self.chunks.get_or_init(|| self.build(par));
-            let bucket = (limit >> 25).min(64) as usize;
-            let earlier = index.maxima[..bucket].iter().flatten().copied().max();
-            let near = par.iter(&index.parts).filter_map(|part| part.below(bucket, output, limit)).max();
-            earlier.max(near).max(input_end).max(Some(self.end.next_multiple_of(4)).filter(|&end| end < limit))
-        })
+        let index = self.chunks.get_or_init(|| self.build(par));
+        let bucket = (limit >> 25).min(64) as usize;
+        let earlier = index.maxima[..bucket].iter().flatten().copied().max();
+        let near = par.iter(&index.parts).filter_map(|part| part.below(bucket, output, limit)).max();
+        earlier.max(near).max(input_end).max(Some(self.end.next_multiple_of(4)).filter(|&end| end < limit))
     }
 }
 
@@ -265,7 +261,7 @@ mod tests {
         data.extend([0, 0, 2, 3, 4, u64::MAX - 1, u64::MAX].map(|offset| Placement { out_sec: output.into(), offset }));
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            bald_test_support_par::install(&pool, |_| {
+            bald_test_support_par::install(&pool, |par| {
                 let placements = [data.as_mut_slice()];
                 let layout = view(&placements);
                 for end in [0, 2, 3, 4, u64::MAX - 3] {
@@ -288,10 +284,7 @@ mod tests {
                         u64::MAX,
                     ] {
                         let reachable = limit.min(end.next_multiple_of(4).saturating_add(1));
-                        assert_eq!(
-                            search.below(limit),
-                            bald_test_support_par::par(|par| layout.boundary_below(par, output, reachable, end))
-                        );
+                        assert_eq!(search.below(par, limit), layout.boundary_below(par, output, reachable, end));
                     }
                     assert!(search.chunks.get().is_some());
                 }
@@ -301,16 +294,18 @@ mod tests {
 
     #[test]
     fn empty_files_and_absent_outputs_keep_the_padded_end_boundary() {
-        let output = OutputSectionId::from_u32(0);
-        let mut empty = [];
-        let mut absent = [Placement { out_sec: DROPPED, offset: u64::MAX }];
-        let placements = [empty.as_mut_slice(), absent.as_mut_slice()];
-        let layout = view(&placements);
-        let search = BoundarySearch { enabled: true, ..BoundarySearch::new(layout, output, 2, 1) };
-        assert_eq!(search.below(4), None);
-        assert_eq!(search.below(5), Some(4));
-        let index = search.chunks.get().unwrap();
-        assert!(index.parts.iter().all(|part| part.broad.is_empty() && part.buckets.iter().all(Vec::is_empty)));
+        bald_test_support_par::par(|par| {
+            let output = OutputSectionId::from_u32(0);
+            let mut empty = [];
+            let mut absent = [Placement { out_sec: DROPPED, offset: u64::MAX }];
+            let placements = [empty.as_mut_slice(), absent.as_mut_slice()];
+            let layout = view(&placements);
+            let search = BoundarySearch { enabled: true, ..BoundarySearch::new(layout, output, 2, 1) };
+            assert_eq!(search.below(par, 4), None);
+            assert_eq!(search.below(par, 5), Some(4));
+            let index = search.chunks.get().unwrap();
+            assert!(index.parts.iter().all(|part| part.broad.is_empty() && part.buckets.iter().all(Vec::is_empty)));
+        });
     }
 
     #[test]
@@ -330,20 +325,15 @@ mod tests {
         files[31][513].offset = u64::MAX;
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            bald_test_support_par::install(&pool, |_| {
+            bald_test_support_par::install(&pool, |par| {
                 let placements: Vec<_> = files.iter_mut().map(Vec::as_mut_slice).collect();
                 let layout = view(&placements);
                 let search = BoundarySearch::new(layout, output, 1 << 30, 1 << 27);
                 for limit in [0, 1, 2, (1 << 25) - 1, 1 << 25, (1 << 25) + 1, 1 << 29, (2 << 30) - 1, 2 << 30, u64::MAX]
                 {
                     assert_eq!(
-                        search.below(limit),
-                        bald_test_support_par::par(|par| layout.boundary_below(
-                            par,
-                            output,
-                            limit.min((1 << 30) + 1),
-                            1 << 30
-                        ))
+                        search.below(par, limit),
+                        layout.boundary_below(par, output, limit.min((1 << 30) + 1), 1 << 30)
                     );
                 }
                 assert!(search.chunks.get().is_some());
@@ -353,48 +343,45 @@ mod tests {
 
     #[test]
     fn ordinary_bucket_queries_and_small_fallback_match_full_scan() {
-        let output = OutputSectionId::from_u32(0);
-        let mut data: Vec<_> =
-            (0..65_536).map(|i| Placement { out_sec: output.into(), offset: (i % 4096) as u64 * 32769 }).collect();
-        let placements = [data.as_mut_slice()];
-        let layout = view(&placements);
-        let large = BoundarySearch::new(layout, output, 1 << 30, 1 << 27);
-        let small = BoundarySearch::new(layout, output, 2, 1 << 27);
-        let huge = BoundarySearch::new(layout, output, 2 << 30, 1 << 27);
-        assert!(large.chunks.get().is_none());
-        for limit in [0, 1, 2, 3, 4, 1 << 25, (1 << 25) + 1, 1 << 27, (1 << 30) + 1] {
-            assert_eq!(
-                large.below(limit),
-                bald_test_support_par::par(|par| layout.boundary_below(par, output, limit, 1 << 30))
-            );
-            assert_eq!(
-                small.below(limit),
-                bald_test_support_par::par(|par| layout.boundary_below(par, output, limit.min(5), 2))
-            );
-        }
-        assert!(large.chunks.get().is_some());
-        assert!(small.chunks.get().is_none());
-        assert_eq!(
-            huge.below(u64::MAX),
-            bald_test_support_par::par(|par| layout.boundary_below(par, output, u64::MAX, 2 << 30))
-        );
-        assert!(huge.chunks.get().is_none());
+        bald_test_support_par::par(|par| {
+            let output = OutputSectionId::from_u32(0);
+            let mut data: Vec<_> =
+                (0..65_536).map(|i| Placement { out_sec: output.into(), offset: (i % 4096) as u64 * 32769 }).collect();
+            let placements = [data.as_mut_slice()];
+            let layout = view(&placements);
+            let large = BoundarySearch::new(layout, output, 1 << 30, 1 << 27);
+            let small = BoundarySearch::new(layout, output, 2, 1 << 27);
+            let huge = BoundarySearch::new(layout, output, 2 << 30, 1 << 27);
+            assert!(large.chunks.get().is_none());
+            for limit in [0, 1, 2, 3, 4, 1 << 25, (1 << 25) + 1, 1 << 27, (1 << 30) + 1] {
+                assert_eq!(large.below(par, limit), layout.boundary_below(par, output, limit, 1 << 30));
+                assert_eq!(small.below(par, limit), layout.boundary_below(par, output, limit.min(5), 2));
+            }
+            assert!(large.chunks.get().is_some());
+            assert!(small.chunks.get().is_none());
+            assert_eq!(huge.below(par, u64::MAX), layout.boundary_below(par, output, u64::MAX, 2 << 30));
+            assert!(huge.chunks.get().is_none());
+        });
     }
 
     #[test]
     fn trailing_empty_inputs_do_not_offer_boundaries_past_the_payload() {
-        let output = OutputSectionId::from_u32(0);
-        let mut data =
-            [Placement { out_sec: output.into(), offset: 0 }, Placement { out_sec: output.into(), offset: 1 << 28 }];
-        let placements = [data.as_mut_slice()];
-        let layout = view(&placements);
-        for enabled in [false, true] {
-            let search =
-                BoundarySearch { enabled, ..BoundarySearch::new(layout, output, 6, 1) }.with_ends([6, 1 << 28]);
-            assert_eq!(search.below(8), Some(0));
-            assert_eq!(search.below(9), Some(8));
-            assert_eq!(search.below(u64::MAX), Some(8));
-        }
+        bald_test_support_par::par(|par| {
+            let output = OutputSectionId::from_u32(0);
+            let mut data = [
+                Placement { out_sec: output.into(), offset: 0 },
+                Placement { out_sec: output.into(), offset: 1 << 28 },
+            ];
+            let placements = [data.as_mut_slice()];
+            let layout = view(&placements);
+            for enabled in [false, true] {
+                let search =
+                    BoundarySearch { enabled, ..BoundarySearch::new(layout, output, 6, 1) }.with_ends([6, 1 << 28]);
+                assert_eq!(search.below(par, 8), Some(0));
+                assert_eq!(search.below(par, 9), Some(8));
+                assert_eq!(search.below(par, u64::MAX), Some(8));
+            }
+        });
     }
 }
 
@@ -407,32 +394,36 @@ mod gap_tests {
 
     #[test]
     fn input_ends_before_script_holes_are_reachable_boundaries() {
-        let output = OutputSectionId::from_u32(0);
-        let mut pieces =
-            [Placement { out_sec: output.into(), offset: 0 }, Placement { out_sec: output.into(), offset: 0x8000008 }];
-        let placements = [pieces.as_mut_slice()];
-        let layout = VeneerLayout {
-            ppc64_thunks: bald_elf_ppc64::ThunkPolicy { toc: 0, power10: true, save_restore: None },
-            outsecs: &[],
-            placements: &placements,
-            values: &[],
-            symbol_flags: &[],
-            arm: None,
-            resolution: None,
-            ppc64: None,
-            ppc32: None,
-            shared_plt: None,
-            weak_plt: None,
-            bti: false,
-            lld: true,
-            lazy_locals: None,
-        };
-        // The addressed layout anchors beyond an ALIGN gap to the second
-        // input, even when a fresh provisional bin places it elsewhere.
-        assert_eq!(layout.insertion_anchor(output, 0x8000010), Some((0, 1, 8)));
-        assert_eq!(layout.insertion_anchor(output, 0x8000008), Some((0, 1, 0)));
-        let search = BoundarySearch::new(layout, output, 0x8000010, 1 << 27).with_ends([8, 0x8000010]);
-        assert_eq!(search.below(0x7f00000), Some(8));
-        assert_eq!(search.below(8), Some(0));
+        bald_test_support_par::par(|par| {
+            let output = OutputSectionId::from_u32(0);
+            let mut pieces = [
+                Placement { out_sec: output.into(), offset: 0 },
+                Placement { out_sec: output.into(), offset: 0x8000008 },
+            ];
+            let placements = [pieces.as_mut_slice()];
+            let layout = VeneerLayout {
+                ppc64_thunks: bald_elf_ppc64::ThunkPolicy { toc: 0, power10: true, save_restore: None },
+                outsecs: &[],
+                placements: &placements,
+                values: &[],
+                symbol_flags: &[],
+                arm: None,
+                resolution: None,
+                ppc64: None,
+                ppc32: None,
+                shared_plt: None,
+                weak_plt: None,
+                bti: false,
+                lld: true,
+                lazy_locals: None,
+            };
+            // The addressed layout anchors beyond an ALIGN gap to the second
+            // input, even when a fresh provisional bin places it elsewhere.
+            assert_eq!(layout.insertion_anchor(output, 0x8000010), Some((0, 1, 8)));
+            assert_eq!(layout.insertion_anchor(output, 0x8000008), Some((0, 1, 0)));
+            let search = BoundarySearch::new(layout, output, 0x8000010, 1 << 27).with_ends([8, 0x8000010]);
+            assert_eq!(search.below(par, 0x7f00000), Some(8));
+            assert_eq!(search.below(par, 8), Some(0));
+        });
     }
 }

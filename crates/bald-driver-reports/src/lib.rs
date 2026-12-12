@@ -197,7 +197,9 @@ pub fn write_side_reports(
     elf: bool,
 ) -> AnyResult<()> {
     if let Some(path) = &args.common.time_trace {
-        bald_timing::write_time_trace(path, args.common.time_trace_granularity, phases, output_transaction)?;
+        bald_par::temp_root(|par| {
+            bald_timing::write_time_trace(par, path, args.common.time_trace_granularity, phases, output_transaction)
+        })?;
     }
     if let Some(path) = &args.common.reproduce {
         write_reproduction(diagnostics, output_transaction, args, command, dependencies, elf, path)?;

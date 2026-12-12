@@ -11,20 +11,25 @@ fn explicit_sparse_output_keeps_unwritten_pages_unallocated() {
             let file = tempfile::NamedTempFile::new().unwrap();
             file.as_file().set_len(64 << 20).unwrap();
             let allocated = file.as_file().metadata().unwrap().blocks();
-            let mapped = map_output(MapRequest {
-                compare_reused: false,
-                path: file.path(),
-                file: file.as_file(),
-                prepared_map: None,
-                total_size: 64 << 20,
-                symtab_off: 64 << 20,
-                section_bytes: 64 << 20,
-                sparse_output: true,
-                reused: false,
-                streaming_write: false,
-                upfront: &[],
-                upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                stored: &[],
+            let mapped = bald_test_support_par::par(|par| {
+                map_output(
+                    par,
+                    MapRequest {
+                        compare_reused: false,
+                        path: file.path(),
+                        file: file.as_file(),
+                        prepared_map: None,
+                        total_size: 64 << 20,
+                        symtab_off: 64 << 20,
+                        section_bytes: 64 << 20,
+                        sparse_output: true,
+                        reused: false,
+                        streaming_write: false,
+                        upfront: &[],
+                        upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+                        stored: &[],
+                    },
+                )
             })
             .unwrap();
             mapped.population.stop().unwrap();

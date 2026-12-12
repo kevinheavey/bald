@@ -35,7 +35,7 @@ fn position(index: usize, arrivals: Option<&[u32]>) -> usize {
 }
 /// A uniform concrete type needs no name lookups: no possible pair can warn.
 /// NOTYPE is compatible with every type; FUNC and IFUNC share GNU's category.
-fn may_change_type(files: &[FileRef<'_>], libraries: &[&SharedObject<'_>]) -> bool {
+fn may_change_type(par: &bald_par::Par, files: &[FileRef<'_>], libraries: &[&SharedObject<'_>]) -> bool {
     #[inline]
     fn bit(kind: u8) -> u16 {
         match kind {
@@ -59,8 +59,7 @@ fn may_change_type(files: &[FileRef<'_>], libraries: &[&SharedObject<'_>]) -> bo
         return false;
     }
     for library in libraries {
-        if incompatible_types(native, bald_par::temp_root(|par| library.defs.values(par)).map(|symbol| symbol.sym_type))
-        {
+        if incompatible_types(native, library.defs.values(par).map(|symbol| symbol.sym_type)) {
             return true;
         }
     }
@@ -120,6 +119,7 @@ fn mismatch(name: &[u8], tls: &str, ordinary: &str) -> anyhow::Error {
 /// The driver supplies its warning sink; policy-only callers need no diagnostics.
 #[expect(clippy::too_many_arguments)]
 pub fn finish_with_warnings(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     (files, discarded): (&[FileRef<'_>], &[Option<Vec<bool>>]),
     libraries: (&[SharedObject<'_>], &[SharedObject<'_>]),
@@ -130,7 +130,7 @@ pub fn finish_with_warnings(
     common_bindings: &[bald_lto_abi::CommonBinding],
 ) -> anyhow::Result<()> {
     if resolution.has_common || !common_bindings.is_empty() {
-        bald_par::temp_root(|par| {
+        {
             bald_resolve_dso_commons::bind(
                 par,
                 resolution,
@@ -144,23 +144,23 @@ pub fn finish_with_warnings(
                 },
                 lld,
             )
-        })?;
+        }?;
     }
     if lld {
         return Ok(());
     }
-    allocate_shared_commons(resolution, libraries.0);
-    bald_par::temp_root(|par| apply(par, resolution, files, discarded, libraries, positions, shared, warning))?;
+    allocate_shared_commons(par, resolution, libraries.0);
+    apply(par, resolution, files, discarded, libraries, positions, shared, warning)?;
     if !shared && let Some(script) = version_script {
-        versions::filter(resolution, files, libraries, positions, script);
+        versions::filter(par, resolution, files, libraries, positions, script);
     }
     Ok(())
 }
 
-fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>]) {
+fn allocate_shared_commons(par: &bald_par::Par, resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>]) {
     let mut allocated = false;
     for (index, dso) in dsos.iter().enumerate().filter(|(_, dso)| dso.has_common_definitions()) {
-        for (&name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)).filter(|(_, symbol)| symbol.is_common()) {
+        for (&name, symbol) in dso.defs.iter(par).filter(|(_, symbol)| symbol.is_common()) {
             let Some(id) = resolution.lookup_idx(name) else { continue };
             let global = &mut resolution.globals[id.index()];
             if matches!(global.def, Definition::Dynamic { source, .. } if source.dso().is_some_and(|source| source.index() == index))
@@ -208,7 +208,7 @@ fn apply<'a>(
         dsos.iter()
             .enumerate()
             .any(|(index, _)| position(dso_positions.get(index).copied().unwrap_or(usize::MAX), arrivals) < last)
-            && may_change_type(files, &libraries)
+            && may_change_type(par, files, &libraries)
     };
     if shared && !native_tls && !diagnostic_replay && !libraries.iter().any(|library| library.has_tls_definitions) {
         return Ok(());
@@ -331,36 +331,30 @@ fn apply<'a>(
     // Selecting the retained libraries costs a full positional walk, so do it
     // only once an --as-needed provider actually reaches that question.
     let select = || {
-        bald_par::temp_root(|par| {
-            bald_layout_dyn_select::select_dynamic_inputs(
-                par,
-                files,
-                dsos,
-                resolution,
-                bald_layout_dyn_select::SelectionOptions {
-                    script_facts: None,
-                    undefined_glob: &[],
-                    undefined: &[],
-                    gc_sections: false,
-                    order: bald_dso_selection_policy::order::InputOrder {
-                        positional: true,
-                        file_positions,
-                        dso_positions,
-                    },
-                    unresolved: bald_layout_dyn_select::UnresolvedPolicy {
-                        undef_action: bald_args_elf::UndefAction::Fail,
-                        shared: true,
-                        no_undefined: false,
-                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                        allow_shlib_undefined: true,
-                    },
-                    lld: false,
+        bald_layout_dyn_select::select_dynamic_inputs(
+            par,
+            files,
+            dsos,
+            resolution,
+            bald_layout_dyn_select::SelectionOptions {
+                script_facts: None,
+                undefined_glob: &[],
+                undefined: &[],
+                gc_sections: false,
+                order: bald_dso_selection_policy::order::InputOrder { positional: true, file_positions, dso_positions },
+                unresolved: bald_layout_dyn_select::UnresolvedPolicy {
+                    undef_action: bald_args_elf::UndefAction::Fail,
+                    shared: true,
+                    no_undefined: false,
+                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                    allow_shlib_undefined: true,
                 },
-                &bald_layout_dyn_select::ImportFlags::default(),
-                &[],
-                &resolution.strong_dynamic_references,
-            )
-        })
+                lld: false,
+            },
+            &bald_layout_dyn_select::ImportFlags::default(),
+            &[],
+            &resolution.strong_dynamic_references,
+        )
     };
     let mut selection = None;
     let mut by_global: FxHashMap<GlobalId, Vec<usize>> = FxHashMap::default();

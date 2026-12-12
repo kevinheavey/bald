@@ -373,13 +373,16 @@ pub fn complete(
             session.save();
         }
         if let Some(map) = map {
-            bald_relink_artifact::replay(
-                cache.read(),
-                output,
-                map,
-                plan.map.as_deref().context("the recorded map became unavailable")?,
-                transaction,
-            )?;
+            bald_par::temp_root(|par| {
+                bald_relink_artifact::replay(
+                    par,
+                    cache.read(),
+                    output,
+                    map,
+                    plan.map.as_deref().context("the recorded map became unavailable")?,
+                    transaction,
+                )
+            })?;
         }
         if null {
             bald_elf_replace_relink::verified::preserve_null(cache);

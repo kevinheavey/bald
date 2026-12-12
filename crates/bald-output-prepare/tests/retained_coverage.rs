@@ -26,20 +26,25 @@ fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
             for (start, end) in [(4097, (12 << 20) + 123), (16 << 20, (17 << 20) + 7)] {
                 expected[start..end].fill(0);
             }
-            let MappedOutput { map, population, .. } = map_output(MapRequest {
-                compare_reused: false,
-                path: file.path(),
-                file: file.as_file(),
-                prepared_map: None,
-                total_size: expected.len() as u64,
-                symtab_off: expected.len() as u64,
-                section_bytes: expected.len() as u64,
-                sparse_output: false,
-                reused: true,
-                streaming_write: false,
-                upfront: &ranges,
-                upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                stored: &[],
+            let MappedOutput { map, population, .. } = bald_test_support_par::par(|par| {
+                map_output(
+                    par,
+                    MapRequest {
+                        compare_reused: false,
+                        path: file.path(),
+                        file: file.as_file(),
+                        prepared_map: None,
+                        total_size: expected.len() as u64,
+                        symtab_off: expected.len() as u64,
+                        section_bytes: expected.len() as u64,
+                        sparse_output: false,
+                        reused: true,
+                        streaming_write: false,
+                        upfront: &ranges,
+                        upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+                        stored: &[],
+                    },
+                )
             })
             .unwrap();
             population.stop().unwrap();
