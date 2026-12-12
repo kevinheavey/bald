@@ -289,25 +289,24 @@ fn append_names(
     candidates: &[(u64, &[u8])],
     first: &[u32],
 ) -> Result<(), std::num::TryFromIntError> {
-    let mut name_bytes = Vec::new();
-    let mut offsets = vec![0u32; candidates.len()];
+    // Each duplicate refers to an earlier row, so its offset is already
+    // in the output table. Append unique strings directly after that table.
+    let names_at = out.len();
     let mut unique = 0usize;
     for (index, &(_, source)) in candidates.iter().enumerate() {
         let owner = first[index] as usize;
         let offset = if owner == index {
             unique += 1;
-            let offset = u32::try_from(name_bytes.len())?;
-            name_bytes.extend_from_slice(&bald_input_file_name::restore(source));
-            name_bytes.push(0);
+            let offset = u32::try_from(out.len() - names_at)?;
+            out.extend_from_slice(&bald_input_file_name::restore(source));
+            out.push(0);
             offset
         } else {
-            offsets[owner]
+            Le::get_at::<u32>(out, offsets_at + owner * 4)
         };
-        offsets[index] = offset;
         Le::put_at::<u32>(out, offsets_at + index * 4, offset);
     }
     Le::put_at::<u16>(out, 2, unique.min(u16::MAX as usize) as u16);
-    out.extend_from_slice(&name_bytes);
     pad4(out);
     Ok(())
 }
@@ -315,6 +314,23 @@ fn append_names(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_offsets_survive_empty_modules_and_new_names() {
+        let files = [vec!["ab".to_owned(), "c".to_owned()], vec![], vec!["d".to_owned(), "c".to_owned()]];
+        let modules = files.each_ref().map(|sources| DbiModule {
+            module_name: "m.obj",
+            obj_name: "m.obj",
+            stream: None,
+            sources,
+            first: None,
+            ec_name: 0,
+        });
+        let table = bald_test_support_par::par(|par| build_file_info(par, &modules)).unwrap();
+        assert_eq!([0, 2, 10, 12, 14].map(|at| Le::get_at::<u16>(&table, at)), [3, 3, 2, 0, 2]);
+        assert_eq!([16, 20, 24, 28].map(|at| Le::get_at::<u32>(&table, at)), [0, 3, 5, 3]);
+        assert_eq!(&table[32..], b"ab\0c\0d\0\0");
+    }
 
     #[test]
     fn source_file_table_supports_more_than_u16_total_references() {
