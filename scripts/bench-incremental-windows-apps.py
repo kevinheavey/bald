@@ -358,8 +358,8 @@ def main():
         if arm.endswith('-full'):
             link_env['BALD_CACHE'] = '0'
         if cargo:
-            timed = out_dir / 'links.jsonl'
-            before = timed.read_text(encoding='utf-8').count('\n') if timed.exists() else 0
+            timed = out_dir / 'links'
+            before = set(timed.iterdir()) if timed.exists() else set()
             link_env.update(CARGO_TARGET_DIR=str(out_dir / 'target'), CARGO_INCREMENTAL='1',
                             CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=str(root / 'capture-bin/link.exe'),
                             BALD_CAPTURE_PYTHON=str(python),
@@ -372,8 +372,8 @@ def main():
                                      capture_output=True, text=True, errors='replace')
             build_seconds = time.perf_counter() - started
             (out_dir / f'build-{step}.log').write_text(process.stdout + process.stderr, encoding='utf-8')
-            links = [json.loads(line) for line in timed.read_text(encoding='utf-8').splitlines()[before:]] \
-                if timed.exists() else []
+            links = [json.loads(path.read_text(encoding='utf-8'))
+                     for path in sorted(set(timed.iterdir()) - before)] if timed.exists() else []
             main = [entry for entry in links
                     if Path(entry['output']).stem.split('-')[0] == app['binary'] and entry['output'].endswith('.exe')]
             sample = {'cargo_seconds': build_seconds, 'exit_code': process.returncode,

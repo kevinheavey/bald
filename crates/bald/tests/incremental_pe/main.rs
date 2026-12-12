@@ -31,3 +31,4 @@ mod type_source_lines;
 mod unresolved_names;
 mod weak_member_definition_edits;
 mod weak_owner_keys;
+mod zero_sized_statics;

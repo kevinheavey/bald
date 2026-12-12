@@ -3,8 +3,8 @@
 rustc runs this through the capture shim (`capture-bin/link.exe`, which
 passes `--` and its own arguments): it runs BALD_TIMED_LINKER with
 `--stats` and the same arguments, passes its output and exit code through,
-and appends the link's output path, wall time, exit code and Bald's
-`--stats` lines to the JSON-lines file BALD_TIMED_LOG.
+and writes the link's output path, wall time, exit code and Bald's
+`--stats` lines as a JSON file of its own in the directory BALD_TIMED_LOG.
 """
 from __future__ import annotations
 
@@ -42,9 +42,12 @@ def main() -> int:
     # Bald's statistics are for the log, not for rustc to show as warnings.
     stats = [line for line in stderr.splitlines() if line.startswith('bald: ')]
     shown = '\n'.join(line for line in stderr.splitlines() if not line.startswith('bald: '))
-    with open(os.environ['BALD_TIMED_LOG'], 'a', encoding='utf-8') as log:
-        log.write(json.dumps({'output': output_of(arguments), 'seconds': seconds,
-                              'exit_code': process.returncode, 'stats': stats}) + '\n')
+    # One file per link: Cargo runs links at once, and appends to one file
+    # interleaved.
+    directory = Path(os.environ['BALD_TIMED_LOG'])
+    directory.mkdir(parents=True, exist_ok=True)
+    record = {'output': output_of(arguments), 'seconds': seconds, 'exit_code': process.returncode, 'stats': stats}
+    (directory / f'{time.time_ns():020}-{os.getpid()}.json').write_text(json.dumps(record), encoding='utf-8')
     sys.stdout.buffer.write(process.stdout)
     if shown:
         sys.stderr.write(shown + '\n')

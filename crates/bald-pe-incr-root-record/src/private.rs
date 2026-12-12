@@ -263,7 +263,14 @@ pub(super) fn record(
     }
     // A zero-sized boundary can denote padding or another owner's storage.
     // Stable names alone do not prove that relation after alignment/order drift.
-    for output in boundary_outputs {
+    // A Rust zero-sized static is no such boundary (above): its output needs no
+    // proof of its owners' order and residues. With one, every owner of the
+    // output had a topology row, so a patch adding a codegen unit with any
+    // `.rdata` declined, as did one moving an object's `.rdata` residues (all
+    // eight candidates of ruff's dev link were such statics).
+    let topology_outputs: std::collections::BTreeSet<u32> =
+        candidates.iter().filter(|c| c.boundary != Boundary::RustZeroSizedStatic).map(|c| c.out).collect();
+    for output in boundary_outputs.into_iter().filter(|output| topology_outputs.contains(output)) {
         if unknown_outputs.contains(&output) {
             roots.push(Root { key: boundary::output_key(OutputId(output)).0, action: Action::Unknown });
         }
