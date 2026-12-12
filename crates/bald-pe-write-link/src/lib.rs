@@ -243,13 +243,21 @@ fn link_output<'a>(
             });
         }
         Ok(if parallel_types {
+            // The merged records bound the PDB's size from below as soon as
+            // they exist, which is usually well before planning is done: the
+            // PDB's pages can be faulted in during planning's narrow phases.
+            let size_hint = pdb_writer.as_ref().map(|writers| writers.size_hint);
             let merge = || {
-                bald_pe_pdb::prepare_types_with_servers(
+                let types = bald_pe_pdb::prepare_types_with_servers(
                     &type_sources,
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
                     opts.ifcs.as_deref(),
-                )
+                );
+                if let (Some(hint), Ok(types)) = (size_hint, &types) {
+                    hint(types.stream_bytes());
+                }
+                types
             };
             let (types, sections) = match background_pool(&type_sources) {
                 Some(pool) => bald_execution::threads::scope(|scope| {
