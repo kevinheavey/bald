@@ -681,7 +681,7 @@ def main():
             ("UUID descriptor selected", "entropy failure reported"), package="bald-args-build-id",
             extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("thread_selection_and_thinlto_override",),
-                                ("explicit ThinLTO jobs override the spelling",), package="bald-args-spelling")
+                                ("explicit ThinLTO jobs override the spelling",), package="bald-args-threads")
         verify_policy_harnesses(("non_shared_filtee_diagnostics_follow_driver_order_and_limit",),
                                 ("filter && aux && !shared && lld && limit == 1",), package="bald-elf-error-policy")
         verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
