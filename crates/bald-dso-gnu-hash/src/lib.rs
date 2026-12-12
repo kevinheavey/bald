@@ -304,3 +304,15 @@ mod tests {
         assert!(GnuHash::parse(bytemuck::cast_slice(&words), 2, true).is_none());
     }
 }
+
+#[cfg(kani)]
+mod proofs;
+
+// memchr's inlined CPU feature dispatch reaches CPUID even under a
+// function stub. Keep the same first-byte search without SIMD in Kani.
+#[cfg(kani)]
+mod memchr {
+    pub(super) fn memchr(needle: u8, bytes: &[u8]) -> Option<usize> {
+        bytes.iter().position(|&byte| byte == needle)
+    }
+}
