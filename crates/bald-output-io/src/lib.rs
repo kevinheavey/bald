@@ -773,21 +773,10 @@ pub fn open_regular_output(path: &Path, transaction: &OutputTransaction) -> Resu
 }
 
 fn displaced_path(path: &Path) -> PathBuf {
-    let mut candidate = path.as_os_str().to_owned();
-    candidate.push(format!(".bald-old-{}", std::process::id()));
-    let first = PathBuf::from(candidate);
-    if !first.exists() {
-        return first;
-    }
-    for suffix in 1u32.. {
-        let mut candidate = path.as_os_str().to_owned();
-        candidate.push(format!(".bald-old-{}-{suffix}", std::process::id()));
-        let candidate = PathBuf::from(candidate);
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    unreachable!()
+    let id = std::process::id();
+    let names = std::iter::once(format!("bald-old-{id}")).chain((1u32..).map(|n| format!("bald-old-{id}-{n}")));
+    let mut candidates = names.map(|name| path.with_added_extension(name));
+    candidates.find(|candidate| !candidate.exists()).expect("a free name below u32::MAX")
 }
 
 fn open_output_mode(
@@ -888,31 +877,42 @@ pub fn stage_for_patch(
     stage(path, file, transaction, mode, &[])
 }
 
-/// [`stage_for_patch`] for an output with other names the patch writes
-/// through by design (`peers`): on Windows the copy bald keeps is a hard link
-/// of the output, and cargo hard-links the binaries it uplifts. Neither
-/// counts as another name.
+/// [`stage_for_patch`] for an output whose copy bald keeps at `kept`: on
+/// Windows that copy is a hard link of the output, which the patch writes
+/// through, so it does not count as another name.
 pub fn stage_retained_for_patch(
     path: &Path,
     file: &std::fs::File,
     transaction: &OutputTransaction,
     mode: OutputMode,
-    peers: &[&Path],
+    kept: &Path,
 ) -> Result<()> {
-    stage(path, file, transaction, mode, peers)
+    stage(path, file, transaction, mode, &[kept])
 }
 
-/// Whether [`stage_for_patch`] (or, given `peers`, [`stage_retained_for_patch`])
+/// [`stage_retained_for_patch`] for any names a patch writes through by design (as cargo's uplift).
+pub fn stage_for_patch_among(
+    path: &Path,
+    file: &std::fs::File,
+    tx: &OutputTransaction,
+    mode: OutputMode,
+    peers: &[&Path],
+) -> Result<()> {
+    stage(path, file, tx, mode, peers)
+}
+
+/// Whether [`stage_for_patch`] (or, given `kept`, [`stage_retained_for_patch`])
 /// would stage the output: a full link would reuse it in place. Checked
 /// before a patch mutates anything, so a refused output links in full.
-pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, peers: &[&Path]) -> bool {
+pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, kept: Option<&Path>) -> bool {
+    reusable_in_place_among(path, file, mode, kept.as_slice())
+}
+
+/// [`reusable_in_place`] for [`stage_for_patch_among`].
+pub fn reusable_in_place_among(path: &Path, file: &std::fs::File, mode: OutputMode, peers: &[&Path]) -> bool {
     std::fs::symlink_metadata(path)
         .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))
-        && if peers.is_empty() {
-            bald_output_stage::reusable_handle(file)
-        } else {
-            bald_output_stage::reusable_handle_among(file, peers)
-        }
+        && bald_output_stage::reusable_handle_among(file, peers)
 }
 
 fn stage(
@@ -927,7 +927,7 @@ fn stage(
     {
         bail!("{}: {reason}", path.display());
     }
-    if !reusable_in_place(path, file, mode, peers) {
+    if !reusable_in_place_among(path, file, mode, peers) {
         bail!("{} is not reused in place", path.display());
     }
     // A rename refused (a PDB a debugger holds without delete sharing, an

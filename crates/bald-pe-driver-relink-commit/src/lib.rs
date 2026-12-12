@@ -130,7 +130,7 @@ pub fn commit(
         .as_ref()
         .map(|(path, _, _)| peers(path, cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT))));
     let reusable = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
-        bald_output_io::reusable_in_place(path, file, mode, &peers.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+        bald_output_io::reusable_in_place_among(path, file, mode, &peers.iter().map(PathBuf::as_path).collect::<Vec<_>>())
     };
     if !reusable(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)
         || pdb_file
@@ -151,7 +151,7 @@ pub fn commit(
         // copies `retain_outputs` kept are hard links of these on Windows.
         let stage = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
             let peers: Vec<_> = peers.iter().map(PathBuf::as_path).collect();
-            bald_output_io::stage_retained_for_patch(path, file, request.output_transaction, mode, &peers)
+            bald_output_io::stage_for_patch_among(path, file, request.output_transaction, mode, &peers)
         };
         stage(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)?;
         if let Some(((path, pdb, _), peers)) = pdb_file.as_ref().zip(pdb_peers.as_ref()) {
