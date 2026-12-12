@@ -269,6 +269,35 @@ parallel work, or calls one that does, takes `par: &Par`.
 - `fuzz/` cannot be built from a worktree nested in the main checkout (cargo
   finds the parent workspace): convert its targets by reading.
 
+### Phase B: notes from rounds 13-19 (the top of the ELF, Mach-O and Wasm drivers)
+
+- A closure that captured `par` and is handed to something that runs it
+  elsewhere (`Par::install(pool, ..)`, `par.install_in`, `bald_pool::install_one_shot`,
+  a `join`/`scope` arm, `schedule::sized`) gets a `par: &Par` parameter and is
+  passed by name: `Some(pool) => Par::install(pool, run), None => run(par)`.
+  A `|_| f()` arm whose `f` now needs a `Par` becomes `f` or `|par| f(par)`.
+- A helper that installs a pool for a callback (`install_one_shot`,
+  `schedule::sized`) passes the pool's `Par` to it: the callback type is
+  `FnOnce(&Par) -> R + Send`.
+- `bald_execution::install(|_| temp_root(|par| ..))` is `install(|par| ..)`.
+- Backend traits (`NativeBackend::link`, `rejected_elf_inputs`, `wasm`) take
+  `par: &Par` after `self`; an implementation whose callee still holds
+  `temp_root`s (another agent's crate) takes `_par` or `|_: &Par|` until
+  that callee converts.
+- A `dyn Fn(..) + Sync` callback that workers call (`on_parsed` in
+  `bald-resolve-extract`) takes `&Par` first; its callers pass their scope's
+  or adapter's `par`. When the longer type trips `type_complexity`, name it
+  with an alias that keeps the object lifetime (`type OnParsed<'a, 'link> =
+  dyn Fn(&Par, ..) + Sync + 'a`): an alias without `+ 'a` defaults to `'static`.
+- fn-pointer types threaded to the top (`WasmLink`, `InputProbe`) take `&Par`
+  first, like any plain `fn` pointer.
+- The binaries' `main` is the real root: `#[expect(clippy::disallowed_methods,
+  reason = "a root: ...")]` on `fn main` and `bald_par::Par::enter(|par| ..)`
+  around the call that runs the link (`main_with_version`, the Wasm one-shot).
+- A root that only moved work into the global pool from outside it
+  (`Par::enter(|par| par.scope(|_, _| run()))`) needs no root once a caller
+  passes `par`: `par.scope(|par, _| run(par))`.
+
 ## Rules (Phase A)
 
 - Do not change any public signature, and do not edit crates outside your
