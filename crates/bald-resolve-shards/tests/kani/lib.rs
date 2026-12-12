@@ -13,6 +13,10 @@ fn ordinary_shards_preserve_file_order_and_winner() {
     let wanted = kani::any::<u8>() % 3;
     let names: [[u8; 2]; 3] = kani::any();
     let weak: [[bool; 2]; 3] = kani::any();
+    // The unkeyed table assigns a unique local number per distinct name
+    // within each shard. Exercise either numbering of the colliding pair.
+    let reverse: bool = kani::any();
+    let local = |name: u8| if name == 1 { 0 } else { u32::from(name / 2) ^ u32::from(reverse) };
     let mut winner = Global::undefined(b"x");
     let mut first_weak = None;
     let mut first_strong = None;
@@ -50,6 +54,7 @@ fn ordinary_shards_preserve_file_order_and_winner() {
                     let OccName::Original { confirm, len } = row.name() else { panic!() };
                     assert_eq!(len, 1);
                     assert_eq!(confirm, u64::from(name));
+                    row.set_local(local(confirm as u8));
                     pos += 1;
                 }
             }
@@ -58,8 +63,7 @@ fn ordinary_shards_preserve_file_order_and_winner() {
         let shard = usize::from(wanted & 1);
         for pos in offsets[shard]..offsets[shard + 1] {
             let row = &rows[pos as usize];
-            let OccName::Original { confirm, .. } = row.name() else { panic!() };
-            if confirm == u64::from(wanted) {
+            if row.local() == local(wanted) {
                 let sym = row.sym as usize;
                 let source = InputSymbolId::from_usize_unchecked(f, sym);
                 let binding = if weak[f][sym - 1] { STB_WEAK } else { STB_GLOBAL };

@@ -117,6 +117,39 @@ Optimized x86-64 assembly comparisons with `2b16ad46cb` found identical
 instructions including operands for the scalar and output-build crates.
 An earlier callback-based repair refactor was discarded after a slowdown.
 
+The RES1 and RES4 follow-up based on `0f76166adb` passed with Kani 0.68.0.
+RES1 now writes and reads the real occurrence's shard-local number, with
+either numbering of two colliding names. Reading the wrong half of the
+word changes the winner. The table's assignment of unique numbers remains
+an input contract. The native shard test exercises the actual table.
+
+RES4 now compares all eight inline target variants. The pool proof checks
+two absolute targets with arbitrary values and addends outside the signed
+60-bit range. Shifting a pool index one bit too far aliases the slots and
+fails semantic equality. The sequential proof uses an uncontended lock
+in place of Rayon's blocking section. Allocation, encoding, indexing
+and lookup use the real pool code. Other wide variants, comparisons
+between wide and inline records and concurrent insertion remain covered
+by native tests only. The attempted combined proof exhausted its memory
+budget and is excluded from the evidence.
+
+### Replaying the review
+
+The [catalog](../scripts/kani-mutations.tsv) records one literal production
+edit, linked harness and expected assertion per case. Each listed case
+passed cleanly and then failed at that assertion during this review.
+The initial runs used `2b16ad46cb` and the follow-ups above. A case
+suffix distinguishes extra checks of the same property. It never adds a
+property to the milestone. The catalog covers every sufficient row plus
+the partial PUB2. It does not measure all functions or every possible fault.
+
+Run `python3 scripts/kani-mutations.py --check` to check coverage and edit
+locations in the working tree. With Kani 0.68.0 installed, run
+`python3 scripts/kani-mutations.py RES1 PUB2.rows` to replay selected cases
+in a temporary archive of HEAD. Omit selectors for the full serial run.
+The runner checks every baseline witness, requires the named assertion
+in the linked proof file and stops on survival or inconclusive results.
+
 ## Verification runs
 
 - MEM6 passed with Kani 0.68.0 in `7340baae57`.
@@ -262,7 +295,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | RES1 | S | Sufficient | [resolve-shards::resolve_phase1](../crates/bald-resolve-shards/src/lib.rs#L100) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) · [ordinary_shards_preserve_file_order_and_winner](../crates/bald-resolve-shards/tests/kani/lib.rs#L12) | Single-name ordinary binding does not establish sharded order. For two shards and three files, compare emitted occurrences and the winning definition with a command-order fold. Force a routing collision, a weak-to-strong transition and a duplicate strong definition. |
 | RES2 | S | Open | [resolve-comdat::drop_link_order_dependents](../crates/bald-resolve-comdat/src/lib.rs#L135) | — | For two competing groups and a linked section outside the losing group, check the drop mask and byte accounting against a set keyed by section identity. Include a section already dropped so its bytes cannot be counted twice. |
 | RES3 | S | Partial | [gc-state::group_ring](../crates/bald-gc-state/src/lib.rs#L23) | [reachable_sections_are_exactly_the_least_closed_set](../crates/bald-gc-edges/src/walk.rs#L78) | The edge closure proof starts with supplied edges. Construct two disjoint groups over four sections. From each root, following the generated ring must visit precisely its group, leave outsiders alone and terminate on repeated membership. |
-| RES4 | S | Sufficient | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L186) | [refinement_uses_semantic_identity](../crates/bald-icf-refine/src/proofs.rs#L30) · [colliding_inline_seeds_still_compare_full_payloads](../crates/bald-icf-refine/src/proofs.rs#L58) | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
+| RES4 | S | Sufficient | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L186) | [refinement_uses_semantic_identity](../crates/bald-icf-refine/src/proofs.rs#L41) · [colliding_inline_seeds_still_compare_full_payloads](../crates/bald-icf-refine/src/proofs.rs#L74) · [separate_wide_slots_compare_the_original_values](../crates/bald-icf-refine/src/proofs.rs#L91) | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
 | RES5 | S | Open | [resolve-extract-onepass::decide](../crates/bald-resolve-extract-onepass/src/lib.rs#L267) | — | When the one-pass archive shortcut accepts, selected members and their order must match serial unresolved-demand processing. Bound to two providers and one consumer, varying weak demand, earlier definitions and a later dependency. Allow safe abstention and require a reachable fast path. |
 | RES6 | A | Open | [dso-gnu-hash::find_hashed](../crates/bald-dso-gnu-hash/src/lib.rs#L240) | — | A bucket hit must preserve the visible definition choice. Build three symbols with a chain collision, hidden versions and competing weak and strong entries. Compare with a linear lookup respecting chain termination and version visibility. |
 | RES7 | A | Open | [gc-unwind::expand_live_dependents](../crates/bald-gc-unwind/src/lib.rs#L129) | — | For two unwind dependencies and an ordinary edge, compare repeated expansion to a least fixed point. A newly marked source with no outgoing edge must still request another round. Cover duplicate targets. |

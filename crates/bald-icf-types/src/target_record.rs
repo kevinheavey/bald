@@ -3,11 +3,30 @@ use bald_input_types::{InputSectionId, InputSymbolId};
 
 use crate::{CandidateId, Target, h};
 
+#[cfg(not(kani))]
+type Pool = bald_par::Mutex<Vec<Target>>;
+
+// No Rayon worker or contention in the sequential identity proofs. Keep
+// the actual pool, slot allocation, record encoding and lookup unchanged.
+#[cfg(kani)]
+struct Pool(std::sync::Mutex<Vec<Target>>);
+
+#[cfg(kani)]
+impl Pool {
+    fn new(values: Vec<Target>) -> Self {
+        Self(std::sync::Mutex::new(values))
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut Vec<Target>) -> R) -> R {
+        f(&mut self.0.try_lock().unwrap())
+    }
+}
+
 /// One computation's reversible section ordinals and exact rare wide values.
 /// Records must always be interpreted with the context that constructed them.
 pub struct TargetContext {
     starts: Vec<u32>,
-    wide: bald_par::Mutex<Vec<Target>>,
+    wide: Pool,
 }
 
 impl TargetContext {
@@ -16,7 +35,7 @@ impl TargetContext {
         for count in section_counts {
             starts.push(starts.last()?.checked_add(u32::try_from(count).ok()?)?);
         }
-        Some(Self { starts, wide: bald_par::Mutex::new(Vec::new()) })
+        Some(Self { starts, wide: Pool::new(Vec::new()) })
     }
 
     fn ordinal(&self, section: InputSectionId) -> Option<u32> {
