@@ -5,14 +5,13 @@
 use crate::relocate::Fixup;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_chain_encoding::{
-    DYLD_CHAINED_PTR_START_NONE, ImportRecordId, PreparedFixupKind, inline_bind_addend_fits, pack, pack_arm64e,
+    DYLD_CHAINED_PTR_START_NONE, ImportRecordId, PreparedFixupKind, inline_bind_addend_fits, join_link, next_max, pack,
+    pack_arm64e, split_link,
 };
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::Overlay;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
-
-const NEXT_SHIFT: u32 = 51;
 
 /// Rewrite `blob`'s page starts and `overlay`'s pages so that every pointer
 /// in `freed` (address ranges the changed objects held) leaves its page's
@@ -123,8 +122,7 @@ pub fn rechain(
     for ((segment_index, page), added) in pages {
         let segment = &segments[segment_index];
         let stride = if segment.arm64e { 8 } else { 4 };
-        let next_max = if segment.arm64e { 0x7ff } else { 0xfff };
-        let next_mask = next_max << NEXT_SHIFT;
+        let next_max = next_max(segment.arm64e);
         let page_address = base + segment.offset + page * segment.page_size;
         // A zerofill page, which a freed range may reach, holds no pointers.
         let Some(file) = image.file_offset(page_address) else {
@@ -146,11 +144,10 @@ pub fn rechain(
             loop {
                 let mut bytes = [0; 8];
                 overlay.read_original(file + offset, &mut bytes).ok_or("a fixup lies outside the file")?;
-                let value = u64::from_le_bytes(bytes);
+                let (payload, next) = split_link(u64::from_le_bytes(bytes), segment.arm64e);
                 if !freed_contains(page_address + offset) {
-                    entries.insert(offset, value & !next_mask);
+                    entries.insert(offset, payload);
                 }
-                let next = (value & next_mask) >> NEXT_SHIFT;
                 if next == 0 {
                     break;
                 }
@@ -169,7 +166,7 @@ pub fn rechain(
             if offset % stride != 0 || next > next_max {
                 return Err("a fixup chain cannot reach its next pointer".into());
             }
-            let value = entries[&offset] | (next << NEXT_SHIFT);
+            let value = join_link(entries[&offset], next);
             overlay.write(file + offset, &value.to_le_bytes()).ok_or("a fixup lies outside the file")?;
         }
         let start = offsets.first().map_or(DYLD_CHAINED_PTR_START_NONE, |&offset| offset as u16);
