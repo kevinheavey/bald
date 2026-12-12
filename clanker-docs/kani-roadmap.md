@@ -175,6 +175,16 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Rechecked on `5152d802bf` with Kani 0.68.0 after upstream changes.
+  RES3 passed 4/4 covers with the typed group ring. A self-link
+  failed the closed-set comparison. MAC2 passed 2/2 covers with
+  the added committed-length check. Incorrect termination and short
+  publication still failed the byte and length checks. The PUB1
+  restoration proof passed 2/2 covers with the wrapped originals.
+  PUB2's two successive repairs passed 4/4 covers after the delta
+  arithmetic changed. Using the old row twice and dropping the queued
+  write still failed the change and queue-length checks.
+
 - Based on `ae2f2ce1bf`, Kani 0.68.0. MAC5 passed 5/5 covers.
   Two mapped four-byte pages start with arbitrary bytes. Dirty both,
   then overwrite across the seam with arbitrary bytes or the original
