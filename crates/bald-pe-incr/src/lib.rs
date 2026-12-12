@@ -407,7 +407,9 @@ fn once<'d, D: AsRef<[u8]>>(
             state.moved.insert(key, pin);
         }
     }
-    if needs_guid_order && state.objects.len() > known {
+    // A current, proven selection orders the new objects as a full link
+    // does, and the GUID is hashed in that order (`guid::hashed`).
+    if needs_guid_order && state.objects.len() > known && !selection_proven {
         return Err(Miss::proof("a new object changes the build ID a full link hashes".into(), cold));
     }
     let mut binding_plan =

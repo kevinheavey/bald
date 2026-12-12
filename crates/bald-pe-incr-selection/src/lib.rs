@@ -148,21 +148,25 @@ fn same(par: &bald_par::Par, a: &[u8], b: &[u8]) -> bool {
 fn has_order(state: &State<'_>) -> bool {
     state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some_and(|o| o.owners.is_some())
 }
+/// The state's objects in selection order. Before a patch removes the codegen
+/// units that left their rebuilt archives (`bald_pe_incr_selection_order::begin`
+/// drops them from the order), the order has fewer owners than the state has
+/// slots: those last slots stand for no selected object.
 #[inline(never)]
 fn ordered_indices(state: &State<'_>) -> Option<Vec<usize>> {
     let owners = state.roots.as_ref()?.selection_order.as_ref()?.owners.as_deref()?;
     let mut selected = 0;
-    (0..state.objects.len())
-        .map(|i| {
-            if semantic(&state.objects[i].name) {
-                let index = usize::try_from(*owners.get(selected)?).ok()?;
-                selected += 1;
-                Some(index)
-            } else {
-                Some(i)
+    let indices: Vec<usize> = (0..state.objects.len())
+        .filter_map(|i| {
+            if !semantic(&state.objects[i].name) {
+                return Some(Some(i));
             }
+            let index = usize::try_from(*owners.get(selected)?).ok();
+            selected += 1;
+            Some(index)
         })
-        .collect()
+        .collect::<Option<_>>()?;
+    (selected == owners.len()).then_some(indices)
 }
 fn names_match<'a>(expected: &[(String, Read)], actual: impl Iterator<Item = &'a str>) -> bool {
     actual.filter(|name| selectable(name)).eq(expected.iter().map(|o| o.0.as_str()))

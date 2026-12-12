@@ -8,7 +8,7 @@ use bald_pe_incr_roots::order::{Form, INLINE_LIMIT};
 use bald_pe_incr_selection_deps::{indices, require_physical_order};
 use bald_pe_incr_source_state::Pending;
 use bald_pe_incr_state::state::State;
-use bald_relink_reason::Decline;
+use bald_relink_reason::{Cause, Decline};
 use bald_relink_reuse::{Key, Session};
 use bald_relink_state_map::initial;
 const MAGIC_SMALL: &[u8; 8] = b"PEORDINL";
@@ -161,7 +161,7 @@ pub(super) fn prepare(
         small.promote(state, cache, pending)?;
         return Ok(false);
     }
-    let (retired, independent) = dirty_owners(state, objects, needs_guid_order)?;
+    let (retired, independent) = dirty_owners(state, objects, (needs_guid_order, selection_proven))?;
     let native_selection = !needs_guid_order && independent && small.flags & NATIVE != 0;
     let mut valid = small.flags & COMMUTATIVE != 0 && !retired;
     let mut born = false;
@@ -174,7 +174,7 @@ pub(super) fn prepare(
                 return Err("selected namespace owner is stale".into());
             }
         } else {
-            admit_owner(state, *oi, object, digest, small.ceiling, needs_guid_order)?;
+            admit_owner(state, (*oi, object), digest, small.ceiling, (needs_guid_order, selection_proven))?;
             born = true;
             valid = false;
         }
@@ -195,10 +195,16 @@ pub(super) fn prepare(
         }
     }
     if !valid {
-        if small.flags & IDENTITY == 0 {
-            return Err("changed namespace needs a current order proof".into());
+        // As the paged form: a current, proven selection is the order proof.
+        if !selection_proven {
+            if small.flags & IDENTITY == 0 {
+                return Err(Decline::because(
+                    Cause::ArchiveSelectionChanged,
+                    "changed namespace needs a current order proof",
+                ));
+            }
+            require_physical_order(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
         }
-        require_physical_order(state)?;
         small.flags &= !COMMUTATIVE;
     }
     if born || retired {
