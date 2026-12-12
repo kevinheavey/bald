@@ -227,6 +227,7 @@ impl IdataSection {
     }
 }
 pub fn prepare_timed<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     source_imports: &[ShortImport],
     opts: PrepareOptions<'a>,
@@ -260,90 +261,89 @@ pub fn prepare_timed<'a>(
         .collect();
     let call_graph = bald_pe_section_plan::CallGraphOptions { order: &order, ..opts.call_graph };
     let roots = symbols::export_roots(&export_requests, opts.entry);
-    let mut sections = bald_par::temp_root(|par| {
-        plan_sections(
-            par,
-            objects,
-            opts.gc_entry.map(|entry| GcOptions {
-                script_sections: opts.script_sections,
-                command_absolute_values: opts.command_absolute_values,
-                gnu_ld: opts.gnu_ld,
-                i386,
-                msvc_weak: opts.msvc_weak,
-                prefer_nonzero_weak: !opts.gnu_ld && opts.duplicate_weak.is_none(),
-                retain_mingw_personalities: !opts.gnu_ld && opts.discovery.mingw,
-                entry,
-                exports: &export_requests,
-                export_all: opts.exports.all_symbols,
-                filter: opts.exports.filter,
-                imports: source_imports,
-                names: opts.names,
-            }),
-            IcfOptions {
-                command_absolute_values: opts.command_absolute_values,
-                reuse: opts.reuse,
-                mode: opts.icf,
-                exports: &export_requests,
-                export_all: opts.exports.all_symbols,
-                filter: opts.exports.filter,
-            },
-            opts.discovery,
-            opts.slotted,
-            (call_graph, opts.entry, attributes),
-            phase,
-        )
-    })?;
+    let mut sections = plan_sections(
+        par,
+        objects,
+        opts.gc_entry.map(|entry| GcOptions {
+            script_sections: opts.script_sections,
+            command_absolute_values: opts.command_absolute_values,
+            gnu_ld: opts.gnu_ld,
+            i386,
+            msvc_weak: opts.msvc_weak,
+            prefer_nonzero_weak: !opts.gnu_ld && opts.duplicate_weak.is_none(),
+            retain_mingw_personalities: !opts.gnu_ld && opts.discovery.mingw,
+            entry,
+            exports: &export_requests,
+            export_all: opts.exports.all_symbols,
+            filter: opts.exports.filter,
+            imports: source_imports,
+            names: opts.names,
+        }),
+        IcfOptions {
+            command_absolute_values: opts.command_absolute_values,
+            reuse: opts.reuse,
+            mode: opts.icf,
+            exports: &export_requests,
+            export_all: opts.exports.all_symbols,
+            filter: opts.exports.filter,
+        },
+        opts.discovery,
+        opts.slotted,
+        (call_graph, opts.entry, attributes),
+        phase,
+    )?;
     if let Some(script) = opts.script_sections {
         bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, opts.image_base)?;
     }
     phase("pe-section-layout");
-    let mut symbols = bald_par::temp_root(|par| {
-        symbols::plan(
+    let mut symbols = symbols::plan(
+        par,
+        objects,
+        opts.script_sections,
+        &mut sections,
+        source_imports,
+        opts.exports.stdcall,
+        (
+            !opts.gnu_ld && opts.duplicate_weak.is_none(),
+            opts.mingw_driver,
+            opts.exports.filter.i386,
+            opts.gnu_ld,
+            opts.msvc_weak,
+            opts.strict_msvc_absolutes,
+        ),
+        opts.names,
+    )?;
+    if let Some(warn) = opts.duplicate_weak {
+        sections.warnings.extend(symbols::check_duplicate_weak(
             par,
             objects,
-            opts.script_sections,
-            &mut sections,
-            source_imports,
-            opts.exports.stdcall,
-            (
-                !opts.gnu_ld && opts.duplicate_weak.is_none(),
-                opts.mingw_driver,
-                opts.exports.filter.i386,
-                opts.gnu_ld,
-                opts.msvc_weak,
-                opts.strict_msvc_absolutes,
-            ),
-            opts.names,
-        )
-    })?;
-    if let Some(warn) = opts.duplicate_weak {
-        sections.warnings.extend(bald_par::temp_root(|par| {
-            symbols::check_duplicate_weak(par, objects, &symbols, &sections.placements, warn, opts.msvc_weak)
-        })?);
+            &symbols,
+            &sections.placements,
+            warn,
+            opts.msvc_weak,
+        )?);
     }
     symbols::constant_import_aliases(source_imports, &symbols.defined, &mut symbols.alternate_by_source);
     phase("pe-symbol-plan");
-    let imports = bald_par::temp_root(|par| {
-        imports::plan(
-            par,
-            objects,
-            (
-                source_imports,
-                opts.delay_load,
-                opts.validation.machine,
-                opts.safe_seh,
-                opts.synthetics.guard_cf,
-                (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
-                opts.gc_entry.is_some(),
-                (opts.gnu_ld, opts.gnu_default_layout),
-            ),
-            &mut sections,
-            &symbols.defined,
-            &symbols.alternate_by_source,
-            &symbols.coff_weak_by_source,
-            &roots,
-        )
-    })?;
+    let imports = imports::plan(
+        par,
+        objects,
+        (
+            source_imports,
+            opts.delay_load,
+            opts.validation.machine,
+            opts.safe_seh,
+            opts.synthetics.guard_cf,
+            (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
+            opts.gc_entry.is_some(),
+            (opts.gnu_ld, opts.gnu_default_layout),
+        ),
+        &mut sections,
+        &symbols.defined,
+        &symbols.alternate_by_source,
+        &symbols.coff_weak_by_source,
+        &roots,
+    )?;
     phase("pe-import-plan");
     let input_edata = objects.iter().enumerate().any(|(oi, o)| {
         o.sections.iter().enumerate().any(|(si, h)| {
@@ -388,6 +388,7 @@ pub fn prepare_timed<'a>(
                 || thunk_names.contains(name))
     };
     let synthetics = synthetics::plan(
+        par,
         objects,
         source_imports,
         opts.synthetics,
@@ -534,31 +535,34 @@ pub fn reserve_rdata(prepared: &mut Prepared<'_>, size: u64) -> Result<(OutputSe
     Ok((index, offset))
 }
 /// Zero file-backed BSS merged into code, preserving trap fill in gaps.
-pub fn zero_code_storage(file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<()> {
+pub fn zero_code_storage(
+    par: &bald_par::Par,
+    file: &mut [u8],
+    objects: &[CoffObject<'_>],
+    prepared: &Prepared<'_>,
+) -> Result<()> {
     use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
     let code = |out: OutputSectionId| {
         let section = &prepared.outsecs[out.index()];
         (section.has_raw && section.chars & IMAGE_SCN_CNT_CODE != 0).then_some((section.file_off, section.raw_size()))
     };
     // Scan the many input sections in parallel; few, if any, need a fill.
-    let scanned: Vec<Result<Vec<_>>> = bald_par::temp_root(|par| {
-        (par.iter(objects).zip(&prepared.placements))
-            .map(|(object, placements)| {
-                let mut ranges = Vec::new();
-                for (header, placement) in object.sections.iter().zip(placements) {
-                    if !placement.dropped
-                        && header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0
-                        && let Some((start, raw)) = code(placement.out)
-                    {
-                        let raw = bald_pe_write_plan::aligned_size(raw, prepared.file_align)?;
-                        let size = u64::from(header.size_of_raw_data.max(header.virtual_size));
-                        ranges.push((start + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
-                    }
+    let scanned: Vec<Result<Vec<_>>> = (par.iter(objects).zip(&prepared.placements))
+        .map(|(object, placements)| {
+            let mut ranges = Vec::new();
+            for (header, placement) in object.sections.iter().zip(placements) {
+                if !placement.dropped
+                    && header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0
+                    && let Some((start, raw)) = code(placement.out)
+                {
+                    let raw = bald_pe_write_plan::aligned_size(raw, prepared.file_align)?;
+                    let size = u64::from(header.size_of_raw_data.max(header.virtual_size));
+                    ranges.push((start + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
                 }
-                Ok(ranges)
-            })
-            .collect()
-    });
+            }
+            Ok(ranges)
+        })
+        .collect();
     let mut ranges = Vec::new();
     for object in scanned {
         ranges.extend(object?);

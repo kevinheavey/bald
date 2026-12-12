@@ -637,38 +637,44 @@ pub fn load<'link>(
     let mut fallbacks =
         bald_pe_driver_extract::Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
     if pe_args.lld_link && !pe_args.lld_mingw {
-        bald_pe_driver_extract::add_eager_default_libraries(
-            (&entry, &lazy),
-            &mut extraction_cache,
-            &mut lto,
-            &mut |name| timer.phase(name),
-            &mut default_libraries,
-            (lib_dirs, pe_args.no_default_libraries, true),
-            input_context.cache_recorder(),
-            (&mut paths, &mut datas, &mut fallbacks.requesters),
-            |path| bald_par::temp_root(|par| mmap_input(par, input_context, path)),
-        )?;
+        bald_par::temp_root(|par| {
+            bald_pe_driver_extract::add_eager_default_libraries(
+                par,
+                (&entry, &lazy),
+                &mut extraction_cache,
+                &mut lto,
+                &mut |name| timer.phase(name),
+                &mut default_libraries,
+                (lib_dirs, pe_args.no_default_libraries, true),
+                input_context.cache_recorder(),
+                (&mut paths, &mut datas, &mut fallbacks.requesters),
+                |path| mmap_input(par, input_context, path),
+            )
+        })?;
     }
     let (mut objects, imports) = loop {
         lto.add_whole_bitcode(&mut default_libraries.whole_bitcode);
-        let (mut objects, mut imports) = extract_coff_inputs(
-            &paths,
-            &datas,
-            &entry,
-            ExportRoots {
-                requests: &explicit_exports,
-                i386: prefix,
-                msvc: pe_args.lld_link,
-                gnu,
-                auto_import: pe_args.auto_import.unwrap_or(true),
-                mingw: pe_args.lld_mingw,
-                fixup: pe_args.stdcall.fixup,
-            },
-            (&lazy, &mut fallbacks),
-            &mut extraction_cache,
-            &mut lto,
-            &mut |name| timer.phase(name),
-        )?;
+        let (mut objects, mut imports) = bald_par::temp_root(|par| {
+            extract_coff_inputs(
+                par,
+                &paths,
+                &datas,
+                &entry,
+                ExportRoots {
+                    requests: &explicit_exports,
+                    i386: prefix,
+                    msvc: pe_args.lld_link,
+                    gnu,
+                    auto_import: pe_args.auto_import.unwrap_or(true),
+                    mingw: pe_args.lld_mingw,
+                    fixup: pe_args.stdcall.fixup,
+                },
+                (&lazy, &mut fallbacks),
+                &mut extraction_cache,
+                &mut lto,
+                &mut |name| timer.phase(name),
+            )
+        })?;
         if let Some(object) = bald_par::temp_root(|par| bald_pe_driver_lto::first_gcc_lto_slim(par, &objects)) {
             bail!(
                 "{}: GCC LTO (-flto) input, but no linker plugin is available for PE: \
@@ -726,14 +732,17 @@ pub fn load<'link>(
                 continue;
             }
         }
-        if !add_next_pe_default_libraries(
-            &objects,
-            &mut default_libraries,
-            (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
-            input_context.cache_recorder(),
-            (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
-            |path| bald_par::temp_root(|par| mmap_input(par, input_context, path)),
-        )? {
+        if !bald_par::temp_root(|par| {
+            add_next_pe_default_libraries(
+                par,
+                &objects,
+                &mut default_libraries,
+                (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
+                input_context.cache_recorder(),
+                (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
+                |path| mmap_input(par, input_context, path),
+            )
+        })? {
             // lld-link looks for an undefined entry's mangled spelling once every requested library is read.
             if (pe_args.lld_link || request.ld_lld)
                 && !pe_args.entry.omitted()
@@ -770,13 +779,16 @@ pub fn load<'link>(
                     && objects.first().is_some_and(|object| object.header.machine == IMAGE_FILE_MACHINE_AMD64))
                 && (!pe_args.lld_link || pe_args.lld_mingw)
                 && pe_args.stdcall.fixup
-                && let Some(directives) = stdcall_fixups.discover(
-                    &objects,
-                    &imports,
-                    &entry,
-                    explicit_exports.iter().filter_map(bald_pe_extract_types::explicit_local_export_target),
-                    &extraction_cache,
-                )?
+                && let Some(directives) = bald_par::temp_root(|par| {
+                    stdcall_fixups.discover(
+                        par,
+                        &objects,
+                        &imports,
+                        &entry,
+                        explicit_exports.iter().filter_map(bald_pe_extract_types::explicit_local_export_target),
+                        &extraction_cache,
+                    )
+                })?
             {
                 let bytes = directives::object(objects[0].header.machine, &directives)?;
                 paths.push(bald_coff_types::SyntheticObject::StdcallFixup.name().into());
@@ -882,7 +894,9 @@ pub fn load<'link>(
     let target = pe_args.machine.or(objects.first().map(|object| object.header.machine)).filter(|_| pe_args.lld_link);
     warnings.extend(bald_pe_driver_entry::machine_conflicts(target, &paths, &datas));
     let warn = !gnu && !pe_args.ignore_imported_dll_main();
-    warnings.extend(bald_pe_driver_extract::imported_dll_main_warnings(&extraction_cache, &paths, i386, warn));
+    warnings.extend(bald_par::temp_root(|par| {
+        bald_pe_driver_extract::imported_dll_main_warnings(par, &extraction_cache, &paths, i386, warn)
+    }));
     if msvc_entries && !dll && !wdm {
         let mains = bald_par::temp_root(|par| {
             main_definitions(par, &mut eager_entry_definitions, &mut extraction_cache, prefix)

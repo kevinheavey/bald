@@ -276,18 +276,20 @@ fn link_output<'a>(
                         reason = "a root: the type merge's own background pool, started from its own thread"
                     )]
                     let types = scope.spawn(|| bald_par::Par::install(&pool, merge));
-                    let sections = prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase);
+                    let sections =
+                        prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase);
                     if !types.is_finished() {
                         bald_execution::raise_lowered_threads();
                     }
                     (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
                 }),
-                None => par
-                    .join(merge, |_| prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)),
+                None => par.join(merge, |par| {
+                    prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase)
+                }),
             };
             (sections?, Some(types?))
         } else {
-            (prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)?, None)
+            (prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase)?, None)
         })
     })?;
     drop(identity);
@@ -445,7 +447,7 @@ fn link_output<'a>(
     let mut file = image::build(&prepared, &image_layout, symbol_room, image_target)?;
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
     bald_pe_directory_merge::zero_storage(&mut file, objects, &prepared)?;
-    bald_pe_write_prepare::zero_code_storage(&mut file, objects, &prepared)?;
+    bald_pe_write_prepare::zero_code_storage(par, &mut file, objects, &prepared)?;
     let mut section_numbers = layout::section_numbers(&prepared)?;
     phase("pe-image-copy");
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
