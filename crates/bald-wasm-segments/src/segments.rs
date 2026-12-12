@@ -169,6 +169,22 @@ pub struct AddressIndex {
     ends: BTreeMap<u64, usize>,
     overlap: bool,
 }
+#[inline(always)]
+fn containing(ranges: &[(u64, u64, usize)], overlap: bool, value: u64) -> Option<usize> {
+    if overlap {
+        return ranges
+            .iter()
+            .filter(|&&(start, end, _)| start <= value && value < end)
+            .map(|&(_, _, index)| index)
+            .min();
+    }
+    let pos = ranges.partition_point(|&(start, _, _)| start <= value);
+    pos.checked_sub(1).and_then(|pos| {
+        let (_, end, index) = ranges[pos];
+        (value < end).then_some(index)
+    })
+}
+
 impl AddressIndex {
     pub fn new(segments: &[Output]) -> Self {
         let mut ranges = Vec::new();
@@ -191,19 +207,7 @@ impl AddressIndex {
         Self { ranges, ends, overlap }
     }
     pub fn containing(&self, value: u64) -> Option<usize> {
-        if self.overlap {
-            return self
-                .ranges
-                .iter()
-                .filter(|&&(start, end, _)| start <= value && value < end)
-                .map(|&(_, _, index)| index)
-                .min();
-        }
-        let pos = self.ranges.partition_point(|&(start, _, _)| start <= value);
-        pos.checked_sub(1).and_then(|pos| {
-            let (_, end, index) = self.ranges[pos];
-            (value < end).then_some(index)
-        })
+        containing(&self.ranges, self.overlap, value)
     }
     pub fn containing_or_end(&self, value: u64) -> Option<usize> {
         self.containing(value).or_else(|| self.ends.get(&value).copied())
@@ -539,3 +543,6 @@ mod tests {
         assert_eq!(index.containing_or_end(0), None);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

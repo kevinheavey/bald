@@ -497,13 +497,7 @@ pub fn for_each_fragment(
         let mut start = 0usize;
         let unit = shdr.sh_entsize as usize;
         if unit > 1 {
-            for (index, bytes) in data.chunks_exact(unit).enumerate() {
-                let pos = (index + 1) * unit - 1;
-                if bytes.iter().all(|&b| b == 0) {
-                    emit(hash(&data[start..=pos]), second(&data[start..=pos]), (pos + 1 - start) as u32);
-                    start = pos + 1;
-                }
-            }
+            wide_strings(data, unit, |fragment| emit(hash(fragment), second(fragment), fragment.len() as u32));
         } else if data.len() < 128 {
             for (pos, &b) in data.iter().enumerate() {
                 if b == 0 {
@@ -874,6 +868,18 @@ mod capacity_tests {
     }
 }
 
+#[inline(always)]
+fn wide_strings(data: &[u8], unit: usize, mut emit: impl FnMut(&[u8])) {
+    let mut start = 0;
+    for (index, bytes) in data.chunks_exact(unit).enumerate() {
+        let pos = (index + 1) * unit - 1;
+        if bytes.iter().all(|&b| b == 0) {
+            emit(&data[start..=pos]);
+            start = pos + 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -927,3 +933,5 @@ mod tests {
         assert!(MergeStringData::new(b"terminated\0").is_some());
     }
 }
+#[cfg(kani)]
+mod proofs;

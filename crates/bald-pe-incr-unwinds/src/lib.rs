@@ -60,3 +60,6 @@ impl<'i, 'a> Records<'i, 'a> {
         Some(records)
     }
 }
+
+#[cfg(kani)]
+mod proofs;
