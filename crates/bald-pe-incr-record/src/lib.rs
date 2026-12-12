@@ -686,9 +686,7 @@ fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
     merges
 }
 
-/// A single ordinary suffix can acquire surrounding markers later.
-/// Compiler COMDATs often use one suffix per function. Avoid reflowing
-/// those on every body edit.
+/// Data groups placed under multiple names (`State::groups`).
 fn groups(inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
     // Each group's first name, and whether another name joined it.
     type Seen<'a> = FxHashMap<&'a [u8], (&'a [u8], bool)>;
@@ -703,14 +701,12 @@ fn groups(inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
         .zip(&p.placements)
         .fold(Seen::default, |mut seen, (object, placements)| {
             for (si, placement) in placements.iter().enumerate() {
-                let flags = object.sections[si].characteristics;
-                let comdat = flags & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0;
-                if placement.dropped || comdat && flags & IMAGE_SCN_CNT_CODE != 0 {
+                if placement.dropped || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
                     continue;
                 }
                 let name = object.section_name_at(si);
                 if let Some(group) = bald_pe_incr_refs::policy::group_of(name) {
-                    join(&mut seen, group, name, !comdat && !exception_records(name));
+                    join(&mut seen, group, name, false);
                 }
             }
             seen
