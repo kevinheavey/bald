@@ -7,10 +7,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 fn parsed<'a>(program: &str, argv: impl Iterator<Item = &'a str> + Send) -> ControlFlow<String, Args<'a>> {
-    bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv, Some(OsStr::new(program)))
-    })
-    .unwrap()
+    crate::support::driver(program, argv).unwrap()
 }
 fn args<'a>(program: &str, argv: &'a [&'a str]) -> Args<'a> {
     let ControlFlow::Continue(args) = parsed(program, argv.iter().copied()) else { panic!("unexpected print") };
@@ -97,16 +94,7 @@ fn macho_output_probes_do_not_claim_an_elf_target() {
         ("bald", vec!["-arch", "x86_64", "--print-output-format"]),
         ("bald", vec!["--print-output-format", "-arch", "x86_64"]),
     ] {
-        let error = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                flags.into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .err()
-        .expect("Mach-O probe returned an ELF format");
+        let error = crate::support::driver(program, flags).err().expect("Mach-O probe returned an ELF format");
         assert!(error.to_string().contains("only available for ELF and PE/COFF"), "{error}");
     }
 }
@@ -114,16 +102,9 @@ fn macho_output_probes_do_not_claim_an_elf_target() {
 #[test]
 fn native_non_elf_verbose_probes_do_not_return_an_elf_default_script() {
     for program in ["bald-pe", "bald-macho"] {
-        let error = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--verbose"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .err()
-        .expect("non-ELF frontend returned an ELF default script");
+        let error = crate::support::driver(program, ["--verbose"])
+            .err()
+            .expect("non-ELF frontend returned an ELF default script");
         assert!(error.to_string().contains("no input files"), "{error}");
     }
 }
@@ -161,15 +142,8 @@ fn gnu_emulation_diagnostics_use_the_last_visible_selector_before_information_re
         &["--version", "-map", "output.map"],
         &["-map-w", "--version"],
     ] {
-        let outcome = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                words.iter().copied(),
-                Some(OsStr::new("ld.bfd")),
-            )
-        })
-        .unwrap_or_else(|error| panic!("{words:?}: {error}"));
+        let outcome = crate::support::driver("ld.bfd", words.iter().copied())
+            .unwrap_or_else(|error| panic!("{words:?}: {error}"));
         let ControlFlow::Break(text) = outcome else { panic!("{words:?} did not print the version") };
         assert_eq!(text, version, "{words:?}");
     }
@@ -179,16 +153,9 @@ fn gnu_emulation_diagnostics_use_the_last_visible_selector_before_information_re
         (&["-mwrong", "-o", "-melf_x86_64", "--version"][..], "unsupported emulation wrong"),
         (&["--version", "-m", "ips64r6"][..], "unsupported emulation ips64r6"),
     ] {
-        let error = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                words.iter().copied(),
-                Some(OsStr::new("ld.bfd")),
-            )
-        })
-        .err()
-        .expect("invalid emulation must precede the version banner");
+        let error = crate::support::driver("ld.bfd", words.iter().copied())
+            .err()
+            .expect("invalid emulation must precede the version banner");
         assert!(error.to_string().contains(diagnostic), "{words:?}: {error}");
     }
 }
@@ -203,16 +170,9 @@ fn lld_information_requests_precede_conflicting_elf_output_modes() {
                 assert_eq!(printed(program, &["-shared", "-pie", "missing.o", request]), expected);
             }
         }
-        let error = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["-shared", "-pie", "entry.o"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .err()
-        .expect("conflicting modes reached the linker");
+        let error = crate::support::driver(program, ["-shared", "-pie", "entry.o"])
+            .err()
+            .expect("conflicting modes reached the linker");
         assert_eq!(error.to_string(), "-shared and -pie may not be used together");
     }
 }
@@ -264,15 +224,7 @@ fn help_documents_options_and_preserves_gnu_abbreviations() {
     assert!(a.elf.linking.export_dynamic);
     assert_eq!(a.common.output, Path::new("chosen"));
     assert!(bald_args_spelling::gnu_abbreviation("--dyn").is_err());
-    assert!(
-        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["--gc-sec", "a.o"].into_iter(),
-            Some(OsStr::new("ld.lld"))
-        ))
-        .is_err()
-    );
+    assert!(crate::support::driver("ld.lld", ["--gc-sec", "a.o"]).is_err());
 }
 #[test]
 fn map_substitutes_only_first_percent_and_empty_sysroot_preserves_absolute_paths() {
@@ -296,17 +248,10 @@ fn map_substitutes_only_first_percent_and_empty_sysroot_preserves_absolute_paths
 fn lld_reports_active_output_conflicts_in_driver_order_with_the_winning_limit() {
     for program in ["ld.lld", "bald"] {
         let report = |words: &[&str]| {
-            bald_test_support_par::par(|par| {
-                parse_with_diagnostics_and_program(
-                    par,
-                    &Diagnostics::default(),
-                    words.iter().copied(),
-                    Some(OsStr::new(program)),
-                )
-            })
-            .err()
-            .expect("incompatible ELF output requests reached the linker")
-            .to_string()
+            crate::support::driver(program, words.iter().copied())
+                .err()
+                .expect("incompatible ELF output requests reached the linker")
+                .to_string()
         };
         assert_eq!(
             report(&["-pie", "-F", "x", "-r", "-f", "y", "input.o"]),
@@ -350,16 +295,7 @@ fn an_lld_link_needs_inputs_before_reporting_elf_output_conflicts() {
         .err()
         .expect("empty link succeeded");
         assert_eq!(error.to_string(), "no input files");
-        let options = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                flags.into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .err()
-        .expect("incompatible output options were accepted");
+        let options = crate::support::driver(program, flags).err().expect("incompatible output options were accepted");
         assert!(options.to_string().starts_with("-shared and -pie may not be used together\n"));
     }
 }

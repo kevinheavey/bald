@@ -1,7 +1,4 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 #[test]
@@ -13,15 +10,9 @@ fn magic_flags_are_independent_only_in_lld() {
         (vec!["-N", "--no-omagic"], Magic::Normal, Magic::Normal),
     ] {
         for (program, expected) in [("ld.bfd", gnu), ("ld.lld", lld)] {
-            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                parse_with_diagnostics_and_program(
-                    par,
-                    &Diagnostics::default(),
-                    flags.iter().copied().chain(["a.o"]),
-                    Some(OsStr::new(program)),
-                )
-            })
-            .unwrap() else {
+            let ControlFlow::Continue(args) =
+                crate::support::driver(program, flags.iter().copied().chain(["a.o"])).unwrap()
+            else {
                 panic!()
             };
             assert_eq!(args.elf.layout.magic, expected, "{program} {flags:?}");
@@ -38,17 +29,7 @@ fn gnu_retain_file_replaces_strip_mode() {
         for strip in ["-s", "-S"] {
             for last in [true, false] {
                 let flags = if last { vec![strip, &retain, "a.o"] } else { vec![&retain, strip, "a.o"] };
-                let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                    parse_with_diagnostics_and_program(
-                        par,
-                        &Diagnostics::default(),
-                        flags.into_iter(),
-                        Some(OsStr::new(program)),
-                    )
-                })
-                .unwrap() else {
-                    panic!()
-                };
+                let ControlFlow::Continue(args) = crate::support::driver(program, flags).unwrap() else { panic!() };
                 assert_eq!(args.elf.linking.retain_symbols.is_some(), last || program == "ld.lld");
                 if program == "ld.bfd" && last {
                     assert!(!args.common.strip_all && !args.common.strip_debug);

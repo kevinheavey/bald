@@ -8,10 +8,7 @@ outcome (RUN:LINKED) and dynamic shape, and their mismatches take the
 triage of their arm twin cells (triage.TWIN).
 """
 
-import struct
-
 import cells_arm as base
-import relfix
 
 ARCH = "armeb"
 GNU_ONLY = base.GNU_ONLY
@@ -25,26 +22,10 @@ check_run_value = base.check_run_value
 assembler = base.assembler
 
 
-def _prel31(old, value):
-    w, = struct.unpack(">I", old)
-    return struct.pack(">I", (w & 0x80000000) | (value & 0x7FFFFFFF))
-
-
 def post_assemble(cell, path):
     """cells_arm.post_assemble, with big-endian PREL31 fields."""
-    if cell["fam"] != "field" or cell["rtype"] == "NONE":
-        return
-    width, _, rk = base.FIELD[cell["rtype"]]
-    enc = _prel31 if rk == "pc31" else None
-    sites = [("site", cell["sym"], cell["addend"], width)]
-    if rk == "dtp":
-        sites.append(("dtp_ref", "tl_loc", 0, width))
-    relfix.patch(path, sites, enc)
+    base.post_assemble(cell, path, endian=">")
 
 
 def enumerate_cells():
-    cells = base.enumerate_cells()
-    for c in cells:
-        c["arch"] = ARCH
-        c["id"] = ARCH + c["id"][len(base.ARCH):]
-    return cells
+    return base.enumerate_cells(ARCH)

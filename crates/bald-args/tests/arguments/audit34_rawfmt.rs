@@ -1,19 +1,9 @@
-use bald_args::parse_with_diagnostics_and_program;
 use bald_args_common::InputKind;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parsed<'a>(program: &str, argv: &[&'a str]) -> Args<'a> {
-    match bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    }) {
+    match crate::support::driver(program, argv.iter().copied()) {
         Ok(ControlFlow::Continue(args)) => args,
         Ok(ControlFlow::Break(_)) => panic!("unexpected print request"),
         Err(error) => panic!("{program} {argv:?}: {error}"),
@@ -49,14 +39,7 @@ fn a34_rawfmt_push_state_does_not_save_the_input_format() {
 }
 
 fn parse_error(program: &str, argv: &[&str]) -> Option<String> {
-    match bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    }) {
+    match crate::support::driver(program, argv.iter().copied()) {
         Ok(_) => None,
         Err(error) => Some(error.to_string()),
     }

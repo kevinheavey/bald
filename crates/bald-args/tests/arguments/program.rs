@@ -14,15 +14,7 @@ fn compatible_driver_help_uses_the_selected_format() {
         ("bald-pe", "PE/COFF", "/machine:"),
     ] {
         for flag in ["--help", "--help-all", "--help-hidden"] {
-            let parsed = bald_test_support_par::par(|par| {
-                parse_with_diagnostics_and_program(
-                    par,
-                    &Diagnostics::default(),
-                    [flag].into_iter(),
-                    Some(OsStr::new(program)),
-                )
-            })
-            .unwrap();
+            let parsed = crate::support::driver(program, [flag]).unwrap();
             let ControlFlow::Break(help) = parsed else { panic!("{program} {flag} did not return help") };
             assert!(help.lines().next().unwrap().contains(format), "{program}: {help}");
             assert!(help.contains(option), "{program}: {help}");
@@ -32,15 +24,7 @@ fn compatible_driver_help_uses_the_selected_format() {
         }
     }
     for program in ["ld.lld", "ld64.lld", "lld-link"] {
-        let ControlFlow::Break(version) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--version"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Break(version) = crate::support::driver(program, ["--version"]).unwrap() else {
             panic!("{program} did not return a version")
         };
         assert!(version.contains("LLD"), "{program}: {version}");
@@ -58,15 +42,7 @@ fn mingw_help_uses_the_selected_grammar_and_format() {
     ] {
         for flag in ["--help", "--help-all", "--help-hidden"] {
             for arguments in [[flags, &[flag]].concat(), [&[flag], flags].concat()] {
-                let ControlFlow::Break(help) = bald_test_support_par::par(|par| {
-                    parse_with_diagnostics_and_program(
-                        par,
-                        &Diagnostics::default(),
-                        arguments.into_iter(),
-                        Some(OsStr::new(program)),
-                    )
-                })
-                .unwrap() else {
+                let ControlFlow::Break(help) = crate::support::driver(program, arguments).unwrap() else {
                     panic!("{program} {flag} did not return help")
                 };
                 assert!(help.lines().next().unwrap().contains("GNU-style PE/COFF"), "{program}: {help}");
@@ -82,10 +58,7 @@ fn mingw_help_uses_the_selected_grammar_and_format() {
 #[test]
 fn conventional_ld_help_uses_the_darwin_driver_selected_by_options() {
     for flags in [["-arch", "x86_64", "--help"], ["--help", "-arch", "x86_64"]] {
-        let ControlFlow::Break(help) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(par, &Diagnostics::default(), flags.into_iter(), Some(OsStr::new("ld")))
-        })
-        .unwrap() else {
+        let ControlFlow::Break(help) = crate::support::driver("ld", flags).unwrap() else {
             panic!("ld did not return help")
         };
         assert!(help.contains("Mach-O") && help.contains("-platform_version"), "{help}");
@@ -97,14 +70,7 @@ fn conventional_ld_help_uses_the_darwin_driver_selected_by_options() {
 fn macho_output_switches_replace_the_kind_but_reject_conflicting_pie_controls() {
     for program in ["bald", "ld", "ld64.lld"] {
         let parse = |flags: &[&'static str]| {
-            bald_test_support_par::par(|par| {
-                parse_with_diagnostics_and_program(
-                    par,
-                    &Diagnostics::default(),
-                    flags.iter().copied().chain(["-arch", "x86_64", "a.o"]),
-                    Some(OsStr::new(program)),
-                )
-            })
+            crate::support::driver(program, flags.iter().copied().chain(["-arch", "x86_64", "a.o"]))
         };
         let ControlFlow::Continue(executable) = parse(&["-r", "-execute"]).unwrap() else {
             panic!("unexpected print request");
@@ -154,10 +120,7 @@ fn retained_program_name_selects_mingw_defaults() {
 #[test]
 fn explicit_emulation_works_without_a_mingw_program_name() {
     let argv = ["-m", "i386pep", "-heap", "0x200000", "a.o"];
-    let parsed = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv.into_iter(), Some(OsStr::new("bald")))
-    })
-    .unwrap();
+    let parsed = crate::support::driver("bald", argv).unwrap();
     let ControlFlow::Continue(args) = parsed else {
         panic!("unexpected print request");
     };
@@ -168,25 +131,14 @@ fn explicit_emulation_works_without_a_mingw_program_name() {
 fn supplied_lld_names_preserve_dash_options_and_defaults() {
     let argv = ["-debug", "-out:a.exe", "a.obj"];
     for program in ["/tools/lld-link", "LiNk.ExE"] {
-        let parsed = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                argv.into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap();
+        let parsed = crate::support::driver(program, argv).unwrap();
         let ControlFlow::Continue(args) = parsed else {
             panic!("unexpected print request");
         };
         assert!(args.pe.lld_link && args.pe.debug);
         assert!(!args.elf.layout.gc_sections);
     }
-    let parsed = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv.into_iter(), Some(OsStr::new("bald")))
-    })
-    .unwrap();
+    let parsed = crate::support::driver("bald", argv).unwrap();
     let ControlFlow::Continue(args) = parsed else {
         panic!("unexpected print request");
     };
@@ -196,15 +148,7 @@ fn supplied_lld_names_preserve_dash_options_and_defaults() {
 #[test]
 fn ld_lld_keeps_the_stack_non_executable_unless_asked() {
     fn parse<'a>(program: &str, argv: &[&'a str]) -> bald_args_types::Args<'a> {
-        let parsed = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                argv.iter().copied(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap();
+        let parsed = crate::support::driver(program, argv.iter().copied()).unwrap();
         let ControlFlow::Continue(args) = parsed else {
             panic!("unexpected print request");
         };

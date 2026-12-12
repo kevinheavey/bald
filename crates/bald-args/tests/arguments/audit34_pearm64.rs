@@ -1,18 +1,8 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn lld_link<'a>(argv: &[&'a str]) -> Args<'a> {
-    match bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().copied(),
-            Some(OsStr::new("lld-link")),
-        )
-    }) {
+    match crate::support::driver("lld-link", argv.iter().copied()) {
         Ok(ControlFlow::Continue(args)) => args,
         Ok(ControlFlow::Break(_)) => panic!("unexpected print request"),
         Err(error) => panic!("{error}"),

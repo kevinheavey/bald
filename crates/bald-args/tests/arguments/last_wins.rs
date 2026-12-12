@@ -9,14 +9,7 @@ use bald_args_elf::{BuildId, OutputKind, UndefAction, Unresolved};
 use bald_args_types::Args;
 
 fn parse_as<'arg>(program: &str, argv: &'arg [&'arg str]) -> anyhow::Result<Args<'arg>> {
-    let parsed = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    })?;
+    let parsed = crate::support::driver(program, argv.iter().copied())?;
     match parsed {
         ControlFlow::Continue(args) => Ok(args),
         ControlFlow::Break(_) => anyhow::bail!("unexpected print request"),
@@ -276,15 +269,7 @@ fn macho_dylib_versions_use_independent_winners_before_validation() {
             "-dylib_compatibility_version K: malformed version\n-current_version C: malformed version"
         );
 
-        let parsed = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["-arch", "arm64", "-current_version", "bad", "-help"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap();
+        let parsed = crate::support::driver(program, ["-arch", "arm64", "-current_version", "bad", "-help"]).unwrap();
         assert!(matches!(parsed, ControlFlow::Break(help) if help.contains("-platform_version")));
     }
 }

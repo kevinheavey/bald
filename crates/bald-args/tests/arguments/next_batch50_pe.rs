@@ -1,22 +1,12 @@
 use bald_args::ParseOutcome;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::Path;
 
 fn parse<'a>(program: &str, flags: &[&'a str]) -> Args<'a> {
     let mut flags = flags.to_vec();
     flags.push("dir/input.obj");
-    let parsed: ParseOutcome<'a> = bald_test_support_par::par(|par| {
-        bald_args::parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            flags.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    })
-    .unwrap();
+    let parsed: ParseOutcome<'a> = crate::support::driver(program, flags.iter().copied()).unwrap();
     let ControlFlow::Continue(args) = parsed else { panic!("unexpected help") };
     args
 }

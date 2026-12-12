@@ -1,22 +1,12 @@
 //! Command-line spellings where Bald once parsed differently from LLD 23's
 //! COFF and MinGW drivers, or validated values LLVM never reads.
 
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::Path;
 
 fn parse<'a>(program: &str, argv: &[&'a str]) -> anyhow::Result<ControlFlow<String, Args<'a>>> {
-    Ok(bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    })?)
+    Ok(crate::support::driver(program, argv.iter().copied())?)
 }
 
 fn parsed<'a>(program: &str, argv: &[&'a str]) -> anyhow::Result<Args<'a>> {

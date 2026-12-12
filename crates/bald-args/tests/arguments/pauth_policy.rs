@@ -8,15 +8,9 @@ use std::ops::ControlFlow;
 fn pauth_report_has_strict_lld_values_last_wins_and_target_policy() {
     for (value, expected) in [("none", CetReport::None), ("warning", CetReport::Warning), ("error", CetReport::Error)] {
         let spelling = format!("pauth-report={value}");
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["-z", "pauth-report=error", "-z", &spelling, "input.o"].into_iter(),
-                Some(OsStr::new("ld.lld")),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) =
+            crate::support::driver("ld.lld", ["-z", "pauth-report=error", "-z", &spelling, "input.o"]).unwrap()
+        else {
             panic!("expected link arguments")
         };
         assert_eq!(args.elf.linking.z_flags.cet.pauth_report, expected);
@@ -26,17 +20,7 @@ fn pauth_report_has_strict_lld_values_last_wins_and_target_policy() {
         );
     }
     for value in ["pauth-report", "pauth-report=", "pauth-report=yes", "pauth-report=ERROR"] {
-        let error = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["-z", value, "input.o"].into_iter(),
-                Some(OsStr::new("ld.lld")),
-            )
-        })
-        .err()
-        .unwrap()
-        .to_string();
+        let error = crate::support::driver("ld.lld", ["-z", value, "input.o"]).err().unwrap().to_string();
         assert!(error.contains("unknown -z pauth-report= value:"), "{error}");
     }
 }

@@ -40,6 +40,25 @@ def kind_of(sym):
     return sym
 
 
+def finisher(magic, kind_of, *, load, call, site, functions=("func", "ifunc")):
+    """Turn the target address into the value returned by observe()."""
+    def finish(sym):
+        kind = kind_of(sym)
+        if kind in ("data", "tls"):
+            return load, magic(sym)
+        if kind in functions:
+            return call, magic(sym)
+        if kind == "abs_sym":
+            return "", ABS_VALUE
+        if kind == "wu":
+            return "", 0
+        if kind == "site":
+            return site, 0
+        raise ValueError(sym)
+
+    return finish
+
+
 def is_dso(sym):
     return sym.startswith("dso_")
 
@@ -162,6 +181,27 @@ def head(name, vis, glob):
 
 
 NOTE = '    .section .note.GNU-stack,"",@progbits\n'
+
+
+def word_defs(bits, directive, *, at="@", tls_size=None, tls_align=None, tls_pad=""):
+    """A target's magic word, padded 32-byte data objects and TLS objects."""
+    size = tls_size or bits // 8
+    align = tls_align or size
+
+    def value(name):
+        return magic(name, bits)
+
+    def data_def(name, vis=None, glob=True):
+        return (f"    .data\n    .balign 16\n{head(name, vis, glob)}    .type {name}, {at}object\n"
+                f"    .size {name}, 32\n{name}:\n    {directive} {value(name):#x}\n"
+                f"    .zero {32 - bits // 8}\n")
+
+    def tls_def(name, vis=None, glob=True):
+        return (f"    .section .tdata,\"awT\",{at}progbits\n    .balign {align}\n{head(name, vis, glob)}"
+                f"    .type {name}, {at}tls_object\n    .size {name}, {size}\n{name}:\n"
+                f"    {directive} {value(name):#x}\n{tls_pad}")
+
+    return value, data_def, tls_def
 
 
 def objects(data_def, func_def, ifunc_def, tls_def, prefix="", ifunc=True, note=NOTE,

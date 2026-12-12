@@ -1,20 +1,11 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{OutputKind, Unresolved};
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse<'a>(program: &str, options: &[&'a str]) -> Args<'a> {
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            options.iter().copied().chain(["input.o"]),
-            Some(OsStr::new(program)),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(args) =
+        crate::support::driver(program, options.iter().copied().chain(["input.o"])).unwrap()
+    else {
         panic!("unexpected print request");
     };
     args
@@ -126,15 +117,7 @@ fn x19_2_lld_warning_defaults_allow_explicit_overrides() {
     assert!(!args.elf.diagnostics.warn_rwx_segments);
     let args = parse("ld.lld", &["--warn-execstack"]);
     assert!(args.elf.diagnostics.warn_execstack);
-    assert!(
-        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["--warn-rwx-segments", "input.o"].into_iter(),
-            Some(OsStr::new("ld.lld"))
-        ))
-        .is_err()
-    );
+    assert!(crate::support::driver("ld.lld", ["--warn-rwx-segments", "input.o"]).is_err());
     let args = parse("ld.bfd", &[]);
     assert!(args.elf.diagnostics.warn_execstack);
     assert!(args.elf.diagnostics.warn_rwx_segments);
@@ -177,14 +160,6 @@ fn f131_gnu_no_pie_exits_relocatable_mode_but_does_not_erase_conflicts() {
         ["-pie", "-r", "-no-pie"],
         ["-r", "-pie", "-no-pie"],
     ] {
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                options.into_iter().chain(["input.o"]),
-                Some(OsStr::new("ld.bfd")),
-            ))
-            .is_err()
-        );
+        assert!(crate::support::driver("ld.bfd", options.into_iter().chain(["input.o"])).is_err());
     }
 }

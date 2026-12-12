@@ -23,8 +23,4 @@ assembler = base.assembler
 
 
 def enumerate_cells():
-    cells = base.enumerate_cells()
-    for c in cells:
-        c["arch"] = ARCH
-        c["id"] = ARCH + c["id"][len(base.ARCH):]
-    return cells
+    return base.enumerate_cells(ARCH)

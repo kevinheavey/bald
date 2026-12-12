@@ -20,10 +20,7 @@ from cellkit import (ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, NARROW_T, TLS,
 
 ARCH = "ppc64le"
 MASK64 = (1 << 64) - 1
-
-
-def magic(name):
-    return K.magic(name, 64)
+magic, data_def, tls_def = K.word_defs(64, ".quad")
 
 
 SIZES = {"data": 32, "func": 24, "tls": 8, "ifunc": 24}
@@ -44,20 +41,10 @@ def li64(reg, value):
 CALL_R3 = "    mtctr 3\n    mr 12, 3\n    bctrl\n    ld 2, 24(1)\n"
 
 
-def finisher(sym):
-    """Turns r3 = address of sym into the observed value."""
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    ld 3, 0(3)\n", magic(sym)
-    if k in ("func", "ifunc"):
-        return CALL_R3, magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub 3, 3, 31\n", 0
-    raise ValueError(sym)
+# Turns r3 = address of sym into the observed value.
+finisher = K.finisher(magic, kind_of,
+                      load="    ld 3, 0(3)\n", call=CALL_R3,
+                      site="    sub 3, 3, 31\n")
 
 
 def pcaddr(reg, label):
@@ -266,8 +253,8 @@ def insn_cell(name, sym, a):
     return code + fin, expected
 
 
-def enumerate_cells():
-    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN)
+def enumerate_cells(arch=ARCH):
+    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN)
 
 
 HEAD = "    .abiversion 2\n"
@@ -300,11 +287,6 @@ def cell_source(c):
                             head=HEAD.rstrip("\n"))
 
 
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, @object\n"
-            f"    .size {name}, 32\n{name}:\n    .quad {magic(name):#x}\n    .zero 24\n")
-
-
 def func_def(name, vis=None, glob=True):
     return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, @function\n"
             f"{name}:\n{li64('3', magic(name))}    blr\n    .size {name}, .-{name}\n")
@@ -315,12 +297,6 @@ def ifunc_def(name, vis=None, glob=True):
             f"    .type {name}, @gnu_indirect_function\n{name}:\n    mflr 0\n"
             f"    bcl 20, 31, 1f\n1:  mflr 3\n    mtlr 0\n    addi 3, 3, {name}_impl-1b\n    blr\n"
             f"    .size {name}, .-{name}\n{name}_impl:\n{li64('3', magic(name))}    blr\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    return (f"    .section .tdata,\"awT\",@progbits\n    .balign 8\n{K.head(name, vis, glob)}"
-            f"    .type {name}, @tls_object\n    .size {name}, 8\n{name}:\n"
-            f"    .quad {magic(name):#x}\n")
 
 
 SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = K.objects(data_def, func_def, ifunc_def, tls_def,

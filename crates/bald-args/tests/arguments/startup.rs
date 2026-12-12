@@ -1,6 +1,4 @@
-use bald_args::parse_with_diagnostics_and_program;
 use bald_args_common::InputKind;
-use bald_args_diagnostics::Diagnostics;
 use std::{ffi::OsStr, ops::ControlFlow, path::PathBuf};
 
 struct Fixture(PathBuf);
@@ -40,36 +38,15 @@ fn explicit_startup_search_and_duplicate_declarations() {
         script.to_str().unwrap().to_owned(),
         "a.o".into(),
     ];
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().map(String::as_str),
-            Some(OsStr::new("ld.bfd")),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(args) = crate::support::driver("ld.bfd", argv.iter().map(String::as_str)).unwrap() else {
         panic!()
     };
     assert!(matches!(&args.common.inputs[0].kind, InputKind::NativeFile(path) if path == &obj));
     assert!(args.elf.script.startup_declared);
     let extra = ["-T", script.to_str().unwrap(), "-T", second.to_str().unwrap(), "a.o"];
-    let error = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(par, &Diagnostics::default(), extra.into_iter(), Some(OsStr::new("ld.bfd")))
-    })
-    .err()
-    .unwrap()
-    .to_string();
+    let error = crate::support::driver("ld.bfd", extra).err().unwrap().to_string();
     assert!(error.contains("multiple STARTUP files"), "{error}");
-    assert!(
-        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["-T", script.to_str().unwrap(), "a.o"].into_iter(),
-            Some(OsStr::new("ld.lld"))
-        ))
-        .is_err()
-    );
+    assert!(crate::support::driver("ld.lld", ["-T", script.to_str().unwrap(), "a.o"]).is_err());
 }
 
 #[cfg(target_os = "linux")]
@@ -83,11 +60,6 @@ fn quoted_native_startup_path_survives_search() {
     let script = f.0.join("raw.ld");
     std::fs::write(&script, b"STARTUP(\"start-\xff.o\")").unwrap();
     let argv = ["-L", f.0.to_str().unwrap(), "-T", script.to_str().unwrap(), "a.o"];
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv.into_iter(), Some(OsStr::new("ld.bfd")))
-    })
-    .unwrap() else {
-        panic!()
-    };
+    let ControlFlow::Continue(args) = crate::support::driver("ld.bfd", argv).unwrap() else { panic!() };
     assert!(matches!(&args.common.inputs[0].kind, InputKind::NativeFile(got) if got == &path));
 }

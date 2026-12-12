@@ -23,25 +23,11 @@ MASK = (1 << 32) - 1
 DATA_S = K.DATA_S
 FUNC_S = [s for s in K.FUNC_S if s not in K.IFUNC]
 MISC = K.MISC
+magic, data_def, tls_def = K.word_defs(32, ".long")
 
-
-def magic(name):
-    return K.magic(name, 32)
-
-
-def finisher(sym):
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    move.l %d0, %a0\n    move.l (%a0), %d0\n", magic(sym)
-    if k == "func":
-        return "    move.l %d0, %a0\n    jsr (%a0)\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub.l %a2, %d0\n", 0
-    raise ValueError(sym)
+finisher = K.finisher(magic, kind_of,
+                      load="    move.l %d0, %a0\n    move.l (%a0), %d0\n", call="    move.l %d0, %a0\n    jsr (%a0)\n",
+                      site="    sub.l %a2, %d0\n", functions=("func",))
 
 
 TP = "    move.l %d0, %d5\n    move.l #333, %d0\n    trap #0\n"  # %d0 = TP
@@ -259,20 +245,9 @@ def cell_source(c):
     return source, 1 if narrow_object else expected
 
 
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, @object\n"
-            f"    .size {name}, 32\n{name}:\n    .long {magic(name):#x}\n    .zero 28\n")
-
-
 def func_def(name, vis=None, glob=True):
     return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, @function\n"
             f"{name}:\n    move.l #{magic(name):#x}, %d0\n    rts\n    .size {name}, .-{name}\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    return (f"    .section .tdata,\"awT\",@progbits\n    .balign 4\n{K.head(name, vis, glob)}"
-            f"    .type {name}, @tls_object\n    .size {name}, 4\n{name}:\n"
-            f"    .long {magic(name):#x}\n")
 
 
 def _objects():

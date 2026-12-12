@@ -19,15 +19,7 @@ fn frontend_scalar_policy_and_replacement_order() {
         let joined = format!("--package-metadata={payload}");
         assert_eq!(selected("ld.bfd", &[&joined, "a.o"]), (None, 1));
         assert_eq!(selected("ld.lld", &[&joined, "a.o"]), (Some(payload.into()), 0));
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--package-metadata", payload, "a.o"].into_iter(),
-                Some(OsStr::new("ld.lld")),
-            ))
-            .is_err()
-        );
+        assert!(crate::support::driver("ld.lld", ["--package-metadata", payload, "a.o"]).is_err());
     }
     assert_eq!(selected("ld.bfd", &["--package-metadata={}", "--package-metadata=42", "a.o"]), (None, 1));
     assert_eq!(selected("ld.bfd", &["--package-metadata=42", "--package-metadata=[]", "a.o"]), (Some("[]".into()), 1));

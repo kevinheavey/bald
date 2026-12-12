@@ -1,20 +1,8 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse(program: &str, argv: &[&'static str]) -> Args<'static> {
-    match bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    })
-    .unwrap()
-    {
+    match crate::support::driver(program, argv.iter().copied()).unwrap() {
         ControlFlow::Continue(args) => args,
         ControlFlow::Break(text) => panic!("unexpected information: {text}"),
     }
@@ -26,15 +14,7 @@ fn versioned_link_aliases_use_coff_grammar_and_defaults() {
         let args = parse(program, &["-out:x.exe", "-entry:main", "-subsystem:console", "-force:unresolved", "m.obj"]);
         assert!(args.pe.lld_link && args.pe.force_unresolved, "{program}");
         assert_eq!(args.pe.header.stack_reserve, 0x100000);
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--gc-sections", "m.obj"].into_iter(),
-                Some(OsStr::new(program))
-            ))
-            .is_ok()
-        );
+        assert!(crate::support::driver(program, ["--gc-sections", "m.obj"]).is_ok());
     }
     let args = parse("link", &["/out:q.exe", "m.obj", "-o", "x.exe"]);
     assert_eq!(args.common.output, std::path::Path::new("q.exe"));
@@ -46,15 +26,7 @@ fn versioned_darwin_and_gnu_ld_darwin_lines_select_macho() {
         let args = parse(program, &["-dynamic", "-arch", "x86_64", "-platform_version", "macos", "11", "12", "m.o"]);
         assert!(args.macho.ld64_syntax && args.macho.has_platform_version(), "{program}");
     }
-    assert!(
-        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["--gc-sections", "m.o"].into_iter(),
-            Some(OsStr::new("ld64.lld-23"))
-        ))
-        .is_err()
-    );
+    assert!(crate::support::driver("ld64.lld-23", ["--gc-sections", "m.o"]).is_err());
     let args = parse("ld", &["--gc-sections", "m.o"]);
     assert!(!args.macho.ld64_syntax);
 }
@@ -82,15 +54,7 @@ fn last_gnu_emulation_clears_previous_pe_machine_and_llvm_keeps_first_driver() {
     let args = parse("ld", &["-melf_x86_64", "-mi386pep", "m.obj"]);
     assert_eq!(args.pe.machine, Some(0x8664));
     for argv in [["-m", "elf_x86_64", "-m", "i386pep", "m.o"], ["-m", "i386pep", "-m", "elf_x86_64", "m.obj"]] {
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                argv.into_iter(),
-                Some(OsStr::new("ld.lld"))
-            ))
-            .is_err()
-        );
+        assert!(crate::support::driver("ld.lld", argv).is_err());
     }
 }
 

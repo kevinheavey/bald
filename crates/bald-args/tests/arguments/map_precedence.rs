@@ -1,6 +1,3 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::Path;
 
@@ -17,15 +14,9 @@ fn map_destinations_follow_the_driver_precedence_in_every_spelling() {
                 for file_last in [false, true] {
                     let options =
                         if file_last { [&[print][..], &file[..]].concat() } else { [&file[..], &[print][..]].concat() };
-                    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                        parse_with_diagnostics_and_program(
-                            par,
-                            &Diagnostics::default(),
-                            options.iter().copied().chain(["input.o"]),
-                            Some(OsStr::new(program)),
-                        )
-                    })
-                    .unwrap() else {
+                    let ControlFlow::Continue(args) =
+                        crate::support::driver(program, options.iter().copied().chain(["input.o"])).unwrap()
+                    else {
                         panic!("unexpected print request")
                     };
                     let file_wins = !lld && file_last;
@@ -44,15 +35,8 @@ fn map_destinations_follow_the_driver_precedence_in_every_spelling() {
 #[test]
 fn an_empty_map_destination_can_cancel_gnu_stdout_but_not_llvm_stdout() {
     for (driver, lld) in [("ld.bfd", false), ("ld.lld", true)] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--print-map", "--Map=", "input.o"].into_iter(),
-                Some(OsStr::new(driver)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) = crate::support::driver(driver, ["--print-map", "--Map=", "input.o"]).unwrap()
+        else {
             panic!("unexpected print request")
         };
         assert!(args.common.map_file.is_none());

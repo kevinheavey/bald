@@ -21,10 +21,7 @@ from cellkit import ABS_VALUE, DATA, DATA_S, IFUNC, MISC, NARROW_T, TLS, TLS_LOC
 
 ARCH = "arm"
 MASK = (1 << 32) - 1
-
-
-def magic(name):
-    return K.magic(name, 32)
+magic, data_def, tls_def = K.word_defs(32, ".word", at="%", tls_size=8, tls_pad="    .word 0\n")
 
 
 THUMB = ["tf_l", "tf_s", "tf_o", "dso_tf"]
@@ -48,20 +45,10 @@ def kind_of(sym):
     return sym
 
 
-def finisher(sym):
-    """Turns r0 = address of sym into the observed value (ARM state)."""
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    ldr r0, [r0]\n", magic(sym)
-    if k in ("func", "ifunc", "thumb"):
-        return "    blx r0\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub r0, r0, r6\n", 0
-    raise ValueError(sym)
+# Turns r0 = address of sym into the observed value (ARM state).
+finisher = K.finisher(magic, kind_of,
+                      load="    ldr r0, [r0]\n", call="    blx r0\n",
+                      site="    sub r0, r0, r6\n", functions=("func", "ifunc", "thumb"))
 
 
 def const(reg, value):
@@ -345,8 +332,8 @@ def insn_addends(form, spec, sym):
     return spec[4] if sym != "wu" else [0]
 
 
-def enumerate_cells():
-    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, insn_addends)
+def enumerate_cells(arch=ARCH):
+    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN, insn_addends)
 
 
 HEAD = "    .syntax unified\n    .arch armv7-a\n    .eabi_attribute Tag_ABI_VFP_args, 1\n    .arm\n"
@@ -372,26 +359,20 @@ def cell_source(c):
                             at="%", head=head)
 
 
-def _prel31(old, value):
-    w, = struct.unpack("<I", old)
-    return struct.pack("<I", (w & 0x80000000) | (value & 0x7FFFFFFF))
-
-
-def post_assemble(cell, path):
+def post_assemble(cell, path, endian="<"):
     """GNU as mangles REL `.reloc` addends (relfix.py): set each field."""
     if cell["fam"] != "field" or cell["rtype"] == "NONE":
         return
+
+    def prel31(old, value):
+        w, = struct.unpack(endian + "I", old)
+        return struct.pack(endian + "I", (w & 0x80000000) | (value & 0x7FFFFFFF))
+
     width, _, rk = FIELD[cell["rtype"]]
-    enc = _prel31 if rk == "pc31" else None
     sites = [("site", cell["sym"], cell["addend"], width)]
     if rk == "dtp":
         sites.append(("dtp_ref", "tl_loc", 0, width))
-    relfix.patch(path, sites, enc)
-
-
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, %object\n"
-            f"    .size {name}, 32\n{name}:\n    .word {magic(name):#x}\n    .zero 28\n")
+    relfix.patch(path, sites, prel31 if rk == "pc31" else None)
 
 
 def func_def(name, vis=None, glob=True):
@@ -411,12 +392,6 @@ def ifunc_def(name, vis=None, glob=True):
             f"    .type {name}, %gnu_indirect_function\n{name}:\n    adr r0, {name}_impl\n"
             f"    bx lr\n    .size {name}, 8\n{name}_impl:\n{const('r0', magic(name))}"
             "    bx lr\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    return (f"    .section .tdata,\"awT\",%progbits\n    .balign 8\n{K.head(name, vis, glob)}"
-            f"    .type {name}, %tls_object\n    .size {name}, 8\n{name}:\n"
-            f"    .word {magic(name):#x}\n    .word 0\n")
 
 
 NOTE = '    .section .note.GNU-stack,"",%progbits\n'

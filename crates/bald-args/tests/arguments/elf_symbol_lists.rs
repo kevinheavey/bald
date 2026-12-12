@@ -1,8 +1,4 @@
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
-
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 
 #[test]
 fn elf_lists_keep_personality_grammar_and_hash_edits() {
@@ -18,15 +14,7 @@ fn elf_lists_keep_personality_grammar_and_hash_edits() {
                 let parse = || {
                     let arguments =
                         if joined { vec![option.as_str(), "a.o"] } else { vec![flag, path.to_str().unwrap(), "a.o"] };
-                    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                        parse_with_diagnostics_and_program(
-                            par,
-                            &Diagnostics::default(),
-                            arguments.into_iter(),
-                            Some(OsStr::new(program)),
-                        )
-                    })
-                    .unwrap() else {
+                    let ControlFlow::Continue(args) = crate::support::driver(program, arguments).unwrap() else {
                         panic!("expected link arguments")
                     };
                     args

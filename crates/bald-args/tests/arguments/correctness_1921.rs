@@ -1,6 +1,3 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::Path;
 
@@ -12,15 +9,7 @@ fn empty_pe_output_resets_explicit_output() {
         ("lld-link", vec!["c.obj", "/out:", "/out:x.exe"], "x.exe"),
         ("ld.lld", vec!["-m", "i386pep", "c.obj", "-o", ""], "c.exe"),
     ] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                options.into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) = crate::support::driver(program, options).unwrap() else {
             panic!("unexpected early exit")
         };
         assert_eq!(args.common.output, Path::new(expected), "{program}");

@@ -1,22 +1,11 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
 use bald_input_script::ImplicitScript;
 use bald_script_expr::Expr;
 use bald_script_sections::Command;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parsed<'a>(program: &str, options: &'a [&'a str]) -> Args<'a> {
-    let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            options.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(mut args) = crate::support::driver(program, options.iter().copied()).unwrap() else {
         panic!("unexpected informational option")
     };
     // The ELF frontend applies its selected personality after universal parsing.

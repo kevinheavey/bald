@@ -12,28 +12,14 @@ from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, TLS, expr, is_dso, kind_of
 
 ARCH = "riscv64"
 MASK64 = (1 << 64) - 1
-
-
-def magic(name):
-    return K.magic(name, 64)
+magic, data_def, tls_def = K.word_defs(64, ".dword")
 
 
 WRITABLE = ["loc_d", "gs_d", "go_d", "dso_d"]
 
-
-def finisher(sym):
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    ld a0, 0(a0)\n", magic(sym)
-    if k in ("func", "ifunc"):
-        return "    jalr a0\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub a0, a0, s1\n", 0
-    raise ValueError(sym)
+finisher = K.finisher(magic, kind_of,
+                      load="    ld a0, 0(a0)\n", call="    jalr a0\n",
+                      site="    sub a0, a0, s1\n")
 
 
 # type -> (width, signed load, kind). "diff" types are ADD/SUB pairs against
@@ -289,11 +275,6 @@ def cell_source(c):
                             text_site=False)
 
 
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, @object\n"
-            f"    .size {name}, 32\n{name}:\n    .dword {magic(name):#x}\n    .zero 24\n")
-
-
 def func_def(name, vis=None, glob=True):
     return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, @function\n"
             f"{name}:\n    li a0, {magic(name):#x}\n    ret\n    .size {name}, .-{name}\n")
@@ -304,12 +285,6 @@ def ifunc_def(name, vis=None, glob=True):
             f"    .type {name}, @gnu_indirect_function\n{name}:\n    lla a0, {name}_impl\n"
             f"    ret\n    .size {name}, .-{name}\n{name}_impl:\n    li a0, {magic(name):#x}\n"
             "    ret\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    return (f"    .section .tdata,\"awT\",@progbits\n    .balign 8\n{K.head(name, vis, glob)}"
-            f"    .type {name}, @tls_object\n    .size {name}, 8\n{name}:\n"
-            f"    .dword {magic(name):#x}\n")
 
 
 SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = K.objects(data_def, func_def, ifunc_def, tls_def)

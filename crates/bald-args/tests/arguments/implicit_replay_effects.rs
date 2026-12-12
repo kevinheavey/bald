@@ -1,21 +1,13 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::LinkArgs;
 use bald_args_types::Args;
 use bald_input_script::ImplicitScript;
 use bald_script_sections::SecCommand;
-use std::{ffi::OsStr, ops::ControlFlow, sync::Arc};
+use std::{ops::ControlFlow, sync::Arc};
 
 fn args(lld: bool) -> Args<'static> {
-    let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["input.o"].into_iter(),
-            Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(mut args) =
+        crate::support::driver(if lld { "ld.lld" } else { "ld" }, ["input.o"]).unwrap()
+    else {
         panic!("unexpected informational option")
     };
     args.elf.linking.ld_lld = lld;
@@ -268,14 +260,10 @@ fn numeric_cli_definition_survives_positional_provide_reconstruction() {
     use bald_script_expr::Expr;
     use bald_script_sections::Command;
     for lld in [false, true] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["main.o", "provide.ld", "libversion.so", "--defsym=V1=99"].into_iter(),
-                Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
-            )
-        })
+        let ControlFlow::Continue(args) = crate::support::driver(
+            if lld { "ld.lld" } else { "ld" },
+            ["main.o", "provide.ld", "libversion.so", "--defsym=V1=99"],
+        )
         .unwrap() else {
             panic!("unexpected informational option")
         };

@@ -8,17 +8,10 @@ use bald_args_types::Args;
 
 use bald_elf_types::{DF_1_GROUP, DF_1_ORIGIN, DF_ORIGIN};
 
-use bald_args::{parse, parse_with_diagnostics_and_program};
+use bald_args::parse;
 
 fn parse_bfd<'a>(args: impl Iterator<Item = &'a str> + Send) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
-    bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &bald_args_diagnostics::Diagnostics::default(),
-            args,
-            Some(std::ffi::OsStr::new("ld.bfd")),
-        )
-    })
+    crate::support::driver("ld.bfd", args)
 }
 
 // Parse from string slices, as if the program name were already skipped.
@@ -104,15 +97,7 @@ fn lld_named_programs_report_lld() {
         ("ld64.lld", false),
         ("/usr/bin/lld-link.exe", false),
     ] {
-        let outcome = bald_test_support_par::par(|par| {
-            bald_args::parse_with_diagnostics_and_program(
-                par,
-                &Default::default(),
-                ["--version"].into_iter(),
-                Some(std::ffi::OsStr::new(program)),
-            )
-        })
-        .unwrap();
+        let outcome = crate::support::driver(program, ["--version"]).unwrap();
         let ControlFlow::Break(text) = outcome else {
             panic!("{program} --version linked");
         };
@@ -392,16 +377,7 @@ fn groups_must_be_balanced_brackets() {
 
 #[test]
 fn lld_group_end_preserves_library_extraction_and_diagnostics() {
-    let parse_lld = |args| {
-        bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &bald_args_diagnostics::Diagnostics::default(),
-                args,
-                Some(std::ffi::OsStr::new("ld.lld")),
-            )
-        })
-    };
+    let parse_lld = |args| crate::support::driver("ld.lld", args);
     let words = ["--start-lib", "one.o", "--end-group", "two.o", "--start-group", "three.o", "--end-lib", "four.o"];
     let ControlFlow::Continue(args) = parse_lld(words.as_slice().iter().copied()).unwrap() else { panic!() };
     let inputs: Vec<_> = args.common.inputs.iter().map(|input| (input.group, input.lazy)).collect();
@@ -1414,14 +1390,10 @@ fn late_libraries_inherit_final_search_mode_separately_from_static_output() {
 
 #[test]
 fn lld_search_paths_expand_only_equals_sysroot_marker() {
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        bald_args::parse_with_diagnostics_and_program(
-            par,
-            &Default::default(),
-            ["-nostdlib", "--sysroot=/sdk", "-L=/lib", "-L$SYSROOT/lib", "-L${SYSROOT}/lib", "a.o"].into_iter(),
-            Some(std::ffi::OsStr::new("ld.lld")),
-        )
-    })
+    let ControlFlow::Continue(args) = crate::support::driver(
+        "ld.lld",
+        ["-nostdlib", "--sysroot=/sdk", "-L=/lib", "-L$SYSROOT/lib", "-L${SYSROOT}/lib", "a.o"],
+    )
     .unwrap() else {
         panic!("unexpected information request")
     };
@@ -1457,15 +1429,7 @@ fn memory_seal_options_use_the_last_explicit_request() {
 #[test]
 fn lld_does_not_request_gnu_memory_sealing() {
     for keyword in ["memory-seal", "nomemory-seal"] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            bald_args::parse_with_diagnostics_and_program(
-                par,
-                &Default::default(),
-                ["-z", keyword, "a.o"].into_iter(),
-                Some(std::ffi::OsStr::new("ld.lld")),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) = crate::support::driver("ld.lld", ["-z", keyword, "a.o"]).unwrap() else {
             panic!("unexpected information request")
         };
         assert_eq!(args.elf.linking.z_flags.memory_seal, None);
@@ -1500,16 +1464,7 @@ fn legacy_gnu_debug_compression_reports_the_emitted_format() {
                 diagnostics.take_retained_warnings(),
                 ["--compress-debug-sections=zlib-gnu: writing zlib-gabi sections"]
             );
-            let error = bald_test_support_par::par(|par| {
-                bald_args::parse_with_diagnostics_and_program(
-                    par,
-                    &Default::default(),
-                    argv.iter().copied(),
-                    Some(std::ffi::OsStr::new("ld.lld")),
-                )
-            })
-            .err()
-            .unwrap();
+            let error = crate::support::driver("ld.lld", argv.iter().copied()).err().unwrap();
             assert!(error.to_string().contains("unsupported --compress-debug-sections mode"));
         }
     }

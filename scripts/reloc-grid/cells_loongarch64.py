@@ -17,28 +17,14 @@ from cellkit import (ABS_VALUE, DATA_S, FUNC_S, MISC, NEAR_F, TLS, TLS_LOCAL, ex
 
 ARCH = "loongarch64"
 MASK64 = (1 << 64) - 1
-
-
-def magic(name):
-    return K.magic(name, 64)
+magic, data_def, tls_def = K.word_defs(64, ".dword")
 
 
 SIZES = {"data": 32, "func": 20, "tls": 8, "ifunc": 12}
 
-
-def finisher(sym):
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    ld.d $a0, $a0, 0\n", magic(sym)
-    if k in ("func", "ifunc"):
-        return "    jirl $ra, $a0, 0\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub.d $a0, $a0, $s0\n", 0
-    raise ValueError(sym)
+finisher = K.finisher(magic, kind_of,
+                      load="    ld.d $a0, $a0, 0\n", call="    jirl $ra, $a0, 0\n",
+                      site="    sub.d $a0, $a0, $s0\n")
 
 
 NOREL = "    .option push\n    .option norelax\n"
@@ -268,11 +254,6 @@ def cell_source(c):
     return K.observe_source(c, field_cell, insn_cell, PROLOGUE, EPILOGUE, SAME_OBJECT_DEFS)
 
 
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, @object\n"
-            f"    .size {name}, 32\n{name}:\n    .dword {magic(name):#x}\n    .zero 24\n")
-
-
 def func_def(name, vis=None, glob=True):
     return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, @function\n"
             f"{name}:\n    li.d $a0, {magic(name):#x}\n    ret\n    .size {name}, 20\n")
@@ -283,12 +264,6 @@ def ifunc_def(name, vis=None, glob=True):
             f"    .type {name}, @gnu_indirect_function\n{name}:\n{NOREL}"
             f"    la.pcrel $a0, {name}_impl\n{POP}    ret\n    .size {name}, 12\n{name}_impl:\n"
             f"    li.d $a0, {magic(name):#x}\n    ret\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    return (f"    .section .tdata,\"awT\",@progbits\n    .balign 8\n{K.head(name, vis, glob)}"
-            f"    .type {name}, @tls_object\n    .size {name}, 8\n{name}:\n"
-            f"    .dword {magic(name):#x}\n")
 
 
 SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = K.objects(data_def, func_def, ifunc_def, tls_def)

@@ -1,6 +1,3 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 #[test]
@@ -21,15 +18,7 @@ fn compact_lld_common_page_size_is_finalized_after_script_option_ordering() {
                     words.push(magic);
                 }
                 words.push("input.o");
-                let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                    parse_with_diagnostics_and_program(
-                        par,
-                        &Diagnostics::default(),
-                        words.into_iter(),
-                        Some(OsStr::new(program)),
-                    )
-                })
-                .unwrap() else {
+                let ControlFlow::Continue(args) = crate::support::driver(program, words).unwrap() else {
                     panic!("expected arguments")
                 };
                 assert_eq!(

@@ -1,6 +1,3 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 #[test]
@@ -34,15 +31,7 @@ fn ignored_script_bytes_are_accepted_and_hashed_before_decoding() {
                     "--dynamic-list",
                     dynamic.to_str().unwrap(),
                 ];
-                let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                    parse_with_diagnostics_and_program(
-                        par,
-                        &Diagnostics::default(),
-                        options.into_iter(),
-                        Some(OsStr::new(program)),
-                    )
-                })
-                .unwrap() else {
+                let ControlFlow::Continue(args) = crate::support::driver(program, options).unwrap() else {
                     panic!("informational option")
                 };
                 assert!(args.elf.dynamic.dynamic_list.as_ref().unwrap().matches(b"foo", false));

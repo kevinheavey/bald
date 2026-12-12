@@ -23,25 +23,11 @@ fn mingw_lld_rejects_gnu_options_and_ignores_group_brackets() {
         "--add-stdcall-alias",
         "--plugin-opt=foo",
     ] {
-        let result = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["-m", "i386pep", flag, "input.o"].into_iter(),
-                Some(OsStr::new("ld.lld")),
-            )
-        });
+        let result = crate::support::driver("ld.lld", ["-m", "i386pep", flag, "input.o"]);
         assert!(result.is_err(), "{flag}");
     }
     for flag in ["--end-group", "--start-group", "--full-shutdown", "--no-dynamicbase"] {
-        let result = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["-m", "i386pep", flag, "input.o"].into_iter(),
-                Some(OsStr::new("ld.lld")),
-            )
-        });
+        let result = crate::support::driver("ld.lld", ["-m", "i386pep", flag, "input.o"]);
         assert!(result.is_ok(), "{flag}");
     }
 }
@@ -77,10 +63,7 @@ fn pe_lto_optimization_uses_the_last_spelling() {
     ] {
         let args = ["input.o"].into_iter();
         let args = ["-m", "i386pep"].into_iter().take(if program == "ld.lld" { 2 } else { 0 }).chain(flags).chain(args);
-        let std::ops::ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(par, &Diagnostics::default(), args, Some(OsStr::new(program)))
-        })
-        .unwrap() else {
+        let std::ops::ControlFlow::Continue(args) = crate::support::driver(program, args).unwrap() else {
             panic!("unexpected informational option")
         };
         assert_eq!(args.pe.lto_tuning.backend.last().map(String::as_str), Some(expected), "{program} {flags:?}");
