@@ -100,16 +100,7 @@ pub(super) fn apply<'a>(
             }
             if !plan.out_index.contains_key(target) {
                 let id = OutputSectionId::from_usize_unchecked(plan.outsecs.len());
-                plan.outsecs.push(OutSec {
-                    name: target.to_vec(),
-                    chars,
-                    align: 1,
-                    size: 0,
-                    rva: 0,
-                    file_off: 0,
-                    has_raw: false,
-                    initialized_size: None,
-                });
+                plan.outsecs.push(OutSec::unplaced(target, chars, 1, 0, false));
                 plan.out_index.insert(target, id);
             }
         }

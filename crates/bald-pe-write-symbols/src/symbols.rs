@@ -359,16 +359,7 @@ fn output_section<'a, const HAS_RAW: bool>(
     }
     let data = if HAS_RAW { IMAGE_SCN_CNT_INITIALIZED_DATA } else { IMAGE_SCN_CNT_UNINITIALIZED_DATA };
     let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
-    sections.outsecs.push(OutSec {
-        name: name.to_vec(),
-        chars: data | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
-        align,
-        size: 0,
-        rva: 0,
-        file_off: 0,
-        has_raw: HAS_RAW,
-        initialized_size: None,
-    });
+    sections.outsecs.push(OutSec::unplaced(name, data | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE, align, 0, HAS_RAW));
     sections.out_index.insert(name, index);
     index
 }

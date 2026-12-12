@@ -28,16 +28,7 @@ pub fn move_debug(plan: &mut Option<DebugPlan>, out: OutputSectionId, offset: u6
 }
 pub fn reserve_reloc(p: &mut Prepared<'_>, size: u64) {
     let id = OutputSectionId::from_usize_unchecked(p.outsecs.len());
-    p.outsecs.push(OutSec {
-        name: b".reloc".to_vec(),
-        chars: 0x42000040,
-        align: 4,
-        size,
-        rva: 0,
-        file_off: 0,
-        has_raw: true,
-        initialized_size: None,
-    });
+    p.outsecs.push(OutSec::unplaced(b".reloc", 0x42000040, 4, size, true));
     p.order.push(id);
     p.script_reloc = Some((id, 0, size));
 }

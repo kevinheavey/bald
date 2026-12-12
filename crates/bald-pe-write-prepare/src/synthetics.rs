@@ -333,16 +333,7 @@ fn add_output_section<const INDEX_BY_NAME: bool>(
     align: u64,
     size: u64,
 ) -> OutputSectionId {
-    sections.outsecs.push(OutSec {
-        name: name.to_vec(),
-        chars,
-        align,
-        size,
-        rva: 0,
-        file_off: 0,
-        has_raw: true,
-        initialized_size: None,
-    });
+    sections.outsecs.push(OutSec::unplaced(name, chars, align, size, true));
     let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len() - 1);
     if INDEX_BY_NAME {
         sections.out_index.insert(name, index);

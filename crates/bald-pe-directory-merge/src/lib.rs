@@ -81,16 +81,7 @@ fn apply_impl<const BATCH: bool>(
                 let first = &prepared.outsecs[sources[0].index()];
                 let chars = first.chars;
                 let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
-                prepared.outsecs.push(OutSec {
-                    name: to.to_vec(),
-                    chars,
-                    align: 1,
-                    size: 0,
-                    rva: 0,
-                    file_off: 0,
-                    has_raw: false,
-                    initialized_size: None,
-                });
+                prepared.outsecs.push(OutSec::unplaced(to, chars, 1, 0, false));
                 prepared.out_index.insert(to, id);
                 prepared.original_sizes.push(0);
                 prepared.merged.push(None);

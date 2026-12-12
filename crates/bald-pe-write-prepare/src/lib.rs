@@ -513,16 +513,7 @@ pub fn reserve_rdata(prepared: &mut Prepared<'_>, size: u64) -> Result<(OutputSe
         index
     } else {
         let index = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
-        prepared.outsecs.push(OutSec {
-            name: b".rdata".to_vec(),
-            chars: 0x40000040,
-            align: 4,
-            size: 0,
-            rva: 0,
-            file_off: 0,
-            has_raw: true,
-            initialized_size: None,
-        });
+        prepared.outsecs.push(OutSec::unplaced(b".rdata", 0x40000040, 4, 0, true));
         prepared.out_index.insert(b".rdata", index);
         prepared.order.push(index);
         index

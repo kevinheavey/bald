@@ -10,16 +10,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 fn output_section(name: &[u8]) -> OutSec {
-    OutSec {
-        name: name.to_vec(),
-        chars: 0,
-        align: 1,
-        size: 0,
-        rva: 0,
-        file_off: 0,
-        has_raw: false,
-        initialized_size: None,
-    }
+    OutSec::unplaced(name, 0, 1, 0, false)
 }
 
 type NameClass<'a> = (&'a [u8], u32, &'a [u8]);
