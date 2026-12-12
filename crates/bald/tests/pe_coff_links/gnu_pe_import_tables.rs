@@ -8,8 +8,9 @@
 //!   statements alone (the ctor lists in `.rdata`) do not give.
 
 use crate::lld_link_fixture::{Image, u32_at};
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
-use bald_test_support_pe::pe::{P, has, tools};
+use crate::support::gnu_pe_link;
+use bald_test_support_drivers::command_in;
+use bald_test_support_pe::pe::P;
 
 const SCRIPT: &str = "SECTIONS
 {
@@ -32,10 +33,6 @@ const SCRIPT: &str = "SECTIONS
 }
 ";
 
-fn available() -> bool {
-    tools() && has("x86_64-w64-mingw32-as") && has("x86_64-w64-mingw32-dlltool")
-}
-
 fn run(t: &P, program: &str, args: &[&str]) {
     let output = command_in(program, t.dir.path()).args(args).output().unwrap();
     assert!(output.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
@@ -46,13 +43,6 @@ fn assemble(t: &P, name: &str, source: &str) {
     run(t, "x86_64-w64-mingw32-as", &[&format!("{name}.s"), "-o", &format!("{name}.o")]);
 }
 
-fn gnu_ld(t: &P, args: &[&str]) {
-    let bald = bald_test_support_base::bald_executable();
-    let mut all = vec!["-flavor", "ld.bfd", "--no-fork", "-m", "i386pep"];
-    all.extend_from_slice(args);
-    uncached_in(bald, t.dir.path()).args(&all).checked_output();
-}
-
 /// SizeOfInitializedData.
 fn size_of_initialized_data(image: &Image) -> u32 {
     u32_at(&image.data, image.optional + 8)
@@ -60,10 +50,10 @@ fn size_of_initialized_data(image: &Image) -> u32 {
 
 #[test]
 fn gnu_pe_script_idata_is_an_import_less_images_import_table() {
-    let Some(t) = available().then(P::new) else { return };
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool"]) else { return };
     std::fs::write(t.path("mini.x"), SCRIPT).unwrap();
     assemble(&t, "s", ".text\n.globl start\nstart: ret\n");
-    gnu_ld(&t, &["-e", "start", "-T", "mini.x", "s.o", "-o", "s.exe"]);
+    gnu_pe_link(&t, &["-m", "i386pep", "-e", "start", "-T", "mini.x", "s.o", "-o", "s.exe"]);
     let image = Image::read(&t.path("s.exe"));
     let names: Vec<&[u8]> = image.sections.iter().map(|section| &section.name[..]).collect();
     assert_eq!(names, [&b".text"[..], b".rdata", b".idata"]);
@@ -76,11 +66,11 @@ fn gnu_pe_script_idata_is_an_import_less_images_import_table() {
 
 #[test]
 fn gnu_pe_default_layout_aligns_the_lookup_table_once() {
-    let Some(t) = available().then(P::new) else { return };
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool"]) else { return };
     std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\nfoo\nbar\n").unwrap();
     run(&t, "x86_64-w64-mingw32-dlltool", &["-d", "k.def", "-l", "libk.a"]);
     assemble(&t, "m", ".text\n.globl start\nstart: call foo\ncall bar\nret\n.data\n.quad start\n");
-    gnu_ld(&t, &["-e", "start", "m.o", "libk.a", "-o", "m.exe"]);
+    gnu_pe_link(&t, &["-m", "i386pep", "-e", "start", "m.o", "libk.a", "-o", "m.exe"]);
     let image = Image::read(&t.path("m.exe"));
     let (size, idata) = image.find(b".idata").map(|section| (section.size, section.rva)).unwrap();
     // ld 2.44: descriptor, null descriptor, lookup table at 0x28, IAT at 0x40.

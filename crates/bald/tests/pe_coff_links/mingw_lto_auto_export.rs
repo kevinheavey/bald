@@ -1,4 +1,4 @@
-use crate::support::{bald_as, exports};
+use crate::support::{bald_as, cc, exports};
 use bald_test_support_drivers::command_in;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, reference_mingw_ld, run};
@@ -140,32 +140,22 @@ fn lld_lto_later_bitcode_weak_default_prevails_over_earlier_one_next_to_a_native
     let reference = reference_lld_path(Flavor::LldLink);
     bald_test_support_host_tools::skip_unless!(reference.is_file(), "skipping: no reference lld-link");
     let t = P::new();
-    let cc = |name: &str, source: &str, flags: &[&str]| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
-        let object = path.with_extension("obj");
-        run(Command::new("clang")
-            .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])
-            .args(flags)
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
-        object
-    };
     let runtime = cc(
+        &t,
         "rt.c",
         "__declspec(dllimport) void __stdcall ExitProcess(unsigned);\n\
          int pmain(void);\nvoid mainCRTStartup(void) { ExitProcess(pmain()); }\n",
         &[],
     );
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
-    let main = cc("m.c", "int hook(void);\nint pmain(void) { return 40 + hook(); }\n", &[]);
+    let main = cc(&t, "m.c", "int hook(void);\nint pmain(void) { return 40 + hook(); }\n", &[]);
     let bald = bald_as(&t, "lld-link");
     for mode in ["-flto", "-flto=thin"] {
         let label = mode.trim_start_matches('-');
         let defaults = [1, 2, 3].map(|i| {
             let flags: &[&str] = if i == 2 { &[] } else { &[mode] };
             cc(
+                &t,
                 &format!("d{i}-{label}.c"),
                 &format!(
                     "__attribute__((weak)) int hook(void) {{ return {i}; }}\n\

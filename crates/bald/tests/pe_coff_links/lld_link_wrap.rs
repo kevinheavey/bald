@@ -4,15 +4,14 @@
 //! `__real_` symbol.
 
 use crate::support::linkers;
-use crate::support::{cc_for, clang_tools, exit_code};
+use crate::support::{cc_for, exit_code, link_console, lld_tools};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_pe::pe::{P, PeCommand, readobj};
+use bald_test_support_pe::pe::{P, readobj};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const X64: &str = "x86_64-pc-windows-msvc";
-const CONSOLE: [&str; 4] = ["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:main"];
 
 /// `foo` defined beside its wrapper; `main` reaches it directly and through `bar`.
 const WRAPPED: &str = "int foo(void) { return 1; }\n\
@@ -21,32 +20,13 @@ const WRAPPED: &str = "int foo(void) { return 1; }\n\
     int bar(void) { return foo(); }\n\
     int main(void) { return bar() + foo(); }\n";
 
-fn ready() -> bool {
-    if !reference_lld_path(Flavor::LldLink).is_file() {
-        eprintln!("skipping: no reference lld-link");
-        return false;
-    }
-    clang_tools(&["llvm-lib"])
-}
-
 fn compile(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     cc_for(t, X64, name, source, &[&["-O0"][..], flags].concat())
 }
 
 /// Link with lld-link and bald; each image and the linker's output.
 fn link_both(t: &P, stem: &str, args: &[&str], inputs: &[&Path]) -> [(PathBuf, Output); 2] {
-    linkers(t).map(|(mut command, who)| {
-        let image = t.path(&format!("{stem}.{who}.exe"));
-        let output = command
-            .current_dir(t.dir.path())
-            .args(CONSOLE)
-            .path_arg("/out", &image)
-            .args(args)
-            .args(inputs)
-            .output()
-            .unwrap();
-        (image, output)
-    })
+    linkers(t).map(|(mut command, who)| link_console(t, &mut command, stem, who, args, inputs))
 }
 
 /// Both links succeed and, where the host runs PE images, exit with `expected`.
@@ -80,7 +60,7 @@ fn exports(image: &Path) -> Vec<(String, String)> {
 /// An exported `foo` stays the original definition.
 #[test]
 fn references_reach_the_wrapper_and_real_reaches_the_original() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&["llvm-lib"]).then(P::new) else { return };
     let object = compile(&t, "w.c", WRAPPED, &[]);
     assert_runs("basic", &link_both(&t, "basic", &["/wrap:foo"], &[&object]), 22);
     assert_runs("twice", &link_both(&t, "twice", &["/wrap:foo", "/wrap:foo"], &[&object]), 22);
@@ -93,7 +73,7 @@ fn references_reach_the_wrapper_and_real_reaches_the_original() {
 /// `foo` is wrapped.
 #[test]
 fn real_symbols_without_wrapping_are_undefined() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&["llvm-lib"]).then(P::new) else { return };
     let object = compile(&t, "w.c", WRAPPED, &[]);
     for (stem, args) in [("unwrapped", &[][..]), ("other", &["/wrap:nothere"][..])] {
         for (_, output) in link_both(&t, stem, args, &[&object]) {
@@ -107,7 +87,7 @@ fn real_symbols_without_wrapping_are_undefined() {
 /// then; it may be bitcode, and so may the references.
 #[test]
 fn wrappers_come_from_archives_and_lto() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&["llvm-lib"]).then(P::new) else { return };
     let main = compile(
         &t,
         "m.c",
@@ -135,7 +115,7 @@ fn wrappers_come_from_archives_and_lto() {
 /// reach the wrapper, which reaches the import or the default.
 #[test]
 fn imports_and_alternate_names_are_wrapped() {
-    let Some(t) = ready().then(P::new) else { return };
+    let Some(t) = lld_tools(&["llvm-lib"]).then(P::new) else { return };
     let object = compile(
         &t,
         "alt.c",
@@ -172,7 +152,7 @@ fn imports_and_alternate_names_are_wrapped() {
 /// The MinGW driver's `--wrap` wraps as lld-link's `/wrap:` does.
 #[test]
 fn mingw_wrap_matches_ld_lld() {
-    skip_unless!(ready());
+    skip_unless!(lld_tools(&["llvm-lib"]));
     let ld_lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(ld_lld.is_file(), "skipping: no reference ld.lld");
     let t = P::new();

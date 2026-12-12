@@ -1,18 +1,19 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
-use bald_test_support_pe::pe::{P, has, tools};
+use bald_test_support_pe::pe::P;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The MinGW binutils the inputs are made with (GNU-style import libraries
 /// come from `dlltool`, objects from `as`).
 fn mingw() -> Option<P> {
-    (tools()
-        && ["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool", "i686-w64-mingw32-as", "i686-w64-mingw32-dlltool"]
-            .iter()
-            .all(|tool| has(tool)))
-    .then(P::new)
+    P::with_extra_tools(&[
+        "x86_64-w64-mingw32-as",
+        "x86_64-w64-mingw32-dlltool",
+        "i686-w64-mingw32-as",
+        "i686-w64-mingw32-dlltool",
+    ])
 }
 
 fn x64(arch: &str) -> bool {

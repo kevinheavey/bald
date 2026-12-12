@@ -1,7 +1,6 @@
-use crate::support::{bald_as, gcc, imported, link, reference};
+use crate::support::{bald_as, gcc, gnu_outputs, imported, link, reference};
 use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
-use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -28,15 +27,10 @@ fn exit_code(t: &P, image: &str) -> Option<i32> {
 
 fn check_exit(t: &P, args: &[&str], expected: i32, why: &str) {
     let bald = bald_as(t, "x86_64-w64-mingw32-ld");
-    let mut linkers = Vec::new();
-    if let Some(reference) = reference() {
-        linkers.push((reference.to_path_buf(), "ref.exe"));
-    }
-    linkers.push((bald, "bald.exe"));
-    for (linker, out) in linkers {
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         let mut all = args.to_vec();
         all.extend(["-o", out]);
-        link(t, &linker, &all);
+        link(t, linker, &all);
         let Some(code) = exit_code(t, out) else {
             eprintln!("skipping run: no Wine");
             return;
@@ -114,10 +108,10 @@ fn gnu_defsym_definition_is_not_replaced_by_an_archive_member() {
     gcc(&t, "m", "int t(void);\nint start(void) { return t(); }\n");
     gcc(&t, "i", "__declspec(dllimport) int t(void);\nint start(void) { return t(); }\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll", "--out-implib=libd.dll.a"]);
     let expected = [("d.dll".to_owned(), "t2".to_owned())];
-    let check = |linker: &Path, out: &str| {
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         for (defsym, main) in [("--defsym=t=t2", "m.o"), ("--defsym=__imp_t=__imp_t2", "i.o")] {
             link(&t, linker, &["-e", "start", defsym, main, "libd.dll.a", "-o", out]);
             assert_eq!(
@@ -126,11 +120,7 @@ fn gnu_defsym_definition_is_not_replaced_by_an_archive_member() {
                 "{out} {defsym}: GNU ld keeps the --defsym definition and imports only t2"
             );
         }
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.exe");
     }
-    check(&bald, "bald.exe");
 }
 
 /// GNU ld turns a `.def` IMPORTS line into an import of `d.dll!t` for the names
@@ -147,21 +137,17 @@ fn gnu_def_imports_do_not_define_a_name_an_object_defines() {
     gcc(&t, "both", "extern int (*__imp_t)(void);\nint t(void);\nint start(void) { return 10*t() + __imp_t(); }\n");
     std::fs::write(t.path("imports.def"), "IMPORTS\n    t=d.t\n").unwrap();
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll"]);
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll"]);
     let expected = [("d.dll".to_owned(), "t".to_owned())];
-    let check = |linker: &Path, out: &str| {
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         for inputs in [["m.o", "o.o", "imports.def"], ["m.o", "imports.def", "o.o"]] {
             let mut args = vec!["-e", "start", "-o", out];
             args.extend(inputs);
             link(&t, linker, &args);
             assert_eq!(imported(&t.path(out)), expected, "{out} {inputs:?}: GNU ld imports t and keeps the local t");
         }
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.exe");
     }
-    check(&bald, "bald.exe");
     for provider in ["imports.def", "d.dll"] {
         check_exit(
             &t,
@@ -181,21 +167,17 @@ fn def_import_orders(defs: &[(&str, &str)], orders: [([&str; 2], &str); 2], what
         std::fs::write(t.path(name), text).unwrap();
     }
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll"]);
-    link(&t, &dll_linker, &["-shared", "-e", "0", "e.o", "-o", "e.dll"]);
-    let check = |linker: &Path, out: &str| {
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "d.o", "-o", "d.dll"]);
+    link(&t, dll_linker, &["-shared", "-e", "0", "e.o", "-o", "e.dll"]);
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         for (inputs, dll) in orders {
             let mut args = vec!["-e", "start", "-o", out, "m.o"];
             args.extend(inputs);
             link(&t, linker, &args);
             assert_eq!(imported(&t.path(out)), [(dll.to_owned(), "t".to_owned())], "{out} {inputs:?}: {what}");
         }
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.exe");
     }
-    check(&bald, "bald.exe");
 }
 
 /// GNU ld collects every `.def` file of the link into one definition table and,
@@ -267,16 +249,12 @@ fn gnu_exclude_libs_keeps_exporting_a_comdat_a_plain_object_also_defines() {
     gcc(&t, "m", "extern int s[];\nint entry(void) { return s[0]; }\n");
     archive(&t, "liba.a", "a.o");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let check = |linker: &Path, out: &str| {
+    for (linker, out) in gnu_outputs(&bald, ["ref.dll", "bald.dll"]) {
         link(&t, linker, &["-shared", "-e", "0", "--exclude-libs=ALL", "m.o", "liba.a", "o.o", "-o", out]);
         let text = run(Command::new("llvm-readobj").arg("--coff-exports").arg(t.path(out)));
         let names: Vec<&str> = text.lines().filter_map(|line| line.trim().strip_prefix("Name: ")).collect();
         assert_eq!(names, ["entry", "t"], "{out}: GNU ld exports t, which the plain object o.o defines");
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.dll");
     }
-    check(&bald, "bald.dll");
 }
 
 #[test]
@@ -285,15 +263,11 @@ fn gnu_auto_import_of_data_from_an_import_library_links() {
     gcc(&t, "ds", "__declspec(dllexport) int s[1] = {7};\n");
     gcc(&t, "ms", "extern int s[];\nint start(void) { return s[0]; }\nvoid _pei386_runtime_relocator(void) {}\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
-    let dll_linker = reference().map(Path::to_path_buf).unwrap_or_else(|| bald.clone());
-    link(&t, &dll_linker, &["-shared", "-e", "0", "ds.o", "-o", "ds.dll", "--out-implib=libds.dll.a"]);
+    let dll_linker = reference().unwrap_or(&bald);
+    link(&t, dll_linker, &["-shared", "-e", "0", "ds.o", "-o", "ds.dll", "--out-implib=libds.dll.a"]);
     let expected = [("ds.dll".to_owned(), "s".to_owned())];
-    let check = |linker: &Path, out: &str| {
+    for (linker, out) in gnu_outputs(&bald, ["ref.exe", "bald.exe"]) {
         link(&t, linker, &["-e", "start", "ms.o", "libds.dll.a", "-o", out]);
         assert_eq!(imported(&t.path(out)), expected, "{out}: auto-import of s from ds.dll");
-    };
-    if let Some(reference) = reference() {
-        check(reference, "ref.exe");
     }
-    check(&bald, "bald.exe");
 }

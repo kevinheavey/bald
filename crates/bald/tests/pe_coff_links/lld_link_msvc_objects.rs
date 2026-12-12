@@ -1,5 +1,5 @@
 use crate::support::{
-    assert_exit_codes, disassembly_has, exit_code, have, link_both, linked_images, weak_default_inputs,
+    assert_exit_codes, cc_for, disassembly_has, exit_code, have, link_both, linked_images, weak_default_inputs,
 };
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, run};
@@ -45,16 +45,7 @@ fn i386_def_exports_load_archive_members_in_export_order() {
     let def = write_fixture(t.path("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n");
     let kernel32 = t.path("kernel32.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386", "-k", "-d"]).arg(&def).arg("-l").arg(&kernel32));
-    let i386 = |name: &str, source: &str| {
-        let path = write_fixture(t.path(name), source);
-        let object = path.with_extension("obj");
-        run(Command::new("clang")
-            .args(["--target=i686-pc-windows-msvc", "-O1", "-c"])
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
-        object
-    };
+    let i386 = |name: &str, source: &str| cc_for(&t, "i686-pc-windows-msvc", name, source, &[]);
     let m = i386(
         "m.c",
         "#pragma section(\".CRT$XCA\",read)\n#pragma section(\".CRT$XCZ\",read)\n\

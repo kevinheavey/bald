@@ -1,7 +1,7 @@
 use crate::support::gnu_link_both;
 use crate::support::kernel32_import;
-use crate::support::{assert_exit_codes, gnu_ld, have, link_both, linked_images, mingw_cc};
-use bald_test_support_drivers::write_fixture;
+use crate::support::{assert_exit_codes, have, have_mingw_tools, link_both, linked_images, mingw_cc};
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, readobj, run, stderr};
 use std::path::{Path, PathBuf};
@@ -15,13 +15,7 @@ fn cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     let driver = if name.ends_with(".cpp") { "clang++" } else { "clang" };
-    run(Command::new(driver)
-        .arg(format!("--target={TARGET}"))
-        .args(["-c"])
-        .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+    run(Command::new(driver).arg(format!("--target={TARGET}")).args(["-c"]).args(flags).input_output(&path, &object));
     object
 }
 
@@ -346,21 +340,6 @@ fn bitcode_comdat_definition_prevails_over_a_later_bitcode_weak_one() {
     assert_exit_codes(&reference, &bald, 2, format_args!("which f1 runs"));
 }
 
-/// The GNU-personality tools, or `None` (with a skip message).
-fn mingw(extra: &[&str]) -> bool {
-    for tool in ["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar", "llvm-readobj"].iter().chain(extra) {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return false;
-        }
-    }
-    if !gnu_ld().exists() {
-        eprintln!("skipping: {} missing", gnu_ld().display());
-        return false;
-    }
-    true
-}
-
 /// A kernel32 import library with `ExitProcess`, as `libk32.a`.
 fn mingw_kernel32(t: &P) {
     kernel32_import(t, &["llvm-dlltool", "-m", "i386:x86-64"], &t.path("libk32.a"));
@@ -374,7 +353,16 @@ fn mingw_kernel32(t: &P) {
 /// exit 31).
 #[test]
 fn gnu_default_layout_places_archive_members_at_the_archive_position() {
-    let Some(t) = mingw(&["llvm-dlltool", "llvm-nm"]).then(P::new) else { return };
+    let Some(t) = have_mingw_tools(&[
+        "x86_64-w64-mingw32-gcc",
+        "x86_64-w64-mingw32-ar",
+        "llvm-readobj",
+        "llvm-dlltool",
+        "llvm-nm",
+    ])
+    .then(P::new) else {
+        return;
+    };
     mingw_kernel32(&t);
     mingw_cc(
         &t,
