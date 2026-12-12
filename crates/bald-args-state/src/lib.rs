@@ -221,6 +221,7 @@ pub struct CommonState {
     pub llvm_grammar: bool,
     pub cross_driver_options: bool,
     pub gold_or_mold: bool,
+    pub gold: bool,
     pub generic_ppc: bool,
     pub information: bald_args_gnu_defaults::Information,
 }
@@ -405,9 +406,11 @@ impl ParseState<'_> {
         self.input.finish_default_dirlist();
         if self.common.mode.relocatable() {
             if self.common.mode.lld() {
-                self.common.icf.mode().check_partial(self.diagnostics.gdb_index)?;
+                if !self.common.gold_or_mold || self.common.gold {
+                    self.common.icf.mode().check_partial(!self.common.gold_or_mold && self.diagnostics.gdb_index)?;
+                }
                 // LLD's checkOptions refuses -r with --export-dynamic too.
-                if self.elf_link.export_dynamic && !self.macho.ld64_syntax {
+                if self.elf_link.export_dynamic && !self.macho.ld64_syntax && !self.common.gold_or_mold {
                     return Err("-r and --export-dynamic may not be used together");
                 }
                 (self.common.strip_all, self.common.strip_debug) = (false, false);
@@ -732,6 +735,7 @@ impl Default for CommonState {
             llvm_grammar: false,
             cross_driver_options: true,
             gold_or_mold: false,
+            gold: false,
             generic_ppc: false,
             information: Default::default(),
         }

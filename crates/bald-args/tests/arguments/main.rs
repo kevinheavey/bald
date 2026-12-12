@@ -20,6 +20,7 @@ mod cli_audit_round2;
 mod cli_audit_round3;
 mod cli_audit_round4;
 mod cli_audit_round6;
+mod cli_audit_round7;
 mod compact_script_pages;
 mod correctness_1557_1559;
 mod correctness_1649;

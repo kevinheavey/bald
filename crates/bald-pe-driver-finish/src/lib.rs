@@ -3,8 +3,7 @@ use bald_coff as coff;
 use bald_input_file_name::of_path as native_name;
 use bald_input_load::{InputContext, mmap_input};
 use bald_pe_driver_directives as directives;
-use bald_pe_driver_types::LoadedInputs;
-use bald_pe_driver_types::{GnuBuildId, LinkRequest};
+use bald_pe_driver_types::{GnuBuildId, LinkRequest, LoadedInputs};
 use bald_pe_implib::{driver_definition_file, lld_link_import_library};
 use bald_pe_incr_files as relink_files;
 use bald_pe_resources::resources;
@@ -24,9 +23,9 @@ pub fn finish<'link>(
     timer: &mut bald_timing::Timer,
 ) -> Result<()> {
     let map_files = request.map_files();
-    let msvc_map_file = request.options.map.as_deref();
+
     let (msvc_map_files, lld_map_files): (Vec<&std::path::Path>, Vec<_>) =
-        map_files.iter().partition(|path| Some(**path) == msvc_map_file);
+        map_files.iter().partition(|path| Some(**path) == request.options.map.as_deref());
     let LinkRequest {
         output,
         output_name: name,
@@ -495,13 +494,13 @@ pub fn finish<'link>(
         // Those patches must prove the recorded reachability still holds.
         gc_sections: gc_sections && (!incremental || request.gnu_gc()),
         icf,
-        map_names: (!map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
+        map_names: (request.print_map || !map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(&objects, &paths, base.as_deref())
         }),
         map_demangle: pe_args.demangle,
-        lld_map: !lld_map_files.is_empty(),
+        lld_map: request.print_map || !lld_map_files.is_empty(),
         msvc_map: !msvc_map_files.is_empty(),
         map_exports: pe_args.map_exports,
         ..Default::default()
@@ -715,6 +714,9 @@ pub fn finish<'link>(
         let manifest = resources::default_manifest(objects, pe_args)?;
         bald_output_io::write_artifact(&path, manifest.as_bytes(), output_transaction)
             .with_context(|| format!("cannot create manifest {}", path.display()))?;
+    }
+    if let Some(map) = linked.map.as_deref().filter(|_| request.print_map) {
+        std::io::Write::write_all(&mut std::io::stdout().lock(), map)?;
     }
     for (map, paths) in [(&linked.map, lld_map_files), (&linked.msvc_map, msvc_map_files)] {
         for path in paths.iter().filter(|_| map.is_some()) {
