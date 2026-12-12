@@ -9,7 +9,7 @@ type Version = (u32, u32, u32);
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn explicit_platform_versions_preserve_the_last_request_for_each_allowed_platform() {
     let mut args = ManuallyDrop::new(MachoArgs::default());
-    assert!(!args.explicit_platform_version && args.platform_variant.is_none());
+    assert!(!args.has_platform_version() && args.platform_variant.is_none());
 
     // Start at any reachable shape of the explicit-platform history. Deployment
     // and SDK words retain all 32 bits and platform IDs can be any u32.
@@ -19,7 +19,7 @@ fn explicit_platform_versions_preserve_the_last_request_for_each_allowed_platfor
     kani::assume(!zippered || prior.is_some_and(|version| version.0 == 1) && !has_sdk_override);
     let catalyst = zippered.then(|| (6, kani::any(), kani::any()));
     if let Some(primary) = prior {
-        args.explicit_platform_version = true;
+        args.platform_source = bald_args_macho::PlatformSource::Explicit;
         args.platform_version = primary;
     }
     args.platform_variant = catalyst;
@@ -36,7 +36,7 @@ fn explicit_platform_versions_preserve_the_last_request_for_each_allowed_platfor
     let result = ManuallyDrop::new(args.set_platform_version(next));
     assert_eq!(result.is_ok(), supported);
     if result.is_ok() {
-        assert!(args.explicit_platform_version && !args.legacy_platform_version);
+        assert!(args.platform_source == bald_args_macho::PlatformSource::Explicit);
         if wants_pair {
             let primary = prior.unwrap();
             let mac = if next.0 == 1 { next } else { primary };
