@@ -353,8 +353,17 @@ parallel work, or calls one that does, takes `par: &Par`.
   windows. The extra code is more generic instantiations, `temp_root` bodies
   and newly split `*_in` helpers. Turning off the rayon-core
   blocking-section check changes nothing.
-- Re-measure with `perf stat -e page-faults` on the musl link after Phase B,
-  which rewrites the same call paths (not yet done as of 2026-12-12).
+
+## Phase B measurements (2026-12-12, against main 99478c9039)
+
+- Cross-arch fresh links match main byte for byte; all 18 relinks are
+  identical and run under qemu.
+- The workspace suite fails only the four tests that fail on main.
+- Large links are unchanged (clang, chrome, libmergedlo and godot README
+  links; w6 and zed-debug in the scorecard harness).
+- The tiny-link cost mostly went with `temp_root`. In the scorecard harness
+  (30 rounds) archive-01 and shared-dso match or beat main. musl is about 2%
+  slower: 894 page faults against 861.
 
 ## Real roots after Phase B (2026-12-12)
 
