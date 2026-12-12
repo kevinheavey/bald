@@ -1,0 +1,131 @@
+#![forbid(unsafe_code)]
+
+use bald_validate_elf::parse;
+
+// Assemble raw records by hand so the fixtures share no code with the ELF reader.
+fn header(kind: u8) -> [u8; 64] {
+    let mut bytes = [0; 64];
+    bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    bytes[16] = kind;
+    bytes[18] = 62;
+    bytes[20] = 1;
+    bytes[52] = 64;
+    bytes
+}
+
+const TEXT: usize = 128;
+const NAMES: usize = 192;
+const SYMBOLS: usize = 256;
+const RELA: usize = 320;
+const STR: usize = 392;
+const SYM: usize = 456;
+const FIELD: usize = 480;
+
+fn object() -> Vec<u8> {
+    let mut bytes = vec![0; FIELD + 24];
+    bytes[..64].copy_from_slice(&header(1));
+    bytes[40] = 64;
+    bytes[58] = 64;
+    bytes[60] = 5;
+    bytes[62] = 2;
+    let names = b"\0.text\0.strtab\0.symtab\0.rela.text\0\xfe\0";
+    for (at, name, kind, offset, size) in [
+        (TEXT, 1, 1, 384u64, 5),
+        (NAMES, 7, 3, STR as u64, names.len() as u8),
+        (SYMBOLS, 15, 2, SYM as u64 - 24, 48),
+        (RELA, 23, 4, FIELD as u64, 24),
+    ] {
+        bytes[at] = name;
+        bytes[at + 4] = kind;
+        bytes[at + 24..at + 32].copy_from_slice(&offset.to_le_bytes());
+        bytes[at + 32] = size;
+        bytes[at + 48] = 1;
+    }
+    bytes[TEXT + 8] = 6;
+    bytes[384] = 0xe8;
+    bytes[STR..STR + names.len()].copy_from_slice(names);
+    bytes[SYMBOLS + 40] = 2;
+    bytes[SYMBOLS + 44] = 1;
+    bytes[SYMBOLS + 56] = 24;
+    bytes[SYM] = 34;
+    bytes[SYM + 4] = 0x12;
+    bytes[RELA + 40] = 3;
+    bytes[RELA + 44] = 1;
+    bytes[RELA + 56] = 24;
+    bytes[FIELD] = 1;
+    bytes[FIELD + 8] = 4;
+    bytes[FIELD + 12] = 1;
+    bytes[FIELD + 16..].copy_from_slice(&(-4i64).to_le_bytes());
+    bytes
+}
+
+#[test]
+fn reads_ordered_records_and_raw_names_from_an_unaligned_slice() {
+    let mut bytes = vec![0];
+    bytes.extend(object());
+    let elf = parse(&bytes[1..]).unwrap();
+    assert_eq!(elf.sections.len(), 5);
+    assert_eq!(elf.sections[1].name, b".text");
+    assert_eq!(elf.sections[1].data, &[0xe8, 0, 0, 0, 0]);
+    assert_eq!(elf.symbols.len(), 2);
+    assert_eq!(elf.symbols[1].name, b"\xfe");
+    assert_eq!((elf.symbols[1].kind, elf.symbols[1].bind), (2, 1));
+    let [row] = elf.relas.as_slice() else { panic!("expected one relocation") };
+    assert_eq!((row.section, row.offset, row.symbol, row.kind, row.addend), (1, 1, 1, 4, -4));
+}
+
+#[test]
+fn rejects_every_truncation_and_inconsistent_record_metadata() {
+    let bytes = object();
+    for end in 0..bytes.len() {
+        assert!(parse(&bytes[..end]).is_err(), "accepted length {end}");
+    }
+    for (offset, value) in [
+        (5, 2),
+        (18, 3),
+        (40, 0),
+        (58, 63),
+        (60, 0),
+        (62, 1),
+        (TEXT, 99),
+        (TEXT + 24, 136),
+        (TEXT + 31, 255),
+        (STR + 35, 1),
+        (SYMBOLS + 32, 47),
+        (SYMBOLS + 40, 1),
+        (SYMBOLS + 44, 2),
+        (SYMBOLS + 56, 20),
+        (SYM, 36),
+        (SYM + 6, 5),
+        (RELA + 32, 23),
+        (RELA + 40, 2),
+        (RELA + 44, 5),
+        (RELA + 56, 16),
+        (FIELD + 12, 2),
+    ] {
+        let mut damaged = bytes.clone();
+        damaged[offset] = value;
+        assert!(parse(&damaged).is_err(), "accepted modification at {offset}");
+    }
+}
+
+#[test]
+fn reads_a_sectionless_image_and_checks_the_advertised_load() {
+    let mut bytes = [0; 120];
+    bytes[..64].copy_from_slice(&header(2));
+    bytes[32] = 64;
+    bytes[54] = 56;
+    bytes[56] = 1;
+    bytes[64] = 1;
+    bytes[68] = 5;
+    bytes[96] = 120;
+    bytes[104] = 121;
+    let elf = parse(&bytes).unwrap();
+    assert!(elf.sections.is_empty());
+    assert_eq!((elf.segments[0].filesz, elf.segments[0].memsz), (120, 121));
+    for (at, value) in [(32, 0), (54, 48), (56, 2), (96, 121), (104, 119), (112, 3)] {
+        let mut damaged = bytes;
+        damaged[at] = value;
+        assert!(parse(&damaged).is_err(), "accepted modification at {at}");
+    }
+}
