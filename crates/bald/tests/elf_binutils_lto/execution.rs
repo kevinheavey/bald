@@ -1,6 +1,18 @@
 //! Final symbol tables and executable behavior after GCC LTO.
 
-use crate::support::{Case, Step};
+use crate::support::{Case, Linked, Step};
+
+/// These tests ask the compiler driver to load the plugin for existing
+/// objects. The order of archives, libraries and driver options matters.
+fn link_plugin_objects<'a>(case: &'a Case, driver: &str, opt: &str, inputs: &str, target: &'a str) -> Linked<'a> {
+    let flags = format!("{opt} -flto -fuse-linker-plugin {inputs}");
+    case.link_objects(driver, &flags, target)
+}
+
+fn link_execstack_fixture<'a>(case: &'a Case, object: &str, target: &'a str) -> Linked<'a> {
+    let inputs = format!("-Wl,--no-warn-execstack,--no-error-execstack {object}");
+    link_plugin_objects(case, "gcc", "-O2", &inputs, target)
+}
 
 case!(
     lto_3_symbol,
@@ -8,9 +20,11 @@ case!(
     "LTO 3 symbol",
     [crate::basic::compile_3a::STEP, crate::basic::compile_3c::STEP, crate::basic::build_liblto_3_a::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "gcc",
-            "-O2 -flto -fuse-linker-plugin tmpdir/lto-3a.o tmpdir/lto-3c.o tmpdir/liblto-3.a",
+            "-O2",
+            "tmpdir/lto-3a.o tmpdir/lto-3c.o tmpdir/liblto-3.a",
             "tmpdir/lto-3.exe",
         )
         .compare_if(check, "nm", "", "lto-3.d");
@@ -18,12 +32,12 @@ case!(
 );
 
 case!(lto_5_symbol, 699, "LTO 5 symbol", [crate::standalone::lto_5r::STEP], |case, check| {
-    case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin tmpdir/lto-5.o", "tmpdir/lto-5.exe")
+    link_plugin_objects(case, "gcc", "-O2", "tmpdir/lto-5.o", "tmpdir/lto-5.exe")
         .compare_if(check, "nm", "", "lto-5.d");
 });
 
 case!(lto_9_symbol, 702, "LTO 9 symbol", [crate::basic::compile_9::STEP], |case, check| {
-    case.link_objects("g++", "-O2 -flto -fuse-linker-plugin tmpdir/lto-9.o", "tmpdir/lto-9.exe")
+    link_plugin_objects(case, "g++", "-O2", "tmpdir/lto-9.o", "tmpdir/lto-9.exe")
         .compare_if(check, "nm", "-C", "lto-9.d");
 });
 
@@ -48,12 +62,8 @@ case!(
     "PR ld/13183",
     [crate::basic::compile_pr_ld_13183::STEP, crate::basic::build_libpr13183_a::STEP],
     |case, check| {
-        case.link_objects(
-            "gcc",
-            "-O2 -flto -fuse-linker-plugin tmpdir/pr13183b.o tmpdir/libpr13183.a",
-            "tmpdir/pr13183.exe",
-        )
-        .compare_if(check, "nm", "", "pr13183.d");
+        link_plugin_objects(case, "gcc", "-O2", "tmpdir/pr13183b.o tmpdir/libpr13183.a", "tmpdir/pr13183.exe")
+            .compare_if(check, "nm", "", "pr13183.d");
     }
 );
 
@@ -63,9 +73,11 @@ case!(
     "LTO 3a",
     [crate::basic::compile_3a::STEP, crate::basic::compile_3c::STEP, crate::basic::build_liblto_3_a::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "gcc",
-            "-O2 -flto -fuse-linker-plugin tmpdir/lto-3a.o tmpdir/lto-3c.o tmpdir/liblto-3.a",
+            "-O2",
+            "tmpdir/lto-3a.o tmpdir/lto-3c.o tmpdir/liblto-3.a",
             "tmpdir/lto-3b.exe",
         )
         .run_if(check, "lto-3.out");
@@ -78,12 +90,8 @@ case!(
     "LTO 3b",
     [crate::basic::compile_3a::STEP, crate::basic::compile_3c::STEP, crate::standalone::lto_3r::STEP],
     |case, check| {
-        case.link_objects(
-            "gcc",
-            "-O2 -flto -fuse-linker-plugin tmpdir/lto-3a.o tmpdir/lto-3c.o tmpdir/lto-3.o",
-            "tmpdir/lto-3c.exe",
-        )
-        .run_if(check, "lto-3.out");
+        link_plugin_objects(case, "gcc", "-O2", "tmpdir/lto-3a.o tmpdir/lto-3c.o tmpdir/lto-3.o", "tmpdir/lto-3c.exe")
+            .run_if(check, "lto-3.out");
     }
 );
 
@@ -93,54 +101,32 @@ case!(
     "LTO 3c",
     [crate::basic::compile_3a::STEP, crate::basic::compile_3c::STEP, crate::basic::build_liblto_3_a::STEP],
     |case, check| {
-        case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin tmpdir/lto-3a.o tmpdir/lto-3c.o -Wl,--whole-archive tmpdir/liblto-3.a -Wl,--no-whole-archive tmpdir/liblto-3.a", "tmpdir/lto-3d.exe").run_if(check, "lto-3.out");
+        link_plugin_objects(case, "gcc", "-O2", "tmpdir/lto-3a.o tmpdir/lto-3c.o -Wl,--whole-archive tmpdir/liblto-3.a -Wl,--no-whole-archive tmpdir/liblto-3.a", "tmpdir/lto-3d.exe").run_if(check, "lto-3.out");
     }
 );
 
 case!(lto_4a, 729, "LTO 4a", [crate::standalone::lto_4r_a::STEP], |case, check| {
-    case.link_objects(
-        "gcc",
-        "-O2 -flto -fuse-linker-plugin -Wl,--no-warn-execstack,--no-error-execstack tmpdir/lto-4r-a.o",
-        "tmpdir/lto-4a.exe",
-    )
-    .run_if(check, "lto-4.out");
+    link_execstack_fixture(case, "tmpdir/lto-4r-a.o", "tmpdir/lto-4a.exe").run_if(check, "lto-4.out");
 });
 
 case!(lto_4c, 734, "LTO 4c", [crate::standalone::lto_4r_c::STEP], |case, check| {
-    case.link_objects(
-        "gcc",
-        "-O2 -flto -fuse-linker-plugin -Wl,--no-warn-execstack,--no-error-execstack tmpdir/lto-4r-c.o",
-        "tmpdir/lto-4c.exe",
-    )
-    .run_if(check, "lto-4.out");
+    link_execstack_fixture(case, "tmpdir/lto-4r-c.o", "tmpdir/lto-4c.exe").run_if(check, "lto-4.out");
 });
 
 case!(lto_4d, 739, "LTO 4d", [crate::standalone::lto_4r_d::STEP], |case, check| {
-    case.link_objects(
-        "gcc",
-        "-O2 -flto -fuse-linker-plugin -Wl,--no-warn-execstack,--no-error-execstack tmpdir/lto-4r-d.o",
-        "tmpdir/lto-4d.exe",
-    )
-    .run_if(check, "lto-4.out");
+    link_execstack_fixture(case, "tmpdir/lto-4r-d.o", "tmpdir/lto-4d.exe").run_if(check, "lto-4.out");
 });
 
 case!(lto_5, 744, "LTO 5", [crate::standalone::lto_5r::STEP], |case, check| {
-    case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin tmpdir/lto-5.o", "tmpdir/lto-5.exe")
-        .run_if(check, "lto-5.out");
+    link_plugin_objects(case, "gcc", "-O2", "tmpdir/lto-5.o", "tmpdir/lto-5.exe").run_if(check, "lto-5.out");
 });
 
 case!(lto_10, 747, "LTO 10", [crate::standalone::lto_10r::STEP], |case, check| {
-    case.link_objects(
-        "gcc",
-        "-O2 -flto -fuse-linker-plugin -Wl,--no-warn-execstack,--no-error-execstack tmpdir/lto-10.o",
-        "tmpdir/lto-10.exe",
-    )
-    .run_if(check, "lto-10.out");
+    link_execstack_fixture(case, "tmpdir/lto-10.o", "tmpdir/lto-10.exe").run_if(check, "lto-10.out");
 });
 
 case!(lto_11, 752, "LTO 11", [crate::standalone::build_liblto_11_a::STEP], |case, check| {
-    case.link_objects("gcc", "-O -flto -fuse-linker-plugin tmpdir/liblto-11.a", "tmpdir/lto-11.exe")
-        .run_if(check, "lto-11.out");
+    link_plugin_objects(case, "gcc", "-O", "tmpdir/liblto-11.a", "tmpdir/lto-11.exe").run_if(check, "lto-11.out");
 });
 
 case!(
@@ -149,9 +135,11 @@ case!(
     "LTO 12a",
     [crate::basic::compile_12::STEP, crate::basic::build_liblto_12_a::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "gcc",
-            "-O -flto -fuse-linker-plugin tmpdir/lto-12a.o tmpdir/liblto-12.a tmpdir/lto-12b.o",
+            "-O",
+            "tmpdir/lto-12a.o tmpdir/liblto-12.a tmpdir/lto-12b.o",
             "tmpdir/lto-12a.exe",
         )
         .run_if(check, "lto-12.out");
@@ -164,9 +152,11 @@ case!(
     "LTO 12b",
     [crate::basic::compile_12::STEP, crate::basic::build_liblto_12_a::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "gcc",
-            "-O -flto -fuse-linker-plugin tmpdir/lto-12a.o tmpdir/lto-12b.o tmpdir/liblto-12.a",
+            "-O",
+            "tmpdir/lto-12a.o tmpdir/lto-12b.o tmpdir/liblto-12.a",
             "tmpdir/lto-12b.exe",
         )
         .run_if(check, "lto-12.out");
@@ -174,12 +164,8 @@ case!(
 );
 
 case!(lto_13, 761, "LTO 13", [crate::basic::compile_13::STEP, crate::basic::build_liblto_13_a::STEP], |case, check| {
-    case.link_objects(
-        "gcc",
-        "-O -flto -fuse-linker-plugin tmpdir/lto-13a.o tmpdir/liblto-13.a tmpdir/lto-13b.o",
-        "tmpdir/lto-13.exe",
-    )
-    .run_if(check, "lto-13.out");
+    link_plugin_objects(case, "gcc", "-O", "tmpdir/lto-13a.o tmpdir/liblto-13.a tmpdir/lto-13b.o", "tmpdir/lto-13.exe")
+        .run_if(check, "lto-13.out");
 });
 
 case!(
@@ -188,7 +174,14 @@ case!(
     "LTO 14",
     [crate::basic::compile_14a::STEP, crate::basic::build_liblto_14_a::STEP],
     |case, check| {
-        case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin tmpdir/lto-14a.o -Wl,--whole-archive tmpdir/liblto-14.a -Wl,--no-whole-archive tmpdir/lto-14b.o", "tmpdir/lto-14.exe").run_if(check, "lto-14.out");
+        link_plugin_objects(
+            case,
+            "gcc",
+            "-O2",
+            "tmpdir/lto-14a.o -Wl,--whole-archive tmpdir/liblto-14.a -Wl,--no-whole-archive tmpdir/lto-14b.o",
+            "tmpdir/lto-14.exe",
+        )
+        .run_if(check, "lto-14.out");
     }
 );
 
@@ -198,9 +191,11 @@ case!(
     "LTO 15",
     [crate::basic::build_liblto_15_a::STEP, crate::basic::compile_15a::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "gcc",
-            "-O2 -flto -fuse-linker-plugin -Wl,--start-group tmpdir/liblto-15.a tmpdir/lto-15a.o -Wl,--end-group",
+            "-O2",
+            "-Wl,--start-group tmpdir/liblto-15.a tmpdir/lto-15a.o -Wl,--end-group",
             "tmpdir/lto-15.exe",
         )
         .run_if(check, "lto-15.out");
@@ -208,17 +203,12 @@ case!(
 );
 
 case!(pr_13066, 770, "PR ld/13066", [], |case, check| {
-    case.link_ok("g++", "", "pr13066.cc", "-O2 -flto -fuse-linker-plugin", "tmpdir/pr13066.exe", "")
-        .run_if(check, "pr13066.out");
+    case.gxx_link("", "pr13066.cc", "-O2 -flto -fuse-linker-plugin", "tmpdir/pr13066.exe").run_if(check, "pr13066.out");
 });
 
 case!(pr_13201, 773, "PR ld/13201", [crate::basic::compile_pr_ld_13201::STEP], |case, check| {
-    case.link_objects(
-        "gcc",
-        "-O2 -flto -fuse-linker-plugin -Wl,--as-needed tmpdir/pr13201.o -lm",
-        "tmpdir/pr13201.exe",
-    )
-    .run_if(check, "pr13201.out");
+    link_plugin_objects(case, "gcc", "-O2", "-Wl,--as-needed tmpdir/pr13201.o -lm", "tmpdir/pr13201.exe")
+        .run_if(check, "pr13201.out");
 });
 
 case!(pr_15323_3, 776, "PR ld/15323 (3)", [crate::basic::pr_15323_1::STEP], |case, check| {
@@ -247,19 +237,18 @@ case!(
     }
 );
 
+fn link_common<'a>(case: &'a Case, flags: &str, target: &'a str) -> Linked<'a> {
+    case.gcc_link("-flto -O2 -fcommon", "dummy.c", flags, target)
+}
+
 case!(
     run_pr20267a,
     788,
     "Run pr20267a",
     [crate::basic::build_pr20267a_o::STEP, crate::basic::build_libpr20267a_a::STEP],
     |case, check| {
-        case.gcc_link(
-            "-flto -O2 -fcommon",
-            "dummy.c",
-            "-O2 -flto -fcommon tmpdir/pr20267a.o tmpdir/libpr20267a.a",
-            "tmpdir/pr20267a",
-        )
-        .run_if(check, "pass.out");
+        link_common(case, "-O2 -flto -fcommon tmpdir/pr20267a.o tmpdir/libpr20267a.a", "tmpdir/pr20267a")
+            .run_if(check, "pass.out");
     }
 );
 
@@ -269,13 +258,8 @@ case!(
     "Run pr20267b",
     [crate::basic::build_pr20267a_o::STEP, crate::basic::build_libpr20267b_a::STEP],
     |case, check| {
-        case.gcc_link(
-            "-flto -O2 -fcommon",
-            "dummy.c",
-            "-O2 -flto -fcommon tmpdir/pr20267a.o tmpdir/libpr20267b.a",
-            "tmpdir/pr20267b",
-        )
-        .run_if(check, "pass.out");
+        link_common(case, "-O2 -flto -fcommon tmpdir/pr20267a.o tmpdir/libpr20267b.a", "tmpdir/pr20267b")
+            .run_if(check, "pass.out");
     }
 );
 
@@ -285,55 +269,31 @@ case!(
     "Run pr22502",
     [crate::basic::build_pr22502a_o::STEP, crate::basic::build_pr22502b_o::STEP],
     |case, check| {
-        case.gcc_link(
-            "-flto -O2 -fcommon",
-            "dummy.c",
-            "-O2 -flto tmpdir/pr22502a.o tmpdir/pr22502b.o",
-            "tmpdir/pr20267",
-        )
-        .run_if(check, "pass.out");
+        link_common(case, "-O2 -flto tmpdir/pr22502a.o tmpdir/pr22502b.o", "tmpdir/pr20267").run_if(check, "pass.out");
     }
 );
 
-case!(run_pr22751, 797, "Run pr22751", [crate::basic::build_pr22751_a::STEP], |case, check| {
-    case.link_ok(
-        "gcc",
-        "-flto -O2",
-        "dummy.c",
-        "-O2 -flto",
-        "tmpdir/pr22751",
-        "-Wl,--whole-archive tmpdir/pr22751.a -Wl,--no-whole-archive",
-    )
-    .run_if(check, "pass.out");
-});
+fn link_optimized<'a>(case: &'a Case, source: &str, target: &'a str, after: &str) -> Linked<'a> {
+    case.link_ok("gcc", "-flto -O2", source, "-O2 -flto", target, after)
+}
 
-case!(run_pr24406_1, 801, "Run pr24406-1", [], |case, check| {
-    case.link_ok("gcc", "-flto -O2", "pr24406-1.c", "-O2 -flto", "tmpdir/pr24406-1", "-Wl,--wrap=read")
+case!(run_pr22751, 797, "Run pr22751", [crate::basic::build_pr22751_a::STEP], |case, check| {
+    link_optimized(case, "dummy.c", "tmpdir/pr22751", "-Wl,--whole-archive tmpdir/pr22751.a -Wl,--no-whole-archive")
         .run_if(check, "pass.out");
 });
 
+case!(run_pr24406_1, 801, "Run pr24406-1", [], |case, check| {
+    link_optimized(case, "pr24406-1.c", "tmpdir/pr24406-1", "-Wl,--wrap=read").run_if(check, "pass.out");
+});
+
 case!(run_pr24406_2, 805, "Run pr24406-2", [crate::basic::build_pr24406_2b_o::STEP], |case, check| {
-    case.link_ok(
-        "gcc",
-        "-flto -O2",
-        "pr24406-2a.c",
-        "-O2 -flto",
-        "tmpdir/pr24406-2",
-        "tmpdir/pr24406-2b.o -Wl,--wrap=cook",
-    )
-    .run_if(check, "pass.out");
+    link_optimized(case, "pr24406-2a.c", "tmpdir/pr24406-2", "tmpdir/pr24406-2b.o -Wl,--wrap=cook")
+        .run_if(check, "pass.out");
 });
 
 case!(run_pr26163, 810, "Run pr26163", [crate::basic::build_pr26163a_o::STEP], |case, check| {
-    case.link_ok(
-        "gcc",
-        "-flto -O2",
-        "pr26163b.c",
-        "-O2 -flto",
-        "tmpdir/pr24406-2",
-        "tmpdir/pr26163a.o -Wl,--defsym,g=real_g",
-    )
-    .run_if(check, "pass.out");
+    link_optimized(case, "pr26163b.c", "tmpdir/pr24406-2", "tmpdir/pr26163a.o -Wl,--defsym,g=real_g")
+        .run_if(check, "pass.out");
 });
 
 case!(
@@ -342,15 +302,8 @@ case!(
     "Run pr26262a",
     [crate::basic::build_pr26262b_o::STEP, crate::basic::build_pr26262c_o::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto -O2",
-            "pr26262a.c",
-            "-O2 -flto",
-            "tmpdir/pr26262a",
-            "tmpdir/pr26262b.o tmpdir/pr26262c.o",
-        )
-        .run_if(check, "pass.out");
+        link_optimized(case, "pr26262a.c", "tmpdir/pr26262a", "tmpdir/pr26262b.o tmpdir/pr26262c.o")
+            .run_if(check, "pass.out");
     }
 );
 
@@ -383,26 +336,25 @@ case!(
     "PR ld/12942 (1)",
     [crate::basic::compile_pr_ld_12942_1::STEP, crate::basic::compile_pr_ld_12942_2::STEP],
     |case, check| {
-        case.link_objects(
-            "g++",
-            "-O2 -flto -fuse-linker-plugin tmpdir/pr12942a.o tmpdir/pr12942b.o",
-            "tmpdir/pr12942a.exe",
-        )
-        .run_if(check, "pr12942.out");
+        link_plugin_objects(case, "g++", "-O2", "tmpdir/pr12942a.o tmpdir/pr12942b.o", "tmpdir/pr12942a.exe")
+            .run_if(check, "pr12942.out");
     }
 );
 
 case!(pr_12942_2, 843, "PR ld/12942 (2)", [crate::basic::compile_pr_ld_12942_1::STEP], |case, check| {
-    case.link_objects(
-        "g++",
-        "-O2 -flto -fuse-linker-plugin tmpdir/pr12942a.o tmpdir/pr12942c.o",
-        "tmpdir/pr12942c.exe",
-    )
-    .run_if(check, "pr12942.out");
+    link_plugin_objects(case, "g++", "-O2", "tmpdir/pr12942a.o tmpdir/pr12942c.o", "tmpdir/pr12942c.exe")
+        .run_if(check, "pr12942.out");
 });
 
 case!(lto_7, 851, "LTO 7", [crate::basic::compile_7::STEP, crate::shared::build_liblto_7_so::STEP], |case, check| {
-    case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin tmpdir/lto-7b.o tmpdir/lto-7c.o tmpdir/lto-7a.o -Wl,--no-as-needed tmpdir/liblto-7.so", "tmpdir/lto-7.exe").run_if(check, "lto-7.out");
+    link_plugin_objects(
+        case,
+        "gcc",
+        "-O2",
+        "tmpdir/lto-7b.o tmpdir/lto-7c.o tmpdir/lto-7a.o -Wl,--no-as-needed tmpdir/liblto-7.so",
+        "tmpdir/lto-7.exe",
+    )
+    .run_if(check, "lto-7.out");
 });
 
 case!(
@@ -411,9 +363,11 @@ case!(
     "Run pr21382",
     [crate::shared::build_pr21382a_o::STEP, crate::shared::build_pr21382_so::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "gcc",
-            "-O2 -flto -fuse-linker-plugin -Wl,--as-needed tmpdir/pr21382a.o tmpdir/pr21382.so",
+            "-O2",
+            "-Wl,--as-needed tmpdir/pr21382a.o tmpdir/pr21382.so",
             "tmpdir/pr21382.exe",
         )
         .run_if(check, "pass.out");
@@ -426,12 +380,8 @@ case!(
     "pr22220a",
     [crate::shared::build_pr22220main_o::STEP, crate::shared::build_pr22220lib_so::STEP],
     |case, check| {
-        case.link_objects(
-            "g++",
-            "-flto -fuse-linker-plugin tmpdir/pr22220main.o tmpdir/pr22220lib.so",
-            "tmpdir/pr22220a.exe",
-        )
-        .run_if(check, "pass.out");
+        link_plugin_objects(case, "g++", "", "tmpdir/pr22220main.o tmpdir/pr22220lib.so", "tmpdir/pr22220a.exe")
+            .run_if(check, "pass.out");
     }
 );
 
@@ -441,14 +391,20 @@ case!(
     "pr22220b",
     [crate::shared::build_pr22220lib_so::STEP, crate::shared::build_pr22220main_o::STEP],
     |case, check| {
-        case.link_objects(
+        link_plugin_objects(
+            case,
             "g++",
-            "-flto -fuse-linker-plugin -Wl,--no-as-needed tmpdir/pr22220lib.so tmpdir/pr22220main.o",
+            "",
+            "-Wl,--no-as-needed tmpdir/pr22220lib.so tmpdir/pr22220main.o",
             "tmpdir/pr22220b.exe",
         )
         .run_if(check, "pass.out");
     }
 );
+
+fn link_lto18<'a>(case: &'a Case, flags: &str, target: &'a str, after: &str) -> Linked<'a> {
+    case.link_ok("gcc", "-flto -O2", "lto-18a.c", flags, target, after)
+}
 
 case!(
     lto_18_1,
@@ -456,10 +412,8 @@ case!(
     "lto-18 (1)",
     [crate::shared::lto_18d_o::STEP, crate::shared::liblto_18b_so::STEP, crate::shared::liblto_18c_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto -O2",
-            "lto-18a.c",
+        link_lto18(
+            case,
             "-flto -fuse-linker-plugin",
             "tmpdir/lto-18-1.exe",
             "tmpdir/lto-18d.o -Wl,--as-needed,-R,tmpdir -Ltmpdir -llto-18b -llto-18c",
@@ -474,10 +428,8 @@ case!(
     "lto-18 (2)",
     [crate::shared::lto_18d_o::STEP, crate::shared::liblto_18b_so::STEP, crate::shared::liblto_18c_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto -O2",
-            "lto-18a.c",
+        link_lto18(
+            case,
             "-flto -fuse-linker-plugin",
             "tmpdir/lto-18-2.exe",
             "-Wl,--as-needed,-R,tmpdir -Ltmpdir -llto-18b -llto-18c tmpdir/lto-18d.o",
@@ -492,10 +444,8 @@ case!(
     "lto-18 (3)",
     [crate::shared::lto_18d_o::STEP, crate::shared::liblto_18b_a::STEP, crate::shared::liblto_18c_a::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto -O2",
-            "lto-18a.c",
+        link_lto18(
+            case,
             "-static -flto -fuse-linker-plugin",
             "tmpdir/lto-18-3.exe",
             "tmpdir/lto-18d.o -Ltmpdir -llto-18b -llto-18c",
@@ -510,10 +460,8 @@ case!(
     "lto-18 (4)",
     [crate::shared::lto_18d_o::STEP, crate::shared::liblto_18b_a::STEP, crate::shared::liblto_18c_a::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto -O2",
-            "lto-18a.c",
+        link_lto18(
+            case,
             "-static -flto -fuse-linker-plugin",
             "tmpdir/lto-18-4.exe",
             "-Ltmpdir -llto-18b -llto-18c tmpdir/lto-18d.o",
@@ -534,16 +482,18 @@ case!(lto_19, 879, "lto-19", [crate::shared::liblto_19_so::STEP, crate::shared::
     .run_if(check, "pass.out");
 });
 
+fn link_pr31482<'a>(case: &'a Case, flags: &str, target: &'a str, after: &str) -> Linked<'a> {
+    case.link_ok("gcc", "-flto", "pr31482a.c", flags, target, after)
+}
+
 case!(
     pr31482a,
     883,
     "pr31482a",
     [crate::shared::build_pr31482b_a::STEP, crate::shared::build_pr31482c_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto",
-            "pr31482a.c",
+        link_pr31482(
+            case,
             "-Wl,--no-as-needed,-R,tmpdir",
             "tmpdir/pr31482a.exe",
             "tmpdir/pr31482b.a tmpdir/pr31482c.so",
@@ -558,10 +508,8 @@ case!(
     "pr31482b",
     [crate::shared::build_pr31482c_so::STEP, crate::shared::build_pr31482b_a::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto",
-            "pr31482a.c",
+        link_pr31482(
+            case,
             "-Wl,--no-as-needed,-R,tmpdir",
             "tmpdir/pr31482b.exe",
             "tmpdir/pr31482c.so tmpdir/pr31482b.a",
@@ -576,15 +524,8 @@ case!(
     "pr31489a",
     [crate::shared::build_pr31482b_a::STEP, crate::shared::build_pr31482c_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto",
-            "pr31482a.c",
-            "-Wl,--as-needed,-R,tmpdir",
-            "tmpdir/pr31489a.exe",
-            "tmpdir/pr31482b.a tmpdir/pr31482c.so",
-        )
-        .run_if(check, "pass.out");
+        link_pr31482(case, "-Wl,--as-needed,-R,tmpdir", "tmpdir/pr31489a.exe", "tmpdir/pr31482b.a tmpdir/pr31482c.so")
+            .run_if(check, "pass.out");
     }
 );
 
@@ -594,17 +535,15 @@ case!(
     "pr31489b",
     [crate::shared::build_pr31482c_so::STEP, crate::shared::build_pr31482b_a::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto",
-            "pr31482a.c",
-            "-Wl,--as-needed,-R,tmpdir",
-            "tmpdir/pr31489b.exe",
-            "tmpdir/pr31482c.so tmpdir/pr31482b.a",
-        )
-        .run_if(check, "pass1.out");
+        link_pr31482(case, "-Wl,--as-needed,-R,tmpdir", "tmpdir/pr31489b.exe", "tmpdir/pr31482c.so tmpdir/pr31482b.a")
+            .run_if(check, "pass1.out");
     }
 );
+
+fn link_pr31615<'a>(case: &'a Case, target: &'a str, optional: &str) -> Linked<'a> {
+    let after = format!("-Wl,--as-needed {optional} -Wl,--no-as-needed tmpdir/pr31615d.so");
+    case.link_ok("gcc", "-O3 -flto", "pr31615a.c", "-Wl,-R,tmpdir", target, &after)
+}
 
 case!(
     pr31615a,
@@ -612,15 +551,7 @@ case!(
     "pr31615a",
     [crate::shared::build_pr31615b_so::STEP, crate::shared::build_pr31615d_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-O3 -flto",
-            "pr31615a.c",
-            "-Wl,-R,tmpdir",
-            "tmpdir/pr31615a.exe",
-            "-Wl,--as-needed tmpdir/pr31615b.so -Wl,--no-as-needed tmpdir/pr31615d.so",
-        )
-        .run_if(check, "pass.out");
+        link_pr31615(case, "tmpdir/pr31615a.exe", "tmpdir/pr31615b.so").run_if(check, "pass.out");
     }
 );
 
@@ -630,17 +561,14 @@ case!(
     "pr31615b",
     [crate::shared::build_pr31615c_so::STEP, crate::shared::build_pr31615d_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-O3 -flto",
-            "pr31615a.c",
-            "-Wl,-R,tmpdir",
-            "tmpdir/pr31615b.exe",
-            "-Wl,--as-needed tmpdir/pr31615c.so -Wl,--no-as-needed tmpdir/pr31615d.so",
-        )
-        .run_if(check, "pass.out");
+        link_pr31615(case, "tmpdir/pr31615b.exe", "tmpdir/pr31615c.so").run_if(check, "pass.out");
     }
 );
+
+fn link_pr31644<'a>(case: &'a Case, target: &'a str, mode: &str) -> Linked<'a> {
+    let after = format!("{mode} tmpdir/pr31644b.a tmpdir/pr31644c.so");
+    case.link_ok("gcc", "-flto", "pr31644a.c", "-Wl,-R,tmpdir", target, &after)
+}
 
 case!(
     pr31644a,
@@ -648,15 +576,7 @@ case!(
     "pr31644a",
     [crate::shared::build_pr31644b_a::STEP, crate::shared::build_pr31644c_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto",
-            "pr31644a.c",
-            "-Wl,-R,tmpdir",
-            "tmpdir/pr31644a.exe",
-            "-Wl,--no-as-needed tmpdir/pr31644b.a tmpdir/pr31644c.so",
-        )
-        .run_if(check, "pass.out");
+        link_pr31644(case, "tmpdir/pr31644a.exe", "-Wl,--no-as-needed").run_if(check, "pass.out");
     }
 );
 
@@ -666,20 +586,12 @@ case!(
     "pr31644b",
     [crate::shared::build_pr31644b_a::STEP, crate::shared::build_pr31644c_so::STEP],
     |case, check| {
-        case.link_ok(
-            "gcc",
-            "-flto",
-            "pr31644a.c",
-            "-Wl,-R,tmpdir",
-            "tmpdir/pr31644b.exe",
-            "-Wl,--as-needed tmpdir/pr31644b.a tmpdir/pr31644c.so",
-        )
-        .run_if(check, "pass.out");
+        link_pr31644(case, "tmpdir/pr31644b.exe", "-Wl,--as-needed").run_if(check, "pass.out");
     }
 );
 
 case!(lto_8, 921, "LTO 8", [crate::basic::compile_8b::STEP, crate::basic::compile_8a::STEP], |case, check| {
-    case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin tmpdir/lto-8b.o tmpdir/lto-8a.o", "tmpdir/lto-8.exe")
+    link_plugin_objects(case, "gcc", "-O2", "tmpdir/lto-8b.o tmpdir/lto-8a.o", "tmpdir/lto-8.exe")
         .run_if(check, "lto-8.out");
 });
 

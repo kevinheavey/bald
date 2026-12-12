@@ -25,12 +25,12 @@ fn gnu_undefined_root_satisfied_by_a_preempted_ir_member_extracts_no_later_membe
     case.ar("libir.a", &["ir.o"]);
     case.ar("libnat.a", &["nat.o"]);
     let args = ["-flto", "-Wl,-u,f1", "main.o", "libir.a", "libnat.a", "over.o"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "", "GNU ld 2.44 leaves libnat.a(nat.o) out");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "", "f1 is defined when libnat.a is read: nat.o must stay out");
+    case.check_run_as(
+        &args,
+        "",
+        "GNU ld 2.44 leaves libnat.a(nat.o) out",
+        "f1 is defined when libnat.a is read: nat.o must stay out",
+    );
 }
 
 /// After the LTO plugin has added its objects GNU ld rescans the archives, and
@@ -50,9 +50,7 @@ fn gnu_shared_post_plugin_rescan_extracts_a_member_for_a_shared_library_referenc
     case.compile(&["-fPIC"], "help.c", "int helper(void) { return 42; }\n");
     case.ar("libhelp.a", &["help.o"]);
     case.compile(&["-fPIC"], "needs.c", "int helper(void);\nint needs(void) { return helper(); }\n");
-    command_in("gcc", &case.dir)
-        .args(["-shared", "needs.o", "-o", "libneeds.so", "-Wl,-soname,libneeds.so"])
-        .checked_output();
+    case.shared_with(&["needs.o", "-o", "libneeds.so", "-Wl,-soname,libneeds.so"]);
     case.compile(
         &[],
         "main.c",
@@ -139,14 +137,14 @@ fn gnu_native_weak_reference_after_ir_demand_leaves_an_as_needed_library_unneede
     );
     case.compile(&[], "wref.c", "extern int v1 __attribute__((weak));\nint *pv(void) { return &v1; }\n");
     case.compile(&["-fPIC"], "s.c", "int v1 = 1;\n");
-    command_in("gcc", &case.dir).args(["-shared", "s.o", "-o", "libs.so", "-Wl,-soname,libs.so"]).checked_output();
+    case.shared_with(&["s.o", "-o", "libs.so", "-Wl,-soname,libs.so"]);
     case.compile(&[], "l.c", "int v1 = 2;\n");
     case.ar("libL.a", &["l.o"]);
     let args = ["-flto", "main.o", "wref.o", "-L.", "-Wl,--as-needed", "-ls", "libL.a", "-Wl,-rpath,."];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "v1=2\n", "GNU ld 2.44 extracts libL.a(l.o)");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "v1=2\n", "libs.so does not satisfy v1 when it is read");
+    case.check_run_as(
+        &args,
+        "v1=2\n",
+        "GNU ld 2.44 extracts libL.a(l.o)",
+        "libs.so does not satisfy v1 when it is read",
+    );
 }

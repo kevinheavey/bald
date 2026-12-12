@@ -50,7 +50,13 @@ impl Linked<'_> {
         }
     }
 
-    pub(crate) fn compare_if(self, check: bool, program: &str, flags: &str, expected: &str) {
+    pub(crate) fn compare_dynsyms(&self, check: bool, files: &[&str]) {
+        for file in files {
+            self.compare_if(check, "readelf", "--dyn-syms --wide", file);
+        }
+    }
+
+    pub(crate) fn compare_if(&self, check: bool, program: &str, flags: &str, expected: &str) {
         if check {
             self.case.compare(expected, &self.case.dump(program, flags, self.target));
         }
@@ -78,10 +84,20 @@ impl Case {
         Some(Self { dir, label, plugin })
     }
 
+    fn plugin_args(&self, command: &mut Command, flags: &str) {
+        for flag in flags.split_whitespace() {
+            if flag.contains("PLUGIN") {
+                command.arg(flag.replace("PLUGIN", self.plugin.to_str().unwrap()));
+            } else {
+                command.arg(flag);
+            }
+        }
+    }
+
     pub(crate) fn command(&self, program: &str, args: &str) -> Command {
         let mut command = Command::new(binutils_tool(program));
         command.current_dir(self.dir.path()).env("LC_ALL", "C").env("BALD_CACHE", "0");
-        command.args(args.split_whitespace().map(|arg| arg.replace("PLUGIN", self.plugin.to_str().unwrap())));
+        self.plugin_args(&mut command, args);
         command
     }
 
@@ -128,7 +144,7 @@ impl Case {
         let mut command = self.command(driver, "");
         command.arg(format!("-B{}/bin/", self.dir.path().display()));
         command.args(["-o", target, "-Ltmpdir"]);
-        command.args(flags.split_whitespace().map(|arg| arg.replace("PLUGIN", self.plugin.to_str().unwrap())));
+        self.plugin_args(&mut command, flags);
         command
     }
 
@@ -166,6 +182,10 @@ impl Case {
         self.link_ok("gcc", compile, sources, link, target, "")
     }
 
+    pub(crate) fn gxx_link<'a>(&'a self, compile: &str, sources: &str, link: &str, target: &'a str) -> Linked<'a> {
+        self.link_ok("g++", compile, sources, link, target, "")
+    }
+
     pub(crate) fn gcc_archive(&self, compile: &str, sources: &str, flags: &str, target: &str) {
         let objects = self.compile("gcc", compile, sources);
         self.archive(flags, target, &objects);
@@ -176,17 +196,17 @@ impl Case {
         self.link_ok(driver, "", "dummy.c", flags, target, "")
     }
 
-    pub(crate) fn direct_link(&self, flags: &str, target: &str, objects: &[PathBuf]) {
+    pub(crate) fn relocatable<'a>(&'a self, flags: &str, target: &'a str) -> Linked<'a> {
+        let objects = self.compile("gcc", "", "dummy.s");
         let mut command = self.command(bald_bfd_executable().to_str().unwrap(), flags);
         self.ok(command.args(["-o", target]).args(objects));
+        Linked { case: self, target }
     }
 
     pub(crate) fn archive(&self, flags: &str, target: &str, objects: &[PathBuf]) {
-        self.ok(self
-            .command("ar", "rc")
-            .args(flags.split_whitespace().map(|arg| arg.replace("PLUGIN", self.plugin.to_str().unwrap())))
-            .arg(target)
-            .args(objects));
+        let mut command = self.command("ar", "rc");
+        self.plugin_args(&mut command, flags);
+        self.ok(command.arg(target).args(objects));
     }
 
     pub(crate) fn dump(&self, program: &str, flags: &str, target: &str) -> String {
