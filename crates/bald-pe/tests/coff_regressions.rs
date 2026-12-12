@@ -305,6 +305,54 @@ fn weak_local_relinks_follow_the_auxiliary_symbol_coordinates() {
     }
 }
 
+/// Planning reserves a thunk for a branch it cannot prove reaches: a target
+/// in another output section, or one whose address is not yet known (here,
+/// an `/alternatename`). The island follows the caller's section, beyond a
+/// TBZ's 32 KiB at the start of a larger one, so a branch that reaches its
+/// target must go there directly, as lld-link's does.
+#[test]
+fn arm64_branches_in_reach_go_direct_even_when_a_thunk_is_reserved() {
+    const RET: u32 = 0xd65f03c0;
+    const TBZ: u32 = 0x3600_0000; // tbz w0, #0, .
+    let mut caller = TBZ.to_le_bytes().to_vec();
+    caller.resize(4 + 0x8000, 0);
+    caller.extend_from_slice(&RET.to_le_bytes());
+    for (caller_section, target, flags) in
+        [(".code2", "entry", &[][..]), (".text$b", "aliasf", &["/alternatename:aliasf=entry"][..])]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("branch.obj");
+        let mut symbols = vec![symbol("entry", 0, 1)];
+        if target != "entry" {
+            symbols.push(symbol(target, 0, 0));
+        }
+        object(
+            &path,
+            0xaa64,
+            &[
+                Section(".text", RET.to_le_bytes().to_vec(), 0x60000020, vec![]),
+                // IMAGE_REL_ARM64_BRANCH14.
+                Section(caller_section, caller.clone(), 0x60000020, vec![(0, symbols.len() as u32 - 1, 0x10)]),
+            ],
+            &symbols,
+        );
+        let image = link(dir.path(), &[&path], flags, false);
+        let reference = link(dir.path(), &[&path], flags, true);
+        let name = &caller_section.as_bytes()[..5];
+        let tbz = |image: &[u8]| {
+            let (rva, bytes) = section(image, name);
+            let at = bytes.windows(4).position(|word| get32(word, 0) & 0xff00_001f == TBZ).unwrap();
+            (rva + at as u32, get32(bytes, at))
+        };
+        let ((site, word), (reference_site, reference_word)) = (tbz(&image), tbz(&reference));
+        let (entry, reference_entry) = (section(&image, b".text").0, section(&reference, b".text").0);
+        // Both branch back to `entry` itself.
+        let back = |site: u32, entry: u32| TBZ | ((((entry as i64 - site as i64) >> 2) as u32 & 0x3fff) << 5);
+        assert_eq!(reference_word, back(reference_site, reference_entry), "{caller_section}");
+        assert_eq!(word, back(site, entry), "{caller_section}");
+    }
+}
+
 #[test]
 fn arm64_overridden_absolutes_do_not_reserve_unused_islands() {
     let dir = tempfile::tempdir().unwrap();
