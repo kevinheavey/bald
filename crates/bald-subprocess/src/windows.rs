@@ -108,7 +108,11 @@ fn first(output: &Path) -> Option<i32> {
     callers.dedup();
     let callers: Vec<String> = callers.iter().map(usize::to_string).collect();
     let value = format!("{}:{}:{}", write as usize, std::process::id(), callers.join(","));
-    let spawned = spawn_worker(&program, &value, write).or_else(|| {
+    // A worker spawned with its inherit list has none of the caller's
+    // handles to close: told their values, it closed whatever handles of its
+    // own had them (an output being patched among them).
+    let own = format!("{}:{}:", write as usize, std::process::id());
+    let spawned = spawn_worker(&program, &own, write).or_else(|| {
         std::process::Command::new(&program)
             .args(std::env::args_os().skip(1))
             .env(WORKER, &value)
