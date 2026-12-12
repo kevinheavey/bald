@@ -55,55 +55,16 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
                 | "flto"
         )
     }
-    /// Arms spelled with TWO dashes: raise `-x` to `--x`, which is how GNU
-    /// spells most of these on a real command line.
-    fn to_double(name: &str) -> bool {
+    // The parser catalog covers most double-dash arms. These spellings
+    // include GNU PE options outside that catalog and hash-style, whose
+    // attached form also has a single-dash arm.
+    fn force_double(name: &str) -> bool {
         matches!(
             name,
-            "defsym"
-                | "whole-archive"
-                | "no-whole-archive"
-                | "start-group"
-                | "end-group"
-                | "as-needed"
-                | "no-as-needed"
-                | "version-script"
-                | "dynamic-list"
-                | "gc-sections"
-                | "no-gc-sections"
-                | "print-map"
-                | "strip-all"
-                | "strip-debug"
-                | "trace"
-                | "verbose"
-                | "warn-common"
-                | "wrap"
-                | "exclude-libs"
-        // NOT "undefined": ld64 spells `-undefined dynamic_lookup` with one
-        // dash and means something else entirely by it.
-                | "icf"
-                | "build-id"
-                | "zero-to-bss"
-                | "apply-dynamic-relocs"
-                | "no-apply-dynamic-relocs"
-                | "check-dynamic-relocations"
-                | "no-check-dynamic-relocations"
-                | "relocatable-merge-sections"
-                | "discard-section"
-                | "no-discard-section"
-                | "section-order"
-                | "section-align"
-                | "physical-image-base"
-                | "filler"
-        // GCC's SPARC driver passes `-relax` whenever it optimizes.
-                | "relax"
-                | "no-relax"
-        // GNU ld's PE emulation options (`-Wl,-kill-at`): ld takes any long
-        // option with one dash, and these name no short-option cluster.
-                | "add-stdcall-alias"
+            "base_file"
+                | "compat-implib"
                 | "disable-auto-image-base"
                 | "disable-auto-import"
-                | "disable-large-address-aware"
                 | "disable-long-section-names"
                 | "disable-reloc-section"
                 | "disable-runtime-pseudo-reloc"
@@ -111,6 +72,8 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
                 | "dll-search-prefix"
                 | "enable-auto-image-base"
                 | "enable-auto-import"
+                | "enable-extra-pe-debug"
+                | "enable-extra-pep-debug"
                 | "enable-long-section-names"
                 | "enable-reloc-section"
                 | "enable-runtime-pseudo-reloc"
@@ -123,7 +86,8 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
                 | "export-all-symbols"
                 | "file-alignment"
                 | "force-exe-suffix"
-                | "image-base"
+                | "hash-style"
+                | "heap"
                 | "kill-at"
                 | "large-address-aware"
                 | "major-image-version"
@@ -132,158 +96,13 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
                 | "minor-image-version"
                 | "minor-os-version"
                 | "minor-subsystem-version"
+                | "no-demangle"
                 | "out-implib"
                 | "output-def"
                 | "section-alignment"
-                | "warn-duplicate-exports"
-        )
-    }
-    /// GNU ld's other long options with a double-dash arm in bald. ld reads
-    /// any multi-letter option with one dash as the long option (getopt's
-    /// long-only mode), so `-eh-frame-hdr` is `--eh-frame-hdr`, not
-    /// `-e h-frame-hdr`. Not listed, as in ld 2.42's lexsup.c: the
-    /// EXACTLY_TWO_DASHES options (`architecture`, `format`, `mri-script`,
-    /// `omagic`, `no-omagic`, `output`, `oformat`, `undefined-version`,
-    /// `export-dynamic-symbol` and `-list`), whose one-dash spellings are
-    /// short-option clusters (`-export-dynamic-symbol=x` is the entry
-    /// `xport-dynamic-symbol=x`), and any name starting with `l`: ld turns
-    /// every `-lNAME` into `--library=NAME` first, so `-library=b` asks for
-    /// the library `ibrary=b`.
-    fn gnu_long(name: &str) -> bool {
-        matches!(
-            name,
-            "accept-unknown-input-arch"
-                | "add-needed"
-                | "allow-multiple-definition"
-                | "allow-shlib-undefined"
-                | "audit"
-                | "auxiliary"
-                | "base_file"
-                | "check-sections"
-                | "compat-implib"
-                | "compress-debug-sections"
-                | "copy-dt-needed-entries"
-                | "cref"
-                | "ctf-share-types"
-                | "ctf-variables"
-                | "default-imported-symver"
-                | "default-script"
-                | "default-symver"
-                | "depaudit"
-                | "dependency-file"
-                | "disable-linker-version"
-                | "disable-multiple-abs-defs"
-                | "disable-new-dtags"
-                | "discard-none"
-                | "dll"
-                | "dynamic-list-cpp-new"
-                | "dynamic-list-cpp-typeinfo"
-                | "dynamic-list-data"
-                | "eh-frame-hdr"
-                | "embedded-relocs"
-                | "emit-relocs"
-                | "enable-extra-pe-debug"
-                | "enable-extra-pep-debug"
-                | "enable-linker-version"
-                | "enable-new-dtags"
-                | "enable-non-contiguous-regions"
-                | "enable-non-contiguous-regions-warnings"
-                | "entry"
-                | "error-execstack"
-                | "error-handling-script"
-                | "error-rwx-segments"
-                | "error-unresolved-symbols"
-                | "fatal-warnings"
-                | "filter"
-                | "force-group-allocation"
-                | "gc-keep-exported"
-                | "gpsize"
-                | "hash-size"
-                | "hash-style"
-                | "heap"
-                | "help"
-                | "ignore-unresolved-symbol"
-                | "just-symbols"
-                | "map-whole-files"
-                | "max-cache-size"
-                | "nmagic"
-                | "no-accept-unknown-input-arch"
-                | "no-add-needed"
-                | "no-allow-shlib-undefined"
-                | "no-check-sections"
-                | "no-copy-dt-needed-entries"
-                | "no-ctf-variables"
-                | "no-define-common"
-                | "no-demangle"
-                | "no-dynamic-linker"
-                | "no-eh-frame-hdr"
-                | "no-error-execstack"
-                | "no-error-rwx-segments"
-                | "no-export-dynamic"
-                | "no-fatal-warnings"
-                | "no-keep-memory"
-                | "no-ld-generated-unwind-info"
-                | "no-map-whole-files"
-                | "no-print-gc-sections"
-                | "no-print-map-discarded"
-                | "no-print-map-locals"
-                | "no-strip-discarded"
-                | "no-undefined-version"
-                | "no-warn-execstack"
-                | "no-warn-mismatch"
-                | "no-warn-rwx-segments"
-                | "no-warn-search-mismatch"
-                | "no-warnings"
-                | "noinhibit-exec"
-                | "orphan-handling"
-                | "package-metadata"
-                | "pic-executable"
-                | "pop-state"
-                | "print-gc-sections"
-                | "print-map-discarded"
-                | "print-map-locals"
-                | "print-memory-usage"
-                | "print-output-format"
-                | "print-sysroot"
-                | "push-state"
-                | "reduce-memory-overheads"
-                | "relocatable"
-                | "remap-inputs"
-                | "remap-inputs-file"
-                | "require-defined"
-                | "retain-symbols-file"
-                | "script"
-                | "section-start"
-                | "sort-common"
-                | "sort-section"
-                | "spare-dynamic-tags"
-                | "split-by-file"
-                | "split-by-reloc"
                 | "stack"
-                | "strip-discarded"
-                | "subsystem"
                 | "support-old-code"
-                | "sysroot"
-                | "target-help"
-                | "task-link"
-                | "thumb-entry"
-                | "trace-symbol"
-                | "traditional-format"
-                | "unique"
-                | "unresolved-symbols"
-                | "version"
-                | "version-exports-section"
-                | "warn-alternate-em"
-                | "warn-constructors"
-                | "warn-execstack"
-                | "warn-execstack-objects"
-                | "warn-multiple-gp"
-                | "warn-once"
-                | "warn-rwx-segments"
-                | "warn-section-align"
-                | "warn-shared-textrel"
-                | "warn-textrel"
-                | "warn-unresolved-symbols"
+                | "warn-duplicate-exports"
         )
     }
     /// Values attached with `=` whose single-dash arm accepts them that way.
@@ -313,12 +132,12 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
     }
     let rest = arg.strip_prefix('-')?;
     let name = rest.split('=').next().unwrap_or(rest);
-    // These sets and the generated long-option vocabulary exclude short names.
+    // GNU ld reads -eh-frame-hdr as a long option, but -library=b as
+    // -l ibrary=b. Keep short clusters and ld64's -demangle distinct.
     if name.len() < 2 {
         return None;
     }
-    (to_double(name)
-        || gnu_long(name)
+    (force_double(name)
         || parsed_long_option(name)
             && (lld || !short_with_one_dash(name))
             && !to_single(name)
