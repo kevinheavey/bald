@@ -507,7 +507,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         })
     });
     let started: Vec<AtomicBool> = (0..if pre.is_some() { end } else { 0 }).map(|_| AtomicBool::new(false)).collect();
-    let parse_member = |index: usize| {
+    let parse_member = |par: &bald_par::Par, index: usize| {
         let (Some(parsed), ExtractionView::Summary { name, data, .. }) = (pre, files[index].extraction_view()) else {
             return;
         };
@@ -518,7 +518,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
             parsed.remember_globals(index, meta);
         }
         let origin = (files[index].archive_name_len(), files[index].rank());
-        if let Some(object) = parsed.fill(storage, index, name, data, origin)
+        if let Some(object) = parsed.fill(par, storage, index, name, data, origin)
             && let Some(analyze) = on_parsed
         {
             analyze(index, object);
@@ -549,12 +549,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
             // while it parses.
             for chunk in starting.chunks(PARSE_RUN) {
                 let chunk = chunk.to_vec();
-                scope.spawn(move |_, _| {
+                scope.spawn(move |par, _| {
                     for (k, &index) in chunk.iter().enumerate() {
                         if let Some(&next) = chunk.get(k + 1) {
                             prefetch_headers(files[next].extraction_view());
                         }
-                        parse_member(index);
+                        parse_member(par, index);
                     }
                 });
             }

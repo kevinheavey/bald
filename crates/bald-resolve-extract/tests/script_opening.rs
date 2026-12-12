@@ -53,7 +53,7 @@ fn select_scope(
         })
         .collect();
     let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
-    let native = materialize_raw(&storage, raw, lld).unwrap();
+    let native = bald_test_support_par::par(|par| materialize_raw(par, &storage, raw, lld)).unwrap();
     let definitions = [(b"xa".to_vec(), at, mode != 3)];
     let plan = Plan {
         reads: if mode == 2 {
@@ -262,7 +262,10 @@ fn native_backward_fallback_is_deferred_for_pre_codegen_ir_but_not_lld() {
         unit("lib.a(member)", images[0].as_slice(), &definition[..], &[][..], true),
         unit("caller.o", images[1].as_slice(), &reference[..], &[][..], false),
     ];
-    let native = materialize_raw(&storage, native_units.iter().map(RawInput::Lto).collect(), false).unwrap();
+    let native = bald_test_support_par::par(|par| {
+        materialize_raw(par, &storage, native_units.iter().map(RawInput::Lto).collect(), false)
+    })
+    .unwrap();
     let native_selection = select_live_pipelined(&storage, &native, Roots::default(), None, None, None).unwrap();
     assert_eq!(native_selection.live, [true, true], "ordinary native fallback retains its provider");
     let LoadedFile::Lazy(member) = &native[0] else { panic!("native archive member expected") };
@@ -322,7 +325,7 @@ fn generated_native_demands_and_explicit_roots_are_distinct_from_original_ir_hin
                     if forward {
                         raw.swap(0, 1);
                     }
-                    let native = materialize_raw(&storage, raw, lld).unwrap();
+                    let native = bald_test_support_par::par(|par| materialize_raw(par, &storage, raw, lld)).unwrap();
                     let member_index = usize::from(forward);
                     let generated_index = usize::from(!forward);
                     if rescan {
@@ -391,7 +394,10 @@ fn completed_original_ir_demand_seeds_the_gnu_rescan_after_codegen_removes_its_r
             grouped: false.into(),
         })
         .collect();
-    let native = materialize_raw(&storage, units.iter().map(RawInput::Lto).collect(), false).unwrap();
+    let native = bald_test_support_par::par(|par| {
+        materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
+    })
+    .unwrap();
     let bald_input_types::LoadedFile::Lazy(member) = &native[0] else { panic!("archive member expected") };
     member.read_until.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
     let hints = ["called".into()];
@@ -448,7 +454,10 @@ fn extern_replay_keeps_an_original_ir_definition_settled_after_codegen() {
                         grouped: false.into(),
                     })
                     .collect();
-                let native = materialize_raw(&storage, units.iter().map(RawInput::Lto).collect(), false).unwrap();
+                let native = bald_test_support_par::par(|par| {
+                    materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
+                })
+                .unwrap();
                 let mut completed = Default::default();
                 let _ = LtoObjects { ir: Some(&completed), ..Default::default() };
                 if settled {
@@ -507,7 +516,10 @@ fn only_opening_time_ready_provides_publish_a_settled_rescan_binding() {
         })
         .collect();
     for at in [1, 2] {
-        let native = materialize_raw(&storage, units.iter().map(RawInput::Lto).collect(), false).unwrap();
+        let native = bald_test_support_par::par(|par| {
+            materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
+        })
+        .unwrap();
         let definitions = [(b"xa".to_vec(), at, true)];
         let plan = Plan {
             provides: vec![Provide {

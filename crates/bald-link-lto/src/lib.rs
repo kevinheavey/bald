@@ -815,7 +815,7 @@ pub fn run<'link: 'options, 'options>(
             .map(|(name, &visibility)| (name.as_slice(), visibility))
             .collect();
         if !names.is_empty() {
-            let holder = bald_lto_comdat::object::visibility_holder(storage, &names)?;
+            let holder = bald_par::temp_root(|par| bald_lto_comdat::object::visibility_holder(par, storage, &names))?;
             out.insert(generated_at, RawInput::Object(holder));
             held += 1;
         }

@@ -701,7 +701,9 @@ fn prepare_base<'link>(
         })
     };
     if let Some(bin) = kept_bin.filter(|_| options.scan.x86_far_got.is_some()).and_then(reuse) {
-        let scan_prepare = bald_layout_dyn_scan::scan_prepare(files, dsos, resolution, scan_options.prepare);
+        let scan_prepare = bald_par::temp_root(|par| {
+            bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare)
+        });
         let mut scan_prepare = scan_prepare?;
         bald_layout_build_options::exports::check(
             &mut scan_prepare,
@@ -712,8 +714,18 @@ fn prepare_base<'link>(
         )?;
         let flags: Vec<u64> = bin.outsecs.secs.iter().map(|s| s.flags).collect();
         let views: Vec<(usize, usize)> = bin.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
-        let scanned =
-            bald_layout_dyn_scan::scan_pre(files, dsos, resolution, &views, &flags, scan_options, Some(scan_prepare));
+        let scanned = bald_par::temp_root(|par| {
+            bald_layout_dyn_scan::scan_pre(
+                par,
+                files,
+                dsos,
+                resolution,
+                &views,
+                &flags,
+                scan_options,
+                Some(scan_prepare),
+            )
+        });
         return prepare_shape(
             diagnostics,
             inputs,
@@ -757,7 +769,7 @@ fn prepare_base<'link>(
                     None,
                 ),
             },
-            |_| bald_layout_dyn_scan::scan_prepare(files, dsos, resolution, scan_options.prepare),
+            |par| bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare),
         )
     });
     let core = core?;
@@ -788,8 +800,9 @@ fn prepare_base<'link>(
             serial,
             scan_order,
             |_| bald_layout_bin::bin_finish(bin_inputs, core),
-            |_| {
+            |par| {
                 bald_layout_dyn_scan::scan_pre(
+                    par,
                     files,
                     dsos,
                     resolution,

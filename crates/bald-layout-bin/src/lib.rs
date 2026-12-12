@@ -293,7 +293,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             incremental,
         )?;
         if let Some(path) = opts.print_symbol_order {
-            write_symbol_order(path, output_transaction, &order, files, resolution)?;
+            bald_par::temp_root(|par| write_symbol_order(par, path, output_transaction, &order, files, resolution))?;
         }
     }
     if opts.balanced_order.enabled() {

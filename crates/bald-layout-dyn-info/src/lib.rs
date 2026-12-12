@@ -107,25 +107,28 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     if !options.lld {
         base::gnu_common_overrides(files, resolution, &exports, &mut dynsym_undef_overrides);
     }
-    let mut imports = bald_layout_dyn_imports::classify(
-        files,
-        dsos,
-        resolution,
-        bald_layout_dyn_imports::ImportPolicy {
-            retained_dsos: &retained_dsos,
-            ignore_data_address_equality: options.ignore_data_address_equality,
-            ignore_function_address_equality: options.ignore_function_address_equality,
-            arch: options.arch,
-            shared: options.shared,
-            pie: options.pie,
-            lld: options.lld,
-            noinhibit_exec: options.noinhibit_exec,
-            diagnostics: options.diagnostics,
-        },
-        import_flags,
-        import_order,
-        &effective_dynamic,
-    )?;
+    let mut imports = bald_par::temp_root(|par| {
+        bald_layout_dyn_imports::classify(
+            par,
+            files,
+            dsos,
+            resolution,
+            bald_layout_dyn_imports::ImportPolicy {
+                retained_dsos: &retained_dsos,
+                ignore_data_address_equality: options.ignore_data_address_equality,
+                ignore_function_address_equality: options.ignore_function_address_equality,
+                arch: options.arch,
+                shared: options.shared,
+                pie: options.pie,
+                lld: options.lld,
+                noinhibit_exec: options.noinhibit_exec,
+                diagnostics: options.diagnostics,
+            },
+            import_flags,
+            import_order,
+            &effective_dynamic,
+        )
+    })?;
     if let Some(sites) = &mut direct_sites {
         let recovered: rustc_hash::FxHashSet<_> = imports.recovered_direct.iter().copied().collect();
         sites.retain(|site| recovered.contains(&site.global));

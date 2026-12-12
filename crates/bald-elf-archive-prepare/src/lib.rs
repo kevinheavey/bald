@@ -138,7 +138,7 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
     ) -> Result<MaterializedInputs<'link>> {
-        materialize::materialize_selected_raw(storage, self.0, live, pre)
+        bald_par::temp_root(|par| materialize::materialize_selected_raw(par, storage, self.0, live, pre))
     }
 }
 
@@ -192,7 +192,7 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
     ) -> Result<MaterializedInputs<'link>> {
-        materialize::materialize_pre_indexed(storage, self.0, live, pre)
+        bald_par::temp_root(|par| materialize::materialize_pre_indexed(par, storage, self.0, live, pre))
     }
 }
 

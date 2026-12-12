@@ -34,24 +34,33 @@ fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() 
                     let pre = PreParsed::new(3);
                     let prepared = if pipelined {
                         pre.remember_globals(2, scan.metadata);
-                        Some(pre.fill(&storage, 2, live.name, live.data, (5, 7)).unwrap())
+                        Some(
+                            bald_test_support_par::par(|par| pre.fill(par, &storage, 2, live.name, live.data, (5, 7)))
+                                .unwrap(),
+                        )
                     } else {
                         None
                     };
                     let result = if raw {
-                        materialize_selected_raw(
-                            &storage,
-                            vec![RawInput::Object(eager), RawInput::Member(&dead), RawInput::Member(&live)],
-                            &[true, false, true],
-                            pipelined.then_some(&pre),
-                        )
+                        bald_test_support_par::par(|par| {
+                            materialize_selected_raw(
+                                par,
+                                &storage,
+                                vec![RawInput::Object(eager), RawInput::Member(&dead), RawInput::Member(&live)],
+                                &[true, false, true],
+                                pipelined.then_some(&pre),
+                            )
+                        })
                     } else {
-                        materialize_pre_indexed(
-                            &storage,
-                            vec![LoadedFile::Eager(eager), LoadedFile::Lazy(&dead), LoadedFile::Lazy(&live)],
-                            &[true, false, true],
-                            pipelined.then_some(&pre),
-                        )
+                        bald_test_support_par::par(|par| {
+                            materialize_pre_indexed(
+                                par,
+                                &storage,
+                                vec![LoadedFile::Eager(eager), LoadedFile::Lazy(&dead), LoadedFile::Lazy(&live)],
+                                &[true, false, true],
+                                pipelined.then_some(&pre),
+                            )
+                        })
                     }
                     .unwrap();
                     assert_eq!(result.file_indices, [0, 2]);
@@ -84,23 +93,49 @@ fn malformed_members_report_first_selected_error_in_both_collection_modes() {
                     let second = member("lib.a(second.o)", b"second malformed ELF", &[]);
                     let pre = PreParsed::new(2);
                     if pipelined {
-                        assert!(pre.fill(&storage, 0, first.name, first.data, (5, 7)).is_none());
-                        assert!(pre.fill(&storage, 1, second.name, second.data, (5, 7)).is_none());
+                        assert!(
+                            bald_test_support_par::par(|par| pre.fill(
+                                par,
+                                &storage,
+                                0,
+                                first.name,
+                                first.data,
+                                (5, 7)
+                            ))
+                            .is_none()
+                        );
+                        assert!(
+                            bald_test_support_par::par(|par| pre.fill(
+                                par,
+                                &storage,
+                                1,
+                                second.name,
+                                second.data,
+                                (5, 7)
+                            ))
+                            .is_none()
+                        );
                     }
                     let result = if raw {
-                        materialize_selected_raw(
-                            &storage,
-                            vec![RawInput::Member(&first), RawInput::Member(&second)],
-                            &[true, true],
-                            pipelined.then_some(&pre),
-                        )
+                        bald_test_support_par::par(|par| {
+                            materialize_selected_raw(
+                                par,
+                                &storage,
+                                vec![RawInput::Member(&first), RawInput::Member(&second)],
+                                &[true, true],
+                                pipelined.then_some(&pre),
+                            )
+                        })
                     } else {
-                        materialize_pre_indexed(
-                            &storage,
-                            vec![LoadedFile::Lazy(&first), LoadedFile::Lazy(&second)],
-                            &[true, true],
-                            pipelined.then_some(&pre),
-                        )
+                        bald_test_support_par::par(|par| {
+                            materialize_pre_indexed(
+                                par,
+                                &storage,
+                                vec![LoadedFile::Lazy(&first), LoadedFile::Lazy(&second)],
+                                &[true, true],
+                                pipelined.then_some(&pre),
+                            )
+                        })
                     };
                     let error = result.err().expect("invalid selected member must fail");
                     let display = format!("{error:#}");

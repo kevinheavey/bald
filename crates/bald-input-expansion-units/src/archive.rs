@@ -7,10 +7,13 @@ use bald_input_expansion_group::RawGroup;
 use bald_input_load::InputContext;
 use bald_input_scan::is_bitcode;
 use bald_input_types::{LazyRows, MemberUnit, RawInput};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use std::path::Path;
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn expand<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     path: &'link str,
     data: &'link [u8],
@@ -20,7 +23,7 @@ pub fn expand<'link>(
     (source_path, position): (&Path, usize),
 ) -> Result<RawGroup<'link>> {
     let storage = input_context.storage();
-    let archive::ExpandedArchive { members, member_bytes, member_spans, index } = bald_par::temp_root(|par| {
+    let archive::ExpandedArchive { members, member_bytes, member_spans, index } = {
         archive::parse_archive_at_path_with_stats(
             par,
             input_context,
@@ -31,7 +34,7 @@ pub fn expand<'link>(
             position,
             !input_context.lld() && !whole_archive,
         )
-    })?;
+    }?;
     if let Some(reports) = input_context.archive_reports() {
         // lld counts the members it can load: relocatable ELF and bitcode.
         let loadable = |member: &&archive::Member<'_>| {
@@ -52,7 +55,8 @@ pub fn expand<'link>(
     );
     let archive_name_len = u32::try_from(path.len()).map_err(|e| int_context(e, "archive path length overflow"))?;
     let rlib = path.ends_with(".rlib");
-    let construct = |member: archive::Member<'link>,
+    let construct = |par: &bald_par::Par,
+                     member: archive::Member<'link>,
                      offset: usize,
                      scan: Option<bald_input_scan::MemberScan<'link>>,
                      proven: bool,
@@ -90,7 +94,7 @@ pub fn expand<'link>(
                     .or_else(|| member.name.strip_prefix(path)?.strip_prefix('(')?.strip_suffix(')'))
                     .unwrap_or(member.name);
                 let data = storage.with_arena(|arena| arena.aligned_copy(member.data));
-                let RawGroup::One(RawInput::Dso(mut dso), _) = bald_par::temp_root(|par| {
+                let RawGroup::One(RawInput::Dso(mut dso), _) = {
                     bald_input_shared::expand_shared_object(
                         par,
                         input_context,
@@ -101,7 +105,7 @@ pub fn expand<'link>(
                         false,
                         (rank, true),
                     )
-                })?
+                }?
                 else {
                     unreachable!("shared expansion returns one DSO")
                 };
@@ -118,6 +122,7 @@ pub fn expand<'link>(
         if whole_archive && !nonrel {
             let recorder = cache::CacheRecorder::disabled();
             return eager_unit_at(
+                par,
                 storage,
                 recorder,
                 member.name,
@@ -128,7 +133,7 @@ pub fn expand<'link>(
             );
         }
         if missing {
-            let names = bald_par::temp_root(|par| index.as_ref().unwrap().names(par, offset));
+            let names = index.as_ref().unwrap().names(par, offset);
             let (syms, meta) = bald_input_scan::retain_summary(
                 storage,
                 storage.name_hash().keys(),
@@ -166,6 +171,7 @@ pub fn expand<'link>(
         }
         let unit = if let Some(scan) = scan {
             lazy_scanned_unit_at(
+                par,
                 storage,
                 member.name,
                 member.data,
@@ -174,7 +180,15 @@ pub fn expand<'link>(
                 (indexed, scan),
             )
         } else {
-            lazy_indexed_unit_at(storage, member.name, member.data, (archive_name_len, rank), Some(offset), indexed)?
+            lazy_indexed_unit_at(
+                par,
+                storage,
+                member.name,
+                member.data,
+                (archive_name_len, rank),
+                Some(offset),
+                indexed,
+            )?
         };
         if grouped {
             match &unit {
@@ -185,35 +199,31 @@ pub fn expand<'link>(
         }
         Ok(unit)
     };
-    // Phase B: `expand` takes the caller's `Par`.
-    let units = bald_par::temp_root(|par| -> Result<Vec<_>> {
-        Ok(if let Some(index) = &index {
-            let pending = pending::prepare(par, storage, members, member_spans, index, rlib, min_len)?;
-            let proven = pending::certify(index, &pending);
-            if !proven {
-                anyhow::ensure!(
-                    bald_par::temp_root(|par| index.validate(par)).is_some(),
-                    "{path}: malformed GNU archive index"
-                );
-            }
-            if rayon::current_num_threads() == 1 {
-                pending
-                    .into_iter()
-                    .map(|pending| construct(pending.member, pending.offset, pending.scan, proven, pending.included))
-                    .collect::<Result<_>>()?
-            } else {
-                par.into_iter(pending)
-                    .with_min_len(min_len)
-                    .map(|pending| construct(pending.member, pending.offset, pending.scan, proven, pending.included))
-                    .collect::<Result<_>>()?
-            }
-        } else {
-            par.into_iter(members)
-                .zip(par.into_iter(member_spans))
-                .with_min_len(min_len)
-                .map(|(member, (offset, _))| construct(member, offset, None, true, true))
+    let units = if let Some(index) = &index {
+        let pending = pending::prepare(par, storage, members, member_spans, index, rlib, min_len)?;
+        let proven = pending::certify(index, &pending);
+        if !proven {
+            anyhow::ensure!(index.validate(par).is_some(), "{path}: malformed GNU archive index");
+        }
+        if rayon::current_num_threads() == 1 {
+            pending
+                .into_iter()
+                .map(|pending| construct(par, pending.member, pending.offset, pending.scan, proven, pending.included))
                 .collect::<Result<_>>()?
-        })
-    })?;
+        } else {
+            par.into_iter(pending)
+                .with_min_len(min_len)
+                .map_par(|par, pending| {
+                    construct(par, pending.member, pending.offset, pending.scan, proven, pending.included)
+                })
+                .collect::<Result<_>>()?
+        }
+    } else {
+        par.into_iter(members)
+            .zip(par.into_iter(member_spans))
+            .with_min_len(min_len)
+            .map_par(|par, (member, (offset, _))| construct(par, member, offset, None, true, true))
+            .collect::<Result<_>>()?
+    };
     Ok(RawGroup::Many(units, member_bytes))
 }

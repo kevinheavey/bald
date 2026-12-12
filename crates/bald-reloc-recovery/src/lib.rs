@@ -13,12 +13,13 @@ use bald_reloc_recovery_records::{DirectSite, DirectSites};
 use bald_reloc_scan::{ScanContext, ScanResult};
 use rustc_hash::FxHashSet;
 
-type Scanner = fn(&ScanContext<'_>, FileId, &ObjectFile<'_>, &[Placement]) -> Result<ScanResult>;
+type Scanner = fn(&bald_par::Par, &ScanContext<'_>, FileId, &ObjectFile<'_>, &[Placement]) -> Result<ScanResult>;
 
 /// The ordinary demand scan remains untouched. Probe only ambiguous imported
 /// direct references in the explicitly requested error-recovery route.
 #[cold]
 pub fn capture(
+    par: &bald_par::Par,
     context: &ScanContext<'_>,
     dsos: &[SharedObject<'_>],
     demands: &[ScanResult],
@@ -79,7 +80,7 @@ pub fn capture(
                 probe.relas = RelaTables::singleton(object.storage, object.sections.len(), section, relocation);
                 probe.lazy_relas = &[];
                 probe.alloc_rela_count = 1;
-                let result = scan(context, FileId::from_usize_unchecked(file), &probe, placement)?;
+                let result = scan(par, context, FileId::from_usize_unchecked(file), &probe, placement)?;
                 if result.imports.iter().any(|&(target, kind)| target == global && kind == ImportKind::Direct) {
                     sites.push(DirectSite {
                         section: InputSectionId::new(

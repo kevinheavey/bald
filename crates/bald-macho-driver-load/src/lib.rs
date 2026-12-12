@@ -90,65 +90,68 @@ pub fn load<'link>(
             .map(|name| name.as_bytes()),
     );
     let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
-    run_lto(
-        input_context,
-        &mut state,
-        &request,
-        &roots,
-        phase,
-        &mut |state, extra_roots| {
-            if state.dylibs.is_empty() && loader_names.is_empty() {
-                return Ok(FxHashMap::default());
-            }
-            let preceding = vec![state.dylibs.len(); state.archive_members.len().max(1)];
-            let first_subtype = state.objects.first().map(|object| object.cpusubtype);
-            let (parsed, inputs) = parse_preceding_dylibs(
-                input_context,
-                (&state.dylibs, &state.archive_members, first_subtype),
-                &request,
-                (&preceding, target_cputype),
-                Some(extra_roots),
-            )?;
-            let mut exporters: FxHashMap<_, _> = first_exporters(&parsed, inputs)
-                .into_iter()
-                .filter_map(|(name, dylib)| {
-                    state
-                        .input_order
-                        .as_ref()?
-                        .get(&(state.dylibs[dylib].3.as_ptr() as usize))
-                        .map(|&(position, _)| (name.to_vec(), position + 1))
-                })
-                .collect();
-            // Rank zero is reserved for the loader, which precedes all inputs.
-            exporters.extend(loader_names.iter().map(|name| (name.to_vec(), 0)));
-            Ok(exporters)
-        },
-        &mut |state| {
-            let before = (
-                state.objects.len(),
-                state.dylibs.len(),
-                state.archive_members.len(),
-                state.bitcode.len(),
-                state.bitcode_members.len(),
-            );
-            missing_autolinks.extend(add_autolinked_libraries(
-                input_context,
-                state,
-                &request,
-                &paths,
-                target,
-                diagnostics,
-            )?);
-            Ok(before
-                != (
+    bald_par::temp_root(|par| {
+        run_lto(
+            par,
+            input_context,
+            &mut state,
+            &request,
+            &roots,
+            phase,
+            &mut |state, extra_roots| {
+                if state.dylibs.is_empty() && loader_names.is_empty() {
+                    return Ok(FxHashMap::default());
+                }
+                let preceding = vec![state.dylibs.len(); state.archive_members.len().max(1)];
+                let first_subtype = state.objects.first().map(|object| object.cpusubtype);
+                let (parsed, inputs) = parse_preceding_dylibs(
+                    input_context,
+                    (&state.dylibs, &state.archive_members, first_subtype),
+                    &request,
+                    (&preceding, target_cputype),
+                    Some(extra_roots),
+                )?;
+                let mut exporters: FxHashMap<_, _> = first_exporters(&parsed, inputs)
+                    .into_iter()
+                    .filter_map(|(name, dylib)| {
+                        state
+                            .input_order
+                            .as_ref()?
+                            .get(&(state.dylibs[dylib].3.as_ptr() as usize))
+                            .map(|&(position, _)| (name.to_vec(), position + 1))
+                    })
+                    .collect();
+                // Rank zero is reserved for the loader, which precedes all inputs.
+                exporters.extend(loader_names.iter().map(|name| (name.to_vec(), 0)));
+                Ok(exporters)
+            },
+            &mut |state| {
+                let before = (
                     state.objects.len(),
                     state.dylibs.len(),
                     state.archive_members.len(),
                     state.bitcode.len(),
                     state.bitcode_members.len(),
-                ))
-        },
-    )?;
+                );
+                missing_autolinks.extend(add_autolinked_libraries(
+                    input_context,
+                    state,
+                    &request,
+                    &paths,
+                    target,
+                    diagnostics,
+                )?);
+                Ok(before
+                    != (
+                        state.objects.len(),
+                        state.dylibs.len(),
+                        state.archive_members.len(),
+                        state.bitcode.len(),
+                        state.bitcode_members.len(),
+                    ))
+            },
+        )
+    })?;
     // LTO owns the joint native/IR closure. Native-only links use the cached
     // native extractor, retaining read positions for interleaved inputs.
     if native_only {

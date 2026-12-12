@@ -283,7 +283,9 @@ pub fn apply_call_graph_order(
             };
             let graph_order: Vec<InputSectionId> = node_order.into_iter().map(|node| nodes[node.index()]).collect();
             if let Some(path) = print_order {
-                write_symbol_order(path, output_transaction, &graph_order, files, resolution)?;
+                bald_par::temp_root(|par| {
+                    write_symbol_order(par, path, output_transaction, &graph_order, files, resolution)
+                })?;
             }
             order = graph_order;
         }
