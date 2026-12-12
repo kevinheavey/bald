@@ -17,6 +17,31 @@ fn span<'a>(bytes: &'a [u8], entry: &[u8]) -> Option<Pub<'a>> {
     }
     Some(Pub { name: bytes.get(at..at.checked_add(len)?)?, flags: *entry.get(8)?, unit_offset: 0 })
 }
+/// All spans must refer to the same input before the first symbol is
+/// emitted. A late failure would otherwise duplicate symbols on fallback.
+struct CheckedSpans<'data, 'cache> {
+    source: &'data [u8],
+    entries: &'cache [[u8; 9]],
+    offset: u64,
+}
+impl<'data, 'cache> CheckedSpans<'data, 'cache> {
+    fn read(source: &'data [u8], bytes: &'cache [u8], relocated: Option<u64>) -> Option<Self> {
+        let (head, body) = bytes.split_first_chunk::<8>()?;
+        let (entries, remainder) = body.as_chunks::<9>();
+        if !remainder.is_empty() || !entries.iter().all(|entry| span(source, entry).is_some()) {
+            return None;
+        }
+        Some(Self { source, entries, offset: relocated.unwrap_or(u64::from_le_bytes(*head)) })
+    }
+
+    fn emit(self, mut emit: impl FnMut(Pub<'data>)) {
+        for entry in self.entries {
+            let mut entry = span(self.source, entry).expect("validated at construction");
+            entry.unit_offset = self.offset;
+            emit(entry);
+        }
+    }
+}
 impl<'a> Units<'a> for ReusingUnits<'_, '_, 'a> {
     fn count(&self) -> usize {
         self.encoded.count()
@@ -38,16 +63,9 @@ impl<'a> Units<'a> for ReusingUnits<'_, '_, 'a> {
         });
         let key = key.finish();
         if let Some(bytes) = session.probe_plan(bald_relink_reuse::PlanPhase::DebugCuSymbols, key)
-            && let Some((head, body)) = bytes.split_first_chunk::<8>()
-            && body.len().is_multiple_of(9)
-            && body.as_chunks::<9>().0.iter().all(|entry| span(source, entry).is_some())
+            && let Some(spans) = CheckedSpans::read(source, &bytes, relocated)
         {
-            let offset = relocated.unwrap_or(u64::from_le_bytes(*head));
-            for entry in body.as_chunks::<9>().0 {
-                let mut entry = span(source, entry).expect("all spans checked before emission");
-                entry.unit_offset = offset;
-                emit(entry);
-            }
+            spans.emit(emit);
             session.accept_plan(bald_relink_reuse::PlanPhase::DebugCuSymbols, key, bytes);
             return Ok(());
         }
@@ -76,5 +94,21 @@ impl<'a> Units<'a> for ReusingUnits<'_, '_, 'a> {
             session.record(key, &bytes);
         }
         Ok(())
+    }
+}
+
+#[test]
+fn last_invalid_span_rejects_the_entire_unit() {
+    let mut bytes = 12u64.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&[0, 0, 0, 0, 2, 0, 0, 0, 1]);
+    bytes.extend_from_slice(&[2, 0, 0, 0, 2, 0, 0, 0, 3]);
+    assert!(CheckedSpans::read(b"abc", &bytes, None).is_none());
+    assert!(CheckedSpans::read(b"abcd", &bytes[..bytes.len() - 1], None).is_none());
+    for (relocated, expected) in [(None, 12), (Some(24), 24)] {
+        let mut got = Vec::new();
+        CheckedSpans::read(b"abcd", &bytes, relocated)
+            .unwrap()
+            .emit(|entry| got.push((entry.name, entry.unit_offset, entry.flags)));
+        assert_eq!(got, [(&b"ab"[..], expected, 1), (&b"cd"[..], expected, 3)]);
     }
 }

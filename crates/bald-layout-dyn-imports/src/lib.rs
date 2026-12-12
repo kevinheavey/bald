@@ -312,26 +312,19 @@ pub fn classify(
         if got {
             imports.glob_dat.push(global_index);
         }
-        let slot = if let Slot::RecoveredDirect { plt_call } = slot {
-            imports.recovered_direct.push(global_index);
-            imports.abs_imports.push(global_index);
-            if plt_call { Slot::Plt { canonical: false } } else { Slot::None }
-        } else {
-            slot
-        };
-        match slot {
-            Slot::RecoveredDirect { .. } => unreachable!("recovery normalized above"),
-            Slot::None => {}
-            Slot::Plt { canonical: address } => {
-                let Some(index) = PltSlotId::try_from_usize(imports.plt_syms.len()) else {
-                    return Err(bald_error::unsupported("too many PLT slots"));
-                };
-                imports.plt_map.insert(global_index, index);
-                imports.plt_syms.push(global_index);
-                if address {
-                    canonical.push(global_index);
+        // Recovery can also request a noncanonical PLT entry. Consume
+        // the recovery here so only a PLT decision reaches slot allocation.
+        let address = match slot {
+            Slot::RecoveredDirect { plt_call } => {
+                imports.recovered_direct.push(global_index);
+                imports.abs_imports.push(global_index);
+                if !plt_call {
+                    continue;
                 }
+                false
             }
+            Slot::None => continue,
+            Slot::Plt { canonical } => canonical,
             Slot::Copy => {
                 imports.copies.push(CopyRelocation {
                     global: global_index,
@@ -340,8 +333,20 @@ pub fn classify(
                     weak: false,
                     address: 0,
                 });
+                continue;
             }
-            Slot::AbsImport => imports.abs_imports.push(global_index),
+            Slot::AbsImport => {
+                imports.abs_imports.push(global_index);
+                continue;
+            }
+        };
+        let Some(index) = PltSlotId::try_from_usize(imports.plt_syms.len()) else {
+            return Err(bald_error::unsupported("too many PLT slots"));
+        };
+        imports.plt_map.insert(global_index, index);
+        imports.plt_syms.push(global_index);
+        if address {
+            canonical.push(global_index);
         }
     }
     imports.canonical_plts = GlobalSet::from_indices(canonical, resolution.globals.len());

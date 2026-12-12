@@ -6,12 +6,46 @@ use bald_resolve_types::GcParents;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-fn chains_with_owners<T: AsRef<[u32]>>(
+// GC can finish before synthetic input files are appended. Share the
+// covered prefix between the chain walk and cache serialization.
+#[derive(Clone, Copy)]
+struct Reach<'a> {
+    parents: &'a GcParents,
+    owners: &'a [u32],
+    count: usize,
+}
+impl<'a> Reach<'a> {
+    fn new(parents: &'a GcParents, owners: &'a [u32]) -> Option<Self> {
+        let count = parents.base.len().checked_sub(1)?.min(owners.len());
+        Some(Self { parents, owners, count })
+    }
+    fn write(self, cache: &std::path::Path, generation: [u8; 16]) {
+        bald_elf_replace_reach::write(
+            cache,
+            generation,
+            &self.owners[..self.count],
+            &self.parents.base[..=self.count],
+            &self.parents.words,
+        );
+    }
+}
+
+#[test]
+fn reach_uses_only_the_common_prefix_and_needs_a_terminal_base() {
+    let mut parents = GcParents { base: vec![0, 2, 5], words: vec![] };
+    assert_eq!(Reach::new(&parents, &[1, 2, 3]).unwrap().count, 2);
+    assert_eq!(Reach::new(&parents, &[1]).unwrap().count, 1);
+    parents.base.truncate(1);
+    assert_eq!(Reach::new(&parents, &[1]).unwrap().count, 0);
+    parents.base.clear();
+    assert!(Reach::new(&parents, &[]).is_none());
+}
+
+fn chains_with_owners(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     layout: &Layout<'_>,
-    parents: &GcParents,
-    owners: impl FnOnce() -> T,
+    Reach { parents, owners, count }: Reach<'_>,
 ) -> Option<Kept> {
     let sections = &layout.sections;
     let tables: Vec<bool> = sections.outsecs.iter().map(|out| is_gc_table(out.flags, &out.name)).collect();
@@ -25,7 +59,7 @@ fn chains_with_owners<T: AsRef<[u32]>>(
     };
     let index = |file: usize, section: usize| parents.base[file] + section as u32;
     let members: Vec<u32> = par
-        .into_iter(0..files.len().min(parents.base.len().saturating_sub(1)))
+        .into_iter(0..count)
         .flat_map_iter(|file| {
             let member = move |&section: &usize| placed(file, section).is_some_and(|(out, _)| tables[out]);
             (0..files[file].sections.len()).filter(member).map(move |section| index(file, section))
@@ -48,8 +82,7 @@ fn chains_with_owners<T: AsRef<[u32]>>(
             }
         }
     }
-    let owners = owners();
-    let owner = |file: usize| owners.as_ref().get(file).copied().filter(|&owner| owner != u32::MAX);
+    let owner = |file: usize| owners.get(file).copied().filter(|&owner| owner != u32::MAX);
     // A section's addresses, unless they are another's (folded) or none.
     let range = |file: usize, section: usize| {
         let (out, offset) = placed(file, section)?;
@@ -92,11 +125,6 @@ fn owners(files: &[FileRef<'_>], layout: &Layout<'_>) -> Vec<u32> {
     files.iter().enumerate().map(owner).collect()
 }
 
-fn write_reach(owners: &[u32], parents: &GcParents, cache: &std::path::Path, generation: [u8; 16]) {
-    let count = owners.len().min(parents.base.len().saturating_sub(1));
-    bald_elf_replace_reach::write(cache, generation, &owners[..count], &parents.base[..count + 1], &parents.words);
-}
-
 /// Record placement evidence using one mapping from files to symbol-table
 /// owners. An empty table fits in the generation's checksummed room record.
 pub fn record_placements(
@@ -108,13 +136,14 @@ pub fn record_placements(
     generation: [u8; 16],
 ) {
     let owners = owners(files, layout);
-    let kept = parents.and_then(|p| chains_with_owners(par, files, layout, p, || &owners));
+    let reach = parents.and_then(|p| Reach::new(p, &owners));
+    let kept = reach.and_then(|view| chains_with_owners(par, files, layout, view));
     let kept_empty = kept.as_ref() == Some(&Kept::default());
     if !kept_empty {
         Kept::write(kept.as_ref(), cache, generation);
     }
-    if let Some(parents) = parents {
-        write_reach(&owners, parents, cache, generation);
+    if let Some(view) = reach {
+        view.write(cache, generation);
     }
     let placed = zeroed_placements(par, files, layout, &owners);
     if !placed.is_empty() {

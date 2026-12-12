@@ -17,16 +17,58 @@ use std::sync::atomic::{AtomicU32, Ordering};
 const CHUNK: usize = 1 << 14;
 const SHARDS: usize = 64;
 
+/// Relative to the vector area at the beginning of the pool.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct VectorOffset(u32);
+/// Relative to the name area that follows all vectors.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct NameOffset(u32);
+
+// Allocate each prefix array as zeroed u32s before parallel fill. Keep the
+// coordinate system on the column and project individual offsets on access.
+struct VectorStarts(Vec<u32>);
+struct NameStarts(Vec<u32>);
+
+impl VectorStarts {
+    #[inline]
+    fn at(&self, index: usize) -> VectorOffset {
+        VectorOffset(self.0[index])
+    }
+    fn total(&self) -> VectorOffset {
+        VectorOffset(self.0.last().copied().unwrap_or_default())
+    }
+}
+
+impl NameStarts {
+    #[inline]
+    fn at(&self, index: usize) -> NameOffset {
+        NameOffset(self.0[index])
+    }
+    fn total(&self) -> NameOffset {
+        NameOffset(self.0.last().copied().unwrap_or_default())
+    }
+}
+
+impl NameOffset {
+    #[inline]
+    fn in_pool(self, vectors: VectorOffset) -> u32 {
+        // The combined size was checked while building the plan.
+        vectors.0 + self.0
+    }
+}
+
 /// Slot table and pool offsets for symbols in first-occurrence order.
 pub struct Plan {
     /// Symbol index plus one, or zero for an empty slot.
     slots: Vec<u32>,
     /// Exclusive prefix sums of CU-vector bytes, including the total.
-    vector_starts: Vec<u32>,
+    vector_starts: VectorStarts,
     /// The pool offset of each symbol's (possibly shared) CU vector.
-    vector_offsets: Vec<u32>,
+    vector_offsets: Vec<VectorOffset>,
     /// Exclusive prefix sums of name bytes, relative to the name area.
-    name_starts: Vec<u32>,
+    name_starts: NameStarts,
     canonical: Vec<u32>,
 }
 
@@ -36,8 +78,7 @@ impl Plan {
     }
 
     pub fn pool_size(&self) -> usize {
-        self.vector_starts.last().copied().unwrap_or(0) as usize
-            + self.name_starts.last().copied().unwrap_or(0) as usize
+        self.vector_starts.total().0 as usize + self.name_starts.total().0 as usize
     }
 }
 
@@ -70,17 +111,18 @@ pub fn plan(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
                     prefix_sums(par, symbols.len(), |i| {
                         if canonical[i] as usize == i { 4 * (symbols[i].1.len() as u64 + 1) } else { 0 }
                     })
+                    .map(VectorStarts)
                 },
-                |par| prefix_sums(par, symbols.len(), |i| symbols[i].0.len() as u64 + 1),
+                |par| prefix_sums(par, symbols.len(), |i| symbols[i].0.len() as u64 + 1).map(NameStarts),
             );
             (canonical, starts)
         },
     );
     let (vector_starts, name_starts) = (vector_starts?, name_starts?);
-    let vector_total = u64::from(vector_starts.last().copied().unwrap_or(0));
-    let name_total = u64::from(name_starts.last().copied().unwrap_or(0));
+    let vector_total = u64::from(vector_starts.total().0);
+    let name_total = u64::from(name_starts.total().0);
     u32::try_from(vector_total + name_total).map_err(|e| int_context(e, ".gdb_index constant pool exceeds u32"))?;
-    let vector_offsets = par.iter(&canonical).map(|&first| vector_starts[first as usize]).collect();
+    let vector_offsets = par.iter(&canonical).map(|&first| vector_starts.at(first as usize)).collect();
     Ok(Plan { slots, vector_starts, vector_offsets, name_starts, canonical })
 }
 
@@ -190,9 +232,9 @@ fn prefix_sums(par: &Par, len: usize, size: impl Fn(usize) -> u64 + Sync) -> Res
     let mut starts = vec![0u32; len + 1];
     starts[len] = total as u32;
     par.chunks_mut(&mut starts[..len], CHUNK).zip(chunk_starts).enumerate().for_each(|(chunk, (out, mut at))| {
-        for (offset, slot) in out.iter_mut().enumerate() {
+        for (index, slot) in out.iter_mut().enumerate() {
             *slot = at as u32;
-            at += size(chunk * CHUNK + offset);
+            at += size(chunk * CHUNK + index);
         }
     });
     Ok(starts)
@@ -202,22 +244,21 @@ fn prefix_sums(par: &Par, len: usize, size: impl Fn(usize) -> u64 + Sync) -> Res
 /// both exactly sized by the plan, overwriting every byte.
 pub fn write(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
     let Plan { slots, vector_starts, vector_offsets, name_starts, canonical } = plan;
-    let vector_total = *vector_starts.last().unwrap_or(&0) as usize;
-    let name_offset = |i: usize| (vector_total + name_starts[i] as usize) as u32;
+    let vector_total = vector_starts.total();
     par.chunks_mut(table, 8 * CHUNK).zip(par.chunks(slots, CHUNK)).for_each(|(out, slots)| {
         for (entry, &slot) in out.as_chunks_mut::<8>().0.iter_mut().zip(slots) {
             if let Some(i) = (slot as usize).checked_sub(1) {
-                Le::put_at::<u32>(entry, 0, name_offset(i));
-                entry[4..].copy_from_slice(&vector_offsets[i].to_le_bytes());
+                Le::put_at::<u32>(entry, 0, name_starts.at(i).in_pool(vector_total));
+                entry[4..].copy_from_slice(&vector_offsets[i].0.to_le_bytes());
             } else {
                 *entry = [0; 8];
             }
         }
     });
-    let (vectors, names) = pool.split_at_mut(vector_total);
+    let (vectors, names) = pool.split_at_mut(vector_total.0 as usize);
     par.join(
         |par| {
-            par.into_iter(ranges(symbols.len(), vector_starts, vectors)).for_each(|(range, mut out)| {
+            par.into_iter(ranges(symbols.len(), |i| vector_starts.at(i).0, vectors)).for_each(|(range, mut out)| {
                 for i in range {
                     if canonical[i] as usize != i {
                         continue;
@@ -233,7 +274,7 @@ pub fn write(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut 
             })
         },
         |par| {
-            par.into_iter(ranges(symbols.len(), name_starts, names)).for_each(|(range, mut out)| {
+            par.into_iter(ranges(symbols.len(), |i| name_starts.at(i).0, names)).for_each(|(range, mut out)| {
                 for i in range {
                     let name = symbols[i].0;
                     let (entry, rest) = out.split_at_mut(name.len() + 1);
@@ -247,11 +288,15 @@ pub fn write(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut 
 }
 
 /// Split `area` into the byte ranges owned by consecutive symbol chunks.
-fn ranges<'a>(count: usize, starts: &[u32], mut area: &'a mut [u8]) -> Vec<(std::ops::Range<usize>, &'a mut [u8])> {
+fn ranges(
+    count: usize,
+    starts: impl Fn(usize) -> u32,
+    mut area: &mut [u8],
+) -> Vec<(std::ops::Range<usize>, &mut [u8])> {
     let mut parts = Vec::new();
     for start in (0..count).step_by(CHUNK) {
         let end = (start + CHUNK).min(count);
-        let len = (starts[end] - starts[start]) as usize;
+        let len = (starts(end) - starts(start)) as usize;
         let (part, rest) = std::mem::take(&mut area).split_at_mut(len);
         parts.push((start..end, part));
         area = rest;

@@ -669,7 +669,7 @@ pub fn bin_finish<'link>(
             } else {
                 return false;
             };
-            note.value.iter().any(|property| property.kind == kind && property.value & bit != 0)
+            note.value.iter().any(|property| property.kind == kind && property.first() as u32 & bit != 0)
         }),
         gnu_property,
         riscv_attributes,

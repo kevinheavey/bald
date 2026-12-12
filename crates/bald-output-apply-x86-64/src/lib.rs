@@ -101,10 +101,10 @@ pub fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> 
         | R_X86_64_CODE_4_GOTPCRELX
         | R_X86_64_CODE_5_GOTPCRELX
         | R_X86_64_CODE_6_GOTPCRELX => got::apply::<INSPECT>(dst, input, Got::GotPcRelative)?,
-        R_X86_64_TPOFF32 => tls::apply::<INSPECT>(dst, input, Tls::TpOffset32)?,
-        R_X86_64_TPOFF64 => tls::apply::<INSPECT>(dst, input, Tls::TpOffset64)?,
-        R_X86_64_DTPOFF32 => tls::apply::<INSPECT>(dst, input, Tls::DtpOffset32)?,
-        R_X86_64_DTPOFF64 => tls::apply::<INSPECT>(dst, input, Tls::DtpOffset64)?,
+        R_X86_64_TPOFF32 => tls::apply::<INSPECT>(dst, input, Tls::Offset(tls::OffsetKind::Tp32))?,
+        R_X86_64_TPOFF64 => tls::apply::<INSPECT>(dst, input, Tls::Offset(tls::OffsetKind::Tp64))?,
+        R_X86_64_DTPOFF32 => tls::apply::<INSPECT>(dst, input, Tls::Offset(tls::OffsetKind::Dtp32))?,
+        R_X86_64_DTPOFF64 => tls::apply::<INSPECT>(dst, input, Tls::Offset(tls::OffsetKind::Dtp64))?,
         R_X86_64_GOTTPOFF | R_X86_64_CODE_4_GOTTPOFF | R_X86_64_CODE_5_GOTTPOFF | R_X86_64_CODE_6_GOTTPOFF => {
             tls::apply::<INSPECT>(dst, input, Tls::GotTpOffset)?
         }

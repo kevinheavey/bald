@@ -16,6 +16,28 @@ use bald_reloc::irelative_site;
 
 use crate::{ApplyInput, apply};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GotRewrite {
+    Lea,
+    Immediate,
+    Call,
+    Jump,
+}
+
+impl GotRewrite {
+    #[inline(always)]
+    fn from_use(form: bald_elf_i386::Got32Use) -> Option<Self> {
+        use bald_elf_i386::Got32Use;
+        match form {
+            Got32Use::Slot => None,
+            Got32Use::Lea => Some(Self::Lea),
+            Got32Use::Immediate => Some(Self::Immediate),
+            Got32Use::Call => Some(Self::Call),
+            Got32Use::Jump => Some(Self::Jump),
+        }
+    }
+}
+
 /// Inlined into the shared loop's i386
 /// instantiation, which runs it for every relocation of an i386 link.
 #[inline(always)]
@@ -86,16 +108,15 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
     } else {
         bald_elf_i386::Got32Use::Slot
     };
-    if form != bald_elf_i386::Got32Use::Slot {
-        use bald_elf_i386::Got32Use;
+    if let Some(form) = GotRewrite::from_use(form) {
         let target = site.symbol.wrapping_add(site.addend);
         let mut field = offset;
         let value = match form {
-            Got32Use::Lea => {
+            GotRewrite::Lea => {
                 dst[offset - 2] = 0x8d;
                 target.wrapping_sub(layout.got_base as i64)
             }
-            Got32Use::Immediate => {
+            GotRewrite::Immediate => {
                 let opcode = dst[offset - 2];
                 let reg = (dst[offset - 1] >> 3) & 7;
                 dst[offset - 2] = if opcode == 0x8b {
@@ -109,18 +130,17 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
                 dst[offset - 1] = 0xc0 | (group << 3) | reg;
                 target
             }
-            Got32Use::Call if !layout.x86_call_nop.suffix => {
+            GotRewrite::Call if !layout.x86_call_nop.suffix => {
                 dst[offset - 2] = layout.x86_call_nop.byte;
                 dst[offset - 1] = 0xe8;
                 target.wrapping_sub((job.addr + offset as u64 + 4) as i64)
             }
-            Got32Use::Call | Got32Use::Jump => {
-                dst[offset - 2] = if form == Got32Use::Call { 0xe8 } else { 0xe9 };
+            GotRewrite::Call | GotRewrite::Jump => {
+                dst[offset - 2] = if form == GotRewrite::Call { 0xe8 } else { 0xe9 };
                 field -= 1;
-                dst[offset + 3] = if form == Got32Use::Call { layout.x86_call_nop.byte } else { 0x90 };
+                dst[offset + 3] = if form == GotRewrite::Call { layout.x86_call_nop.byte } else { 0x90 };
                 target.wrapping_sub((job.addr + offset as u64 + 3) as i64)
             }
-            Got32Use::Slot => unreachable!(),
         } as u32;
         dst.get_mut(field..field + 4)
             .ok_or_else(|| err("has out-of-bounds offset"))?
@@ -318,4 +338,18 @@ fn ifunc_slot(site: &Site<'_, '_>, ifunc: GotTarget) -> Result<(u64, u64)> {
         .and_then(|index| Some((index, *layout.iplt_resolvers.get(index)?)))
         .map(|(index, resolver)| (layout.igot_addr + 4 * index as u64, resolver))
         .ok_or_else(|| bald_error::internal("an i386 IFUNC reference without an .iplt stub"))
+}
+
+#[test]
+fn slot_is_the_only_got_use_without_an_instruction_rewrite() {
+    use bald_elf_i386::Got32Use;
+    assert!(GotRewrite::from_use(Got32Use::Slot).is_none());
+    for (usage, rewrite) in [
+        (Got32Use::Jump, GotRewrite::Jump),
+        (Got32Use::Call, GotRewrite::Call),
+        (Got32Use::Immediate, GotRewrite::Immediate),
+        (Got32Use::Lea, GotRewrite::Lea),
+    ] {
+        assert!(GotRewrite::from_use(usage) == Some(rewrite));
+    }
 }

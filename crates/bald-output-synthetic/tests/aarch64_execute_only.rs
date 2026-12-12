@@ -194,7 +194,7 @@ fn absolute_lld_thunks_have_exact_literal_or_instruction_only_extents() {
             for target in [address + 0x1000, address + (1 << 33)] {
                 for pure in [false, true] {
                     let sections = [section(address, 16, 64, pure)];
-                    let veneers = [Veneer { address, target, section: 0 }];
+                    let veneers = [Veneer::new(address, target).in_section(0)];
                     let mut layout = view(&sections, &veneers, arch, false);
                     layout.aarch64_absolute = true;
                     let size = if pure { 20 } else { 16 };

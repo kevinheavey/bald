@@ -387,7 +387,7 @@ impl<'link> SharedObject<'link> {
                     }
                     let syms: &[Sym] = cast_slice(data, shdr.sh_offset, count, "dynsym")
                         .with_context(|| format!("{name}: bad dynsym"))?;
-                    let strtab = linked_strtab(data, sections, shdr, &name)?;
+                    let strtab = linked_strtab(data, sections, StrtabOwner::Dynsym(shdr), &name)?;
                     let strtab = validate_elf_string_table(&name, strtab, ".dynstr")?;
                     let hash = (sections.iter().find(|s| s.sh_type == SHT_GNU_HASH))
                         .and_then(|h| cast_slice::<u8>(data, h.sh_offset, usize::try_from(h.sh_size).ok()?, "").ok())
@@ -550,7 +550,7 @@ impl<'link> SharedObject<'link> {
                     let count = (shdr.sh_size / 16) as usize;
                     let dyns: &[Dyn] = cast_slice(data, shdr.sh_offset, count, ".dynamic")
                         .with_context(|| format!("{name}: bad .dynamic"))?;
-                    let strtab = linked_strtab(data, sections, shdr, &name)?;
+                    let strtab = linked_strtab(data, sections, StrtabOwner::Dynamic(shdr), &name)?;
                     let strtab = validate_elf_string_table(&name, strtab, ".dynamic string table")?;
                     for d in dyns {
                         if d.d_tag == bald_elf_types::DT_NULL {
@@ -814,11 +814,14 @@ fn parse_verneed<'link>(data: &'link [u8], sections: &'link [Shdr]) -> FxHashMap
     }
     names
 }
-fn linked_strtab<'a>(data: &'a [u8], sections: &[Shdr], section: &Shdr, name: &str) -> Result<&'a [u8]> {
-    let (source, range_name) = match section.sh_type {
-        SHT_DYNSYM => ("dynsym", "dynstr"),
-        SHT_DYNAMIC => (".dynamic", ".dynamic strtab"),
-        _ => unreachable!("only the symbol and dynamic sections link to the dynamic string table"),
+enum StrtabOwner<'a> {
+    Dynsym(&'a Shdr),
+    Dynamic(&'a Shdr),
+}
+fn linked_strtab<'a>(data: &'a [u8], sections: &[Shdr], owner: StrtabOwner<'_>, name: &str) -> Result<&'a [u8]> {
+    let (section, source, range_name) = match owner {
+        StrtabOwner::Dynsym(section) => (section, "dynsym", "dynstr"),
+        StrtabOwner::Dynamic(section) => (section, ".dynamic", ".dynamic strtab"),
     };
     let header = sections
         .get(section.sh_link as usize)

@@ -508,15 +508,12 @@ pub fn aarch64_features(properties: &[GnuProperty]) -> u32 {
     properties
         .iter()
         .find(|property| property.kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
-        .map_or(0, |property| property.value)
+        .map_or(0, |property| property.first() as u32)
 }
 
 /// The merged PAuth platform and schema, including an explicit invalid (0,0).
 fn aarch64_pauth(properties: &[GnuProperty]) -> Option<(u64, u64)> {
-    properties
-        .iter()
-        .find(|property| property.kind == pauth::PROPERTY && property.size == 16)
-        .map(|property| (u64::from(property.value) | u64::from(property.upper) << 32, property.tail))
+    properties.iter().filter(|property| property.kind == pauth::PROPERTY).find_map(GnuProperty::words)
 }
 
 /// The merged AArch64 build attributes: BTI, PAC and GCS feature bits.
@@ -711,7 +708,10 @@ pub fn finish_bindings(properties: &mut [GnuProperty], forced: Option<bool>, loc
     if local_bindings && forced != Some(true) {
         for property in properties {
             if property.kind == GNU_PROPERTY_1_NEEDED {
-                property.value &= !GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS;
+                *property = GnuProperty::new(
+                    property.kind,
+                    property.first() as u32 & !GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS,
+                );
             }
         }
     }

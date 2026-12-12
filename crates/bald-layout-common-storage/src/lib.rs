@@ -198,6 +198,58 @@ fn materialize<'link>(
     result
 }
 
+/// One owner's unallocated COMMON definitions. Keep only the original
+/// four-byte IDs through both stable sorts and the final file_globals copy.
+#[derive(Clone, Default)]
+struct CommonGroup(Vec<GlobalId>);
+
+impl CommonGroup {
+    fn collect(
+        files: usize,
+        globals: &[bald_resolve_types::Global<'_>],
+        owners: &FxHashMap<GlobalId, InputSymbolId>,
+    ) -> Result<Vec<Self>> {
+        let mut groups = vec![Self::default(); files];
+        for (index, global) in globals.iter().enumerate() {
+            if matches!(global.def, Definition::Common { .. }) {
+                let id = GlobalId::from_usize_unchecked(index);
+                let owner = owners
+                    .get(&id)
+                    .ok_or_else(|| bald_error::implementation::missing("allocated COMMON has no owning input"))?;
+                groups[owner.file.index()].0.push(id);
+            }
+        }
+        Ok(groups)
+    }
+
+    #[inline]
+    fn dimensions(def: Definition) -> (u64, u64) {
+        let Definition::Common { size, align } = def else { unreachable!("unallocated COMMON group") };
+        (size, align)
+    }
+
+    fn order(&mut self, sort: SortCommon, symbol: impl Fn(&GlobalId) -> usize, alignment: impl Fn(&GlobalId) -> u64) {
+        self.0.sort_by_key(symbol);
+        match sort {
+            SortCommon::None => {}
+            SortCommon::Ascending => self.0.sort_by_key(alignment),
+            SortCommon::Descending => self.0.sort_by_key(|id| std::cmp::Reverse(alignment(id))),
+        }
+    }
+}
+
+#[test]
+fn common_alignment_sort_preserves_source_order_for_ties() {
+    assert_eq!(size_of::<CommonGroup>(), size_of::<Vec<GlobalId>>());
+    for (sort, want) in
+        [(SortCommon::None, [2, 1, 0]), (SortCommon::Ascending, [1, 2, 0]), (SortCommon::Descending, [2, 0, 1])]
+    {
+        let mut group = CommonGroup((0..3).map(GlobalId::from_u32).collect());
+        group.order(sort, |id| 2 - id.index(), |id| [8, 4, 8][id.index()]);
+        assert!(group.0.iter().map(|id| id.index()).eq(want));
+    }
+}
+
 fn materialize_owned<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -211,31 +263,18 @@ fn materialize_owned<'link>(
     if owners.is_empty() {
         return Ok(Vec::new());
     }
-    let mut groups: Vec<Vec<GlobalId>> = vec![Vec::new(); files.len()];
-    for (index, global) in resolution.globals.iter().enumerate() {
-        if matches!(global.def, Definition::Common { .. }) {
-            let id = GlobalId::from_usize_unchecked(index);
-            let owner = owners
-                .get(&id)
-                .ok_or_else(|| bald_error::implementation::missing("allocated COMMON has no owning input"))?;
-            groups[owner.file.index()].push(id);
-        }
-    }
+    let groups = CommonGroup::collect(files.len(), &resolution.globals, &owners)?;
     let mut added = Vec::new();
-    for (owner_index, mut ids) in groups.into_iter().enumerate() {
-        if ids.is_empty() {
+    for (owner_index, mut group) in groups.into_iter().enumerate() {
+        if group.0.is_empty() {
             continue;
         }
-        ids.sort_by_key(|id| owners[id].sym.index());
-        let alignment = |id: &GlobalId| {
-            let Definition::Common { align, .. } = resolution.globals[id.index()].def else { unreachable!() };
-            align
-        };
-        match sort {
-            SortCommon::None => {}
-            SortCommon::Ascending => ids.sort_by_key(alignment),
-            SortCommon::Descending => ids.sort_by_key(|id| std::cmp::Reverse(alignment(id))),
-        }
+        group.order(
+            sort,
+            |id| owners[id].sym.index(),
+            |id| CommonGroup::dimensions(resolution.globals[id.index()].def).1,
+        );
+        let CommonGroup(ids) = group;
         let source = files[owner_index];
         let file_id = FileId::from_usize_unchecked(files.len());
         if matches!(script.common_place_for(Some(source.origin.source(source.name))), Some(Place::Discard)) {
@@ -246,7 +285,7 @@ fn materialize_owned<'link>(
         let (mut block_size, mut block_align) = (0u64, 1u64);
         for id in &ids {
             let global = &mut resolution.globals[id.index()];
-            let Definition::Common { size, align } = global.def else { unreachable!() };
+            let (size, align) = CommonGroup::dimensions(global.def);
             let align = align.max(1);
             block_align = block_align.max(align);
             if align > MAX_COMMON_ALIGN {

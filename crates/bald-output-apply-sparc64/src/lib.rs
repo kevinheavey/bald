@@ -308,12 +308,16 @@ pub fn apply_section<'link>(
                 && s.interposable(sym)
         };
         let field = |v: i64, n: u32| check(v, fits_field(v, n) || loader_field());
-        let absolute_field = |v: i64, n: u32| {
+        enum AbsoluteField {
+            Byte,
+            Half,
+            Word,
+        }
+        let absolute_field = |v: i64, n: AbsoluteField| {
             let (bias, width) = match n {
-                8 => (bias8, 2 * bias8),
-                16 => (bias16, 2 * bias16),
-                32 => (bias32, (1u64 << 32) + bias32),
-                _ => unreachable!("not an absolute data field"),
+                AbsoluteField::Byte => (bias8, 2 * bias8),
+                AbsoluteField::Half => (bias16, 2 * bias16),
+                AbsoluteField::Word => (bias32, (1u64 << 32) + bias32),
             };
             check(v, (v as u64).wrapping_add(bias) < width || loader_field())
         };
@@ -331,7 +335,7 @@ pub fn apply_section<'link>(
             }
             R_SPARC_32 | R_SPARC_UA32 => {
                 let sa = sa.wrapping_sub(tls::tls_base(layout, unallocated, symbol_flags[sym]));
-                let v = match absolute_field(sa as i64, 32) {
+                let v = match absolute_field(sa as i64, AbsoluteField::Word) {
                     Ok(v) => v,
                     // A stab's 32-bit value field cannot hold an address
                     // above 4 GiB (GNU ld PR 12152): keep the low bits.
@@ -347,10 +351,10 @@ pub fn apply_section<'link>(
                 Be::put_at::<u32>(dst, off, v as u32);
             }
             R_SPARC_16 | R_SPARC_UA16 => {
-                let v = absolute_field(sa as i64, 16)?;
+                let v = absolute_field(sa as i64, AbsoluteField::Half)?;
                 Be::put_at(dst, off, v as u16);
             }
-            R_SPARC_8 => dst[off] = absolute_field(sa as i64, 8)? as u8,
+            R_SPARC_8 => dst[off] = absolute_field(sa as i64, AbsoluteField::Byte)? as u8,
             R_SPARC_5 | R_SPARC_6 | R_SPARC_7 | R_SPARC_10 | R_SPARC_11 | R_SPARC_13 | R_SPARC_22 => {
                 let n = match rtype {
                     R_SPARC_5 => 5,

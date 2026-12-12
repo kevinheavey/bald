@@ -21,11 +21,15 @@ fn shared_initial_exec(input: ApplyInput<'_, '_>) -> bool {
     target.is_ok_and(|target| input.layout.got.get(&GotEntry::TpOff(target)).is_some())
 }
 #[derive(Clone, Copy)]
+pub(crate) enum OffsetKind {
+    Tp32,
+    Tp64,
+    Dtp32,
+    Dtp64,
+}
+#[derive(Clone, Copy)]
 pub(crate) enum Kind {
-    TpOffset32,
-    TpOffset64,
-    DtpOffset32,
-    DtpOffset64,
+    Offset(OffsetKind),
     GotTpOffset,
     GeneralDynamic,
     LocalDynamic,
@@ -35,7 +39,7 @@ pub(crate) enum Kind {
 #[inline(always)]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
     match kind {
-        Kind::TpOffset32 | Kind::TpOffset64 | Kind::DtpOffset32 | Kind::DtpOffset64 => {
+        Kind::Offset(kind) => {
             apply_offset::<INSPECT>(dst, input, kind)?;
             Ok(false)
         }
@@ -99,52 +103,33 @@ fn imported(input: ApplyInput<'_, '_>) -> bool {
             != 0
 }
 #[inline(always)]
-fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<()> {
+fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: OffsetKind) -> Result<()> {
     let ApplyInput { off, symbol, addend, thread_pointer, dynamic_thread_pointer, .. } = input;
-    // GNU executable code consumes DTPOFF32/64 after LD -> LE relaxation.
-    let dtp = if matches!(kind, Kind::DtpOffset32 | Kind::DtpOffset64)
-        && !input.layout.lld
-        && !input.layout.shared
-        && input.obj.sections[input.job.section.section().index()].sh_flags & bald_elf_types::SHF_EXECINSTR != 0
-    {
-        thread_pointer
-    } else {
-        bald_output_apply_routing::tls::weak_dtp_base(
-            input.obj,
-            input.resolution,
-            input.job.section.file(),
-            input.sym_idx,
-            dynamic_thread_pointer,
-        )
-    };
-    let dtp_value = symbol.wrapping_add(addend).wrapping_sub(dtp);
-    match kind {
-        Kind::TpOffset32 => put_i32::<INSPECT>(
-            dst,
-            input,
-            tls_symbol(input).wrapping_add(addend).wrapping_sub(thread_pointer),
-            "TP offset out of range",
-        )?,
-        Kind::TpOffset64 => unsafe {
-            write64_at_off(dst, off, (tls_symbol(input).wrapping_add(addend).wrapping_sub(thread_pointer)) as u64)
-        },
-        Kind::DtpOffset32 => {
-            // GNU's executable code uses the block-end module anchor, so
-            // DTPOFF32 is TP-relative there. Data and shared output stay DTP-relative.
-            let value = if !input.layout.lld
+    let value = match kind {
+        OffsetKind::Tp32 | OffsetKind::Tp64 => tls_symbol(input).wrapping_add(addend).wrapping_sub(thread_pointer),
+        OffsetKind::Dtp32 | OffsetKind::Dtp64 => {
+            // GNU executable code consumes DTPOFF32/64 after LD -> LE relaxation.
+            let base = if !input.layout.lld
                 && !input.layout.shared
                 && input.obj.sections[input.job.section.section().index()].sh_flags & bald_elf_types::SHF_EXECINSTR != 0
             {
-                symbol.wrapping_add(addend).wrapping_sub(thread_pointer)
+                thread_pointer
             } else {
-                dtp_value
+                bald_output_apply_routing::tls::weak_dtp_base(
+                    input.obj,
+                    input.resolution,
+                    input.job.section.file(),
+                    input.sym_idx,
+                    dynamic_thread_pointer,
+                )
             };
-            put_i32::<INSPECT>(dst, input, value, "DTP offset out of range")?;
+            symbol.wrapping_add(addend).wrapping_sub(base)
         }
-        Kind::DtpOffset64 => unsafe { write64_at_off(dst, off, dtp_value as u64) },
-        Kind::GotTpOffset | Kind::GeneralDynamic | Kind::LocalDynamic | Kind::Descriptor | Kind::DescriptorCall => {
-            unreachable!()
-        }
+    };
+    match kind {
+        OffsetKind::Tp32 => put_i32::<INSPECT>(dst, input, value, "TP offset out of range")?,
+        OffsetKind::Dtp32 => put_i32::<INSPECT>(dst, input, value, "DTP offset out of range")?,
+        OffsetKind::Tp64 | OffsetKind::Dtp64 => unsafe { write64_at_off(dst, off, value as u64) },
     }
     Ok(())
 }

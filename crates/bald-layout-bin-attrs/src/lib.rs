@@ -583,7 +583,7 @@ pub fn memory_seal(properties: &mut Vec<bald_layout_records::GnuProperty>, seal:
     properties.retain(|property| property.kind != 3);
     if seal {
         let at = properties.partition_point(|property| property.kind < 3);
-        properties.insert(at, bald_layout_records::GnuProperty { kind: 3, value: 0, upper: 0, size: 0, tail: 0 });
+        properties.insert(at, bald_layout_records::GnuProperty::empty(3));
     }
 }
 
@@ -592,21 +592,10 @@ pub fn stack_size(properties: &mut Vec<bald_layout_records::GnuProperty>, size: 
         return;
     }
     if let Some(property) = properties.iter_mut().find(|property| property.kind == 1) {
-        let value = (u64::from(property.value) | u64::from(property.upper) << 32).max(size);
-        property.value = value as u32;
-        property.upper = (value >> 32) as u32;
+        *property = bald_layout_records::GnuProperty::stack(property.first().max(size), property.payload_size() == 4);
     } else {
         let index = properties.partition_point(|property| property.kind < 1);
-        properties.insert(
-            index,
-            bald_layout_records::GnuProperty {
-                kind: 1,
-                value: size as u32,
-                upper: (size >> 32) as u32,
-                size: if elf32 { 4 } else { 8 },
-                tail: 0,
-            },
-        );
+        properties.insert(index, bald_layout_records::GnuProperty::stack(size, elf32));
     }
 }
 #[cfg(test)]

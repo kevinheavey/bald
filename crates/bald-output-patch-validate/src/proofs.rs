@@ -29,7 +29,7 @@ fn original_field_matches_eager_restoration() {
         eager[destination.clone()].copy_from_slice(&repair.bytes[..destination.len()]);
     }
     let mut scratch = [0; 8];
-    let actual = original_field(&image, range.clone(), originals, &mut scratch);
+    let actual = original_field(&image, range.clone(), crate::Originals(originals), &mut scratch);
     assert_eq!(actual, eager.get(range.clone()));
     kani::cover!(count == 0 && actual.is_some(), "direct read with no repairs");
     kani::cover!(
