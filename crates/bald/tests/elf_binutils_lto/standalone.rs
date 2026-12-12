@@ -243,13 +243,10 @@ case!(
     "Build PR ld/pr22721",
     [build_pr22721b_o::STEP, build_pr22721a_so::STEP],
     |case, _| {
-        case.link_ok(
+        case.link_objects(
             "gcc",
-            "",
-            "dummy.c",
             "-O2 -flto -fuse-linker-plugin -nostdlib -nostartfiles -Wl,-e,_start tmpdir/pr22721b.o tmpdir/pr22721a.so",
             "tmpdir/pr22721.exe",
-            "",
         );
     }
 );
@@ -268,10 +265,8 @@ case!(pr_19317_2, 1166, "PR ld/19317 (2)", [crate::basic::pr_19317_1::STEP], |ca
 });
 
 case!(build_pr22983, 1189, "Build pr22983", [], |case, check| {
-    case.link_ok("gcc", "-flto", "pr22983a.c pr22983b.c", "-Wl,--dynamic-list,pr22983.t", "tmpdir/pr22983", "");
-    if check {
-        case.compare("pr22983.1.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr22983"));
-    }
+    case.link_ok("gcc", "-flto", "pr22983a.c pr22983b.c", "-Wl,--dynamic-list,pr22983.t", "tmpdir/pr22983", "")
+        .compare_if(check, "readelf", "--dyn-syms --wide", "pr22983.1.d");
     if check {
         case.compare("pr22983.2.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr22983"));
     }

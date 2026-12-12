@@ -18,10 +18,8 @@ case!(build_liblto_17a_so, 329, "Build liblto-17a.so", [], |case, check| {
         "-shared -O2 -fpic -flto -fuse-linker-plugin",
         "tmpdir/liblto-17a.so",
         "",
-    );
-    if check {
-        case.compare("lto-17a.d", &case.dump("nm", "", "tmpdir/liblto-17a.so"));
-    }
+    )
+    .compare_if(check, "nm", "", "lto-17a.d");
 });
 
 case!(build_liblto_17b_so_1, 332, "Build liblto-17b.so 1", [build_liblto_17a_so::STEP], |case, check| {
@@ -32,10 +30,8 @@ case!(build_liblto_17b_so_1, 332, "Build liblto-17b.so 1", [build_liblto_17a_so:
         "-shared -O2 -fpic -flto -fuse-linker-plugin tmpdir/lto-17a.o",
         "tmpdir/liblto-17b.so",
         "",
-    );
-    if check {
-        case.compare("lto-17b-1.d", &case.dump("nm", "", "tmpdir/liblto-17b.so"));
-    }
+    )
+    .compare_if(check, "nm", "", "lto-17b-1.d");
 });
 
 case!(build_liblto_17b_so_2, 335, "Build liblto-17b.so 2", [build_liblto_17a_so::STEP], |case, check| {
@@ -46,10 +42,8 @@ case!(build_liblto_17b_so_2, 335, "Build liblto-17b.so 2", [build_liblto_17a_so:
         "-shared -O2 -fpic -flto -fuse-linker-plugin tmpdir/lto-17a.o",
         "tmpdir/liblto-17b.so",
         "",
-    );
-    if check {
-        case.compare("lto-17b-2.d", &case.dump("nm", "", "tmpdir/liblto-17b.so"));
-    }
+    )
+    .compare_if(check, "nm", "", "lto-17b-2.d");
 });
 
 case!(compile_pr_ld_12760, 338, "Compile PR ld/12760", [], |case, _| {
@@ -94,10 +88,8 @@ case!(pr_12975, 348, "PR ld/12975", [], |case, check| {
         "-shared -O2 -fPIC -flto -fuse-linker-plugin -nostdlib -Wl,-version-script,pr12975.t",
         "tmpdir/pr12975.so",
         "",
-    );
-    if check {
-        case.compare("pr12975.d", &case.dump("readelf", "-s --wide", "tmpdir/pr12975.so"));
-    }
+    )
+    .compare_if(check, "readelf", "-s --wide", "pr12975.d");
 });
 
 case!(pr_13229, 351, "PR ld/13229", [], |case, check| {
@@ -108,10 +100,8 @@ case!(pr_13229, 351, "PR ld/13229", [], |case, check| {
         "-shared -O2 -fPIC -flto -fuse-linker-plugin -nostdlib",
         "tmpdir/pr13229.so",
         "",
-    );
-    if check {
-        case.compare("pr13229.d", &case.dump("readelf", "-s --wide", "tmpdir/pr13229.so"));
-    }
+    )
+    .compare_if(check, "readelf", "-s --wide", "pr13229.d");
 });
 
 case!(pr_13244, 354, "PR ld/13244", [], |case, check| {
@@ -122,10 +112,8 @@ case!(pr_13244, 354, "PR ld/13244", [], |case, check| {
         "-shared -O2 -fPIC -flto -fuse-linker-plugin -nostdlib",
         "tmpdir/pr13244.so",
         "",
-    );
-    if check {
-        case.compare("pr13244.d", &case.dump("readelf", "-s --wide", "tmpdir/pr13244.so"));
-    }
+    )
+    .compare_if(check, "readelf", "-s --wide", "pr13244.d");
 });
 
 case!(build_libpr15146a_a, 357, "Build libpr15146a.a", [], |case, _| {
@@ -149,10 +137,7 @@ case!(build_pr15146c_so, 363, "Build pr15146c.so", [build_pr15146b_so::STEP], |c
 });
 
 case!(pr_15146_1, 366, "PR ld/15146 (1)", [build_libpr15146a_a::STEP, build_pr15146c_so::STEP], |case, check| {
-    case.link_ok("gcc", "", "dummy.c", "-O2 -flto -fuse-linker-plugin -Wl,-rpath-link,. -Wl,--no-copy-dt-needed-entries -Wl,--no-as-needed tmpdir/pr15146a.o tmpdir/pr15146c.so", "tmpdir/pr15146a.exe", "");
-    if check {
-        case.compare("pr15146.d", &case.dump("readelf", "-d", "tmpdir/pr15146a.exe"));
-    }
+    case.link_objects("gcc", "-O2 -flto -fuse-linker-plugin -Wl,-rpath-link,. -Wl,--no-copy-dt-needed-entries -Wl,--no-as-needed tmpdir/pr15146a.o tmpdir/pr15146c.so", "tmpdir/pr15146a.exe").compare_if(check, "readelf", "-d", "pr15146.d");
 });
 
 case!(build_libpr15146d_a, 369, "Build libpr15146d.a", [], |case, _| {
@@ -223,10 +208,8 @@ case!(build_libpr23818_so, 396, "Build libpr23818.so", [], |case, check| {
         "-shared -flto -g -Wl,-version-script,pr23818.t",
         "tmpdir/libpr23818.so",
         "",
-    );
-    if check {
-        case.compare("pr23818.d", &case.dump("readelf", "-s --wide", "tmpdir/libpr23818.so"));
-    }
+    )
+    .compare_if(check, "readelf", "-s --wide", "pr23818.d");
 });
 
 case!(build_libpr23958_so, 402, "Build libpr23958.so", [], |case, _| {
@@ -265,13 +248,10 @@ case!(
     "PR ld/24486",
     [build_pr24486a_o::STEP, build_pr24486c_so::STEP, build_pr24486b_so::STEP],
     |case, _| {
-        case.link_ok(
+        case.link_objects(
             "gcc",
-            "",
-            "dummy.c",
             "-O2 -flto tmpdir/pr24486a.o tmpdir/pr24486c.so -Wl,--as-needed tmpdir/pr24486b.so",
             "tmpdir/pr24486.exe",
-            "",
         );
     }
 );
@@ -312,10 +292,7 @@ case!(
         build_pr25593e_so::STEP
     ],
     |case, check| {
-        case.link_ok("gcc", "", "dummy.c", "-O2 -flto -Wl,--as-needed tmpdir/pr25593a-1.o tmpdir/pr25593b.o tmpdir/pr25593c.so tmpdir/pr25593d.so tmpdir/pr25593e.so", "tmpdir/pr25593a.exe", "");
-        if check {
-            case.compare("pr25593.d", &case.dump("readelf", "-d --wide", "tmpdir/pr25593a.exe"));
-        }
+        case.link_objects("gcc", "-O2 -flto -Wl,--as-needed tmpdir/pr25593a-1.o tmpdir/pr25593b.o tmpdir/pr25593c.so tmpdir/pr25593d.so tmpdir/pr25593e.so", "tmpdir/pr25593a.exe").compare_if(check, "readelf", "-d --wide", "pr25593.d");
     }
 );
 
@@ -331,10 +308,7 @@ case!(
         build_pr25593e_so::STEP
     ],
     |case, check| {
-        case.link_ok("gcc", "", "dummy.c", "-O2 -flto -Wl,--as-needed tmpdir/pr25593a-2.o tmpdir/pr25593b.o tmpdir/pr25593c.so tmpdir/pr25593d.so tmpdir/pr25593e.so", "tmpdir/pr25593b.exe", "");
-        if check {
-            case.compare("pr25593.d", &case.dump("readelf", "-d --wide", "tmpdir/pr25593b.exe"));
-        }
+        case.link_objects("gcc", "-O2 -flto -Wl,--as-needed tmpdir/pr25593a-2.o tmpdir/pr25593b.o tmpdir/pr25593c.so tmpdir/pr25593d.so tmpdir/pr25593e.so", "tmpdir/pr25593b.exe").compare_if(check, "readelf", "-d --wide", "pr25593.d");
     }
 );
 
@@ -355,10 +329,8 @@ case!(build_pr25618_so, 452, "Build pr25618.so", [build_pr25618a_o::STEP, build_
         "-shared -Wl,--exclude-libs,ALL tmpdir/pr25618a.o tmpdir/pr25618.a",
         "tmpdir/pr25618.so",
         "",
-    );
-    if check {
-        case.compare("pr25618.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr25618.so"));
-    }
+    )
+    .compare_if(check, "readelf", "--dyn-syms --wide", "pr25618.d");
 });
 
 case!(liblto_18b_so, 456, "liblto-18b.so", [], |case, _| {
@@ -404,10 +376,12 @@ case!(liblto_19_so, 477, "liblto-19.so", [compile_lto_19b_c::STEP, liblto_19_a::
 });
 
 case!(pr26806_so, 480, "pr26806.so", [], |case, check| {
-    case.link_ok("gcc", "-fpic -O2 -flto", "pr26806.c", "-shared", "tmpdir/pr26806.so", "");
-    if check {
-        case.compare("pr26806.d", &case.dump("nm", "-D", "tmpdir/pr26806.so"));
-    }
+    case.link_ok("gcc", "-fpic -O2 -flto", "pr26806.c", "-shared", "tmpdir/pr26806.so", "").compare_if(
+        check,
+        "nm",
+        "-D",
+        "pr26806.d",
+    );
 });
 
 case!(pr27311a_so, 483, "pr27311a.so", [], |case, _| {
@@ -434,31 +408,21 @@ case!(pr27311d_o, 492, "pr27311d.o", [], |case, _| {
 });
 
 case!(pr27311_1, 495, "pr27311-1", [pr27311c_o::STEP, pr27311b_so::STEP, pr27311a_so::STEP], |case, check| {
-    case.link_ok(
+    case.link_objects(
         "gcc",
-        "",
-        "dummy.c",
         "tmpdir/pr27311c.o -Wl,--no-as-needed,--rpath-link=. tmpdir/pr27311b.so",
         "tmpdir/pr27311-1",
-        "",
-    );
-    if check {
-        case.compare("pr27311.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr27311-1"));
-    }
+    )
+    .compare_if(check, "readelf", "--dyn-syms --wide", "pr27311.d");
 });
 
 case!(pr27311_2, 498, "pr27311-2", [pr27311d_o::STEP, pr27311b_so::STEP, pr27311a_so::STEP], |case, check| {
-    case.link_ok(
+    case.link_objects(
         "gcc",
-        "",
-        "dummy.c",
         "tmpdir/pr27311d.o -Wl,--no-as-needed,--rpath-link=. tmpdir/pr27311b.so",
         "tmpdir/pr27311-2",
-        "",
-    );
-    if check {
-        case.compare("pr27311.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr27311-2"));
-    }
+    )
+    .compare_if(check, "readelf", "--dyn-syms --wide", "pr27311.d");
 });
 
 case!(pr27441a_so, 501, "pr27441a.so", [], |case, _| {
@@ -481,10 +445,8 @@ case!(pr27441c_so, 510, "pr27441c.so", [pr27441c_o::STEP, pr27441b_so::STEP, pr2
         "-shared -fPIC -Wl,--as-needed tmpdir/pr27441c.o tmpdir/pr27441b.so tmpdir/pr27441a.so",
         "tmpdir/pr27441c.so",
         "",
-    );
-    if check {
-        case.compare("pr27441c.d", &case.dump("readelf", "-dW", "tmpdir/pr27441c.so"));
-    }
+    )
+    .compare_if(check, "readelf", "-dW", "pr27441c.d");
 });
 
 case!(build_libpr28879a_so, 513, "Build libpr28879a.so", [], |case, _| {
@@ -518,7 +480,7 @@ case!(build_libpr28849a_so, 539, "Build libpr28849a.so", [], |case, _| {
 });
 
 case!(build_libpr28849b_so, 547, "Build libpr28849b.so", [build_libpr28849a_so::STEP], |case, _| {
-    case.link_ok("gcc", "", "dummy.c", "-shared -Wl,--no-as-needed,tmpdir/libpr28849a.so", "tmpdir/libpr28849b.so", "");
+    case.link_objects("gcc", "-shared -Wl,--no-as-needed,tmpdir/libpr28849a.so", "tmpdir/libpr28849b.so");
 });
 
 case!(build_pr28849, 555, "Build pr28849", [build_libpr28849b_so::STEP], |case, check| {
@@ -529,10 +491,8 @@ case!(build_pr28849, 555, "Build pr28849", [build_libpr28849b_so::STEP], |case, 
         "-Wl,--no-as-needed,--copy-dt-needed-entries,-rpath-link,. tmpdir/libpr28849b.so",
         "tmpdir/pr28849",
         "",
-    );
-    if check {
-        case.compare("pr28849.d", &case.dump("nm", "-D", "tmpdir/pr28849"));
-    }
+    )
+    .compare_if(check, "nm", "-D", "pr28849.d");
 });
 
 case!(pr_pr29086, 564, "PR ld/pr29086", [], |case, _| {
@@ -552,10 +512,12 @@ case!(pr_31956_malloc, 588, "PR ld/31956 (malloc)", [], |case, _| {
 });
 
 case!(pr_31956_unused, 596, "PR ld/31956 (unused)", [], |case, check| {
-    case.link_ok("gcc", "-O2 -flto", "pr31956d.c", "-Wl,--wrap=parse_line", "tmpdir/pr31956d", "");
-    if check {
-        case.compare("pr31956d.d", &case.dump("nm", "", "tmpdir/pr31956d"));
-    }
+    case.link_ok("gcc", "-O2 -flto", "pr31956d.c", "-Wl,--wrap=parse_line", "tmpdir/pr31956d", "").compare_if(
+        check,
+        "nm",
+        "",
+        "pr31956d.d",
+    );
 });
 
 case!(build_pr30281_so, 604, "Build pr30281.so", [], |case, _| {
@@ -600,15 +562,15 @@ case!(build_pr31644c_so, 661, "Build pr31644c.so", [], |case, _| {
 });
 
 case!(pr_14918, 678, "PR ld/14918", [], |case, check| {
-    case.link_ok("gcc", "-flto", "pr14918.c", "-flto", "tmpdir/pr14918.exe", "");
-    if check {
-        case.compare("pr14918.d", &case.dump("readelf", "-d --wide", "tmpdir/pr14918.exe"));
-    }
+    case.link_ok("gcc", "-flto", "pr14918.c", "-flto", "tmpdir/pr14918.exe", "").compare_if(
+        check,
+        "readelf",
+        "-d --wide",
+        "pr14918.d",
+    );
 });
 
 case!(pr_12982, 689, "PR ld/12982", [], |case, check| {
-    case.link_ok("gcc", "-O2 -flto", "pr12982.c", "-O2 -flto -fuse-linker-plugin", "tmpdir/pr12982.exe", "");
-    if check {
-        case.compare("pr12982.d", &case.dump("readelf", "-l --wide", "tmpdir/pr12982.exe"));
-    }
+    case.link_ok("gcc", "-O2 -flto", "pr12982.c", "-O2 -flto -fuse-linker-plugin", "tmpdir/pr12982.exe", "")
+        .compare_if(check, "readelf", "-l --wide", "pr12982.d");
 });
