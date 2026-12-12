@@ -7,7 +7,7 @@ use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
-use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK};
+use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_GNU_IFUNC};
 use bald_par::ParIteratorExt;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -267,6 +267,11 @@ pub fn plan(
     // Adopt competing owners and users together. Identical leaf copies
     // keep using the old address without opening the other inputs.
     let mut competing = Vec::new();
+    let absolute = image.machine.map_or(0, |machine| machine.kinds().symbolic);
+    let address = |name: &[u8]| {
+        let symbol = image.globals(par, &std::iter::once(name).collect()).remove(name).flatten()?;
+        (symbol.in_section() && symbol.kind() != STT_GNU_IFUNC).then_some(symbol.value)
+    };
     for (k, (object, old)) in objects.iter().enumerate() {
         let candidate = |name: &[u8], section, symbol: &bald_elf_replace_elf::Symbol| {
             if old.was.is_none()
@@ -274,7 +279,15 @@ pub fn plan(
                 && let Some(other) = image_globals.get(name)
                 && other.binding() == STB_WEAK
                 && !in_old(other.value)
-                && !bald_elf_replace_copies::identical(par, object, section, symbol, other, &image.elf)
+                && !bald_elf_replace_copies::identical_resolved(
+                    par,
+                    object,
+                    section,
+                    symbol,
+                    other,
+                    &image.elf,
+                    (absolute, &address),
+                )
             {
                 competing.push(name.to_vec());
             }
