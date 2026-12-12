@@ -153,10 +153,35 @@ def check_rust_version(package, root, targets=None):
         run(["rustup", "run", toolchain(version), "cargo", "check", "--locked", kind,
              "--package", package["name"], "--target-dir", target], root)
     if targets is None:
-        with tempfile.TemporaryDirectory(prefix="bald-msrv-") as target:
+        with tempfile.TemporaryDirectory(prefix=msrv_prefix()) as target:
             check(target)
     else:
-        check(targets.setdefault(toolchain(version), tempfile.mkdtemp(prefix="bald-msrv-")))
+        check(targets.setdefault(toolchain(version), tempfile.mkdtemp(prefix=msrv_prefix())))
+
+
+def msrv_prefix():
+    """Build directories carry their owner's PID, so a later run can tell
+    which ones a killed run left behind."""
+    return f"bald-msrv-{os.getpid()}-"
+
+
+def remove_orphaned_build_directories(temp=None, alive=None):
+    """Remove the minimum-Rust build directories of runs no longer alive. A
+    run stopped by a signal its parent did not pass on (`uv run` ending its
+    child) never reaches its own cleanup; each leaves several gigabytes."""
+    def running(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    alive = alive or running
+    for path in Path(temp or tempfile.gettempdir()).glob("bald-msrv-*"):
+        owner = re.match(r"bald-msrv-(\d+)-", path.name)
+        if owner is None or not alive(int(owner.group(1))):
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def run(command, root):
@@ -282,6 +307,7 @@ def remove_build_directories(targets):
 def release_all(args, root=ROOT, pause=1.0, sleep=time.sleep, clock=time.monotonic):
     """Release every publishable crate not yet on crates.io, in dependency order.
     A dry run can only check crates whose dependencies are already published."""
+    remove_orphaned_build_directories()
     targets = {}
     try:
         release_batch(args, root, pause, targets, sleep, clock)
