@@ -45,7 +45,7 @@ pub fn compare(bytes: &[u8], passive: bool) {
     }
     compare_output(&Element { ty: 0x70, values: vec![old] }, &current::Element { ty: 0x70, values: vec![new] }, bytes);
 }
-fn compare_output(old: &Element, new: &current::Element, input: &[u8]) {
+fn compare_output(old: &Element, new: &current::Element, _input: &[u8]) {
     for grow in [false, true] {
         let types: Vec<u32> = (0..8).map(|i| if grow { 65_536 + i } else { i }).collect();
         let symbol = |index: u32| -> Result<u32> { Ok(if grow { index * 129 + 8192 } else { index }) };
@@ -53,9 +53,9 @@ fn compare_output(old: &Element, new: &current::Element, input: &[u8]) {
         let mut b = Vec::new();
         let ra = old.write(&mut a, &types, symbol);
         let rb = new.write(&mut b, &types, symbol);
-        assert_eq!(ra.is_ok(), rb.is_ok(), "emit: {input:?}");
+        assert_eq!(ra.is_ok(), rb.is_ok(), "emit: {_input:?}");
         if ra.is_ok() {
-            assert_eq!(a, b, "emit: {input:?}");
+            assert_eq!(a, b, "emit: {_input:?}");
         }
     }
 }
