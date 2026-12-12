@@ -113,10 +113,7 @@ fn b23_m68k_none_relocs(image: &Path) -> Vec<String> {
 /// runs.
 #[test]
 fn pr_20796_m68k_gc_sections_undefined_option_no_none_plt_relocs() {
-    if !have(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) else { return };
     write(&t, "a.c", "#include <stdio.h>\nint main(void) { printf(\"hello!\\n\"); return 0; }\n");
     write(&t, "b.c", "void buggy_symbol(void) {}\n");
     b23_driver_link(&t, "m68k-linux-gnu-gcc", &["-shared", "-fPIC", "b.c"], "libb.so");
@@ -134,10 +131,7 @@ fn pr_20796_m68k_gc_sections_undefined_option_no_none_plt_relocs() {
 /// Checks a plain `int main(){}` link has none and runs.
 #[test]
 fn pr_20797_m68k_executable_no_none_relocs() {
-    if !have(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) else { return };
     write(&t, "a.c", "int main(void) { return 0; }\n");
     let exe = b23_driver_link(&t, "m68k-linux-gnu-gcc", &["a.c"], "a");
     let none = b23_m68k_none_relocs(&exe);
@@ -307,10 +301,7 @@ fn pr_20882_gc_sections_debug_info_relocations() {
 /// loaded address is 0 and the guarded call is skipped.
 #[test]
 fn pr_20989_sparc64_gdop_undefined_weak_hidden_is_null() {
-    if !have(&["sparc64-linux-gnu-as", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-as", "qemu-sparc64-static"]) else { return };
     let object = gas(
         &t,
         "sparc64-linux-gnu-as",
@@ -388,10 +379,7 @@ fn pr_21251_sysroot_token_in_library_path_and_input() {
 /// is imported in full.
 #[test]
 fn pr_21274_pe_auto_import_long_symbol_name() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-objdump"]) else { return };
     let name = format!("v_{}", "x".repeat(600));
     let compiler = "x86_64-w64-mingw32-gcc";
     cc(&t, compiler, &[], "d.c", &format!("int {name} = 42;\n"));

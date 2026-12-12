@@ -49,10 +49,7 @@ fn b12_symbol(image: &Path, name: &str) -> Option<u64> {
 /// Checks the i386 link succeeds and the program runs with a working division.
 #[test]
 fn pr_12496_lto_libcall_with_lto_archive_in_group() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     if !b12_have_m32(&t) {
         return;
     }
@@ -87,10 +84,7 @@ fn pr_12496_lto_libcall_with_lto_archive_in_group() {
 /// entry point, with no "cannot find entry symbol" warning.
 #[test]
 fn pr_12507_lto_keeps_entry_symbol_with_nostdlib() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let prog = cc(&t, "gcc", &["-O2", "-flto"], "prog.c", "void _start (void) { for (;;); }\n");
     let entry = cc(&t, "gcc", &["-O2", "-flto"], "entry.c", "void my_entry (void) { for (;;); }\n");
     for (object, symbol, extra) in [(&prog, "_start", None), (&entry, "my_entry", Some("-Wl,--entry=my_entry"))] {
@@ -111,10 +105,7 @@ fn pr_12507_lto_keeps_entry_symbol_with_nostdlib() {
 /// `*(COMMON)` in `.bss` both stores address the variable after the code.
 #[test]
 fn pr_12524_binary_output_common_symbol() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -152,10 +143,7 @@ fn pr_12524_binary_output_common_symbol() {
 /// keeps both libraries and the program runs.
 #[test]
 fn pr_12557_lto_as_needed_keeps_library_needed_by_shared_library() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let x = cc(&t, "gcc", &["-fPIC"], "x.c", "int x = 20;\n");
     let foo_source = "#include <stdio.h>\nextern int x;\nvoid foo (void) { printf (\"%d\\n\", x); }\n";
     let foo = cc(&t, "gcc", &["-fPIC"], "foo.c", foo_source);
@@ -182,10 +170,7 @@ fn pr_12557_lto_as_needed_keeps_library_needed_by_shared_library() {
 /// Checks the link succeeds and `toupper` is kept as the entry point.
 #[test]
 fn pr_12562_lto_archive_member_extracted_by_entry_in_group() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let member = cc(&t, "gcc", &["-flto"], "toupper.c", "int toupper (int c)\n{\n  return c;\n}\n");
     let lib = b12_archive(&t, "libxxx.a", &[&member]);
     let exe = t.path("prog");
@@ -204,10 +189,7 @@ fn pr_12562_lto_archive_member_extracted_by_entry_in_group() {
 /// program works.
 #[test]
 fn pr_12564_lto_commons_give_no_ironly_alignment_warning() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-O2", "-flto", "-fcommon"];
     let data = cc(
         &t,
@@ -238,10 +220,7 @@ fn pr_12564_lto_commons_give_no_ironly_alignment_warning() {
 /// the selected implementation under qemu.
 #[test]
 fn pr_12595_s390x_ifunc_in_non_pic_executable() {
-    if !have(&["s390x-linux-gnu-gcc", "qemu-s390x-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-gcc", "qemu-s390x-static"]) else { return };
     let flags = ["-O2", "-fno-pic"];
     let main = cc(
         &t,
@@ -273,10 +252,7 @@ fn pr_12595_s390x_ifunc_in_non_pic_executable() {
 /// still succeeds.
 #[test]
 fn pr_12613_script_high_bytes_reported_without_overflow() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "a.s", ".globl _start\n_start: ret\n");
     let script = t.path("bad.ld");
     let mut bytes = b"SECTIONS { . = 0x1000 ".to_vec();
@@ -295,10 +271,7 @@ fn pr_12613_script_high_bytes_reported_without_overflow() {
 /// imports both from foo.dll.
 #[test]
 fn pr_12614_mingw_import_stub_for_reference_inside_group() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool"]) else { return };
     let gcc = "x86_64-w64-mingw32-gcc";
     let main_source = "void test (void);\nvoid bar (void);\nvoid mainCRTStartup (void) { test (); bar (); }\n";
     let main = cc(&t, gcc, &["-O2"], "main.c", main_source);
@@ -335,10 +308,7 @@ fn pr_12614_mingw_import_stub_for_reference_inside_group() {
 /// the stored TLS value.
 #[test]
 fn pr_12654_i386_local_dynamic_tls_in_pie() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     if !b12_have_m32(&t) {
         return;
     }
@@ -363,10 +333,7 @@ fn pr_12654_i386_local_dynamic_tls_in_pie() {
 /// Checks `vmldSin2` is pulled from `libvm.a` after LTO and the program uses it.
 #[test]
 fn pr_12672_lto_late_libcall_resolved_from_static_archive() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let flags = ["-O3", "-ffast-math", "-mveclibabi=svml"];
     let loop_source = "#include <math.h>\ndouble in[256], out[256];\n\
                        void f (void) { for (int i = 0; i < 256; i++) out[i] = sin (in[i]); }\n";
@@ -407,10 +374,7 @@ fn pr_12672_lto_late_libcall_resolved_from_static_archive() {
 /// that runs.
 #[test]
 fn pr_12696_lto_relocatable_cxx_link() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let source = "struct Foo { virtual ~Foo(); };\nstruct Bar:public Foo { Bar() { } };\nvoid Func() { new Bar(); }\n";
     let object = cc(&t, "g++", &["-O2", "-flto"], "pr12696-1.cc", source);
     let partial = t.path("pr12696-1r.o");
@@ -438,10 +402,7 @@ fn pr_12696_lto_relocatable_cxx_link() {
 /// assigned address.
 #[test]
 fn pr_12726_section_relative_dot_assignments_between_aligned_inputs() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let mut source = String::from(".text\n.globl _start\n_start: ret\n");
     for name in ["a", "b", "c"] {
         source.push_str(&format!(
@@ -471,10 +432,7 @@ fn pr_12726_section_relative_dot_assignments_between_aligned_inputs() {
 /// Checks the link succeeds and `memcmp` comes from the archive.
 #[test]
 fn pr_12758_lto_archive_in_group_referenced_by_regular_object() {
-    if !elf_x86_64_host() || !have(&["gcc", "as", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "as", "ar"]) else { return };
     let regular = gas(&t, "as", &[], "pr12758a.s", "\t.text\n\t.globl foo\nfoo:\n\t.dc.a memcmp\n");
     let member = cc(
         &t,
@@ -511,10 +469,7 @@ fn pr_12758_lto_archive_in_group_referenced_by_regular_object() {
 /// Checks the link succeeds, warns "Bad bar" and links `bar`.
 #[test]
 fn pr_12760_lto_archive_with_gnu_warning_section() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let caller = cc(&t, "gcc", &["-g", "-O0"], "pr12760a.c", "extern void bar ();\n\nvoid\nfoo ()\n{\n  bar ();\n}\n");
     let member = cc(
         &t,

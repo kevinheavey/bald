@@ -122,10 +122,7 @@ fn pr_27259_self_linked_link_order_section_under_gc() {
 /// export `inlib1`.
 #[test]
 fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "pr27311.ver", "LIBFOO {\n  *;\n};\n");
     write(&t, "a.c", "void inlib1(void) {}\n");
     write(&t, "b.c", "void inlib2(void) {}\n");
@@ -159,10 +156,7 @@ fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
 /// Checks both NEEDED entries survive.
 #[test]
 fn pr_27441_lto_as_needed_keeps_both_providers() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "a.c", "int func1 (void) { return 1; }\nint func2 (void) { return 2; }\n");
     write(&t, "b.c", "int __attribute__((weak)) func1 (void) { return 3; }\n");
     let liba = t.path("libpr27441a.so");
@@ -201,10 +195,7 @@ fn pr_27441_lto_as_needed_keeps_both_providers() {
 /// Checks both reported layouts link and every reference reaches its symbol.
 #[test]
 fn pr_27566_riscv_gp_relaxation_across_data_segment_padding() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
     let first = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -245,10 +236,7 @@ fn pr_27566_riscv_gp_relaxation_across_data_segment_padding() {
 /// Checks no section header of a linked EXE or DLL carries them.
 #[test]
 fn pr_27567_pe_image_sections_have_no_alignment_characteristics() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let mingw = "x86_64-w64-mingw32-gcc";
     cc(
         &t,
@@ -277,10 +265,7 @@ fn pr_27567_pe_image_sections_have_no_alignment_characteristics() {
 /// Checks the error names `stack_size` with its source line and no DWARF error.
 #[test]
 fn pr_27587_dwarf5_cross_object_abstract_origin_in_undefined_diagnostic() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     cc(
         &t,
         "gcc",
@@ -336,10 +321,7 @@ fn pr_27659_armhf_llvmgold_lto_links_and_runs() {
 /// Checks dynamic and static `-mlongcall` programs link and run.
 #[test]
 fn pr_27755_ppc32_longcall_inline_plt_links_and_runs() {
-    if !have(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
     let source = "#include <stdio.h>\nstatic int f(int x) { return x * 3; }\nint (*volatile p)(int) = f;\n\
                   int main(void) { printf(\"lc=%d\\n\", p(14)); return 0; }\n";
     let object = cc(&t, "powerpc-linux-gnu-gcc", &["-mlongcall", "-O2"], "t.c", source);
@@ -390,10 +372,7 @@ fn pr_27905_code16_pc16_jump_wraps_within_segment() {
 /// Checks linking against a PIE fails with a clean diagnostic.
 #[test]
 fn pr_27952_pie_is_refused_as_link_input() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "p.c", "int f(void) { return 1; }\nint main(void) { return 0; }\n");
     let pie = t.path("p");
     assert_success(&driver(&t, "gcc").args(["-fpie", "-pie", "p.c", "-o"]).arg(&pie).output().unwrap());

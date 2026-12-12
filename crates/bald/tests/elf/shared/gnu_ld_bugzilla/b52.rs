@@ -11,10 +11,7 @@ use super::*;
 /// personalities, statically and as a non-PIE executable.
 #[test]
 fn pr_22589_aarch64_pc_relative_undefined_weak_is_null_in_a_fixed_executable() {
-    if !have(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let object = gas(
         &t,
         "aarch64-linux-gnu-as",

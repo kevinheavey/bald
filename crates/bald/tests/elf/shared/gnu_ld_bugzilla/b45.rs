@@ -75,10 +75,7 @@ fn b45_reloc_at(image: &Path, offset: u64) -> Option<String> {
 /// either order and that a compatible A6C+A6S link keeps atomic_abi = A6C.
 #[test]
 fn pr_34234_riscv_atomic_abi_attribute_is_merged() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = |name: &str, value: u32, symbol: &str| {
         b45_rv(&t, name, &format!(".attribute 14, {value}\n.text\n.globl {symbol}\n{symbol}: ret\n"))
     };
@@ -102,10 +99,7 @@ fn pr_34234_riscv_atomic_abi_attribute_is_merged() {
 /// that the slot gets a dynamic R_RISCV_64 against `bar` in a shared library.
 #[test]
 fn pr_34235_riscv_got32_pcrel_words_reach_a_got_slot() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     let object = b45_clang_rv(
         &t,
         "got.s",
@@ -138,10 +132,7 @@ fn pr_34235_riscv_got32_pcrel_words_reach_a_got_slot() {
 /// where `foo` is preemptible.
 #[test]
 fn pr_34242_riscv_plt32_words_reach_the_function_or_its_plt() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     let object = b45_clang_rv(
         &t,
         "plt.s",
@@ -176,10 +167,7 @@ fn pr_34242_riscv_plt32_words_reach_the_function_or_its_plt() {
 /// the library's own load address. Checks that the link is refused.
 #[test]
 fn pr_34244_riscv_shared_pcrel_hi20_to_an_external_is_refused() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object =
         b45_rv(&t, "h.s", ".text\n.globl f\nf:\n1: auipc a0, %pcrel_hi(ext)\naddi a0, a0, %pcrel_lo(1b)\nret\n");
     let stderr = rejected(&ld(&["-shared"], &[&object], &t.path("h.so")));
@@ -191,10 +179,7 @@ fn pr_34244_riscv_shared_pcrel_hi20_to_an_external_is_refused() {
 /// `(w2 + 1) - (w1 + 2)`.
 #[test]
 fn pr_34253_riscv_set_or_add_then_sub_at_one_offset() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let mut source =
         String::from(".text\n.globl _start\n_start: nop\nw1: nop\n.space 60\nw2: nop\n.section .rodata,\"a\"\n");
     let fields = [
@@ -229,10 +214,7 @@ fn pr_34253_riscv_set_or_add_then_sub_at_one_offset() {
 /// `la a0, x` against protected `x` is refused rather than given a copy.
 #[test]
 fn pr_34254_riscv_no_copy_on_protected_property_refuses_the_copy() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let provider = b45_rv(
         &t,
         "p.s",
@@ -257,10 +239,7 @@ fn pr_34254_riscv_no_copy_on_protected_property_refuses_the_copy() {
 /// every protected copy), while an ordinary `x` still gets R_RISCV_COPY.
 #[test]
 fn pr_34259_riscv_copy_of_protected_data_is_refused() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let consumer = b45_rv(&t, "c.s", ".text\n.globl _start\n.type _start,@function\n_start: la a0, x\nret\n");
     for protected in [false, true] {
         let provider = b45_rv(
@@ -289,10 +268,7 @@ fn pr_34259_riscv_copy_of_protected_data_is_refused() {
 /// through a JUMP_SLOT lacked DT_RISCV_VARIANT_CC. Checks the tag is present.
 #[test]
 fn pr_34266_riscv_versioned_variant_cc_ifunc_sets_the_dynamic_tag() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = b45_rv(
         &t,
         "case.s",
@@ -314,10 +290,7 @@ fn pr_34266_riscv_versioned_variant_cc_ifunc_sets_the_dynamic_tag() {
 /// refused in final and relocatable links, while two GP users link.
 #[test]
 fn pr_34267_riscv_conflicting_x3_reg_usage_is_refused() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = |name: &str, value: u32, symbol: &str| {
         b45_rv(&t, name, &format!(".attribute 16, {value}\n.text\n.globl {symbol}\n{symbol}: ret\n"))
     };
@@ -336,10 +309,7 @@ fn pr_34267_riscv_conflicting_x3_reg_usage_is_refused() {
 /// value and foo has a JUMP_SLOT.
 #[test]
 fn pr_34270_riscv_pie_pcrel_address_of_import_is_canonical_plt() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let provider = b45_rv(&t, "p.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
     let library = t.path("libp.so");
     assert_success(&ld(&["-shared"], &[&provider], &library));
@@ -365,10 +335,7 @@ fn pr_34270_riscv_pie_pcrel_address_of_import_is_canonical_plt() {
 /// the resolver.
 #[test]
 fn pr_34350_ppc32_pc_relative_ifunc_reference_is_canonical() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -405,10 +372,7 @@ fn pr_34350_ppc32_pc_relative_ifunc_reference_is_canonical() {
 /// manifest.
 #[test]
 fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
-    if !have(&["x86_64-w64-mingw32-windres", "x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-windres", "x86_64-w64-mingw32-as"]) else { return };
     let manifest = |name: &str, language: &str, marker: &str| {
         write(
             &t,
@@ -465,10 +429,7 @@ fn pr_34364_dependency_file_escapes_spaces() {
 /// alignment.
 #[test]
 fn pr_34397_riscv_relaxation_keeps_function_alignment() {
-    if !have(&["riscv64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
     let mut source = String::from("#define INIT __attribute__((section(\".init.text\"), noinline))\n");
     for index in 0..30 {
         source.push_str(&format!("INIT void init{index}(void) {{ asm volatile(\"\"); }}\n"));
@@ -518,10 +479,7 @@ fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
 /// refused, or that the PLT entry really loads its `.got.plt` slot.
 #[test]
 fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = b45_rv(&t, "caller.s", ".text\n.globl caller\n.type caller,@function\ncaller: call ext\nret\n");
     write(
         &t,
@@ -566,10 +524,7 @@ fn pr_34256_riscv_shared_protected_ifunc_has_one_address() {
 /// library is refused or matches one naming `tls_off` (= tls + 4).
 #[test]
 fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     let source = |target: &str, tbss: &str| {
         format!(
             ".text\n.option norvc\n.globl _start\n_start:\n.Ltls:\n.reloc ., R_RISCV_TLSDESC_HI20, {target}\n\
@@ -587,10 +542,7 @@ fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
 /// DTPREL word of plain `tls`. Checks the GOT matches the `tls_off` control.
 #[test]
 fn pr_34263_riscv_tls_gd_keeps_its_addend() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source = |target: &str, tbss: &str| {
         format!(
             ".text\n.globl _start\n_start:\nla.tls.gd a0, {target}\ncall __tls_get_addr\nret\n\
@@ -607,10 +559,7 @@ fn pr_34263_riscv_tls_gd_keeps_its_addend() {
 /// unpaired relocation is refused (as ld.lld does).
 #[test]
 fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = b45_rv(
         &t,
         "u.s",
@@ -626,10 +575,7 @@ fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
 /// control.
 #[test]
 fn pr_34264_riscv_tls_ie_keeps_its_addend() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source = |target: &str, tbss: &str| {
         format!(
             ".text\n.globl _start\n_start:\nla.tls.ie a0, {target}\nadd a0, a0, tp\nret\n\
@@ -647,10 +593,7 @@ fn pr_34264_riscv_tls_ie_keeps_its_addend() {
 /// it). Checks foo3 is not exported, while `global: *` alone exports it.
 #[test]
 fn pr_34268_riscv_exact_local_beats_global_wildcard_for_symver_alias() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = b45_rv(
         &t,
         "d.s",
@@ -671,10 +614,7 @@ fn pr_34268_riscv_exact_local_beats_global_wildcard_for_symver_alias() {
 /// at run time: either the link is refused, or `p`'s dynamic relocation
 /// yields the same address that `user` computes.
 fn b45_ifunc_address_agrees(source: &str) {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = b45_rv(&t, "ifunc.s", source);
     let image = t.path("ifunc.so");
     let out = ld(&["-shared"], &[&object], &image);

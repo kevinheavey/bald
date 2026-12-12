@@ -79,10 +79,7 @@ fn b19_have_m32(t: &TestDir) -> bool {
 /// through the `.eh_frame_hdr` search table under qemu.
 #[test]
 fn pr_17553_sh4_eh_frame_hdr_with_comdat_fdes() {
-    if !have(&["sh4-linux-gnu-g++", "qemu-sh4-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-g++", "qemu-sh4-static"]) else { return };
     let inline = "class X { public: ~X() {} };\n\
                   inline int xkcd_rand() { X x; throw 4; return 4; }\n";
     let test1 =
@@ -114,10 +111,7 @@ fn pr_17553_sh4_eh_frame_hdr_with_comdat_fdes() {
 /// Checks the merged `.rela.data` of the PR's two objects is sorted.
 #[test]
 fn pr_17666_relocatable_link_sorts_relocations() {
-    if !elf_x86_64_host() || !have(&["as", "objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as", "objcopy"]) else { return };
     let text1 = gas(
         &t,
         "as",
@@ -148,10 +142,7 @@ fn pr_17666_relocatable_link_sorts_relocations() {
 /// `foo@GOT` word indexes a GOT slot that the loader fills with `foo`.
 #[test]
 fn pr_17739_sh4_gc_sections_with_gotoff_in_dropped_section() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "sh4-linux-gnu-as",
@@ -185,10 +176,7 @@ fn pr_17739_sh4_gc_sections_with_gotoff_in_dropped_section() {
 /// Checks the PR's link succeeds, with and without `--as-needed`.
 #[test]
 fn pr_17742_ppc64_abiv1_library_with_unmarked_object() {
-    if !have(&["powerpc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc"]) else { return };
     let object = cc(&t, "powerpc64-linux-gnu-gcc", &["-mabi=elfv1", "-fPIC"], "foo.c", "int x;\n");
     let header = readelf_stdout(&["-h"], &object);
     assert!(header.contains("Flags:                             0x0"), "{header}");
@@ -211,10 +199,7 @@ fn pr_17742_ppc64_abiv1_library_with_unmarked_object() {
 /// `.data` in the RAM region, explicitly and by attributes.
 #[test]
 fn pr_17900_included_memory_attributes_with_exclamation_mark() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &["--64"], "m.s", ".text\n.globl _start\n_start: ret\n.data\n.long 1\n");
     let cases = [("(!rx)", "> rom", "> ram"), ("(w!x)", "", "")];
     for (attributes, text_region, data_region) in cases {
@@ -250,10 +235,7 @@ fn pr_17900_included_memory_attributes_with_exclamation_mark() {
 /// Checks the error names the archive member and the symbol.
 #[test]
 fn pr_17952_archive_member_named_for_symbol_of_indirect_library() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let r = cc(&t, "gcc", &["-fPIC"], "r.c", "int rfunc(void) { return 1; }\n");
     let c = cc(&t, "gcc", &["-fPIC"], "c.c", "int rfunc(void);\nint cfunc(void) { return rfunc(); }\n");
     let ft = cc(&t, "gcc", &["-fPIC"], "ft.c", "int rfunc(void);\nint ftfunc(void) { return rfunc(); }\n");
@@ -281,10 +263,7 @@ fn pr_17952_archive_member_named_for_symbol_of_indirect_library() {
 /// temporary `ltrans` names.
 #[test]
 fn pr_17973_lto_output_has_no_temporary_file_symbols() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let l1 = cc(
         &t,
         "gcc",
@@ -314,10 +293,7 @@ fn pr_17973_lto_output_has_no_temporary_file_symbols() {
 /// not `bar.o`'s.
 #[test]
 fn pr_17975_forced_local_symbols_follow_null_file_symbol() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let foo = gas(&t, "as", &["--64"], "foo.s", "\t.data\nfoo:\n\t.dc.a bar\n");
     let bar = gas(&t, "as", &["--64"], "bar.s", "\t.data\nfoo:\n\t.dc.a bar\n");
     let global = gas(&t, "as", &["--64"], "global.s", "\t.data\n\t.hidden foo\n\t.global foo\nfoo:\n\t.dc.a bar\n");
@@ -345,10 +321,7 @@ fn pr_17975_forced_local_symbols_follow_null_file_symbol() {
 /// require.
 #[test]
 fn pr_18176_relro_alignment_does_not_pad_a_max_page() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let sections: [(&str, &str, u32, u32); 18] = [
         (".init", "\"ax\",@progbits", 2, 0x1a),
         (".text", "\"ax\",@progbits", 4, 0x3ab96),
@@ -463,10 +436,11 @@ fn pr_18250_clang_lto_archive_members_with_common_symbol() {
 /// shared-library links under qemu.
 #[test]
 fn pr_18270_aarch64_got_reference_to_local_symbol() {
-    if !have(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump", "qemu-aarch64-static"]) {
+    let Some(t) =
+        fixture(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump", "qemu-aarch64-static"])
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let get = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -504,10 +478,7 @@ fn pr_18270_aarch64_got_reference_to_local_symbol() {
 /// compressed.
 #[test]
 fn pr_18277_compression_never_grows_debug_sections() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let small = gas(
         &t,
         "as",
@@ -542,10 +513,7 @@ fn pr_18277_compression_never_grows_debug_sections() {
 /// Checks the PIE links and the GOTOFF load sees the value `main` stored.
 #[test]
 fn pr_18289_i386_pie_gotoff_to_library_variable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     if !b19_have_m32(&t) {
         return;
     }
@@ -578,10 +546,7 @@ fn pr_18289_i386_pie_gotoff_to_library_variable() {
 /// to stdout and a later syntax error reports the right line.
 #[test]
 fn pr_18344_newlines_in_input_lists_are_not_echoed() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     gas(&t, "as", &["--64"], "start.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
     gas(&t, "as", &["--64"], "v.s", "\t.data\n\t.globl v\nv:\n\t.long 1\n");
     write(&t, "good.t", "INPUT(\nstart.o\n)\nGROUP(\nv.o\n)\n");
@@ -602,10 +567,7 @@ fn pr_18344_newlines_in_input_lists_are_not_echoed() {
 /// padding: 4 or 8 bytes are both valid for ELF32, so a gap below 8 is fine.
 #[test]
 fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &["--32"], "gap.s", ".global _start\n_start: hlt\n");
     let exe = t.path("gap");
     assert_success(&ld(&["-m", "elf_i386", "-s"], &[&object], &exe));
@@ -620,10 +582,7 @@ fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
 /// `.got.plt`.
 #[test]
 fn pr_17618_plt_displacement_overflow_is_not_silent() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -672,10 +631,7 @@ fn pr_17618_plt_displacement_overflow_is_not_silent() {
 /// section, allowing up to 8-byte alignment padding.
 #[test]
 fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(&t, "arm-linux-gnueabihf-as", &[], "gap.s", " .text\n .global _start\n_start:\n .long 0\n");
     let exe = t.path("gap");
     assert_success(&ld(&["-s"], &[&object], &exe));
@@ -689,10 +645,7 @@ fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
 /// also under upstream's `--noinhibit-exec -z notext`.
 #[test]
 fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &["--64"], "pie1.s", "\t.text\n\t.global _start\n_start:\n\tmovl\tfoo(%rip), %eax\n");
     for flags in [&["-pie"][..], &["-pie", "--noinhibit-exec", "-z", "notext"]] {
         let stderr = no_crash(&ld(flags, &[&object], &t.path("pie1")));
@@ -708,10 +661,7 @@ fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
 /// absolute addresses written for the same two labels.
 #[test]
 fn pr_17955_pe_x86_64_cross_section_quad_difference() {
-    if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-objdump"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",

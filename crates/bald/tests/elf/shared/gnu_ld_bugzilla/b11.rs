@@ -85,10 +85,7 @@ fn b11_have_m32(t: &TestDir) -> bool {
 /// value.
 #[test]
 fn pr_12001_defsym_definition_stops_archive_extraction() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let f = cc(&t, "gcc", &[], "f.c", "int f_marker = 1;\nvoid f (void) {}\n");
     let lib = b11_archive(&t, "libf.a", &[&f]);
     let main =
@@ -153,10 +150,7 @@ fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
 /// bytes of `.jcr` ahead of the GOT.
 #[test]
 fn pr_12131_arm_got_relative_word_and_movw_movt_agree() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -193,10 +187,7 @@ fn pr_12131_arm_got_relative_word_and_movw_movt_agree() {
 /// object defining the same commons, give no alignment warning and run.
 #[test]
 fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     if !b11_have_m32(&t) {
         return;
     }
@@ -223,10 +214,7 @@ fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
 /// plugin fails cleanly with a diagnostic naming the plugin.
 #[test]
 fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &["-flto"], "m.c", "int main (void) { return 0; }\n");
     write(&t, "textplug.so", "not a shared library\n");
     let mut plugins = vec![t.path("textplug.so")];
@@ -296,10 +284,7 @@ fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
 /// Checks hidden, protected and internal variants link and run.
 #[test]
 fn pr_12277_lto_removed_reference_to_hidden_undefined_symbol() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let main = cc(
         &t,
         "gcc",
@@ -326,10 +311,7 @@ fn pr_12277_lto_removed_reference_to_hidden_undefined_symbol() {
 /// code generation) leave `TMPDIR` empty.
 #[test]
 fn pr_12289_failed_lto_link_leaves_no_temporary_files() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let one = cc(&t, "gcc", &["-flto"], "1.c", "int main (void) { return 0; }\n");
     let two = cc(&t, "gcc", &["-flto"], "2.c", "int main;\n");
     let three = cc(&t, "gcc", &["-flto"], "3.c", "extern int nosuch (void);\nint main (void) { return nosuch (); }\n");
@@ -350,10 +332,7 @@ fn pr_12289_failed_lto_link_leaves_no_temporary_files() {
 /// Checks Bald's `ld -r` output links with `-flto` and runs.
 #[test]
 fn pr_12291_relocatable_link_of_ir_main_and_regular_foo() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let main =
         cc(&t, "gcc", &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
     let foo = cc(&t, "gcc", &["-O"], "foo.c", "int foo (void) { return 9; }\n");
@@ -370,10 +349,7 @@ fn pr_12291_relocatable_link_of_ir_main_and_regular_foo() {
 /// `-flto` and both functions run.
 #[test]
 fn pr_12293_lto_with_all_ir_objects_in_an_archive() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let print = |name: &str| {
         format!(
             "extern int printf (const char *, ...);\n\
@@ -401,10 +377,7 @@ fn pr_12293_lto_with_all_ir_objects_in_an_archive() {
 /// Checks the link succeeds and the program returns `foo`'s value.
 #[test]
 fn pr_12295_lto_whole_archive_member_with_main() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let foo = cc(&t, "gcc", &["-O", "-flto"], "foo.c", "int foo (void) { return 7; }\n");
     let main =
         cc(&t, "gcc", &["-O", "-flto"], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
@@ -423,10 +396,7 @@ fn pr_12295_lto_whole_archive_member_with_main() {
 /// Checks `main.o -lbar foo.o` (slim LTO objects) fails naming `bar`.
 #[test]
 fn pr_12314_ir_archive_before_its_only_reference_stays_unused() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let flags = ["-O", "-flto", "-fno-fat-lto-objects"];
     let main = cc(&t, "gcc", &flags, "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
     let foo = cc(&t, "gcc", &flags, "foo.c", "extern int bar (void);\nint foo (void) { return bar (); }\n");
@@ -443,10 +413,7 @@ fn pr_12314_ir_archive_before_its_only_reference_stays_unused() {
 /// Checks the link succeeds and the program returns the stored value.
 #[test]
 fn pr_12319_lto_whole_archive_with_common_variable() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let bar = cc(&t, "gcc", &["-flto", "-fcommon"], "bar.c", "int i;\nint bar (void) { return 5; }\n");
     let archive = b11_archive(&t, "libbar.a", &[&bar]);
     let main = cc(
@@ -473,10 +440,7 @@ fn pr_12319_lto_whole_archive_with_common_variable() {
 /// several orders and reads the value.
 #[test]
 fn pr_12323_lto_tls_definition_used_by_regular_object() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(&t, "gcc", &["-O2", "-flto"], "foo.c", "__thread int foo = 7;\n");
     let bar = cc(&t, "gcc", &["-O2"], "bar.c", "extern __thread int foo;\nint bar (void) { return foo; }\n");
     let main = cc(
@@ -575,10 +539,7 @@ fn pr_12356_script_assignment_overrides_object_definition() {
 /// Checks the link succeeds, defines `_etext`, and the program runs.
 #[test]
 fn pr_12364_lto_reference_to_linker_defined_etext() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &["-flto"], "1.c", "extern char _etext[];\nint main (void) { return _etext[0]; }\n");
     let exe = t.path("prog");
     assert_success(&b11_gcc(&t, &["-flto", "-fuse-linker-plugin"], &[&object], &exe));
@@ -592,10 +553,7 @@ fn pr_12364_lto_reference_to_linker_defined_etext() {
 /// as an undefined reference after code generation.
 #[test]
 fn pr_12365_undefined_reference_from_lto_output_is_reported() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -614,10 +572,7 @@ fn pr_12365_undefined_reference_from_lto_output_is_reported() {
 /// calls the resolved function.
 #[test]
 fn pr_12366_shared_pointer_to_hidden_ifunc_in_later_object() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(
         &t,
         "gcc",
@@ -651,10 +606,7 @@ fn pr_12366_shared_pointer_to_hidden_ifunc_in_later_object() {
 /// that class (upstream "LTO 9 symbol").
 #[test]
 fn pr_12369_lto_optimized_out_ir_symbols_are_not_in_symtab() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let object = cc(
         &t,
         "g++",
@@ -690,10 +642,7 @@ fn pr_12380_failed_script_assert_is_reported_once() {
 /// Checks Bald's `ld -r` output links with `-flto` and runs.
 #[test]
 fn pr_12430_relocatable_link_of_regular_main_and_ir_foo() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let main = cc(&t, "gcc", &[], "main.c", "extern int foo (void);\nint main (void) { return foo (); }\n");
     let foo = cc(&t, "gcc", &["-flto"], "foo.c", "int foo (void) { return 9; }\n");
     let partial = t.path("prog.o");
@@ -709,10 +658,7 @@ fn pr_12430_relocatable_link_of_regular_main_and_ir_foo() {
 /// Checks the link runs and `--cref` lists `foo` from the archive member.
 #[test]
 fn pr_12439_regular_archive_between_ir_objects() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let main = cc(
         &t,
         "gcc",
@@ -777,10 +723,7 @@ fn pr_12451_build_id_covers_section_contents() {
 /// the low 32 bits of the addresses.
 #[test]
 fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
-    if !have(&["sparc64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "sparc64-linux-gnu-as",

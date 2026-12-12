@@ -79,10 +79,7 @@ fn pr_34448_start_stop_of_excluded_section_in_shared_library() {
 /// link segfaulted in elf_x86_64_common_section_index. Checks no crash.
 #[test]
 fn pr_34449_coff_common_symbol_in_elf_relocatable_link() {
-    if !elf_x86_64_host() || !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(&t, "x86_64-w64-mingw32-as", &[], "c.s", "\t.comm c,8,3\n\t.text\n\t.globl f\nf: ret\n");
     no_crash(&ld(&["-r"], &[&object], &t.path("r.o")));
     no_crash(&ld(&["-m", "elf_x86_64", "-r"], &[&object], &t.path("r2.o")));
@@ -127,10 +124,7 @@ fn pr_34450_link_order_section_without_link_in_relocatable_link() {
 /// Checks the word holds the absolute value with no relative relocation.
 #[test]
 fn pr_34489_sh_hidden_absolute_symbol_in_shared_library() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let object = gas(&t, "sh4-linux-gnu-as", &[], "a.s", "\t.data\n\t.long abssym\n");
     write(&t, "abs.t", "PROVIDE_HIDDEN(abssym = 0x8c000000);\n");
     let lib = t.path("lib.so");
@@ -149,10 +143,7 @@ fn pr_34489_sh_hidden_absolute_symbol_in_shared_library() {
 /// non-code-section case does not crash.
 #[test]
 fn pr_34525_aarch64_bti_veneer_to_script_defined_target() {
-    if !have(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let caller = |target: &str, far_flags: &str| {
         format!(
             "\t.section .text.caller, \"ax\", @progbits\n\t.global _start\n_start:\n\tbti c\n\tbl {target}\n\
@@ -219,10 +210,7 @@ fn pr_34585_overriding_definition_keeps_its_own_type_and_size() {
 /// llvm-pdbutil reads modules and files for several source-name lengths.
 #[test]
 fn pr_34605_pdb_dbi_file_info_substream_is_readable() {
-    if !have(&["clang", "llvm-pdbutil"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang", "llvm-pdbutil"]) else { return };
     let flags = ["-target", "x86_64-w64-mingw32", "-gcodeview", "-g"];
     let start = cc(&t, "clang", &flags, "s.c", "int f_a(void);\nvoid start(void) { f_a(); }\n");
     let mut inputs = vec![start];
@@ -245,10 +233,7 @@ fn pr_34605_pdb_dbi_file_info_substream_is_readable() {
 /// Checks every symbol attached to `.eh_frame` lies within the section.
 #[test]
 fn pr_34681_aarch64_eh_frame_mapping_symbols_stay_in_section() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     let flags = ["-target", "aarch64-linux-gnu", "-O2"];
     let objects: Vec<PathBuf> = (0..3)
         .map(|i| cc(&t, "clang", &flags, &format!("t{i}.c"), &format!("int f{i}(int x) {{ return x + {i}; }}\n")))
@@ -290,10 +275,7 @@ fn pr_34711_executable_as_relocatable_input_is_rejected() {
 /// Checks the link succeeds (the word is absolute; no relative fixup needed).
 #[test]
 fn pr_34787_arm_abs32_against_null_symbol_in_pie() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",

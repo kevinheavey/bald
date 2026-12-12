@@ -49,10 +49,7 @@ fn b04_symtab_row(file: &Path, name: &str) -> Vec<String> {
 /// right values to a program run under qemu.
 #[test]
 fn pr_2262_sparc64_initial_exec_tls_in_shared_library() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let ie = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -131,10 +128,7 @@ fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
 /// runs under qemu.
 #[test]
 fn pr_2362_sh4_hidden_symbol_stays_local_despite_version_script() {
-    if !have(&["sh4-linux-gnu-gcc", "qemu-sh4-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-gcc", "qemu-sh4-static"]) else { return };
     let bar = cc(
         &t,
         "sh4-linux-gnu-gcc",
@@ -208,10 +202,7 @@ gfoo_\n:
 /// does not need libstdc++, and serves a program that throws and catches.
 #[test]
 fn pr_2434_as_needed_whole_archive_libsupcxx_shared_library() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let mut modes = vec!["-m64"];
     if b04_i386_ok(&t) {
         modes.push("-m32");
@@ -398,10 +389,7 @@ fn pr_2655_eh_frame_padding_with_mixed_input_alignment() {
 /// unaligned CIE/FDE pair, linked with ordinary g++ objects.
 #[test]
 fn pr_2657_unaligned_cie_and_fde_still_unwind() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let trampoline = gas(
         &t,
         "as",
@@ -442,10 +430,7 @@ fn pr_2657_unaligned_cie_and_fde_still_unwind() {
 /// same library links with `--relax` and works under qemu.
 #[test]
 fn pr_2658_ppc32_relax_shared_library() {
-    if !have(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
     let source = "#include <string.h>\nstatic unsigned char key[8];\nextern int helper(int);\n\
                   int vnc_encrypt(const char *p) { strncpy((char *)key, p, 8); return helper(key[0]) + key[1]; }\n";
     let nopic = cc(&t, "powerpc-linux-gnu-gcc", &["-O1", "-fno-pic"], "vnopic.c", source);
@@ -612,10 +597,7 @@ fn pr_2939_cref_with_as_needed_library() {
 /// TLS variables hold the right values under qemu.
 #[test]
 fn pr_2984_sh4_local_exec_tls_with_page_alignment() {
-    if !have(&["sh4-linux-gnu-gcc", "qemu-sh4-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-gcc", "qemu-sh4-static"]) else { return };
     let object = cc(
         &t,
         "sh4-linux-gnu-gcc",

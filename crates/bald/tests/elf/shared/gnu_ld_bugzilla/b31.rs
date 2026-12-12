@@ -48,10 +48,7 @@ fn b31_symbol(image: &Path, symbol: &str) -> u64 {
 /// SizeOfImage).
 #[test]
 fn pr_26048_pe_split_dwarf_sections_stay_inside_the_image() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -82,10 +79,7 @@ fn pr_26048_pe_split_dwarf_sections_stay_inside_the_image() {
 /// Checks the link fails with an ordinary undefined-symbol diagnostic.
 #[test]
 fn pr_26150_lto_archive_index_naming_asm_symbol_fails_cleanly() {
-    if !elf_x86_64_host() || !have(&["gcc", "llvm-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "llvm-ar"]) else { return };
     let fat = ["-O2", "-flto", "-ffat-lto-objects"];
     let o0 = cc(&t, "gcc", &fat, "o0.c", "int archive0__object0(void) { return 42; }\n");
     let o1 = cc(
@@ -136,10 +130,7 @@ fn pr_26150_lto_archive_index_naming_asm_symbol_fails_cleanly() {
 /// Checks the upstream pr26163 program runs and prints PASS.
 #[test]
 fn pr_26163_lto_defsym_alias_of_ir_definition() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let a = cc(
         &t,
         "gcc",
@@ -172,10 +163,7 @@ const B31_PR26262A: &str = "#include <stdio.h>\nint counter;\nextern void foo(vo
 /// Checks the upstream pr26262a/b programs print PASS in both input orders.
 #[test]
 fn pr_26262_weak_definition_does_not_replace_ir_definition() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let a = cc(&t, "gcc", &["-O2", "-flto"], "a.c", B31_PR26262A);
     let b = cc(
         &t,
@@ -225,10 +213,7 @@ fn pr_26265_relocatable_gc_sections_rooted_by_init_or_fini() {
 /// in both input orders.
 #[test]
 fn pr_26267_lto_multiple_definition_is_reported() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let a = cc(&t, "gcc", &["-O2", "-flto", "-fno-fat-lto-objects"], "a.c", B31_PR26262A);
     let b = cc(
         &t,
@@ -255,10 +240,7 @@ fn pr_26267_lto_multiple_definition_is_reported() {
 /// PAC-PLT), and the BTI program calls through its PLT under qemu.
 #[test]
 fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
-    if !have(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let main = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -312,10 +294,7 @@ fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
 /// library, with a plain and an LTO archive member.
 #[test]
 fn pr_26314_lto_as_needed_library_shares_its_variable() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let lib_object = cc(
         &t,
         "gcc",
@@ -401,10 +380,7 @@ fn pr_26378_script_data_sections_are_not_writable() {
 /// plain and an LTO archive member.
 #[test]
 fn pr_26530_lto_as_needed_library_before_archive_wins() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let lib_object = cc(&t, "gcc", &["-O2", "-fPIC"], "a.c", "int lib_value(void) { return 1; }\n");
     let lib = b31_gcc_link(&t, &["-shared"], &[&lib_object], "libpr.so");
     let main = cc(
@@ -433,10 +409,7 @@ fn pr_26530_lto_as_needed_library_before_archive_wins() {
 /// Checks such links succeed, with and without --enable-reloc-section.
 #[test]
 fn pr_26554_pe_exe_out_implib_without_exports() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let object = cc(&t, "x86_64-w64-mingw32-gcc", &[], "m.c", "int start(void) { return 0; }\n");
     for (name, extra) in [("plain", &[][..]), ("reloc", &["--enable-reloc-section"][..])] {
         let implib = t.path(&format!("{name}.dll.a"));
@@ -454,10 +427,7 @@ fn pr_26554_pe_exe_out_implib_without_exports() {
 /// with and without relaxation.
 #[test]
 fn pr_26569_riscv_rvc_jump_at_end_of_section() {
-    if !have(&["riscv64-linux-gnu-as", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "qemu-riscv64-static"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -481,10 +451,7 @@ fn pr_26569_riscv_rvc_jump_at_end_of_section() {
 /// Checks each `lea` in the PE image targets its common symbol's address.
 #[test]
 fn pr_26583_pe_rel32_to_common_symbol() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -514,10 +481,7 @@ fn pr_26583_pe_rel32_to_common_symbol() {
 /// with and without --enable-reloc-section.
 #[test]
 fn pr_26588_pe_dll_without_exports_gets_import_library() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let object = cc(&t, "x86_64-w64-mingw32-gcc", &[], "d.c", "int helper(void) { return 1; }\n");
     for (name, extra) in [("plain", &[][..]), ("reloc", &["--enable-reloc-section"][..])] {
         let implib = t.path(&format!("lib{name}.dll.a"));

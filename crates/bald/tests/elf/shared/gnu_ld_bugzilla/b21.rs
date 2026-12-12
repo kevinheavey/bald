@@ -14,10 +14,7 @@ fn b21_pe_field(private: &str, field: &str) -> u64 {
 /// yields `&var` at run time, in a PIE and a static executable.
 #[test]
 fn pr_19263_s390x_gotoff64_resolves_to_got_relative_offset() {
-    if !have(&["s390x-linux-gnu-gcc", "s390x-linux-gnu-objdump", "qemu-s390x-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-gcc", "s390x-linux-gnu-objdump", "qemu-s390x-static"]) else { return };
     let get = cc(
         &t,
         "s390x-linux-gnu-gcc",
@@ -51,10 +48,7 @@ fn pr_19263_s390x_gotoff64_resolves_to_got_relative_offset() {
 /// links with `-flto` into a program printing "OK".
 #[test]
 fn pr_19317_relocatable_link_of_slim_lto_object() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -81,10 +75,7 @@ fn pr_19317_relocatable_link_of_slim_lto_object() {
 /// entries and the program runs under qemu.
 #[test]
 fn pr_19368_arm_irelative_sorted_after_glob_dat() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let lib_object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -154,10 +145,7 @@ fn pr_19539_script_hidden_symbol_in_pie_relative_reloc() {
 /// for it (the CODE import beside it gets one).
 #[test]
 fn pr_19541_pe_short_import_data_symbol() {
-    if !have(&["llvm-lib", "x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["llvm-lib", "x86_64-w64-mingw32-gcc"]) else { return };
     write(&t, "foo.def", "LIBRARY foo.dll\nEXPORTS\n  dvar DATA\n  fn\n");
     // llvm-lib writes MSVC-style short import members.
     let mut lib = Command::new("llvm-lib");
@@ -190,10 +178,7 @@ fn pr_19541_pe_short_import_data_symbol() {
 /// non-empty pseudo-relocation list when linked with `--gc-sections`.
 #[test]
 fn pr_19531_pe_gc_sections_keeps_runtime_pseudo_relocs() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     cc(&t, "x86_64-w64-mingw32-gcc", &[], "d1.c", "const long testval[2] = {1, 2};\n");
     cc(
         &t,
@@ -239,10 +224,7 @@ fn pr_19572_i386_text_segment_beyond_32_bits_rejected() {
 /// variable (in that order) all read its value.
 #[test]
 fn pr_19601_i386_got32x_after_got32_same_got_entry() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let probe = t.path("probe.c");
     std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
     if !link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success() {
@@ -304,10 +286,7 @@ fn pr_19698_script_defined_old_symbol_version_kept() {
 /// Checks the DLL exports `testval` and the export's RVA holds {1, 2}.
 #[test]
 fn pr_19803_pe_dll_gc_sections_keeps_exported_data() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     cc(&t, "x86_64-w64-mingw32-gcc", &[], "d1.c", "const long testval[2] = {1, 2};\n");
     let dll = t.path("d1a.dll");
     let args = ["-shared", "d1.o", "-Wl,--out-implib,d1a.dll.a", "-Wl,--gc-sections"];
@@ -329,10 +308,7 @@ fn pr_19803_pe_dll_gc_sections_keeps_exported_data() {
 /// Checks BaseOfCode lies inside the image and covers the entry point.
 #[test]
 fn pr_19878_pe_base_of_code_with_uncommon_section_names() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -356,10 +332,7 @@ fn pr_19878_pe_base_of_code_with_uncommon_section_names() {
 /// libc/ld.so command and for a self-contained library chain.
 #[test]
 fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let fpic = ["-fPIC"];
     let r = cc(&t, "gcc", &fpic, "r.c", "int rtld_sym(void) { return 1; }\n");
     let c = cc(&t, "gcc", &fpic, "c.c", "int rtld_sym(void);\nint cfree_(void) { return rtld_sym(); }\n");
@@ -495,10 +468,9 @@ fn pr_20026_included_script_parsed_like_direct_script() {
 /// branch to a veneer and the program still loads the right words.
 #[test]
 fn pr_20030_stm32l4xx_double_precision_vldm_veneers() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump", "qemu-arm-static"]) {
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump", "qemu-arm-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",

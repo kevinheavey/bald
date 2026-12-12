@@ -75,10 +75,7 @@ fn pr_23499_script_assigned_symbol_drops_the_shared_definitions_version() {
 /// stubs are added) is reached through the veneers under qemu.
 #[test]
 fn pr_23560_aarch64_veneer_follows_target_moved_by_stub_layout() {
-    if !have(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let object = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -161,10 +158,7 @@ fn pr_23591_start_symbol_survives_discarded_comdat_input() {
 /// Checks the LTO object is found through `INPUT` and the program runs.
 #[test]
 fn pr_23600_lto_object_named_by_script_input() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     cc(
         &t,
         "gcc",
@@ -184,10 +178,7 @@ fn pr_23600_lto_object_named_by_script_input() {
 /// with an ordinary diagnostic, in either input order.
 #[test]
 fn pr_23653_sparc_object_in_x86_64_shared_link_is_rejected() {
-    if !elf_x86_64_host() || !have(&["sparc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["sparc64-linux-gnu-gcc"]) else { return };
     let sparc =
         cc(&t, "sparc64-linux-gnu-gcc", &["-fPIC"], "bug.c", "extern int b(void);\nint a(void) { return b(); }\n");
     let x86 = cc(&t, "gcc", &["-fPIC"], "b.c", "int b(void) { return 1; }\n");
@@ -204,10 +195,7 @@ fn pr_23653_sparc_object_in_x86_64_shared_link_is_rejected() {
 /// Checks `foo` is not a global symbol of the output while `bar` is exported.
 #[test]
 fn pr_23818_lto_discarded_ir_symbol_does_not_leak() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-flto", "-ffat-lto-objects", "-fPIC", "-O2", "-g"];
     cc(&t, "gcc", &flags, "a.c", "void\nfoo ()\n{\n}\n");
     cc(&t, "gcc", &flags, "b.c", "void foo (void);\n\nvoid\nbar (void)\n{\n  foo ();\n}\n");
@@ -233,10 +221,7 @@ fn pr_23818_lto_discarded_ir_symbol_does_not_leak() {
 /// variable and prints its value under qemu.
 #[test]
 fn pr_23825_riscv_executable_reads_shared_library_tls() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     write(&t, "tmp2.c", "__thread int a = 10;\n");
     write(
         &t,
@@ -260,10 +245,7 @@ fn pr_23825_riscv_executable_reads_shared_library_tls() {
 /// Checks every `.rel.ARM.exidx` offset lies inside `.ARM.exidx`.
 #[test]
 fn pr_23839_arm_exidx_relocs_stay_inside_the_section_in_ld_r() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -321,10 +303,7 @@ fn pr_23839_arm_exidx_relocs_stay_inside_the_section_in_ld_r() {
 /// 4-aligned and point at the version-2 header (0, 0, 1).
 #[test]
 fn pr_23872_pe_pseudo_reloc_list_start_is_aligned() {
-    if !have(&["x86_64-w64-mingw32-gcc", "clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "clang"]) else { return };
     let mingw = "x86_64-w64-mingw32-gcc";
     cc(&t, mingw, &[], "d.c", "__declspec(dllexport) int dvar = 5;\n");
     assert_success(&mingw_link(&t, mingw, &["-shared", "d.o"], &t.path("d.dll")));
@@ -356,10 +335,7 @@ fn pr_23872_pe_pseudo_reloc_list_start_is_aligned() {
 /// erratum load pattern links as a PIE and reads the variable under qemu.
 #[test]
 fn pr_23904_aarch64_erratum_843419_with_tls_adrp_in_pie() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     write(
         &t,
         "g.s",
@@ -385,10 +361,7 @@ fn pr_23904_aarch64_erratum_843419_with_tls_adrp_in_pie() {
 /// Checks an `-flto -fcf-protection` link keeps the IBT/SHSTK property.
 #[test]
 fn pr_23929_lto_output_keeps_gnu_property_note() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-O2", "-flto", "-fcf-protection=full"];
     cc(
         &t,
@@ -410,10 +383,7 @@ fn pr_23929_lto_output_keeps_gnu_property_note() {
 /// Checks the static `-nostdlib` link succeeds with `puts` from the archive.
 #[test]
 fn pr_23935_fat_lto_archive_resolves_reference_added_by_lto() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
     cc(
         &t,
         "gcc",
@@ -435,10 +405,7 @@ fn pr_23935_fat_lto_archive_resolves_reference_added_by_lto() {
 /// Checks the IRELATIVE addend is the resolver's global entry (`magic`).
 #[test]
 fn pr_23937_ppc64le_local_ifunc_irelative_uses_global_entry() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc64le-linux-gnu-as",
@@ -476,10 +443,7 @@ fn pr_23937_ppc64le_local_ifunc_irelative_uses_global_entry() {
 /// Checks the shared library links and exports `dwarf_bytesize@@ELFUTILS_0.143`.
 #[test]
 fn pr_23958_lto_whole_archive_symver_default_version() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
     cc(
         &t,
         "gcc",
@@ -514,10 +478,7 @@ fn pr_23958_lto_whole_archive_symver_default_version() {
 /// links, hiding the `local:` symbol.
 #[test]
 fn pr_23980_ppc64_objects_with_version_script_under_foreign_emulation() {
-    if !have(&["powerpc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc"]) else { return };
     let object = cc(
         &t,
         "powerpc64-linux-gnu-gcc",
@@ -544,10 +505,7 @@ fn pr_23980_ppc64_objects_with_version_script_under_foreign_emulation() {
 /// program runs.
 #[test]
 fn pr_24146_aarch64_abs64_to_tls_symbol_in_debug_info() {
-    if !have(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let object = gas(
         &t,
         "aarch64-linux-gnu-as",

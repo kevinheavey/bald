@@ -210,6 +210,13 @@ fn ld_so_conf_directory_notes_do_not_disable_structural_replacement() {
     assert_eq!(stdout(&t.path("out"), &[]), "hello 8\n");
 }
 
+#[track_caller]
+fn relink_and_compare(t: &TestDir, inputs: &[std::path::PathBuf], verdict: &str) -> String {
+    let (_, log) = link(t, inputs, false);
+    assert_runs_like_fresh(t, inputs, &log, verdict);
+    log
+}
+
 /// Each edit's relink must run as a fresh link of the same objects does,
 /// with the unwind records and relocated words a full link has.
 #[track_caller]
@@ -254,8 +261,7 @@ fn what_no_patch_moved_is_still_patched_in_place() {
     ];
     for (file, source, verdict) in edits {
         t.obj(file, &source, FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
     }
 }
 
@@ -544,8 +550,7 @@ fn the_first_patch_leaves_the_names_where_they_are() {
         &format!("{added}int value(int x) {{ return a_function_with_a_name_the_image_lacked(x); }}\n{greet}"),
         FLAGS,
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     let (now, grown) = names(&t.path("out"));
     assert!(now == at && grown > size, "{at:#x}+{size:#x} became {now:#x}+{grown:#x}");
     let symbols = Command::new("nm").arg(t.path("out")).output().unwrap();
@@ -584,8 +589,7 @@ fn the_first_patch_leaves_the_unwind_records_where_they_are() {
     for round in 1..=3 {
         let more: String = (0..round).map(|n| format!("int more_{n}(int x) {{ return x + {n}; }}\n")).collect();
         t.obj("lib.c", &lib(&more), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
         let after = sections(&t.path("out"));
         assert!(!after.contains(".bald.eh_frame.orig"), "{after}");
         for (name, grows) in [(" .eh_frame ", true), (" .eh_frame_hdr ", false)] {
@@ -687,15 +691,13 @@ fn a_load_through_the_table_reads_the_slot_the_image_has() {
     assert_eq!(stdout(&t.path("out"), &[]), "1\n");
     for more in [" nop\n", " nop\n nop\n nop\n", ""] {
         t.obj("probe.s", &probe(more, ""), &[]);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         assert!(log.contains("relocated 0 of"), "{log}");
     }
     // The address of a function the edit adds has no slot yet.
     let added = probe(" cmpq added@GOTPCREL(%rip), %rax\n", ".globl added\n.type added,@function\nadded: ret\n");
     t.obj("probe.s", &added, &[]);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let log = relink_and_compare(&t, &inputs, "replace");
     assert!(log.contains("relocated 8 of"), "{log}");
 }
 
@@ -727,16 +729,13 @@ fn replaced_local_symbols_do_not_become_global_definitions() {
     // Replacements must normalize genuine locals just as full links do.
     for name in ["first", "second"] {
         t.obj(&format!("{name}.s"), &hidden(name, 512), &[]);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
     // Existing duplicate hidden locals do not matter until the edit asks for them.
     t.obj("lib.c", &lib("", "return first(x) + second(x) + first(x + 1) + second(x + 2);"), &flags);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     t.obj("lib.c", &lib("int dupe(int x) { return x * 3; }", "return dupe(x) + first(x) + second(x);"), &flags);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 #[test]
@@ -761,8 +760,7 @@ fn repeated_hidden_global_replacements_keep_one_current_definition() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for nops in [512, 1024, 1536] {
         t.obj("lib.c", &lib(nops), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
         assert_eq!(stdout(&t.path("out"), &[]), "hi 4 4\n");
         let metadata = |image: &str| {
             let table = bald_test_support_base::elf_tools::readelf_stdout(&["--syms", "-W"], &t.path(image));
@@ -819,12 +817,10 @@ const char *greet(void) { return names[2]; }
     assert_eq!(route(&log), "full");
     for edit in edits.iter().cycle().take(5) {
         t.obj("lib.c", edit, FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
     // Nothing changed: the patched output is the cached one.
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    relink_and_compare(&t, &inputs, "null");
 }
 
 #[test]
@@ -860,8 +856,7 @@ fn edits_a_re_placing_patch_cannot_place_link_in_full() {
         (base.clone(), FLAGS, "replace"),
     ] {
         t.obj("lib.c", &edit, flags);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
     }
 }
 
@@ -900,8 +895,7 @@ fn an_unchanged_object_can_keep_an_import_the_edit_stops_using() {
     let inputs = [main, lib];
     link(&t, &inputs, false);
     t.obj("lib.c", "int value(int x) { return x * 7 + 3; }\n", FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// What gdb says at a breakpoint on line `line` of `lib.c`.
@@ -980,8 +974,7 @@ fn a_new_global_another_changed_object_calls_is_kept() {
     // the other object now calls.
     t.obj("helper.c", "int unused(void) { return 0; }\nint twice(int x) { return 2 * x; }\n", FLAGS);
     t.obj("lib.c", &format!("int twice(int);\nint value(int x) {{ return twice(x) + 1; }}\n{greet}"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 #[test]
@@ -1010,16 +1003,14 @@ fn names_keep_their_addresses_across_changed_objects() {
     // `value` moves from one changed object to another.
     t.obj("lib.c", greet, FLAGS);
     t.obj("other.c", &format!("int other(void) {{ return 1; }}\n{value}"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // A changed object calls what an unchanged one defines and nothing used.
     t.obj(
         "lib.c",
         "int helper(int);\nconst char *greet(void) { return helper(2) ? \"counted\" : \"not counted\"; }\n",
         FLAGS,
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// An rlib's codegen units come and go as rustc partitions a crate: a
@@ -1054,14 +1045,12 @@ fn rlib_members_that_come_and_go_are_re_placed() {
     // `f` moves to a new unit, its body edited.
     t.obj("c.c", "int f(int x) { return x * 6 + 1; }\n", FLAGS);
     pack(&t, &["lib.rmeta", "b.o", "c.o"]);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // `g` calls a function only a new unit defines.
     t.obj("b.c", "int h(int);\nint g(int x) { return h(x) + 7; }\n", FLAGS);
     t.obj("d.c", "int h(int x) { return x * x; }\n", FLAGS);
     pack(&t, &["lib.rmeta", "b.o", "c.o", "d.o"]);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// A full link carries the patch records of the rlib members the last full
@@ -1166,8 +1155,7 @@ fn rebuilt_archives_keep_identically_named_units_separate() {
                 "pack renamed archive unit",
             );
         }
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, if edit == 0 { "full" } else { "replace" });
+        relink_and_compare(&t, &inputs, if edit == 0 { "full" } else { "replace" });
     }
 }
 
@@ -1194,8 +1182,7 @@ fn edited_archive_members_are_re_placed() {
             FLAGS,
         );
         pack(&t);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, if n == 0 { "full" } else { "replace" });
+        relink_and_compare(&t, &inputs, if n == 0 { "full" } else { "replace" });
     }
     let _ = run;
 }
@@ -1225,8 +1212,7 @@ fn a_binary_crates_codegen_units_come_and_go() {
             ("unitc", "int h(int x) { return x * x; }\n"),
         ],
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // `f` moves into another unit, and its own unit goes.
     let inputs = rcgu_build(
         &mut t,
@@ -1237,8 +1223,7 @@ fn a_binary_crates_codegen_units_come_and_go() {
             ("unitc", "int h(int x) { return x * x; }\nint f(int x) { return x * 6 + 1; }\n"),
         ],
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // The cache follows: a later rebuild renames every unit again.
     let inputs = rcgu_build(
         &mut t,
@@ -1249,8 +1234,7 @@ fn a_binary_crates_codegen_units_come_and_go() {
             ("unitc", "int h(int x) { return x * x; }\nint f(int x) { return x * 6 + 1; }\n"),
         ],
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // One unit comes as another goes. The list is as long as it was, but
     // pairing it with the old one by position would take the unit that came
     // for an edit of its neighbour, and the neighbour for the unit that went.
@@ -1318,16 +1302,14 @@ fn newly_reached_providers_form_a_transitive_closure() {
         &format!("int keep(int); int first(int); int value(int x) {{ return keep(first(x)); }}\n{greet}"),
         FLAGS,
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // All providers are now in the image: this edit needs no provider walk.
     t.obj(
         "lib.c",
         &format!("int keep(int); int second(int); int value(int x) {{ return keep(second(x)) + 1; }}\n{greet}"),
         FLAGS,
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// An edit first calls a function of an unchanged object the full link
@@ -1349,8 +1331,7 @@ fn an_unchanged_objects_dropped_data_is_added() {
     let inputs = [main, t.path("lib.o"), util];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("lib.c", &format!("int bump(int);\nint value(int x) {{ bump(x); return bump(x); }}\n{greet}"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // A dead new function's reference must not make the missing BSS live.
     t.obj(
         "lib.c",
@@ -1389,8 +1370,7 @@ fn a_dropped_definition_used_only_by_dropped_code_is_re_placed() {
     let inputs = [main, t.path("lib.o"), user];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("lib.c", &lib("static int calls = 1; calls += x; return calls * 3;"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// An edit first calls an inline function another object's copy of which
@@ -1412,8 +1392,7 @@ fn a_new_copy_of_a_comdat_function_is_re_placed() {
     let inputs = [main, compile_cxx(&t, "lib.cc", &lib("return helped(x);")), helper];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     compile_cxx(&t, "lib.cc", &lib("static int calls = 1; calls += x; return helped(x) + twice(calls);"));
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// An edit adds a weak copy of data another object's identical weak copy
@@ -1435,8 +1414,7 @@ fn an_identical_weak_copy_is_re_placed() {
     let inputs = [main, t.path("lib.o"), helper];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("lib.c", &lib(tag, "static int calls = 1; calls += x; return calls + tag[0];"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// An edit drops an object's copy of an inline function that an earlier
@@ -1463,8 +1441,7 @@ fn a_dropped_comdat_copy_is_no_lost_archive_demand() {
     let inputs = [main, first, lib_object, archive];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     compile_cxx(&t, "lib.cc", &lib("static int calls = 1; calls += x; return first(x) + helped(calls);"));
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// An edit stops calling one of an archive member's functions but still
@@ -1494,15 +1471,12 @@ fn a_member_still_demanded_stays_selected() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     // Establish saved undefined names before testing a removed demand.
     t.obj("lib.c", &lib("static int calls = 1; calls += x; return first(calls) + second(calls);"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     t.obj("lib.c", &lib("static int calls = 1; calls += x; return second(calls);"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // Losing the final demand uses the same refusal before member fingerprints.
     t.obj("lib.c", &lib("static int calls = 1; calls += x; return calls;"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    let log = relink_and_compare(&t, &inputs, "full");
     assert!(log.contains("no longer demands its selected archive member"), "{log}");
     assert!(!log.contains("bald: replace-inputs:"), "{log}");
 }
@@ -1538,11 +1512,9 @@ fn a_member_with_an_earlier_copy_of_another_name_stays_selected() {
         &lib("static int calls = 1; calls += x; return first(calls) + second(calls) + third(calls);"),
         FLAGS,
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     t.obj("lib.c", &lib("static int calls = 1; calls += x; return first(calls) + second(calls);"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 #[cfg(target_os = "linux")]
@@ -1571,8 +1543,7 @@ fn refused_restored_output_is_written_over_and_rearms() {
             &lib(r#"__asm__ volatile(".rept 512; nop; .endr"); volatile int y = x + 3; return helped(y);"#),
             FLAGS,
         );
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
         let previous = std::fs::metadata(t.path(if unlink { "cache.output" } else { "out" })).unwrap().ino();
         if unlink {
             std::fs::remove_file(t.path("out")).unwrap();
@@ -1583,8 +1554,7 @@ fn refused_restored_output_is_written_over_and_rearms() {
         assert!(log.contains("no longer demands its selected archive member"), "{log}");
         assert_eq!(std::fs::metadata(&image).unwrap().ino(), previous);
         std::fs::remove_file(&image).unwrap();
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "null");
+        relink_and_compare(&t, &inputs, "null");
     }
 }
 
@@ -1657,8 +1627,7 @@ fn each_function_of_a_whole_text_jumps_or_moves_by_itself() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for nops in [600, 1200] {
         t.obj("lib.c", &lib(nops), &whole);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         // `main` names what moved; `user` calls through the jumps.
         assert!(log.contains("1 objects changed, 1 added") && !log.contains("2 added"), "{log}");
     }
@@ -1690,8 +1659,7 @@ fn a_zero_filled_section_of_several_variables_stays_where_it_was() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for add in [100, 200] {
         t.obj("lib.c", &lib(add), &together);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         assert!(!log.contains("1 objects changed, 1 added"), "{log}");
     }
 }
@@ -1729,8 +1697,7 @@ fn a_jump_tables_word_does_not_name_the_function_after_its_target() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for nops in [600, 1200] {
         t.obj("lib.s", &lib(nops), &[]);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         assert!(!log.contains("1 objects changed, 1 added"), "{log}");
     }
 }
@@ -1835,8 +1802,7 @@ fn a_name_two_archives_define_is_the_first_archives_on_the_command_line() {
     // The edit stops asking for one of the member's names: it is still
     // selected for the other, in the archive it was selected from.
     t.obj("main.c", &main(false), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// GNU ld takes a name from the first archive after the object that asks
@@ -2133,8 +2099,7 @@ fn first_null_proof_fixture() -> (TestDir, Vec<std::path::PathBuf>) {
     let inputs = vec![rustc_main, t.path("libproof.rlib")];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     repack_null_proof_archive(&t, 2);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    let log = relink_and_compare(&t, &inputs, "null");
     assert!(t.path("cache.elf-verified").is_file(), "{log}");
     assert!(!t.path("cache.elf-replace").exists());
     (t, inputs)
@@ -2166,8 +2131,7 @@ fn ordinary_nulls_preserve_member_proofs_with_and_without_output_restoration() {
                 assert!(t.path("cache.output").is_file());
                 std::fs::remove_file(t.path("out")).unwrap();
             }
-            let (_, log) = link(&t, &inputs, false);
-            assert_runs_like_fresh(&t, &inputs, &log, "null");
+            let log = relink_and_compare(&t, &inputs, "null");
             assert!(!log.contains("archive member proofs:"), "{log}");
             assert!(!t.path("cache.elf-replace").exists());
         }
@@ -2188,10 +2152,8 @@ fn ordinary_null_after_a_patch_does_not_revive_stale_member_proofs() {
     // An edit that keeps every size: only that is patched in place.
     let main = t.obj("main.c", &MAIN.replace("argc > 5", "argc > 6"), FLAGS);
     std::fs::copy(main, &inputs[0]).unwrap();
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "patch");
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    relink_and_compare(&t, &inputs, "patch");
+    relink_and_compare(&t, &inputs, "null");
     t.obj("value.c", "int value(int x) { return x * 9 + 2; }\n", FLAGS);
     repack_null_proof_archive(&t, 3);
     let (_, log) = link(&t, &inputs, false);
@@ -2223,8 +2185,7 @@ fn damaged_and_stale_first_null_ledgers_reprove_members() {
             bytes[last] ^= 1;
             std::fs::write(ledger, bytes).unwrap();
         }
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "null");
+        relink_and_compare(&t, &inputs, "null");
         repack_null_proof_archive(&t, 4);
         let (_, log) = link(&t, &inputs, false);
         assert!(!log.contains("retained hashes"), "{log}");
@@ -2242,11 +2203,9 @@ fn unavailable_first_null_ledger_keeps_the_successful_null_link() {
     let ledger = t.path("cache.elf-verified");
     std::fs::remove_file(&ledger).unwrap();
     std::fs::create_dir(&ledger).unwrap();
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    relink_and_compare(&t, &inputs, "null");
     repack_null_proof_archive(&t, 5);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    relink_and_compare(&t, &inputs, "null");
     assert!(ledger.is_dir());
     assert!(!t.path("cache.elf-replace").exists());
 }
@@ -3060,8 +3019,7 @@ fn a_thread_locals_alignment_is_the_blocks() {
         t.obj("lib.c", &lib(aligned, add), FLAGS);
         // The loader aligns each thread's block as the image says: the
         // template is laid out afresh, with the alignment a full link's has.
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
     let aligned = Command::new(t.path("out")).output().unwrap();
     assert!(aligned.status.success());
@@ -3090,8 +3048,7 @@ fn what_shares_the_zeroed_templates_addresses_is_not_thread_local_data() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for add in [100, 200] {
         t.obj("lib.c", &lib(add), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         // Laid out afresh, the template takes the other object with it.
         assert!(!log.contains("1 objects changed, 1 added"), "{log}");
     }
@@ -3345,12 +3302,10 @@ fn an_unchanged_property_note_merges_as_it_did() {
     let inputs = [main, t.path("lib.o"), bare];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("lib.c", &lib(2), &noted);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // Without the note it is one more object that keeps the property off.
     t.obj("lib.c", &lib(3), &plain);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // With it again, it may have been the last one without.
     t.obj("lib.c", &lib(4), &noted);
     let (_, log) = link(&t, &inputs, false);
@@ -3960,8 +3915,7 @@ fn an_object_with_compact_relocation_tables_is_re_placed() {
             ("", "twice(x) + 7"),
         ] {
             compact(&mut t, &lib(extra, body));
-            let (_, log) = link(&t, &inputs, false);
-            assert_runs_like_fresh(&t, &inputs, &log, "replace");
+            relink_and_compare(&t, &inputs, "replace");
         }
     }
 }
@@ -4023,8 +3977,7 @@ fn a_collecting_links_table_keeps_its_members_through_an_unrelated_edit() {
     assert_eq!(stdout(&t.path("out"), &[]), "2 11 11 3\n");
     for add in [2, 3] {
         t.obj("other.c", &format!("{}int more{add}(int x) {{ return x; }}\n", other(add)), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
     // `main` is what refers to the table.
     t.obj("main.c", &TABLE_MAIN.replace("value(1)", "value(2)").replace("sum = 0", "sum = 1, grown = 0"), FLAGS);
@@ -4303,8 +4256,7 @@ fn a_collecting_links_imports_follow_the_sections_it_keeps() {
         }
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         t.obj("lib.c", &unit(after), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
     }
 }
 
@@ -4472,8 +4424,7 @@ fn sections_that_keep_only_each_other_are_no_use() {
     let inputs = [main, lib, ping, pong];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("lib.c", "int value(int x) { return x * 3 + 1; }\nint more(int x) { return x + 5; }\n", FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    relink_and_compare(&t, &inputs, "full");
 }
 
 /// A link loads an archive's member where something first asks for a name
@@ -4519,8 +4470,7 @@ fn asking_more_of_a_member_with_constructors_keeps_its_place() {
         let inputs = [main, t.obj("lib.c", &lib(before), FLAGS), archive];
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         t.obj("lib.c", &lib(after), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
     }
 }
 
@@ -4550,8 +4500,7 @@ fn unnamed_tables_go_where_they_were_patch_after_patch() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for n in 1..=8 {
         t.obj("lib.c", &lib(n), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
 }
 
@@ -4593,8 +4542,7 @@ fn a_hidden_reference_that_goes_with_its_last_use_is_re_placed() {
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         t.obj("a.c", &definer, FLAGS);
         t.obj("b.c", value, FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
     }
 }
 
@@ -4627,8 +4575,7 @@ fn a_hidden_reference_that_goes_leaves_a_name_another_view_hides() {
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         t.obj("a.c", &definer(4), FLAGS);
         t.obj("b.c", value, FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
 }
 
@@ -4653,8 +4600,7 @@ fn the_first_patch_knows_a_rebuilt_archives_unchanged_members_by_hash() {
         let _ = std::fs::remove_file(&archive);
         let members = [t.path("lib.o"), t.path("other.o")];
         output_ok(Command::new("ar").arg("rcs").arg(&archive).args(members), "pack archive");
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, if n == 0 { "full" } else { "replace" });
+        let log = relink_and_compare(&t, &inputs, if n == 0 { "full" } else { "replace" });
         // The first patch has the link's hashes; the second has its own state.
         assert_eq!(log.contains("archive member hashes: 2 noted by the link"), n == 1, "{log}");
     }
@@ -4699,8 +4645,7 @@ fn an_object_placed_in_part_is_laid_out_again_when_it_changes() {
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
     for n in [300, 70_000] {
         t.obj("util.c", &util(n), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
 }
 
@@ -4735,11 +4680,9 @@ fn asking_more_of_a_member_a_patch_has_placed_is_re_placed() {
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         // A patch places the member.
         pack(&mut t, "(x > 3 ? g1(x + 1) : 7) + 9");
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
         t.obj("lib.c", &lib("f1(x) + g1(x)"), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
     }
 }
 
@@ -4769,8 +4712,7 @@ fn what_moves_takes_an_object_placed_in_part_with_it() {
             assert_runs_like_fresh(&t, &inputs, &log, "replace");
         }
         t.obj("tiny.c", "int tiny(int x) { return x * 5 + 3; }\n", FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
 }
 
@@ -4805,8 +4747,7 @@ fn a_new_reference_to_a_weak_definition_minds_what_a_link_could_load() {
         assert_eq!(route(&link(&t, &inputs, false).1), "full");
         assert_eq!(stdout(&t.path("out"), &[]), "5 1\n");
         t.obj("lib.c", &lib("used() + f()"), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, verdict);
+        relink_and_compare(&t, &inputs, verdict);
         assert_eq!(stdout(&t.path("out"), &[]), printed);
     }
 }
@@ -4848,8 +4789,7 @@ fn relocated_data_a_patch_moves_stays_protected() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for (count, extra) in [(300, ""), (500, " + other"), (800, " + other")] {
         t.obj("lib.c", &lib(count, extra), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
         let (at, range) = protected(&t.path("out"), "table");
         assert!(range.contains(&at) && range.contains(&(at + 8 * count as u64 - 1)), "{at:#x} {range:#x?}");
     }
@@ -4894,8 +4834,7 @@ fn an_edit_that_changes_the_libraries_a_link_needs_links_in_full() {
         // The last reference goes, and then comes again.
         for body in ["7", "xvalue()"] {
             t.obj("lib.c", &lib(body), FLAGS);
-            let (_, log) = link(&t, &inputs, false);
-            assert_runs_like_fresh(&t, &inputs, &log, verdict);
+            relink_and_compare(&t, &inputs, verdict);
         }
     }
 }
@@ -4926,8 +4865,7 @@ fn a_member_whose_selecting_name_is_removed_is_selected_no_longer() {
     assert_eq!(stdout(&t.path("out"), &[]), "5\np linked\n");
     pack(&mut t, "");
     t.obj("main.c", &main("0"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    relink_and_compare(&t, &inputs, "full");
     assert_eq!(stdout(&t.path("out"), &[]), "0\n");
 }
 
@@ -4960,8 +4898,7 @@ fn an_object_with_several_initializer_sections_is_re_placed() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for (n, more) in [(2, " + (x > 2 ? 40 : 4)"), (3, ""), (4, " * 3 + (x & 1)")] {
         t.obj("lib.c", &lib(n, more), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
         assert!(stdout(&t.path("out"), &[]).starts_with(&format!("early\nsecond {n}\nfirst {n}\nlate\n")));
     }
 }
@@ -4987,8 +4924,7 @@ fn a_name_another_object_hides_does_not_stop_an_edit() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     for body in ["inlined(x) * 5 + (x > 1 ? inlined(x + 2) : 9)", "inlined(x)"] {
         t.obj("lib.c", &lib(body), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        relink_and_compare(&t, &inputs, "replace");
     }
     // An inline function of C++ is in a group, and the edited object's
     // copy is the image's, a local there: the other object's view hid it.
@@ -5949,8 +5885,7 @@ fn imports_only_collected_code_uses_are_settled_without_planning_again() {
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     let collected = "int unused_lookup(void) { endpwent(); return getpwnam(\"root\") != NULL; }";
     t.obj("lib.c", &lib(collected, "x * 5 + (getpagesize() > 0)"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     let dynsym = |image: &str| {
         let out = Command::new("readelf").args(["--dyn-syms", "-W"]).arg(t.path(image)).output().unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
@@ -5982,8 +5917,7 @@ fn a_new_definition_only_collected_code_of_a_re_placed_object_names_is_patched()
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     // value.o grows: laid out again by a patch.
     t.obj("value.c", &value("volatile int pad = x; x += pad - x;"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // greet.o newly defines the name only value.o's collected code names.
     t.obj("greet.c", &greet("int newfn(void) { return 3; }"), FLAGS);
     let (_, log) = link(&t, &inputs, false);
@@ -6037,8 +5971,7 @@ fn data_that_shares_tbss_addresses_keeps_its_place() {
     assert!(start < at && at < start + size, "table at {at:#x} is not among .tbss's {start:#x}+{size:#x}");
     for k in [6, 7] {
         t.obj("lib.c", &lib(k), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         assert_eq!(table(&t).as_deref(), Some(before.as_str()), "the table moved: {log}");
     }
 }
@@ -6075,8 +6008,7 @@ fn static_zero_filled_data_keeps_its_place() {
     let before = big(&t).expect("big");
     for k in [6, 7, 8] {
         t.obj("lib.c", &lib(k), FLAGS);
-        let (_, log) = link(&t, &inputs, false);
-        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        let log = relink_and_compare(&t, &inputs, "replace");
         assert_eq!(stdout(&t.path("out"), &[]), format!("{}\n", 3 * k + 3));
         assert_eq!(big(&t).as_deref(), Some(before.as_str()), "the array moved: {log}");
     }
@@ -6122,8 +6054,7 @@ fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
     let (_, log) = link(&t, &inputs, false);
     assert_eq!(route(&log), "full", "{log}");
     t.obj("lib.c", &lib(false, 6), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
     // Now no loaded object asks for the logger.
     t.obj("other.c", &other(false), FLAGS);
     let (_, log) = link(&t, &inputs, false);
@@ -6152,8 +6083,7 @@ fn a_comdat_copy_an_earlier_object_comes_to_hold_is_the_one_kept() {
         "a.cc",
         "inline int shared(int x) { return x + 2; }\nextern \"C\" int fa(int x) { return shared(x); }\n",
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// The relinked image runs to a clean exit: a function the link left out
@@ -6181,8 +6111,7 @@ fn a_weak_definition_moved_to_a_later_object_loses_to_an_earlier_unchanged_one()
     link(&t, &inputs, false);
     t.obj("m0.c", "int g0(void) { return 10; }\n", FLAGS);
     t.obj("m3.c", "int g3(void) { return 30; }\n__attribute__((weak)) int f(void) { return 3; }\n", FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// A weak definition that loses to another object's strong one is not
@@ -6207,8 +6136,7 @@ fn a_new_reference_from_the_object_of_a_losing_weak_copy_reaches_the_strong_one(
     ];
     link(&t, &inputs, false);
     t.obj("m1.c", &m1(6, "f"), FLAGS);
-    let (_, log) = link(&t, &inputs, false);
-    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// With `--gc-sections`, a function is kept while any kept function calls

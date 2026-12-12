@@ -25,10 +25,7 @@ fn b17_qemu_stdout(qemu: &str, sysroot: &str, exe: &Path) -> String {
 /// Checks an ARM `-fPIC` object links and the KEEP'd sections stay 4 bytes each.
 #[test]
 fn pr_15877_arm_pic_gc_sections_keeps_kept_sections() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -69,10 +66,7 @@ fn pr_15877_arm_pic_gc_sections_keeps_kept_sections() {
 /// Checks the PLT holds no ARM-state entries and the call reaches it with `bl`.
 #[test]
 fn pr_16017_thumb_only_shared_library_gets_thumb_plt() {
-    if !have(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objdump"]) else { return };
     let flags = ["-fPIC", "-mcpu=cortex-m3", "-mthumb", "-mfloat-abi=soft", "-O0"];
     let object = cc(&t, "arm-linux-gnueabihf-gcc", &flags, "test.c", "int foo();\nint bar() { return foo(); }\n");
     let attrs = readelf_stdout(&["-A"], &object);
@@ -137,10 +131,7 @@ fn pr_16127_noload_output_section_contents_not_written() {
 /// reads both thread-locals of a shared library correctly.
 #[test]
 fn pr_16340_aarch64_initial_exec_tls_with_got_inside_output_section() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     write(&t, "lib.c", "__thread int tv = 42;\n__thread int tw = 7;\n");
     write(
         &t,
@@ -237,10 +228,7 @@ fn pr_16403_as_needed_group_library_needed_by_archive_member() {
 /// Checks a static `--relax` link of GD and LD accesses runs correctly.
 #[test]
 fn pr_16546_ppc32_relax_with_tls_get_addr_calls() {
-    if !have(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
     let gd = cc(
         &t,
         "powerpc-linux-gnu-gcc",
@@ -271,10 +259,7 @@ fn pr_16546_ppc32_relax_with_tls_get_addr_calls() {
 /// PLT correctly with `--long-plt` (and that a plain link does not crash).
 #[test]
 fn pr_16548_arm_plt_reaches_distant_got() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     write(&t, "lib.c", "int foo(void);\nint bar(void) { return foo() + 1; }\n");
     write(
         &t,
@@ -308,10 +293,7 @@ fn pr_16548_arm_plt_reaches_distant_got() {
 /// in the non-LTO object unwinds through the LTO code, in either order.
 #[test]
 fn pr_16563_lto_and_non_lto_objects_keep_valid_eh_frame() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let lto = cc(
         &t,
         "g++",
@@ -344,10 +326,7 @@ fn pr_16563_lto_and_non_lto_objects_keep_valid_eh_frame() {
 /// Checks the cross-reference table shows the mangled name.
 #[test]
 fn pr_16569_cref_respects_no_demangle() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let source = "int foo(int a, char b) { return a + b; }\nint main() { return foo(1, 2); }\n";
     let object = cc(&t, "g++", &[], "m.cpp", source);
     let exe = t.path("m");
@@ -364,10 +343,7 @@ fn pr_16569_cref_respects_no_demangle() {
 /// Checks an ARM executable's `e_flags` lack the bit.
 #[test]
 fn pr_16572_arm_executable_has_no_hasentry_flag() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -391,10 +367,7 @@ fn pr_16572_arm_executable_has_no_hasentry_flag() {
 /// Checks the link succeeds, keeps `foo`, and leaves no dynamic relocation.
 #[test]
 fn pr_16643_arm_gc_hidden_symbol_referenced_only_from_stripped_section() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let main = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -426,10 +399,7 @@ fn pr_16643_arm_gc_hidden_symbol_referenced_only_from_stripped_section() {
 /// Checks Bald rejects the mix with an ordinary diagnostic.
 #[test]
 fn pr_16671_arm_object_in_aarch64_link_is_rejected() {
-    if !have(&["arm-linux-gnueabihf-as", "aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "aarch64-linux-gnu-as"]) else { return };
     let arm = gas(&t, "arm-linux-gnueabihf-as", &[], "hw.s", ".text\n.globl _start\n_start: bx lr\n");
     let a64 = gas(&t, "aarch64-linux-gnu-as", &[], "f.s", ".text\n.globl f\nf: ret\n");
     let exe = t.path("x");
@@ -444,10 +414,7 @@ fn pr_16671_arm_object_in_aarch64_link_is_rejected() {
 /// Checks the PIE's import has value 0 and the two pointers compare equal.
 #[test]
 fn pr_16715_arm_bsymbolic_function_pointer_equality_in_pie() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     write(&t, "shared.c", "void testFunction(void) {}\nvoid *lib_addr(void) { return (void *)&testFunction; }\n");
     write(
         &t,
@@ -502,10 +469,7 @@ fn pr_16744_relocatable_binary_input_gets_gnu_stack_note() {
 /// "symbol from plugin") when the call remains.
 #[test]
 fn pr_16746_link_warning_only_for_references_surviving_lto() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let warning = "static const char __evoke_link_warning_foobar[]\n\
                    __attribute__ ((used, section (\".gnu.warning.foobar\\n\\t#\"))) = \"foobar\";\n";
     let warn_only = cc(&t, "gcc", &["-O2"], "a.c", warning);

@@ -20,10 +20,7 @@ fn b49_riscv_arch_object(t: &TestDir, name: &str, arch: &str) -> PathBuf {
 /// Checks that `-r` and a final link reject it with an ordinary diagnostic.
 #[test]
 fn pr_35105_unversioned_riscv_arch_attribute_is_rejected() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let good = b49_riscv_arch_object(&t, "good", "rv64i2p1_m2p0");
     let bad = b49_riscv_arch_object(&t, "unversioned", "rv64i_m");
     for args in [&["-m", "elf64lriscv", "-r"][..], &["-m", "elf64lriscv", "-e", "good"]] {
@@ -38,10 +35,7 @@ fn pr_35105_unversioned_riscv_arch_attribute_is_rejected() {
 /// Checks that `-r` and a final link reject it with an ordinary diagnostic.
 #[test]
 fn pr_35106_riscv_arch_extension_starting_with_digit_is_rejected() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let good = b49_riscv_arch_object(&t, "good", "rv64i2p1_m2p0");
     let bad = b49_riscv_arch_object(&t, "digit", "rv64i2p1_9a1p0");
     for args in [&["-m", "elf64lriscv", "-r"][..], &["-m", "elf64lriscv", "-e", "good"]] {
@@ -58,10 +52,7 @@ fn pr_35106_riscv_arch_extension_starting_with_digit_is_rejected() {
 /// the extension.
 #[test]
 fn pr_35109_riscv_z_extension_with_digit_merges_without_crashing() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let good = b49_riscv_arch_object(&t, "good", "rv64i2p1_m2p0_zicsr2p0_zifencei2p0");
     let odd = b49_riscv_arch_object(&t, "odd", "rv64i2p0_m2p0_zicsr2p0_z9q1p0");
     let relocatable = t.path("r.o");
@@ -80,10 +71,7 @@ fn pr_35109_riscv_z_extension_with_digit_merges_without_crashing() {
 /// Checks that the link fails with the ordinary "recompile" diagnostic.
 #[test]
 fn pr_35107_riscv_shared_hi20_with_local_got_reference_is_rejected_cleanly() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -103,10 +91,7 @@ fn pr_35107_riscv_shared_hi20_with_local_got_reference_is_rejected_cleanly() {
 /// Checks that the link succeeds without that diagnostic.
 #[test]
 fn pr_35125_riscv_pie_z_undefs_accepts_call_plt_to_undefined() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "start.s", ".text\n.globl _start\n_start:\n call foo\n ret\n");
     let out = ld(&["-m", "elf64lriscv", "-pie", "-z", "undefs"], &[&object], &t.path("start"));
     assert_success(&out);
@@ -121,10 +106,7 @@ fn pr_35125_riscv_pie_z_undefs_accepts_call_plt_to_undefined() {
 /// implementation.
 #[test]
 fn pr_35132_x86_64_large_model_local_ifunc_references_link_and_run() {
-    if !elf_x86_64_host() || !have(&["clang", "gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["clang", "gcc"]) else { return };
     let definition = "static int implementation(void) { return 42; }\n\
                       static int (*resolve_selected(void))(void) { return implementation; }\n\
                       int selected(void) __attribute__((ifunc(\"resolve_selected\")));\n";

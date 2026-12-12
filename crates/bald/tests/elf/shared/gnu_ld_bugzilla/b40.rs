@@ -68,10 +68,7 @@ fn b40_loaded_values(disassembly: &str, got_dump: &str, function: &str) -> Vec<u
 /// crashed. Checks a -fno-plt local-dynamic TLS library works under qemu.
 #[test]
 fn pr_32387_ppc64_tls_get_addr_through_inline_plt_call() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     let object = cc(
         &t,
         "powerpc64le-linux-gnu-gcc",
@@ -149,10 +146,7 @@ fn pr_32491_compress_debug_sections_with_empty_debug_str() {
 /// RISC-V half of PR 18841). Checks the pr18841 test runs, lazy and -z now.
 #[test]
 fn pr_32499_riscv_ifunc_relocation_after_resolver_dependencies() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let main = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -198,10 +192,7 @@ fn pr_32499_riscv_ifunc_relocation_after_resolver_dependencies() {
 /// and -z now.
 #[test]
 fn pr_32572_aarch64_force_bti_with_text_segment_plt() {
-    if !have(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let main = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -335,10 +326,7 @@ fn pr_32603_uncreatable_output_with_w_is_a_clean_error() {
 /// at its first instruction and that the entry addresses the JUMP_SLOT.
 #[test]
 fn pr_32659_arm_thumb_only_plt_under_lto() {
-    if !have(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objdump"]) else { return };
     write(&t, "p.c", "extern void foo(void);\nvoid _start(void) {\n    foo();\n}\n");
     for lto in [false, true] {
         let lib = t.path(if lto { "lto.so" } else { "plain.so" });
@@ -481,10 +469,7 @@ fn pr_32690_pie_now_copy_relocated_rodata() {
 /// Checks PIE and shared outputs keep the store PC-relative.
 #[test]
 fn pr_32718_riscv_pie_relaxation_keeps_pc_relative_addressing() {
-    if !have(&["riscv64-linux-gnu-gcc", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "riscv64-linux-gnu-objdump"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -522,10 +507,7 @@ fn pr_32718_riscv_pie_relaxation_keeps_pc_relative_addressing() {
 /// calls link and run in shared, PIE, dynamic and static outputs.
 #[test]
 fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let calls = gas(
         &t,
         "riscv64-linux-gnu-as",

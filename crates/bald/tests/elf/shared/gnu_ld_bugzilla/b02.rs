@@ -211,10 +211,7 @@ fn pr_477_i386_object_in_x86_64_link_is_refused() {
 /// default version (1003) under qemu.
 #[test]
 fn pr_583_sparc64_versioned_pic_shared_libraries() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     write(
         &t,
         "vers1.c",

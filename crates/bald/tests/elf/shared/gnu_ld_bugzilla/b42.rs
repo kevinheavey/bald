@@ -23,10 +23,7 @@ fn b42_as_has_sframe(t: &TestDir) -> bool {
 /// Checks the library links and both the call and the address resolve.
 #[test]
 fn pr_33263_aarch64_bsymbolic_ifunc_through_got() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     let object = cc(
         &t,
         "aarch64-linux-gnu-gcc",
@@ -141,10 +138,7 @@ fn pr_33292_empty_1_needed_property_is_pruned() {
 /// Checks the two variables have distinct addresses at run time.
 #[test]
 fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -204,10 +198,7 @@ fn pr_33369_i386_plt_entry_size_is_sixteen() {
 /// Checks `movs r0, #42` survives at the start of `.text`.
 #[test]
 fn pr_33386_arm_thumb_pie_keeps_first_instruction() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -343,10 +334,7 @@ fn pr_33409_weak_alias_copy_with_indirect_extern_access() {
 /// Checks the link succeeds and both LE sequences get the TP offset 8.
 #[test]
 fn pr_33427_loongarch_local_exec_tls_in_static_pie() {
-    if !have(&["loongarch64-linux-gnu-as", "loongarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["loongarch64-linux-gnu-as", "loongarch64-linux-gnu-objdump"]) else { return };
     let object = gas(
         &t,
         "loongarch64-linux-gnu-as",
@@ -373,10 +361,7 @@ fn pr_33427_loongarch_local_exec_tls_in_static_pie() {
 /// cantunwind.
 #[test]
 fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",

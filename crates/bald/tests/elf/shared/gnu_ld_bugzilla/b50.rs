@@ -10,10 +10,7 @@ use super::*;
 /// orders and both personalities.
 #[test]
 fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     // GCC folds the library's alignment test to 1: it trusts aligned(64).
     let foo = cc(
         &t,
@@ -96,10 +93,7 @@ fn pr_16710_shared_library_honours_dynamic_linker() {
 /// Checks that it is in .dynsym and the program does not crash.
 #[test]
 fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let main = cc(
         &t,
         "gcc",

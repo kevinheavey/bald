@@ -55,10 +55,7 @@ fn b14_i386_ok(t: &TestDir) -> bool {
 /// Checks the upstream pr13229 case leaves no `optimize_me_out*` symbol.
 #[test]
 fn pr_13229_lto_shared_library_drops_unexported_functions() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let object = cc(
         &t,
         "g++",
@@ -82,10 +79,7 @@ fn pr_13229_lto_shared_library_drops_unexported_functions() {
 /// Checks `.debug_types` survives a `--gc-sections` link.
 #[test]
 fn pr_13233_gc_sections_keeps_grouped_debug_types() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let object = cc(&t, "g++", &["-gdwarf-4", "-fdebug-types-section"], "a.cc", "class C{}c;int main(){}\n");
     let sections = readelf_ok(&["-SW"], &object);
     assert!(sections.contains(".debug_types"), "{sections}");
@@ -101,10 +95,7 @@ fn pr_13233_gc_sections_keeps_grouped_debug_types() {
 /// Checks such a function, run under qemu, loads the right value.
 #[test]
 fn pr_13235_ppc64_toc_low_part_in_another_section() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     let asm = cc(
         &t,
         "powerpc64le-linux-gnu-gcc",
@@ -158,10 +149,7 @@ fn pr_13244_lto_shared_unused_hidden_undefined() {
 /// kept in the output.
 #[test]
 fn pr_13273_arm_identical_pcs_config_does_not_warn() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let first =
         gas(&t, "arm-linux-gnueabihf-as", &[], "p1.s", ".eabi_attribute 13, 1\n.text\n.globl _start\n_start: bx lr\n");
     let second = gas(&t, "arm-linux-gnueabihf-as", &[], "p2.s", ".eabi_attribute 13, 1\n.text\n.globl f\nf: bx lr\n");
@@ -178,10 +166,7 @@ fn pr_13273_arm_identical_pcs_config_does_not_warn() {
 /// when available).
 #[test]
 fn pr_13287_lto_as_needed_cxx_program_links() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let source = t.path("pr13287.cc");
     std::fs::write(&source, "int main() {return 0; }\n").unwrap();
     let mut modes = vec![vec!["-flto", "-fuse-linker-plugin", "-Wl,--as-needed"]];
@@ -202,10 +187,7 @@ fn pr_13287_lto_as_needed_cxx_program_links() {
 /// Checks such sequences, run under qemu, read the right variables.
 #[test]
 fn pr_13301_sparc_tls_call_relaxation_keeps_delay_slot() {
-    if !have(&["sparc64-linux-gnu-gcc", "sparc64-linux-gnu-as", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "sparc64-linux-gnu-as", "qemu-sparc64-static"]) else { return };
     let asm = gas(
         &t,
         "sparc64-linux-gnu-as",
@@ -303,10 +285,7 @@ fn pr_13468_z_text_without_shared() {
 /// names, and runs under qemu.
 #[test]
 fn pr_13470_ppc32_weak_alias_copy_relocation_without_textrel() {
-    if !have(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
     let main = cc(
         &t,
         "powerpc-linux-gnu-gcc",
@@ -333,10 +312,7 @@ fn pr_13470_ppc32_weak_alias_copy_relocation_without_textrel() {
 /// Checks the secrel of an external `var` is its offset within `.data`.
 #[test]
 fn pr_13491_pe_secrel32_against_external_symbol() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let def = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -414,10 +390,7 @@ fn pr_13616_x86_64_code_padding_is_nops() {
 /// Checks such a `.def` links a DLL exporting `my_func` named `mylib.dll`.
 #[test]
 fn pr_13710_def_file_library_after_exports() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -469,10 +442,7 @@ fn pr_13788_no_eh_frame_hdr_revokes_driver_option() {
 /// Checks `foo` is UND in `.dynsym` and `.symtab` with no relocations.
 #[test]
 fn pr_13802_arm_common_overridden_by_shared_definition_stays_undefined() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let lib_object = gas(
         &t,
         "arm-linux-gnueabihf-as",

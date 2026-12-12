@@ -284,10 +284,7 @@ fn pr_34895_relr_relocation_against_null_symbol() {
 /// "-export:start".
 #[test]
 fn pr_34896_pe_drectve_without_terminator() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     for (i, (directive, len)) in [("-attr", 5u64), ("-export:start", 13)].into_iter().enumerate() {
         let src =
             format!(".text\n.globl start\nstart: ret\n.section .drectve,\"yn\"\n.p2align 0\n.ascii \"{directive}\"\n");
@@ -388,10 +385,7 @@ fn pr_34942_gc_sections_fde_pc_begin_with_eh_frame_below_text() {
 /// Checks under qemu that the load still reads the TLS variable.
 #[test]
 fn pr_34957_riscv_tls_le_partial_relax_group() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let asm = ".section .tdata,\"awT\",@progbits\n.p2align 3\n.globl tvar\ntvar: .dword 7\n.text\n.globl ct_load\n\
                ct_load:\n.option push\n.option relax\n  lui a0, %tprel_hi(tvar)\n  add a0, a0, tp, %tprel_add(tvar)\n\
                .option norelax\n  ld a0, %tprel_lo(tvar)(a0)\n.option pop\n  ret\n";
@@ -452,10 +446,7 @@ fn pr_34960_start_stop_gc_repeated_start_reference() {
 /// Checks that the relaxed addi.d (if any) uses $tp in both orders.
 #[test]
 fn pr_34961_loongarch_tls_le_relax_marker_order() {
-    if !have(&["loongarch64-linux-gnu-as", "loongarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["loongarch64-linux-gnu-as", "loongarch64-linux-gnu-objdump"]) else { return };
     let asm = ".section .tbss,\"awT\",@nobits\n.p2align 3\ntvar: .zero 8\n.text\n.globl _start\n_start:\n\
                lu12i.w $a0, %le_hi20_r(tvar)\nadd.d $a0, $a0, $tp, %le_add_r(tvar)\n\
                addi.d $a0, $a0, %le_lo12_r(tvar)\nret\n";
@@ -488,10 +479,7 @@ fn pr_34961_loongarch_tls_le_relax_marker_order() {
 /// Checks that the PIE links and the call still reaches `target`.
 #[test]
 fn pr_34979_riscv_call_relaxation_after_headers_grow() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
     let asm = ".text\n.globl _start\n_start:\n  call target\n  .space 0xffffe\n\n\
                .section __lcxx_override,\"ax\",@progbits\n.globl target\ntarget:\n  ret\n";
     let obj = gas(&t, "riscv64-linux-gnu-as", &["-march=rv64gc", "-mabi=lp64d", "-mrelax"], "rj.s", asm);
@@ -515,10 +503,7 @@ fn pr_34979_riscv_call_relaxation_after_headers_grow() {
 /// Checks that Bald rejects both.
 #[test]
 fn pr_34987_riscv_relocation_field_outside_section() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let set32 = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -614,10 +599,7 @@ fn pr_34999_weak_common_symbol() {
 /// Checks that -z text links and the words hold the canonical PLT addresses.
 #[test]
 fn pr_35006_loongarch_rodata_pointer_to_library_function() {
-    if !have(&["loongarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["loongarch64-linux-gnu-as"]) else { return };
     let lib_obj = gas(
         &t,
         "loongarch64-linux-gnu-as",
@@ -659,10 +641,7 @@ fn pr_35006_loongarch_rodata_pointer_to_library_function() {
 /// unwind data matching its twin.
 #[test]
 fn pr_35042_arm_exidx_with_ram_code_lma_order() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let src = r#"void __aeabi_unwind_cpp_pr0(void) {}
 void __aeabi_unwind_cpp_pr1(void) {}
 volatile int sink;
@@ -722,10 +701,7 @@ void _start(void) { startup_fn(1); text_fn1(2); text_fn2(3); fn_ptr(4); }
 /// Checks that Bald finishes promptly without crashing.
 #[test]
 fn pr_35058_pdb_codeview_record_length_wrap() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     for (i, record_type) in ["0x1101", "0x1110"].into_iter().enumerate() {
         let src = format!(
             ".text\n.globl start\nstart: ret\n.section .debug$S,\"dr\"\n.long 4\n.long 0xf1\n.long 4\n\
@@ -789,10 +765,7 @@ fn pr_35080_entry_is_absolute_symbol_from_shared_object() {
 /// Checks that Bald rejects both inputs with an ordinary diagnostic.
 #[test]
 fn pr_35082_riscv_static_tls_reloc_in_shared_object() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let tls = ".section .tbss,\"awT\",@nobits\nx:\n.zero 4\n";
     let segv = format!(
         "{tls}.text\n.globl foo\nfoo:\nlui a0, %tprel_hi(x)\nret\n\
@@ -825,10 +798,7 @@ fn b48_aarch64_rejected_then_local_tls(t: &TestDir, name: &str, tls: &str) -> Pa
 /// Checks that Bald stops with a diagnostic, directly and after `-r`.
 #[test]
 fn pr_35086_aarch64_rejected_reloc_then_local_tls_ie() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let obj =
         b48_aarch64_rejected_then_local_tls(&t, "ie.s", "  adrp x0, :gottprel:x\n  ldr x0, [x0, :gottprel_lo12:x]\n");
     let relocatable = t.path("ie-r.o");
@@ -843,10 +813,7 @@ fn pr_35086_aarch64_rejected_reloc_then_local_tls_ie() {
 /// Checks that Bald stops with a diagnostic, directly and after `-r`.
 #[test]
 fn pr_35087_aarch64_rejected_reloc_then_local_tlsdesc() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let obj = b48_aarch64_rejected_then_local_tls(
         &t,
         "desc.s",
@@ -865,10 +832,7 @@ fn pr_35087_aarch64_rejected_reloc_then_local_tlsdesc() {
 /// Checks that Bald does not crash on them.
 #[test]
 fn pr_35096_arm_tls_relocations_in_nonalloc_section() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let obj = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -886,10 +850,7 @@ fn pr_35096_arm_tls_relocations_in_nonalloc_section() {
 /// Checks that Bald does not crash on it and links the control.
 #[test]
 fn pr_35097_coff_object_with_zero_symbol_count() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let obj = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -907,10 +868,7 @@ fn pr_35097_coff_object_with_zero_symbol_count() {
 /// Checks that the relocatable link succeeds and keeps the IFUNC.
 #[test]
 fn pr_35099_sparc64_relocatable_ifunc_across_objects() {
-    if !have(&["sparc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc"]) else { return };
     let def = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -934,10 +892,7 @@ fn pr_35099_sparc64_relocatable_ifunc_across_objects() {
 /// Checks that Bald rejects the unknown relocation and links the control.
 #[test]
 fn pr_35103_ppc32_unknown_relocation_in_tls_sequence() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let obj = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -961,10 +916,7 @@ fn pr_35103_ppc32_unknown_relocation_in_tls_sequence() {
 /// Checks that Bald does not crash on it.
 #[test]
 fn pr_35104_ppc32_protected_data_addressed_from_nonexec_code() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let def = gas(
         &t,
         "powerpc-linux-gnu-as",

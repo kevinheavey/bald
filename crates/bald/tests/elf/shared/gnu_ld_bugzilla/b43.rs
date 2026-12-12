@@ -21,10 +21,7 @@ fn b43_hex(text: &str) -> u64 {
 /// Checks that the raw image starts with `_start` and its `bl main` reaches `main`.
 #[test]
 fn pr_33524_aarch64_oformat_binary() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let start = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -81,10 +78,7 @@ fn pr_33530_gc_sections_long_section_chain() {
 /// Checks that the out-of-range JAL is rejected without blaming `_label1`.
 #[test]
 fn pr_33565_riscv_relax_error_names_original_location() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let obj = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -153,10 +147,7 @@ fn pr_33676_binary_input_in_noload_section() {
 /// Checks that `.dynsym` has no section symbols.
 #[test]
 fn pr_33722_aarch64_no_section_symbols_in_dynsym() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     // A reduced crti.o: `.init` calls into `.text` through a section-relative
     // R_AARCH64_CALL26 and `.text` takes the GOT address of a weak symbol.
     let obj = gas(
@@ -220,10 +211,7 @@ fn pr_33726_symbols_of_removed_empty_section() {
 /// Checks that 20K pointer sections pack into RELR quickly and run correctly.
 #[test]
 fn pr_33765_pack_relative_relocs_many_sections() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     const N: usize = 20000;
     let mut source = String::new();
     for i in 0..N {
@@ -263,10 +251,7 @@ fn pr_33765_pack_relative_relocs_many_sections() {
 /// Checks that the link succeeds and calls, jumps and `la` values resolve.
 #[test]
 fn pr_33773_riscv_relax_code_in_flagless_sections() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
     let obj = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -483,10 +468,7 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
 /// ordinary gcc link, which passes liblto_plugin without IR, stays quiet.
 #[test]
 fn pr_33764_plugin_added_linker_script() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let plugin_src = t.path("plugin.c");
     std::fs::write(
         &plugin_src,
@@ -579,10 +561,7 @@ int onload(struct tv *tv) {
 /// Checks that old and new binaries pick the right `foo` for every hash style.
 #[test]
 fn pr_33673_base_symbol_resolves_unversioned_references() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let unversioned = t.path("pr33577-unversioned.c");
     std::fs::write(&unversioned, "extern void bar (void);\nint foo (void) { bar (); return 0; }\n").unwrap();
     let versioned = t.path("pr33577-versioned.c");

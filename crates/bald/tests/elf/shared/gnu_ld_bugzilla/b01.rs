@@ -56,10 +56,7 @@ fn pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error() {
 /// `-static` and run correctly under qemu.
 #[test]
 fn pr_48_sparc64_static_link_of_pic_code_runs() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     for pic in ["-fPIC", "-fpic"] {
         let object = cc(
             &t,
@@ -82,10 +79,7 @@ fn pr_48_sparc64_static_link_of_pic_code_runs() {
 /// Checks the library links and both symbols resolve to null at run time.
 #[test]
 fn pr_50_sparc64_shared_hidden_weak_undefined_resolves_to_null() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let dir = t.dir.path().to_str().unwrap().to_owned();
     let main = cc(
         &t,
@@ -120,10 +114,7 @@ fn pr_50_sparc64_shared_hidden_weak_undefined_resolves_to_null() {
 /// original report used, are deliberately unsupported.)
 #[test]
 fn pr_51_ppc64_elfv1_wrap_malloc_calls_wrapper_and_real() {
-    if !have(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
     let object = cc(
         &t,
         "powerpc64-linux-gnu-gcc",

@@ -100,10 +100,7 @@ fn b39_assert_plt_sframe_coverage(image: &Path, what: &str) {
 /// Checks the PIE has no dynamic relocations and its GOT holds the plain value 42.
 #[test]
 fn pr_31848_aarch64_got_entries_of_absolute_symbols_are_not_relocated() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let mut src = String::from(".text\n.global _start\n_start:\n");
     for sym in ["sym_global_abs", "sym_weak_abs", "sym_hidden_abs", "sym_forced_local_abs", "sym_local_abs"] {
         src.push_str(&format!(" adrp x0, :got:{sym}\n ldr x0, [x0, :got_lo12:{sym}]\n"));
@@ -137,10 +134,7 @@ fn pr_31848_aarch64_got_entries_of_absolute_symbols_are_not_relocated() {
 /// Checks the shared library has no dynamic relocations and no GOT slots beyond the header.
 #[test]
 fn pr_31850_aarch64_discarded_references_need_no_got_entries() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let obj = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -173,10 +167,7 @@ fn pr_31850_aarch64_discarded_references_need_no_got_entries() {
 /// Checks `_init` holds crti's prologue followed by crtn's epilogue, after the exception index.
 #[test]
 fn pr_31921_arm_init_after_exidx_in_lma_vma_section_stays_whole() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
     let asm = |name: &str, src: &str| gas(&t, "arm-linux-gnueabihf-as", &["-march=armv8-m.main"], name, src);
     let crti = asm(
         "crti.s",
@@ -376,10 +367,7 @@ fn pr_32153_thinlto_object_with_llvmgold_beside_gcc_plugin() {
 /// Checks the shared link is refused with a clean diagnostic naming -fPIC.
 #[test]
 fn pr_32183_riscv_pcrel_to_a_preemptible_symbol_in_a_shared_library() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let obj = gas(
         &t,
         "riscv64-linux-gnu-as",

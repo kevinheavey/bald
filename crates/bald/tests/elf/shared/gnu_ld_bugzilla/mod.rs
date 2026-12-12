@@ -32,6 +32,14 @@ fn have(tools: &[&str]) -> bool {
     true
 }
 
+fn fixture(tools: &[&str]) -> Option<TestDir> {
+    have(tools).then(TestDir::new)
+}
+
+fn x86_64_fixture(tools: &[&str]) -> Option<TestDir> {
+    (elf_x86_64_host() && have(tools)).then(TestDir::new)
+}
+
 /// Write `source` to `name` and assemble or compile it with `tool <flags> -c`
 /// (`gcc`, `cc`, `clang`, `aarch64-linux-gnu-gcc`, ...).
 fn cc(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {

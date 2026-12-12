@@ -64,10 +64,7 @@ fn b28_symbol(tool: &str, image: &Path, symbol: &str) -> Option<u64> {
 /// that the position-dependent `-N` link has no stray PT_PHDR.
 #[test]
 fn pr_24156_omagic_program_headers_are_loaded_or_refused() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = b28_file(&t, "t.c", "void _start(void) { for (;;) ; }\n");
     let source = source.to_str().unwrap();
     let pie = t.path("t-pie");
@@ -88,10 +85,7 @@ fn pr_24156_omagic_program_headers_are_loaded_or_refused() {
 /// Checks a `-z now` library with a TLSDESC relocation has neither tag.
 #[test]
 fn pr_24302_aarch64_bind_now_omits_lazy_tlsdesc_tags() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -117,10 +111,7 @@ fn pr_24302_aarch64_bind_now_omits_lazy_tlsdesc_tags() {
 /// Checks the link succeeds and the program prints the embedded bytes.
 #[test]
 fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     b28_file(&t, "data.bin", "hello");
     let blob = t.path("blob.o");
     let mut command = gnu();
@@ -144,10 +135,7 @@ fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
 /// Checks the IR call to `cook` reaches `__wrap_cook`.
 #[test]
 fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let real = cc(&t, "gcc", &["-O2", "-fno-lto"], "b.c", "int cook(void) { return -1; }\n");
     let main = b28_file(
         &t,
@@ -168,10 +156,7 @@ fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
 /// Checks the script links and LENGTH() evaluates the quotients.
 #[test]
 fn pr_24411_memory_length_accepts_division() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "t.s", "\t.text\n\t.globl entry\nentry:\n\tret\n");
     let script = b28_file(
         &t,
@@ -193,10 +178,7 @@ fn pr_24411_memory_length_accepts_division() {
 /// gives a program that runs (exit 42).
 #[test]
 fn pr_24426_riscv_script_without_global_pointer() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -228,10 +210,7 @@ fn pr_24426_riscv_script_without_global_pointer() {
 /// Checks the link succeeds and the program runs.
 #[test]
 fn pr_24486_lto_does_not_report_library_weak_undefined() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let weak =
         b28_file(&t, "b.c", "extern void bar(void) __attribute__((weak));\nvoid foo(void) { if (bar) bar(); }\n");
     b28_driver_link(&t, "gcc", &["-shared", "-fpic", "-O2", weak.to_str().unwrap()], "libb.so");
@@ -260,10 +239,7 @@ fn pr_24486_lto_does_not_report_library_weak_undefined() {
 /// Checks the links succeed and the IR's initialised definition wins.
 #[test]
 fn pr_24567_lto_definition_is_not_overridden_by_common() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let cap = cc(&t, "gcc", &["-O2", "-flto"], "cap.c", "int cap_var = 7;\nint get_cap(void) { return cap_var; }\n");
     let sha = cc(&t, "gcc", &["-O2", "-fcommon"], "sha.c", "int cap_var;\nint sha(void) { return cap_var + 1; }\n");
     let main = cc(
@@ -291,10 +267,7 @@ fn pr_24567_lto_definition_is_not_overridden_by_common() {
 /// link against the DLL and against its import library.
 #[test]
 fn pr_24574_pe_auto_import_does_not_name_the_iat_slot() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-nm"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-nm"]) else { return };
     let mingw = "x86_64-w64-mingw32-gcc";
     let producer = cc(&t, mingw, &["-O2"], "prod.c", "struct s { int a, b; };\nstruct s pcode_st = { 1, 2 };\n");
     let user = cc(
@@ -327,10 +300,7 @@ fn pr_24574_pe_auto_import_does_not_name_the_iat_slot() {
 /// clean "undefined reference" error.
 #[test]
 fn pr_24601_aarch64_local_exec_against_undefined_thread_local() {
-    if !have(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     let body = "\t.text\n\t.globl _start\n_start:\n\tmrs x0, tpidr_el0\n\
                 \tadd x0, x0, #:tprel_hi12:tls, lsl #12\n\tadd x0, x0, #:tprel_lo12_nc:tls\n\tret\n";
     let weak = gas(&t, "aarch64-linux-gnu-as", &[], "weak.s", &format!("{body}\t.weak tls\n"));
@@ -355,10 +325,7 @@ fn pr_24601_aarch64_local_exec_against_undefined_thread_local() {
 /// only caller works, static and dynamic.
 #[test]
 fn pr_24355_ppc32_local_longcall_with_dropped_plt_reference() {
-    if !have(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
     let object = cc(
         &t,
         "powerpc-linux-gnu-gcc",
@@ -386,10 +353,7 @@ fn pr_24355_ppc32_local_longcall_with_dropped_plt_reference() {
 /// position-dependent one, and both run.
 #[test]
 fn pr_24673_riscv_local_tls_gd_has_no_spurious_dynamic_relocs() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -417,10 +381,7 @@ fn pr_24673_riscv_local_tls_gd_has_no_spurious_dynamic_relocs() {
 /// R_RISCV_NONE, and the program reads both variables.
 #[test]
 fn pr_24676_riscv_gd_to_executable_thread_local_needs_no_dynamic_reloc() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let lib_src = b28_file(&t, "lib.c", "__thread int b = 7;\n");
     let lib_args = ["-fPIC", "-shared", "-Wl,-soname,libb.so", lib_src.to_str().unwrap()];
     let library = b28_driver_link(&t, "riscv64-linux-gnu-gcc", &lib_args, "libb.so");
@@ -454,10 +415,7 @@ fn pr_24676_riscv_gd_to_executable_thread_local_needs_no_dynamic_reloc() {
 /// reach their PLT entries, like `call bar@plt`.
 #[test]
 fn pr_24683_riscv_call_reloc_goes_through_plt_in_shared_library() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
     let caller = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -489,10 +447,7 @@ fn pr_24683_riscv_call_reloc_goes_through_plt_in_shared_library() {
 /// into a program that prints it.
 #[test]
 fn pr_24523_m68k_binary_input_relocatable_link() {
-    if !have(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) else { return };
     b28_file(&t, "empty.bin", "");
     b28_file(&t, "data.bin", "hello");
     for name in ["empty", "data"] {

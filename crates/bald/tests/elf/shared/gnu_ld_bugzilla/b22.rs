@@ -188,10 +188,7 @@ fn pr_20515_i386_pc32_call_to_ifunc_in_shared_library_is_rejected() {
 /// as-is with no RELATIVE relocation, on AArch64 and x86-64.
 #[test]
 fn pr_20402_pie_absolute_symbol_gets_no_relative_reloc() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let object = gas(&t, "aarch64-linux-gnu-as", &[], "abs.s", "\t.text\n\t.quad foo, bar\n");
     write(&t, "abs.lds", "HIDDEN(foo = ABSOLUTE(0xff00ff11ff22ff33));\nbar = ABSOLUTE(0xff44ff55ff66ff77);\n");
     let script = t.path("abs.lds");
@@ -242,10 +239,7 @@ fn pr_20402_pie_absolute_symbol_gets_no_relative_reloc() {
 /// Checks the link succeeds and the branch in `.rodata` reaches `main`.
 #[test]
 fn pr_20428_ppc64_branch_in_non_exec_section() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let main =
         gas(&t, "powerpc64le-linux-gnu-as", &[], "main.s", ".text\n.global main\n.type main,@function\nmain:\n\tblr\n");
     let foo = gas(
@@ -342,10 +336,7 @@ fn pr_20528_relocatable_keeps_excluded_section_separate() {
 /// Checks the link finds it without `-rpath-link` and the program runs.
 #[test]
 fn pr_20535_origin_in_needed_library_runpath() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     std::fs::create_dir(t.path("dsos")).unwrap();
     write(&t, "dso1.c", "void fun1(void) {}\n");
     write(&t, "dso2.c", "void fun1(void);\nvoid fun2(void) { fun1(); }\n");
@@ -371,10 +362,7 @@ fn pr_20535_origin_in_needed_library_runpath() {
 /// drops `.eh_frame_hdr` and PT_GNU_EH_FRAME.
 #[test]
 fn pr_20537_no_eh_frame_hdr_option() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "m.c", "int main(void) { return 3; }\n");
     assert_success(&driver(&t, "gcc").args(["m.c", "-o", "with"]).output().unwrap());
     assert!(readelf_stdout(&["-lW"], &t.path("with")).contains("GNU_EH_FRAME"));
@@ -392,10 +380,7 @@ fn pr_20537_no_eh_frame_hdr_option() {
 /// Checks the executable's `bar` is exported and preempts the library's.
 #[test]
 fn pr_20159_regular_definition_preempts_versioned_ifunc() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "bar.c",
@@ -428,10 +413,9 @@ fn pr_20159_regular_definition_preempts_versioned_ifunc() {
 /// `__tls_get_addr_opt` succeeds, and a gc'd TLS library and program run.
 #[test]
 fn pr_20060_ppc64_gc_sections_tls_get_addr_opt() {
-    if !have(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let dll = gas(
         &t,
         "powerpc64le-linux-gnu-as",
@@ -483,10 +467,7 @@ fn pr_20060_ppc64_gc_sections_tls_get_addr_opt() {
 /// hidden undefined weak.
 #[test]
 fn pr_20519_ppc64_weak_alias_and_hidden_undefweak_dyn_relocs() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     write(
         &t,
         "a.c",
@@ -512,10 +493,7 @@ fn pr_20519_ppc64_weak_alias_and_hidden_undefweak_dyn_relocs() {
 /// PLT link and reach the shared library's function under qemu.
 #[test]
 fn pr_20608_arm_thumb_jump24_to_plt_at_range_limit() {
-    if !have(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let compiler = "arm-linux-gnueabihf-gcc";
     write(&t, "shared.c", "int func(void) { return 42; }\n");
     let out = driver(&t, compiler).args(["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).output();
@@ -570,10 +548,9 @@ fn pr_20608_arm_thumb_jump24_to_plt_at_range_limit() {
 /// program.
 #[test]
 fn pr_20636_arm_relocatable_link_exidx_relocations() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-gcc", "ar", "qemu-arm-static"]) {
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-gcc", "ar", "qemu-arm-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let header = "\t.eabi_attribute 28, 1\n\t.syntax unified\n\t.arm\n";
     let unwound = gas(
         &t,
@@ -651,10 +628,7 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
 /// the grouped link runs.
 #[test]
 fn pr_20103_lto_archive_rescan_after_all_symbols_read() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
     let sources = [
         ("a", "void live();\nint main() { live(); return 0; }\n"),
         ("b", "void dead() {}\n"),
@@ -767,10 +741,7 @@ fn pr_20070_llvm_lto_grouped_archives_ir_only_symbols() {
 /// program runs.
 #[test]
 fn pr_20241_lto_object_in_thin_archive() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
     let object = cc(&t, "gcc", &["-flto"], "prog.c", "int main(int argc, const char **argv) { return 3; }\n");
     checked(Command::new("gcc-ar").current_dir(t.dir.path()).arg("crsT").arg("prog.a").arg(&object));
     let out = driver(&t, "gcc").args(["-flto", "prog.a", "-Wl,--verbose", "-o", "prog"]).output().unwrap();
@@ -787,10 +758,7 @@ fn pr_20241_lto_object_in_thin_archive() {
 /// Checks the definition is pulled from slim, fat and plugin-less archives.
 #[test]
 fn pr_20273_lto_common_pulls_ir_archive_definition() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar", "ar"]) else { return };
     cc(
         &t,
         "gcc",
@@ -819,10 +787,7 @@ fn pr_20273_lto_common_pulls_ir_archive_definition() {
 /// Checks both links succeed and the program sees 20.
 #[test]
 fn pr_20276_non_lto_common_with_lto_definition() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
     cc(
         &t,
         "gcc",
@@ -846,10 +811,7 @@ fn pr_20276_non_lto_common_with_lto_definition() {
 /// timestamp, and the DLL's export directory too.
 #[test]
 fn pr_20634_pe_no_insert_timestamp_is_zero() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-objdump"]) else { return };
     let compiler = "x86_64-w64-mingw32-gcc";
     cc(&t, compiler, &[], "m.c", "int main(void) { return 0; }\n");
     cc(&t, compiler, &[], "d.c", "__declspec(dllexport) int f(void) { return 1; }\n");
@@ -874,10 +836,7 @@ fn pr_20634_pe_no_insert_timestamp_is_zero() {
 /// Checks `-flto -Wl,-O1,-s` links and runs, also with the plugin repeated.
 #[test]
 fn pr_20321_lto_duplicated_plugin_with_strip_all() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "Z.c", "int main ()\n{\n  ;\n  return 0;\n}\n");
     let plugin = Command::new("gcc").arg("-print-prog-name=liblto_plugin.so").output().unwrap();
     let plugin = String::from_utf8_lossy(&plugin.stdout).trim().to_owned();

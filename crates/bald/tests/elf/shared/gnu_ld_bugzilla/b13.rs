@@ -39,10 +39,7 @@ fn b13_pe_section_names(image: &Path) -> Vec<Vec<u8>> {
 /// Checks the warning text is reported for both `-shared` and an executable.
 #[test]
 fn pr_12761_gnu_warning_section_reported_for_shared_library() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(&t, "gcc", &["-O2", "-fPIC"], "foo.c", "extern void bar (void);\nvoid foo (void) { bar (); }\n");
     let bar = cc(
         &t,
@@ -66,10 +63,7 @@ fn pr_12761_gnu_warning_section_reported_for_shared_library() {
 /// relocation.
 #[test]
 fn pr_12772_gc_sections_drops_dynamic_reloc_of_discarded_code() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -94,10 +88,7 @@ fn pr_12772_gc_sections_drops_dynamic_reloc_of_discarded_code() {
 /// Checks such a PIE links and runs under qemu.
 #[test]
 fn pr_12778_arm_gc_sections_pie_relro() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -120,10 +111,7 @@ fn pr_12778_arm_gc_sections_pie_relro() {
 /// PIE and a static executable.
 #[test]
 fn pr_12809_tpoff64_in_executable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -151,10 +139,7 @@ fn pr_12809_tpoff64_in_executable() {
 /// Checks both mixes are rejected with an ordinary diagnostic.
 #[test]
 fn pr_12842_mixed_i386_and_x86_64_inputs_rejected() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let o64 = gas(&t, "as", &["--64"], "s64.s", ".globl _start\n_start: ret\n");
     let o32 = gas(&t, "as", &["--32"], "s32.s", ".globl foo\nfoo: ret\n");
     for (emulation, first, second) in [("elf_x86_64", &o64, &o32), ("elf_i386", &o32, &o64)] {
@@ -168,10 +153,7 @@ fn pr_12842_mixed_i386_and_x86_64_inputs_rejected() {
 /// Checks a local-dynamic program runs correctly as a PIE and non-PIE.
 #[test]
 fn pr_12882_i386_local_dynamic_tls_in_pie() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     if !b13_i386_ok(&t) {
         return;
     }
@@ -198,10 +180,7 @@ fn pr_12882_i386_local_dynamic_tls_in_pie() {
 /// Checks such an object links into an executable and a shared library.
 #[test]
 fn pr_12887_eh_frame_with_merge_flags() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -220,10 +199,7 @@ fn pr_12887_eh_frame_with_merge_flags() {
 /// Checks an LTO program defining and using such a variable links and runs.
 #[test]
 fn pr_12920_lto_tls_definition_matches_ir_symbol() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let def = cc(
         &t,
         "gcc",
@@ -257,10 +233,7 @@ const B13_PR12942_H: &str = "extern void link_error ();\n\
 /// definition is a plain `-O0` object or an LTO object.
 #[test]
 fn pr_12942_lto_comdat_resolution() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     write(&t, "pr12942a.h", B13_PR12942_H);
     let a = cc(
         &t,
@@ -288,10 +261,7 @@ fn pr_12942_lto_comdat_resolution() {
 /// links and runs, as a non-PIE and a PIE.
 #[test]
 fn pr_12965_arm_thumb_jump24_to_far_plt() {
-    if !have(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let pad = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -331,10 +301,7 @@ fn b13_many_functions(count: usize) -> String {
 /// Checks 65536 exports are refused with a diagnostic while 65535 link.
 #[test]
 fn pr_12969_pe_dll_more_than_65535_exports_rejected() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let args = ["-m", "i386pep", "--shared", "--export-all-symbols"];
     let too_many = gas(&t, "x86_64-w64-mingw32-as", &[], "many.s", &b13_many_functions(65536));
     rejected(&ld(&args, &[&too_many], &t.path("many.dll")));
@@ -347,10 +314,7 @@ fn pr_12969_pe_dll_more_than_65535_exports_rejected() {
 /// Checks an `-flto` program gets a non-executable stack.
 #[test]
 fn pr_12982_lto_stack_not_executable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &["-O2", "-flto"], "pr12982.c", "int\nmain (void)\n{\n  return 0;\n}\n");
     let exe = b13_driver_link(&t, "gcc", &["-O2", "-flto"], &[&object], "pr12982");
     let headers = readelf_stdout(&["-lW"], &exe);
@@ -391,10 +355,7 @@ fn pr_13049_stub_named_data_sections_relocated() {
 /// Checks GNU ld's pr13066 program links with `-flto` and prints OK.
 #[test]
 fn pr_13066_lto_cxx_program_runs() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let source = t.path("pr13066.cc");
     std::fs::write(
         &source,
@@ -433,10 +394,7 @@ fn pr_13066_lto_cxx_program_runs() {
 /// and a DLL, with no `/offset` names.
 #[test]
 fn pr_13130_pe_image_section_names_truncated() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -461,10 +419,7 @@ fn pr_13130_pe_image_section_names_truncated() {
 /// and `sin`, and no "Invalid operation".
 #[test]
 fn pr_13141_symbol_only_in_indirect_library_clear_error() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let b = cc(&t, "gcc", &["-fPIC"], "b.c", "int bfun (void) { return 1; }\n");
     b13_driver_link(&t, "gcc", &["-shared", "-Wl,--no-as-needed", "-lm"], &[&b], "libb.so");
     let main = cc(
@@ -490,10 +445,7 @@ fn pr_13141_symbol_only_in_indirect_library_clear_error() {
 /// program calling through the library gets the right result.
 #[test]
 fn pr_13178_ifunc_called_only_via_plt_has_no_got_reloc() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -522,10 +474,7 @@ fn pr_13178_ifunc_called_only_via_plt_has_no_got_reloc() {
 /// runs, and `foo` is inlined away.
 #[test]
 fn pr_13183_lto_member_of_thin_archive() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let a = cc(&t, "gcc", &["-flto", "-O2", "-ffat-lto-objects"], "pr13183a.c", "int foo(void)\n{\n  return 0;\n}\n");
     let b = cc(
         &t,
@@ -549,10 +498,7 @@ fn pr_13183_lto_member_of_thin_archive() {
 /// `--as-needed -lm`, keeps libm as DT_NEEDED and prints OK.
 #[test]
 fn pr_13201_lto_as_needed_keeps_libm() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -584,10 +530,7 @@ fn pr_13201_lto_as_needed_keeps_libm() {
 /// Checks an EXE and a DLL link to `/dev/null`, which stays a device.
 #[test]
 fn pr_13059_pe_output_to_dev_null() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -614,10 +557,7 @@ fn pr_13059_pe_output_to_dev_null() {
 /// an `extern "C++"` version script still exports the valid C++ symbol.
 #[test]
 fn pr_13030_invalid_mangled_name_does_not_crash() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let caller = gas(&t, "as", &[], "caller.s", &format!(".text\n.globl _start\n_start: call {B13_BAD_MANGLED}\n"));
     let stderr = rejected(&ld(&["--demangle"], &[&caller], &t.path("caller")));
     assert!(stderr.contains("undefined reference") && stderr.contains("CellBorder"), "{stderr}");

@@ -7,10 +7,7 @@ use super::*;
 /// assertion. Checks both orders link and keep the FP architecture.
 #[test]
 fn pr_28848_arm_deprecated_hardfp_use_attribute_merges() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let crti = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -41,10 +38,7 @@ fn pr_28848_arm_deprecated_hardfp_use_attribute_merges() {
 /// the program runs (ld-plugin pr28849).
 #[test]
 fn pr_28849_lto_copy_dt_needed_reference_stays_dynamic() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "a.c",
@@ -90,10 +84,7 @@ fn pr_28849_lto_copy_dt_needed_reference_stays_dynamic() {
 /// Checks a large-model PIE has `.relr.dyn`, no NONE relocations, and runs.
 #[test]
 fn pr_28858_pack_relative_relocs_with_large_model_got() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let flags = ["-mcmodel=large", "-fPIE", "-O2"];
     let main = cc(
         &t,
@@ -128,10 +119,7 @@ fn pr_28858_pack_relative_relocs_with_large_model_got() {
 /// Checks both links are refused with a diagnostic naming the protected symbol.
 #[test]
 fn pr_28875_protected_symbols_reject_copy_reloc_and_canonical_plt() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "lib.c",
@@ -161,10 +149,7 @@ fn pr_28875_protected_symbols_reject_copy_reloc_and_canonical_plt() {
 /// Checks ld-plugin pr28879 links and runs.
 #[test]
 fn pr_28879_lto_indirect_libstdcxx_references_resolve() {
-    if !elf_x86_64_host() || !have(&["gcc", "g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "g++"]) else { return };
     write(&t, "a.cc", "#include <string>\n\nvoid\nfunc (std::string *s)\n{\n  delete s;\n}\n");
     write(&t, "b.cc", "#include <string>\n\nint\nmain (void)\n{\n  std::string header;\n  return 0;\n}\n");
     write(&t, "dummy.c", "int dummy;\n");
@@ -201,10 +186,7 @@ fn pr_28879_lto_indirect_libstdcxx_references_resolve() {
 /// Checks all three link and produce an EABI5 output.
 #[test]
 fn pr_28910_arm_output_arch_and_architecture_option() {
-    if !have(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objcopy"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -247,10 +229,7 @@ fn pr_28910_arm_output_arch_and_architecture_option() {
 /// such an object is reported with its source line and no DWARF error.
 #[test]
 fn pr_28915_split_dwarf_skeleton_unit_in_diagnostics() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object =
         cc(&t, "gcc", &["-gdwarf-5", "-gsplit-dwarf"], "sd.c", "int foo (void);\nint main () { return foo (); }\n");
     let info = readelf_stdout(&["--debug-dump=info"], &object);
@@ -276,10 +255,7 @@ fn b35_rejected_by_driver(out: &Output) -> String {
 /// through a veneer. Checks the call lands under qemu (exit code 42).
 #[test]
 fn pr_28924_thumb_call_to_arm_just_out_of_blx_range() {
-    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -306,10 +282,7 @@ fn pr_28924_thumb_call_to_arm_just_out_of_blx_range() {
 /// Checks ld-plugin pr29086 links and runs.
 #[test]
 fn pr_29086_lto_wrap_real_reference_keeps_definition() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "pr29086.c",
@@ -333,10 +306,7 @@ fn pr_29086_lto_wrap_real_reference_keeps_definition() {
 /// reference to canonical protected function". Checks it links and runs.
 #[test]
 fn pr_29087_protected_virtual_function_indirect_extern_access() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     write(
         &t,
         "lib.h",
@@ -372,10 +342,7 @@ fn pr_29087_protected_virtual_function_indirect_extern_access() {
 /// relocation for `ptr` in `.rela.<name>`.
 #[test]
 fn pr_29355_relocatable_and_emit_relocs_with_rel_named_sections() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &[], "bug.c", "void *ptr = &ptr;\n");
     for name in [".rel", ".rela", ".relocate"] {
         write(&t, "bug.ld", &format!("SECTIONS\n{{\n\t{name} : {{ *(.data*) }}\n}}\n"));
@@ -394,10 +361,7 @@ fn pr_29355_relocatable_and_emit_relocs_with_rel_named_sections() {
 /// Checks a sparc64 program links with `--fatal-warnings` and runs.
 #[test]
 fn pr_29411_sparc64_plt_does_not_trigger_rwx_warning() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     write(&t, "sp.c", "#include <stdio.h>\nint main(void){ puts(\"hi\"); return 0; }\n");
     let exe = t.path("sp");
     let out = driver(&t, "sparc64-linux-gnu-gcc")
@@ -418,10 +382,7 @@ fn pr_29411_sparc64_plt_does_not_trigger_rwx_warning() {
 /// source lines and no DWARF error.
 #[test]
 fn pr_29424_dwarf5_rnglistx_in_diagnostics() {
-    if !elf_x86_64_host() || !have(&["clang", "gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["clang", "gcc"]) else { return };
     let object = cc(
         &t,
         "clang",
@@ -446,10 +407,7 @@ fn pr_29424_dwarf5_rnglistx_in_diagnostics() {
 /// Checks only the one real `R_PPC64_RELATIVE` remains.
 #[test]
 fn pr_29540_ppc64_discarded_opd_leaves_no_none_dynrelocs() {
-    if !have(&["powerpc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc"]) else { return };
     let object = cc(
         &t,
         "powerpc64-linux-gnu-gcc",
@@ -478,10 +436,7 @@ fn pr_29540_ppc64_discarded_opd_leaves_no_none_dynrelocs() {
 /// hit a BFD assertion. Checks such formats are refused with a diagnostic.
 #[test]
 fn pr_29649_aarch64_non_elf_oformat_rejected_cleanly() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let object = gas(&t, "aarch64-linux-gnu-as", &[], "t.s", ".global _start\n_start:\nnop\n");
     for format in ["pei-aarch64-little", "mach-o-arm64"] {
         let stderr = rejected(&ld(&["--oformat", format], &[&object], &t.path("t.out")));
@@ -515,10 +470,7 @@ fn pr_29761_relocatable_keeps_local_symbol_in_empty_eh_frame() {
 /// R_RISCV_RVC_JUMP". Checks the link succeeds and the call reaches `bar`.
 #[test]
 fn pr_29803_riscv32_relaxation_across_memory_regions() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -551,10 +503,7 @@ fn pr_29803_riscv32_relaxation_across_memory_regions() {
 /// Checks the link succeeds and keeps `Tag_RISCV_arch`.
 #[test]
 fn pr_29823_riscv_unknown_attribute_merge() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let a = gas(&t, "riscv64-linux-gnu-as", &[], "a.s", ".attribute 9, \"0\"\n.globl _start\n_start: ret\n");
     let b = gas(&t, "riscv64-linux-gnu-as", &[], "b.s", ".attribute 9, \"0\"\n");
     let c = gas(&t, "riscv64-linux-gnu-as", &[], "c.s", ".attribute 9, \"1\"\n");

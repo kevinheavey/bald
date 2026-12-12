@@ -213,10 +213,7 @@ fn pr_34802_common_symbol_4gib_alignment() {
 /// reject them cleanly and `-r` does not crash.
 #[test]
 fn pr_34804_i386_relocations_without_howto() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     for (reloc, tls) in [("R_386_32PLT", false), ("R_386_TLS_GD_PUSH", true), ("R_386_TLS_LDM_POP", true)] {
         let (section, kind) =
             if tls { (".section .tdata,\"awT\",@progbits", "@tls_object") } else { (".data", "@object") };
@@ -255,10 +252,7 @@ fn pr_34805_ifunc_with_reserved_section_index() {
 /// Checks each links, and the GD form points at a (module 1, offset 0) slot.
 #[test]
 fn pr_34809_loongarch_lone_tls_relocations() {
-    if !have(&["loongarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["loongarch64-linux-gnu-as"]) else { return };
     let tdata = ".section .tdata,\"awT\",@progbits\n.globl tv\n.type tv,@tls_object\ntv: .dword 0\n.size tv, 8\n";
     let text = ".text\n.globl _start\n.type _start,@function\n_start:\n";
     let cases = [
@@ -324,10 +318,7 @@ fn pr_34831_none_relocations_in_empty_section() {
 /// clean result.
 #[test]
 fn pr_34835_ppc64_relocation_with_empty_symtab() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n_start: blr\n.data\n.quad 0\n.reloc 0, R_PPC64_ADDR64, 0x10\n";
     let object = gas(&t, "powerpc64le-linux-gnu-as", &[], "in.s", source);
     let mut elf = B47Elf::open(&object);
@@ -344,10 +335,7 @@ fn pr_34835_ppc64_relocation_with_empty_symtab() {
 /// absolute address.
 #[test]
 fn pr_34836_ppc64_branch_to_local_absolute_symbol() {
-    if !have(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-objdump"]) else { return };
     let source = ".text\n.globl _start\n_start:\n.reloc ., R_PPC64_REL24, target\n.long 0x48000001\nnop\n\
                   .reloc ., R_PPC64_REL14, target\n.long 0x41820000\nblr\n\
                   .section .tgt,\"ax\",@progbits\ntarget: blr\n";
@@ -372,10 +360,7 @@ fn pr_34836_ppc64_branch_to_local_absolute_symbol() {
 /// GNU ld's unresolvable-relocation diagnostic. Checks a clean result.
 #[test]
 fn pr_34837_ppc64_plt32_against_local_function() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n.type _start,@function\n_start: blr\n.type local_fn,@function\n\
                   local_fn: blr\n.data\nslot: .long 0\n.reloc slot, R_PPC64_PLT32, local_fn\n";
     let object = gas(&t, "powerpc64le-linux-gnu-as", &[], "in.s", source);
@@ -386,10 +371,7 @@ fn pr_34837_ppc64_plt32_against_local_function() {
 /// dereferenced a null GOT owner. Checks a clean result.
 #[test]
 fn pr_34838_ppc64_tlsld_in_nonalloc_section() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n_start: blr\n.section .tbss,\"awT\",@nobits\n.globl gvar\n.hidden gvar\n\
                   .type gvar,@tls_object\ngvar: .zero 8\n.section .nonalloc,\"\",@progbits\n\
                   .reloc ., R_PPC64_GOT_TLSLD16, gvar\n.quad 0\n";
@@ -415,10 +397,7 @@ fn pr_34839_foreign_object_in_ppc64_link() {
 /// site.
 #[test]
 fn pr_34840_ppc64_unaligned_dtpmod64() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n_start: blr\n.section .tdata,\"awT\",@progbits\n.globl tlsvar\n\
                   .type tlsvar,@tls_object\ntlsvar: .quad 0\n.size tlsvar,8\n.data\n.globl slot\n.byte 0\n\
                   slot: .quad 0\n.reloc slot, R_PPC64_DTPMOD64, tlsvar\n";
@@ -441,10 +420,7 @@ fn pr_34840_ppc64_unaligned_dtpmod64() {
 /// undefined-reference error.
 #[test]
 fn pr_34841_ppc64_undefined_ifunc_static() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n.type _start,@function\n_start: blr\n.globl target\n\
                   .type target,@gnu_indirect_function\n.data\n.quad target\n";
     let object = gas(&t, "powerpc64le-linux-gnu-as", &[], "in.s", source);
@@ -456,10 +432,7 @@ fn pr_34841_ppc64_undefined_ifunc_static() {
 /// (addend -1). Checks the link does not crash.
 #[test]
 fn pr_34842_sh_relax_negative_align() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let source =
         ".text\n.globl _start\n_start: nop\nnop\n.reloc 2, R_SH_ALIGN, -1\n.reloc 0, R_SH_CODE, 0\nnop\nrts\nnop\n";
     let object = gas(&t, "sh4-linux-gnu-as", &[], "in.s", source);
@@ -486,10 +459,7 @@ fn pr_34843_relocatable_reserved_name_keeps_type() {
 /// loop forever, even with `--no-relax`. Checks the link finishes promptly.
 #[test]
 fn pr_34844_riscv_align_high_bit_addend_terminates() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source =
         ".option norelax\n.text\n.globl _start\n_start:\naddi a0, a1, 1\n.reloc ., R_RISCV_ALIGN, -1\nnop\nret\n";
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "in.s", source);
@@ -503,10 +473,7 @@ fn pr_34844_riscv_align_high_bit_addend_terminates() {
 /// relaxation after the mismatch diagnostic. Checks a clean rejection.
 #[test]
 fn pr_34845_riscv_object_in_loongarch_link() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "in.s", ".text\n.globl _start\n_start: ret\n");
     for mode in ["-static", "--no-relax"] {
         rejected(&ld(&["-m", "elf64loongarch", mode, "-e", "_start"], &[&object], &t.path("out")));
@@ -519,10 +486,7 @@ fn pr_34845_riscv_object_in_loongarch_link() {
 /// wrong address. Checks `-shared` rejects it while a static link works.
 #[test]
 fn pr_34846_riscv_lone_tprel_lo12_in_shared_object() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source = ".section .tbss,\"awT\",@nobits\n.globl tvar\n.type tvar,@tls_object\ntvar: .zero 4\n\
                   .text\n.globl _start\n_start:\naddi a0, tp, %tprel_lo(tvar)\nret\n";
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "in.s", source);
@@ -535,10 +499,7 @@ fn pr_34846_riscv_lone_tprel_lo12_in_shared_object() {
 /// succeeds with an IRELATIVE relocation.
 #[test]
 fn pr_34852_s390x_local_ifunc_in_empty_section() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n_start: br %r14\n.section .text.f,\"ax\",@progbits\n\
                   .type f,@gnu_indirect_function\nf:\n.data\n.quad 0\n.reloc 0, R_390_GOT12, f\n";
     let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
@@ -555,10 +516,7 @@ fn pr_34852_s390x_local_ifunc_in_empty_section() {
 /// crashed GNU ld's diagnostic. Checks a clean rejection.
 #[test]
 fn pr_34853_s390x_misaligned_local_target() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     let source = ".data\n.globl _start\n.type _start,@object\n_start:\n.byte 0,0\n.reloc ., R_390_PC24DBL, local\n\
                   .byte 0\nlocal:\n.byte 0,0,0,0,0\n.size _start, .-_start\n";
     let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
@@ -570,10 +528,7 @@ fn pr_34853_s390x_misaligned_local_target() {
 /// rejected cleanly.
 #[test]
 fn pr_34855_s390x_unknown_relocation_types() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     for kind in [66, 91, 249] {
         let source = ".text\n.globl _start\n_start: br %r14\n.data\n.quad _start\n";
         let object = gas(&t, "s390x-linux-gnu-as", &[], &format!("t{kind}.s"), source);
@@ -617,10 +572,7 @@ fn pr_34857_segment_start_as_fill() {
 /// end of `.text` and read past the section. Checks a clean result.
 #[test]
 fn pr_34858_sh_data_span_outside_section() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n_start: nop\n.reloc 0, R_SH_CODE, 0\n.reloc 2, R_SH_DATA, 0\nnop\nrts\nnop\n";
     let object = gas(&t, "sh4-linux-gnu-as", &[], "in.s", source);
     let mut elf = B47Elf::open(&object);
@@ -678,10 +630,7 @@ fn pr_34803_mbind_start_symbol() {
 /// section resolves to `_start - _GLOBAL_OFFSET_TABLE_`.
 #[test]
 fn pr_34851_s390x_gotoff_in_nonalloc_section() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n.type _start,@function\n_start: br %r14\n\
                   .section .debug_data,\"\",@progbits\n.quad _start@GOTOFF\n";
     let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
@@ -696,10 +645,7 @@ fn pr_34851_s390x_gotoff_in_nonalloc_section() {
 /// PLT entry is needed in a static link).
 #[test]
 fn pr_34854_s390x_static_pltoff() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     let source = ".text\n.globl _start\n.type _start,@function\n_start: br %r14\n.data\n\
                   .quad _start@PLTOFF\n.long _start@PLTOFF\n";
     let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);

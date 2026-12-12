@@ -63,10 +63,7 @@ fn b15_dynamic_tag(listing: &str, tag: &str) -> u64 {
 /// included, and is exactly as long as its table.
 #[test]
 fn pr_13909_eh_frame_hdr_table_counts_plt_fde() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -96,10 +93,7 @@ fn pr_13909_eh_frame_hdr_table_counts_plt_fde() {
 /// `hidfn` directly with no PLT.
 #[test]
 fn pr_13990_gc_forced_local_plt_reference() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let as_arm = "arm-linux-gnueabihf-as";
     let main = gas(
         &t,
@@ -152,10 +146,7 @@ fn pr_13990_gc_forced_local_plt_reference() {
 /// Checks script assignments from just-symbols values get those values.
 #[test]
 fn pr_13991_just_symbols_usable_in_script_expressions() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let hello = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -190,10 +181,7 @@ fn pr_13991_just_symbols_usable_in_script_expressions() {
 /// Checks x86-64 and i386 shared libraries get an FDE covering `.plt`.
 #[test]
 fn pr_14105_plt_fde_when_first_input_has_no_eh_frame() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let source = ".text\n.globl bar\n.type bar,@function\nbar:\n.cfi_startproc\n call foo@PLT\n ret\n.cfi_endproc\n\
                   .section .note.GNU-stack,\"\",@progbits\n";
     for (flag, emulation, width) in [("--64", "elf_x86_64", 16), ("--32", "elf_i386", 8)] {
@@ -214,10 +202,7 @@ fn pr_14105_plt_fde_when_first_input_has_no_eh_frame() {
 /// terminator, at the very end of `.eh_frame`.
 #[test]
 fn pr_14158_ppc64_eh_frame_terminator_only_at_end() {
-    if !have(&["powerpc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc"]) else { return };
     write(&t, "hello.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let lib = t.path("hello.so");
     let mut command = driver(&t, "powerpc64-linux-gnu-gcc");
@@ -236,10 +221,7 @@ fn pr_14158_ppc64_eh_frame_terminator_only_at_end() {
 /// Checks the link succeeds without a PLT, exporting only `t`.
 #[test]
 fn pr_14189_arm_gc_sections_exclude_libs_local_plt_calls() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-ar"]) else { return };
     let func = |name: &str, body: &str| {
         format!(
             "\t.section .text.{name},\"ax\",%progbits\n\t.align 2\n\t.global {name}\n\t.type {name}, %function\n\
@@ -279,10 +261,7 @@ fn pr_14189_arm_gc_sections_exclude_libs_local_plt_calls() {
 /// program header.
 #[test]
 fn pr_14207_relro_now_keeps_gnu_relro_header() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -312,10 +291,7 @@ fn pr_14207_relro_now_keeps_gnu_relro_header() {
 /// GNU_RELRO while covering `.got`.
 #[test]
 fn pr_14215_relro_excludes_data_without_got_plt() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     for (flag, emulation, data) in [("--64", "elf_x86_64", 24), ("--32", "elf_i386", 12)] {
         let source = format!("\t.section .got\n\t.space 0x2a8, 4\n\t.data\n\t.zero {data}\n");
         let object = gas(&t, "as", &[flag], &format!("pr14215{data}.s"), &source);
@@ -337,10 +313,7 @@ fn pr_14215_relro_excludes_data_without_got_plt() {
 /// (`foo + 6`).
 #[test]
 fn pr_14339_pe_delay_import_slot_points_at_stub() {
-    if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool"]) else { return };
     write(&t, "foo.def", "LIBRARY foo.dll\nEXPORTS\nfoo\n");
     let delay = t.path("libfoo_delay.a");
     checked(Command::new("x86_64-w64-mingw32-dlltool").arg("-d").arg(t.path("foo.def")).arg("-y").arg(&delay));
@@ -383,10 +356,7 @@ fn pr_14339_pe_delay_import_slot_points_at_stub() {
 /// import library.
 #[test]
 fn pr_14357_out_implib_is_quiet_without_verbose() {
-    if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-nm"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-nm"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -412,10 +382,7 @@ fn pr_14357_out_implib_is_quiet_without_verbose() {
 /// `R_ARM_JUMP_SLOT` for `lib_func1`.
 #[test]
 fn pr_14397_arm_script_without_rel_plt() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let as_arm = "arm-linux-gnueabihf-as";
     let app = gas(
         &t,
@@ -474,10 +441,7 @@ fn pr_14397_arm_script_without_rel_plt() {
 /// Checks a big-endian ppc64 program calling both `x` and its alias runs.
 #[test]
 fn pr_14464_ppc64_opd_script_alias_call() {
-    if !have(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
     write(
         &t,
         "t_main.c",
@@ -503,10 +467,7 @@ fn pr_14464_ppc64_opd_script_alias_call() {
 /// holds the address of an executable PLT stub, not the resolver.
 #[test]
 fn pr_14788_s390x_static_local_ifunc() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "s390x-linux-gnu-as",
@@ -544,10 +505,7 @@ fn pr_14788_s390x_static_local_ifunc() {
 /// Checks the final ARM program runs and both calls return.
 #[test]
 fn pr_14814_arm_farcall_veneers_after_relocatable_link() {
-    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let as_arm = "arm-linux-gnueabihf-as";
     let a = gas(
         &t,
@@ -579,10 +537,7 @@ fn pr_14814_arm_farcall_veneers_after_relocatable_link() {
 /// definitions when linked in either order.
 #[test]
 fn pr_14851_pe_weak_alias_calls() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-as"]) else { return };
     let gcc = "x86_64-w64-mingw32-gcc";
     let g1 = cc(&t, gcc, &["-O0"], "g1.c", "int f(void) { return 82; }\nint g(void) { return 83; }\n");
     let g2 = cc(
@@ -627,10 +582,7 @@ fn pr_14851_pe_weak_alias_calls() {
 /// Checks both failures are clean errors that say why.
 #[test]
 fn pr_14904_plugin_load_errors_say_why() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &["-flto"], "main.c", "int main(void) { return 0; }\n");
     let plugins = [
         ("undefined.c", "extern int plugin_missing_symbol(void);\nint bar(void) { return plugin_missing_symbol(); }\n"),

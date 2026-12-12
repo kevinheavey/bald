@@ -15,10 +15,7 @@ fn b32_osabi(image: &Path) -> String {
 /// localized variable.
 #[test]
 fn pr_26655_ppc64_power10_got_pcrel_no_none_dynrelocs() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc64le-linux-gnu-as",
@@ -45,10 +42,10 @@ fn pr_26655_ppc64_power10_got_pcrel_no_none_dynrelocs() {
 /// under qemu.
 #[test]
 fn pr_26656_ppc64_power10_tls_get_addr_notoc_stub() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-objdump", "qemu-ppc64le-static"]) {
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-objdump", "qemu-ppc64le-static"])
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = cc(
         &t,
         "powerpc64le-linux-gnu-gcc",
@@ -85,10 +82,7 @@ fn pr_26656_ppc64_power10_tls_get_addr_notoc_stub() {
 /// Checks the upstream reproducer links and its `.refptr` words are zero.
 #[test]
 fn pr_26659_pe_x86_64_weak_undefined_call() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -237,10 +231,7 @@ fn pr_26869_i386_got_ehdr_start_relative() {
 /// Checks both links succeed and the static executable has no relocations.
 #[test]
 fn pr_26918_s390x_discard_all_and_static_gotent() {
-    if !have(&["s390x-linux-gnu-gcc", "s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-gcc", "s390x-linux-gnu-as"]) else { return };
     let object = cc(&t, "s390x-linux-gnu-gcc", &["-O2"], "t.c", "int add (int a, int b) { return a + b; }\n");
     write(&t, "t.lds", "SECTIONS { /DISCARD/ : { *(*) } }\n");
     let script = t.path("t.lds");
@@ -422,10 +413,7 @@ fn pr_27122_relocatable_mixed_lto_and_plain_objects() {
 /// output takes the code's float ABI.
 #[test]
 fn pr_27200_riscv_binary_blob_float_abi() {
-    if !have(&["riscv64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
     write(&t, "font.psf", "hello");
     let blob = t.path("font.o");
     let out = gnu()
@@ -489,10 +477,7 @@ fn pr_27230_dwarf5_sections_non_allocated() {
 /// Checks the code loads the symbol and the emitted relocations match it.
 #[test]
 fn pr_27180_riscv_emit_relocs_absolute_pcrel_rewrite() {
-    if !have(&["riscv64-linux-gnu-gcc", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "riscv64-linux-gnu-objdump"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
