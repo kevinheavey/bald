@@ -1,8 +1,9 @@
 #![cfg(not(windows))]
 
+use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_base::{bald_bfd_executable, wait_child};
+use bald_test_support_drivers::wait_child;
 use std::fmt::Write;
 use std::process::Command;
 use std::time::Duration;

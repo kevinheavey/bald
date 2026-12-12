@@ -384,7 +384,7 @@ fn fifos_beside_the_cache_hold_no_relink_state() {
                 .stderr(std::process::Stdio::null())
                 .spawn()
                 .unwrap();
-            let status = bald_test_support_base::wait_child(&mut child, std::time::Duration::from_secs(60));
+            let status = bald_test_support_drivers::wait_child(&mut child, std::time::Duration::from_secs(60));
             assert!(
                 status.is_some_and(|status| status.success()),
                 "{attempt} link with a FIFO at {suffix}: {status:?}"

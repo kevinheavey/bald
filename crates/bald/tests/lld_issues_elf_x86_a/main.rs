@@ -109,7 +109,7 @@ impl Fixture {
             std::io::Read::read_to_string(&mut stderr, &mut text).ok();
             text
         });
-        let status = bald_test_support_base::wait_child(&mut child, limit)?;
+        let status = bald_test_support_drivers::wait_child(&mut child, limit)?;
         Some((status.success(), reader.join().unwrap()))
     }
 }

@@ -80,6 +80,22 @@ pub fn elf_flavor(name: &str) -> &'static str {
     }
 }
 
+/// Wait for `child`, killing it after `timeout`.
+pub fn wait_child(child: &mut std::process::Child, timeout: std::time::Duration) -> Option<std::process::ExitStatus> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Captured process execution with a portable deadline. The polling is test
 /// harness only; production linker timing is unaffected.
 pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output, bool) {
