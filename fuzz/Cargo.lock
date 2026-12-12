@@ -5259,7 +5259,9 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-reports",
+ "bald-wasm-resolution",
  "bald-wasm-select",
+ "bald-wasm-signature-variants",
  "bald-wasm-variants",
  "bald-wasm-why-replay",
  "bald-wasm-wrap",
@@ -5907,6 +5909,7 @@ name = "bald-wasm-load-order"
 version = "4.0.0"
 dependencies = [
  "bald-relink-reuse",
+ "bald-wasm-signature-variants",
  "serde",
  "serde_json",
  "twox-hash",
@@ -6438,6 +6441,13 @@ name = "bald-wasm-shared"
 version = "2.0.0"
 dependencies = [
  "bald-wasm-binary",
+]
+
+[[package]]
+name = "bald-wasm-signature-variants"
+version = "1.0.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
