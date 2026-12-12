@@ -13,7 +13,7 @@ their call markers).
 """
 
 import cellkit as K
-from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
+from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "s390x"
 MASK64 = (1 << 64) - 1
@@ -85,6 +85,20 @@ field_site = K.field_sites(FIELD, DIRECTIVE, "R_390_", 8, zero_pad=True)
 IE_TL_LOC = "    lgrl %r10, tl_loc@INDNTPOFF\n" + TP + "    agr %r10, %r1\n"
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    agr %r2, %r11\n",
+    "gotoff": "    agr %r2, %r12\n",
+    "gotpc": "    agr %r2, %r11\n    sgr %r2, %r12\n",
+    "got": "    lg %r2, 0(%r2,%r12)\n",
+    "plt": "    agr %r2, %r11\n",
+    "pltoff": "    agr %r2, %r12\n",
+    "tp": TPADD,
+    "dtp": "    agr %r2, %r10\n",
+    "ieabs": "    lg %r2, 0(%r2)\n" + TPADD,
+    "gotie": "    lg %r2, 0(%r2,%r12)\n" + TPADD,
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
@@ -96,51 +110,9 @@ def field_cell(t, sym, a, place):
     body = ["    larl %r11, site", f"    {ld} %r2, 0(%r11)"]
     if rk != "none":
         body += [li64("%r3", a).rstrip("\n"), "    sgr %r2, %r3"]
-    expected, fin = None, ""
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
+    if rk == "narrow":
         body.append(f"    llill %r3, {(1 << (8 * width)) - 1:#x}\n    ngr %r2, %r3")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & ((1 << (8 * width)) - 1)
-    elif rk == "pc":
-        body.append("    agr %r2, %r11")
-        fin, expected = finisher(sym)
-    elif rk == "gotoff":
-        body.append("    agr %r2, %r12")
-        fin, expected = finisher(sym)
-    elif rk == "gotpc":
-        body.append("    agr %r2, %r11\n    sgr %r2, %r12")
-        expected = 0
-    elif rk == "got":
-        body.append("    lg %r2, 0(%r2,%r12)")
-        fin, expected = finisher(sym)
-    elif rk == "plt":
-        body.append("    agr %r2, %r11")
-        fin, expected = finisher(sym)
-        if sym == "wu":
-            fin, expected = "", None
-    elif rk == "pltoff":
-        body.append("    agr %r2, %r12")
-        fin, expected = finisher(sym)
-        if sym == "wu":
-            fin, expected = "", None
-    elif rk == "tp":
-        body.append(TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    agr %r2, %r10")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "ieabs":
-        body.append("    lg %r2, 0(%r2)\n" + TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "gotie":
-        body.append("    lg %r2, 0(%r2,%r12)\n" + TPADD.rstrip("\n"))
-        fin, expected = finisher(sym)
-    elif rk == "none":
-        expected = 0x1122334455667788
+    fin, expected = finish_field(rk, sym, width)
     return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 

@@ -9,7 +9,7 @@ instruction.
 
 import cellkit as K
 import elfshape
-from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, TLS, TLS_LOCAL, expr, kind_of
+from cellkit import DATA_S, FUNC_S, MISC, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "aarch64"
 MASK64 = (1 << 64) - 1
@@ -94,33 +94,25 @@ def check_run_value(cell, linker, value, path):
     return f"BAD_WEAK_PREL:{linker}:{value}"
 
 
+finish_field = K.field_finisher(finisher, {
+    "pc": "    add x0, x0, x19\n",
+    "gotpcrel": "    add x0, x0, x19\n    ldr x0, [x0]\n",
+})
+
+
 @K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     body = ["    adrp x19, site", "    add x19, x19, :lo12:site", "    " + LOAD[(width, signed)]]
-    body.append(mov64("x2", a).rstrip("\n"))
-    body.append("    sub x0, x0, x2")
-    fin, expected = "", None
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
+    if rk != "none":
+        body.append(mov64("x2", a).rstrip("\n"))
+        body.append("    sub x0, x0, x2")
+    if rk == "narrow":
         body.append("    and x0, x0, #0xffff")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & 0xFFFF
-    elif rk == "pc":
-        body.append("    add x0, x0, x19")
-        fin, expected = finisher(sym)
-        if sym == "wu":
-            # Measure relative to the place. check_run_value validates the
-            # reachable-null exception for fixed-address bald executables.
-            fin, expected = "    sub x0, x0, x19\n", 0
-    elif rk == "gotpcrel":
-        body.append("    add x0, x0, x19")
-        body.append("    ldr x0, [x0]")
-        fin, expected = finisher(sym)
-    elif rk == "none":
-        body = ["    adrp x19, site", "    add x19, x19, :lo12:site", "    ldr x0, [x19]"]
-        expected = 0x1122334455667788
+    # Measure weak PC references relative to the place. check_run_value
+    # validates the reachable-null exception for fixed-address executables.
+    observed = "site" if rk == "pc" and sym == "wu" else sym
+    fin, expected = finish_field(rk, observed, width)
     return K.field_result(place, field_site(t, expr(sym, a)), "", body, fin, expected)
 
 
