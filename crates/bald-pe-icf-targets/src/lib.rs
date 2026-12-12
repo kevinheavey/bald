@@ -6,22 +6,8 @@ use bald_pe_icf_types::{Candidates, Target};
 use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
-pub fn resolve<'a>(
-    objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat<'a>>>],
-    kept: &[Vec<bool>],
-    shared_definitions: Option<gc::Definitions<'a>>,
-    candidates: &mut Candidates<'a>,
-    phase: &mut dyn FnMut(&str),
-    command_absolute_values: &[u64],
-) -> Vec<Target<'a>> {
-    bald_par::temp_root(|par| {
-        resolve_in(par, objects, roles, kept, shared_definitions, candidates, phase, command_absolute_values)
-    })
-}
-
 #[expect(clippy::too_many_arguments, reason = "resolve's arguments and the Par its work needs")]
-fn resolve_in<'a>(
+pub fn resolve<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat<'a>>>],

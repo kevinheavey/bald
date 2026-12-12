@@ -32,15 +32,18 @@ fn plan(gnu: bool, direct: bool, slot: bool, count: usize) -> anyhow::Result<usi
         warnings: vec![],
         deferred_merges: vec![],
     };
-    imports::plan(
-        &[],
-        (&available, (&[], false), 0x8664, false, false, Some(true), false, (gnu, gnu)),
-        &mut sections,
-        &defined,
-        &FxHashMap::default(),
-        &FxHashMap::default(),
-        &[b"__imp_t"],
-    )
+    bald_test_support_par::par(|par| {
+        imports::plan(
+            par,
+            &[],
+            (&available, (&[], false), 0x8664, false, false, Some(true), false, (gnu, gnu)),
+            &mut sections,
+            &defined,
+            &FxHashMap::default(),
+            &FxHashMap::default(),
+            &[b"__imp_t"],
+        )
+    })
     .map(|plan| plan.thunk_syms.len())
 }
 

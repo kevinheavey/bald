@@ -19,7 +19,8 @@ pub fn rewrite(
             Ok(())
         } else {
             if let Some(section) = headers.sections.iter().find(|s| &s.name == b".reloc\0\0") {
-                let table = tables::rebuild_relocs(&[], &[], added).ok_or("cannot encode base relocations")?;
+                let table = bald_par::temp_root(|par| tables::rebuild_relocs(par, &[], &[], added))
+                    .ok_or("cannot encode base relocations")?;
                 crate::new_relocs::bounded(headers, section, image, &table)
             } else {
                 crate::new_relocs::create(headers, image, added).map_err(Into::into)
@@ -32,7 +33,8 @@ pub fn rewrite(
     let start = section.raw_offset as usize;
     let old = image.read(start, size as usize).ok_or("the base relocations are outside the image")?;
     let sites = tables::parse_relocs(&old).ok_or("the base relocations are malformed")?;
-    let table = tables::rebuild_relocs(&sites, removed, added).ok_or("cannot encode base relocations")?;
+    let table = bald_par::temp_root(|par| tables::rebuild_relocs(par, &sites, removed, added))
+        .ok_or("cannot encode base relocations")?;
     if !last {
         return crate::new_relocs::bounded(headers, section, image, &table);
     }

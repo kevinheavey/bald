@@ -198,7 +198,7 @@ pub fn load<'a>(
         }
         Some(coff_archive::Member::Thin(_)) => {
             let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
-            let bytes = caches.lto.load_thin(&path).with_context(|| {
+            let bytes = bald_par::temp_root(|par| caches.lto.load_thin(par, &path)).with_context(|| {
                 format!("cannot read thin archive member {} from {}", path.display(), paths[loc.0].display())
             })?;
             let bytes = rewrite.and_then(|rewrite| rewrite(bytes)).unwrap_or(bytes);
@@ -231,8 +231,10 @@ pub fn load<'a>(
         let mut object =
             match replay::member(recorded, (archives, paths), (loc, name.clone()), bytes, names, caches.symbols)? {
                 Some(object) => Arc::new(object),
-                None if archive.lazy_object => caches.lto.parse(name, bytes)?,
-                None => caches.lto.parse_archive(name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,
+                None if archive.lazy_object => bald_par::temp_root(|par| caches.lto.parse(par, name, bytes))?,
+                None => bald_par::temp_root(|par| {
+                    caches.lto.parse_archive(par, name, bytes, &paths[loc.0], datas[loc.0], loc.1)
+                })?,
             };
         set_origin(&mut object, length, rank, arrival);
         caches.objects.insert(loc, object.clone());

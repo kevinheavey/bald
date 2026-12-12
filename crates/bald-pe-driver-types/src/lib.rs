@@ -59,7 +59,7 @@ pub fn response_inputs(
 }
 
 /// `LoadedInputs::selection_facts`.
-pub type SelectionFacts<'link> = Box<dyn FnOnce(&[CoffObject<'link>]) + Send + 'link>;
+pub type SelectionFacts<'link> = Box<dyn FnOnce(&bald_par::Par, &[CoffObject<'link>]) + Send + 'link>;
 
 use bald_args_common::Input;
 use bald_args_pe::PeArgs;

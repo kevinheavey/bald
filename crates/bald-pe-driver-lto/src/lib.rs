@@ -23,9 +23,12 @@ pub fn fat_lto_bitcode(data: &[u8]) -> Option<&[u8]> {
 
 /// The first input, in order, that [`is_gcc_lto_slim`]; checked in parallel,
 /// as each extraction round rescans them all.
-pub fn first_gcc_lto_slim<'a, T: std::ops::Deref<Target = coff::CoffObject<'a>> + Sync>(objects: &[T]) -> Option<&T> {
+pub fn first_gcc_lto_slim<'a, 'o, T: std::ops::Deref<Target = coff::CoffObject<'a>> + Sync>(
+    par: &bald_par::Par,
+    objects: &'o [T],
+) -> Option<&'o T> {
     use rayon::iter::ParallelIterator as _;
-    bald_par::temp_root(|par| par.iter(objects).find_first(|object| is_gcc_lto_slim(object)))
+    par.iter(objects).find_first(|object| is_gcc_lto_slim(object))
 }
 
 /// A GCC `-flto` object without `-ffat-lto-objects`: GIMPLE in `.gnu.lto_*`

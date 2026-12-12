@@ -15,13 +15,16 @@ fn gnu_mixed_data_is_one_initialized_output() {
         Le::put_at::<u32>(&mut bytes, at + 36, chars);
     }
     let objects = [CoffObject::parse("mixed-data", &bytes).unwrap()];
-    let result = discover(
-        &objects,
-        &[vec![true; 2]],
-        None,
-        &Default::default(),
-        DiscoveryOptions { gnu_ld: true, ..Default::default() },
-    );
+    let result = bald_test_support_par::par(|par| {
+        discover(
+            par,
+            &objects,
+            &[vec![true; 2]],
+            None,
+            &Default::default(),
+            DiscoveryOptions { gnu_ld: true, ..Default::default() },
+        )
+    });
     assert_eq!(result.outsecs.len(), 1);
     assert_eq!(result.outsecs[0].name, b".data");
     assert_eq!(result.outsecs[0].chars, 0xc0000040);

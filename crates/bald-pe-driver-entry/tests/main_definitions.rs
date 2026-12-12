@@ -14,7 +14,7 @@ fn archive(names: &[&'static [u8]]) -> CachedArchive<'static> {
 fn indexed(names: &[&'static [u8]], i386: bool) -> [bool; 4] {
     let mut cache = ExtractionCache::default();
     cache.archives.insert(0, archive(names));
-    main_definitions(&mut None, &mut cache, i386)
+    bald_test_support_par::par(|par| main_definitions(par, &mut None, &mut cache, i386))
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn prefix_lookalikes_and_undefined_names_do_not_infer_a_main() {
     );
     let mut cache = ExtractionCache::default();
     cache.names.intern(b"main");
-    assert_eq!(main_definitions(&mut None, &mut cache, false), [false; 4]);
+    assert_eq!(bald_test_support_par::par(|par| main_definitions(par, &mut None, &mut cache, false)), [false; 4]);
 }
 
 /// lld-link infers the entry before it reads a library only a member the
@@ -47,9 +47,18 @@ fn only_libraries_read_before_the_entry_infer_it() {
     cache.archives.insert(1, archive(&[b"wWinMain"]));
     cache.archives.insert(2, archive(&[b"WinMain"]));
     cache.stage_one = Some((0, vec![1]));
-    assert_eq!(main_definitions(&mut None, &mut cache, false), [false, false, false, true]);
+    assert_eq!(
+        bald_test_support_par::par(|par| main_definitions(par, &mut None, &mut cache, false)),
+        [false, false, false, true]
+    );
     cache.stage_one = Some((0, vec![1, 2]));
-    assert_eq!(main_definitions(&mut None, &mut cache, false), [false, false, true, true]);
+    assert_eq!(
+        bald_test_support_par::par(|par| main_definitions(par, &mut None, &mut cache, false)),
+        [false, false, true, true]
+    );
     cache.stage_one = None;
-    assert_eq!(main_definitions(&mut None, &mut cache, false), [false, false, true, true]);
+    assert_eq!(
+        bald_test_support_par::par(|par| main_definitions(par, &mut None, &mut cache, false)),
+        [false, false, true, true]
+    );
 }

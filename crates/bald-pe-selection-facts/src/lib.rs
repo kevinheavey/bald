@@ -117,32 +117,27 @@ impl Pending<'_> {
     /// Record the facts of each archive member, as `objects` (the link's)
     /// parsed it, for each archive whose record is of another identity or
     /// holds fewer members.
-    pub fn record(self, objects: &[CoffObject<'_>]) {
+    pub fn record(self, par: &bald_par::Par, objects: &[CoffObject<'_>]) {
         let parsed: rustc_hash::FxHashMap<usize, &CoffObject<'_>> =
             objects.iter().map(|object| (object.data.as_ptr() as usize, object)).collect();
         if std::fs::create_dir_all(&self.directory).is_err() {
             return;
         }
-        bald_par::temp_root(|par| {
-            let identities = (par.iter(&self.index_ids))
-                .filter_map(|(&slot, _)| Some((slot, file(&self.directory, self.paths.get(slot)?)?.1)))
-                .collect();
-            let hints = Hints { pending: &self, identities };
-            par.iter(&self.members).for_each(|(&slot, members)| {
-                let Some((path, identity)) = self.paths.get(slot).and_then(|archive| file(&self.directory, archive))
-                else {
-                    return;
-                };
-                let mut members: Vec<(u64, &CoffObject<'_>)> =
-                    members.iter().filter_map(|(offset, data)| Some((*offset, *parsed.get(data)?))).collect();
-                if header(&path)
-                    .is_some_and(|(recorded, count)| recorded == identity && count as usize >= members.len())
-                {
-                    return;
-                }
-                members.sort_unstable_by_key(|&(offset, _)| offset);
-                let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
-            });
+        let identities = (par.iter(&self.index_ids))
+            .filter_map(|(&slot, _)| Some((slot, file(&self.directory, self.paths.get(slot)?)?.1)))
+            .collect();
+        let hints = Hints { pending: &self, identities };
+        par.iter(&self.members).for_each(|(&slot, members)| {
+            let Some((path, identity)) = self.paths.get(slot).and_then(|archive| file(&self.directory, archive)) else {
+                return;
+            };
+            let mut members: Vec<(u64, &CoffObject<'_>)> =
+                members.iter().filter_map(|(offset, data)| Some((*offset, *parsed.get(data)?))).collect();
+            if header(&path).is_some_and(|(recorded, count)| recorded == identity && count as usize >= members.len()) {
+                return;
+            }
+            members.sort_unstable_by_key(|&(offset, _)| offset);
+            let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
         });
     }
 }

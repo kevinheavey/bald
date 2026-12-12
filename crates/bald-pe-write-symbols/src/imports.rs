@@ -22,7 +22,9 @@ pub struct ImportPlan<'a> {
 
 type ImportOptions<'a> = (&'a [ShortImport], (&'a [String], bool), u16, bool, bool, Option<bool>, bool, (bool, bool));
 
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the planning inputs")]
 pub fn plan<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     // The short imports available, and the DLLs `/DELAYLOAD` names.
     (imports, (delay_load, unload), machine, safe_seh, guard_cf, duplicate_imports, gc, (gnu_ld, gnu_default_layout)): ImportOptions<'_>,
@@ -49,7 +51,7 @@ pub fn plan<'a>(
         thunk_symbols: &mut thunk_syms,
         thunk_seen: &mut thunk_seen,
     };
-    select_relocation_imports(objects, &sections.placements, gc, &mut selection)?;
+    select_relocation_imports(par, objects, &sections.placements, gc, &mut selection)?;
     for object in objects.iter().filter(|_| !gc && (safe_seh || guard_cf)) {
         for section in 0..object.sections.len() {
             if (safe_seh && object.section_name_at(section) == b".sxdata")
@@ -179,6 +181,7 @@ pub fn plan<'a>(
 }
 
 fn select_relocation_imports(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],
     gc: bool,
@@ -189,67 +192,63 @@ fn select_relocation_imports(
         return Ok(());
     }
     let defined = selection.defined;
-    let candidates: Vec<Result<Vec<_>>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(object_index, object)| {
-                // Keep each name's first use; most relocations repeat an import.
-                // A name defined, found by its ID, needs none.
-                let ids = defined.id_table().and_then(|table| object.name_ids(table));
-                let known = |index: usize, name: &[u8]| {
-                    let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
-                    id.is_some_and(|id| defined.get_at(Some(id as usize), name).is_some())
-                };
-                let mut names = Vec::new();
-                let mut seen = FxHashSet::default();
-                if !gc {
-                    for (index, symbol) in object.symbols.iter().enumerate() {
+    let candidates: Vec<Result<Vec<_>>> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(object_index, object)| {
+            // Keep each name's first use; most relocations repeat an import.
+            // A name defined, found by its ID, needs none.
+            let ids = defined.id_table().and_then(|table| object.name_ids(table));
+            let known = |index: usize, name: &[u8]| {
+                let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+                id.is_some_and(|id| defined.get_at(Some(id as usize), name).is_some())
+            };
+            let mut names = Vec::new();
+            let mut seen = FxHashSet::default();
+            if !gc {
+                for (index, symbol) in object.symbols.iter().enumerate() {
+                    let name = object.symbol_name(symbol);
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED
+                        && !known(index, name)
+                        && seen.insert(name)
+                        && !defined.contains_key(name)
+                    {
+                        names.push(name);
+                    }
+                }
+                return Ok(names);
+            }
+            // Relocations repeat a symbol (debug fields name a few section
+            // symbols thousands of times): look at each symbol once.
+            let mut visited = vec![false; object.symbols.len()];
+            for (section_index, _) in object.sections.iter().enumerate() {
+                if placements[object_index][section_index].dropped {
+                    continue;
+                }
+                for relocation in object.relocs(section_index) {
+                    if visited.get(relocation.symbol.index()).is_some_and(|&seen| seen) {
+                        continue;
+                    }
+                    let symbol = object.symbols.get(relocation.symbol.index()).with_context(|| {
+                        format!(
+                            "{}: relocation names symbol {} but the table has {}",
+                            object.name,
+                            relocation.symbol.get(),
+                            object.symbols.len()
+                        )
+                    })?;
+                    visited[relocation.symbol.index()] = true;
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED {
                         let name = object.symbol_name(symbol);
-                        if symbol.section_number == IMAGE_SYM_UNDEFINED
-                            && !known(index, name)
-                            && seen.insert(name)
-                            && !defined.contains_key(name)
-                        {
+                        if !known(relocation.symbol.index(), name) && seen.insert(name) && !defined.contains_key(name) {
                             names.push(name);
                         }
                     }
-                    return Ok(names);
                 }
-                // Relocations repeat a symbol (debug fields name a few section
-                // symbols thousands of times): look at each symbol once.
-                let mut visited = vec![false; object.symbols.len()];
-                for (section_index, _) in object.sections.iter().enumerate() {
-                    if placements[object_index][section_index].dropped {
-                        continue;
-                    }
-                    for relocation in object.relocs(section_index) {
-                        if visited.get(relocation.symbol.index()).is_some_and(|&seen| seen) {
-                            continue;
-                        }
-                        let symbol = object.symbols.get(relocation.symbol.index()).with_context(|| {
-                            format!(
-                                "{}: relocation names symbol {} but the table has {}",
-                                object.name,
-                                relocation.symbol.get(),
-                                object.symbols.len()
-                            )
-                        })?;
-                        visited[relocation.symbol.index()] = true;
-                        if symbol.section_number == IMAGE_SYM_UNDEFINED {
-                            let name = object.symbol_name(symbol);
-                            if !known(relocation.symbol.index(), name)
-                                && seen.insert(name)
-                                && !defined.contains_key(name)
-                            {
-                                names.push(name);
-                            }
-                        }
-                    }
-                }
-                Ok(names)
-            })
-            .collect()
-    });
+            }
+            Ok(names)
+        })
+        .collect();
     // Indexed collection preserves first-use ordering of import slots/thunks.
     let mut selected = FxHashSet::default();
     for names in candidates {

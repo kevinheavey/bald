@@ -6,11 +6,7 @@ use rayon::iter::ParallelIterator as _;
 /// lld-link's findMangle() of an undefined entry, among the symbols defined
 /// eagerly or by a library's index: on i386 the first stdcall, fastcall,
 /// vectorcall or C++ function of its name, elsewhere the C++ one.
-pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::ExtractionCache<'_>) -> Option<String> {
-    bald_par::temp_root(|par| mangled_entry_in(par, entry, i386, cache))
-}
-
-fn mangled_entry_in(
+pub fn mangled_entry(
     par: &Par,
     entry: &str,
     i386: bool,
@@ -225,14 +221,6 @@ pub fn i386_entry(entry: &str, defaulted: bool, dll: bool, msvc: bool, lld_link:
 /// objects or the archives define: in lld-link mode, only those read before
 /// the entry root, from which lld-link infers it.
 pub fn main_definitions(
-    eager: &mut Option<[bool; 4]>,
-    cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
-    i386: bool,
-) -> [bool; 4] {
-    bald_par::temp_root(|par| main_definitions_in(par, eager, cache, i386))
-}
-
-fn main_definitions_in(
     par: &Par,
     eager: &mut Option<[bool; 4]>,
     cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
