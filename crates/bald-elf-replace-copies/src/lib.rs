@@ -43,6 +43,54 @@ pub fn identical(
         && object.relocations_of(par, section).is_empty()
 }
 
+/// How the image resolves a copy's relocations: the machine's relocation
+/// for a symbol's address in a word, and the address the image gives a
+/// global name, if it gives one.
+pub type Resolution<'r> = (u32, &'r dyn Fn(&[u8]) -> Option<u64>);
+
+/// [`identical`], or a copy whose relocations each put the address of a
+/// name it does not define into a word, as the `DW.ref` words a C++ unit
+/// keeps of a personality routine and the types it catches are: the same
+/// bytes once each word holds what the image resolves its name to.
+pub fn identical_resolved(
+    par: &bald_par::Par,
+    object: &Object<'_>,
+    section: usize,
+    symbol: &Symbol,
+    other: &Symbol,
+    output: &Elf<'_>,
+    (absolute, address): Resolution<'_>,
+) -> bool {
+    let relocations = object.relocations_of(par, section);
+    if relocations.is_empty() {
+        return identical(par, object, section, symbol, other, output);
+    }
+    let Some(mut mine) = object.elf.bytes(section).and_then(|bytes| span(bytes, symbol.value, symbol.size)).map(<[u8]>::to_vec)
+    else {
+        return false;
+    };
+    let theirs = output.offset_of(other.value).and_then(|at| span(output.data, at, other.size));
+    let align = object.elf.sections.get(section).map_or(1, |section| section.align.max(1));
+    let resolved = |rela: &bald_elf_replace_elf::Rela| {
+        let target = object.symbols.get(rela.sym as usize)?;
+        if rela.kind != absolute || target.binding() == bald_elf_types::STB_LOCAL || target.in_section() {
+            return None;
+        }
+        let at = usize::try_from(rela.offset.checked_sub(symbol.value)?).ok()?;
+        let value = address(object.symbol_name(rela.sym as usize))?.wrapping_add_signed(rela.addend);
+        Some((at, value))
+    };
+    for rela in &relocations {
+        let Some((at, value)) = resolved(rela) else { return false };
+        let Some(word) = mine.get_mut(at..at.saturating_add(8)) else { return false };
+        word.copy_from_slice(&value.to_le_bytes());
+    }
+    symbol.size != 0
+        && symbol.size == other.size
+        && other.value.wrapping_sub(symbol.value).is_multiple_of(align)
+        && theirs == Some(mine.as_slice())
+}
+
 /// A new strong function collides with the image's default-visibility weak function.
 pub fn promotion(object: &Object<'_>, new: &Symbol, old: &Symbol) -> bool {
     new.binding() == bald_elf_types::STB_GLOBAL && old_weak(old) && regular_function(object, *new)
