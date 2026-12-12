@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+pub mod gcc;
+
 /// Run test tools that must succeed, preserving their diagnostics at the call site.
 pub trait CheckedCommand {
     /// Select the output of a compiler, assembler or linker.
