@@ -317,6 +317,10 @@ impl Case {
         self.run(&[cmd(args)]);
     }
 
+    pub(crate) fn mc(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["llvm-mc"], args)]);
+    }
+
     pub(crate) fn assemble(&mut self, triple: &str, source: &str, object: &str) {
         self.exec(&["llvm-mc", "-filetype=obj", triple, source, "-o", object]);
     }
@@ -344,6 +348,26 @@ impl Case {
 
     pub(crate) fn check(&mut self, args: &[&str], checks: &[&str]) {
         self.check_step(cmd(args), checks);
+    }
+
+    pub(crate) fn link_log(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link"], args).output("%t.log").merge()]);
+    }
+
+    pub(crate) fn reject_link_log(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link"], args).fails().output("%t.log").merge()]);
+    }
+
+    pub(crate) fn check_link_stdout(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["lld-link"], args), checks);
+    }
+
+    pub(crate) fn check_link_in_test(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["lld-link"], args).env(&[("LLD_IN_TEST", "1")]).merge(), checks);
+    }
+
+    pub(crate) fn reject_link_in_test(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["lld-link"], args).fails().env(&[("LLD_IN_TEST", "1")]).merge(), checks);
     }
 
     pub(crate) fn check_link(&mut self, args: &[&str], checks: &[&str]) {

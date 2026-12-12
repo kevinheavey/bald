@@ -1,10 +1,39 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_pe_section_plan::Discovered;
 use bald_pe_section_plan::SectionPlan;
+use bald_pe_section_plan::{DefaultMerges, Discovered};
 use bald_pe_write_plan::{OutSec, Placement};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use bald_test_support_pe_sections::{fixture, object_bytes};
+
+fn place_sections<'a>(
+    objects: &'a [CoffObject<'a>],
+    discovered: Discovered<'a>,
+    defaults: DefaultMerges,
+) -> anyhow::Result<SectionPlan<'a>> {
+    bald_test_support_par::par(|par| {
+        bald_pe_section_placement::place(
+            par,
+            objects,
+            discovered,
+            Vec::new(),
+            Default::default(),
+            false,
+            defaults,
+            None,
+        )
+    })
+}
+
+/// One object contributing only merge directives.
+fn no_sections() -> Discovered<'static> {
+    Discovered {
+        outsecs: Vec::new(),
+        out_index: Default::default(),
+        placements: vec![Vec::new()],
+        contributions: Vec::new(),
+    }
+}
 
 #[test]
 fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
@@ -32,7 +61,7 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
                 }
                 let objects = [CoffObject::parse("native-tables", &bytes).unwrap()];
                 let out = OutputSectionId::from_usize_unchecked(0);
-                for defaults in [bald_pe_section_plan::DefaultMerges::None, bald_pe_section_plan::DefaultMerges::Msvc] {
+                for defaults in [DefaultMerges::None, DefaultMerges::Msvc] {
                     let discovered = Discovered {
                         outsecs: vec![OutSec {
                             name: b".idata".to_vec(),
@@ -50,21 +79,9 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
                             .map(|i| (InputSectionRef::from_indices_unchecked(0, i), out, 0))
                             .collect(),
                     };
-                    let plan = bald_test_support_par::par(|par| {
-                        bald_pe_section_placement::place(
-                            par,
-                            &objects,
-                            discovered,
-                            Vec::new(),
-                            Default::default(),
-                            false,
-                            defaults,
-                            None,
-                        )
-                    })
-                    .unwrap();
+                    let plan = place_sections(&objects, discovered, defaults).unwrap();
                     let table = if null { 2 } else { 1 };
-                    let gnu = defaults == bald_pe_section_plan::DefaultMerges::None;
+                    let gnu = defaults == DefaultMerges::None;
                     let required = if gnu { declared.max(u64::from(word)) } else { declared };
                     for index in [table, table + 1] {
                         assert_eq!(plan.placements[0][index].off % required, 0);
@@ -83,19 +100,7 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
         placements: Vec::new(),
         contributions: Vec::new(),
     };
-    let plan = bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            &[],
-            empty,
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::None,
-            None,
-        )
-    })
-    .unwrap();
+    let plan = place_sections(&[], empty, DefaultMerges::None).unwrap();
     assert!(plan.traditional_import.is_none());
     assert!(plan.outsecs.is_empty());
 }
@@ -109,18 +114,7 @@ fn place(directives: &[u8]) -> anyhow::Result<SectionPlan<'static>> {
         section.align = 1 << (i % 6);
         section.chars = if i % 2 == 0 { 0x40000040 } else { 0x60000020 };
     }
-    bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            objects,
-            d,
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::None,
-            None,
-        )
-    })
+    place_sections(objects, d, DefaultMerges::None)
 }
 
 fn layout(plan: &SectionPlan<'_>) -> (Vec<u64>, Vec<(usize, u64, bool)>) {
@@ -166,25 +160,7 @@ fn missing_sources_conflicts_and_cycles() {
 fn msvc_defaults_follow_user_chains_without_overriding_explicit_sources() {
     let bytes = object_bytes(b"/merge:.rdata=CONST /merge:.idata=USER");
     let objects = [CoffObject::parse("<command line>", &bytes).unwrap()];
-    let make = || Discovered {
-        outsecs: Vec::new(),
-        out_index: Default::default(),
-        placements: vec![Vec::new()],
-        contributions: Vec::new(),
-    };
-    let plan = bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            &objects,
-            make(),
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::Msvc,
-            None,
-        )
-    })
-    .unwrap();
+    let plan = place_sections(&objects, no_sections(), DefaultMerges::Msvc).unwrap();
     assert!(plan.deferred_merges.contains(&(b".idata".as_slice(), b"USER".as_slice())));
     assert!(plan.deferred_merges.contains(&(b".didat".as_slice(), b"CONST".as_slice())));
     for from in [b".xdata".as_slice(), b".00cfg"] {
@@ -193,19 +169,7 @@ fn msvc_defaults_follow_user_chains_without_overriding_explicit_sources() {
     assert!(!plan.deferred_merges.iter().any(|(from, _)| *from == b".bss"));
     let destination = &plan.outsecs[plan.out_index[b"CONST".as_slice()].index()];
     assert_eq!(destination.chars, 0x40000040);
-    let gnu = bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            &objects,
-            make(),
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::None,
-            None,
-        )
-    })
-    .unwrap();
+    let gnu = place_sections(&objects, no_sections(), DefaultMerges::None).unwrap();
     assert!(!gnu.deferred_merges.iter().any(|(from, _)| *from == b".didat"));
 }
 
@@ -213,24 +177,7 @@ fn msvc_defaults_follow_user_chains_without_overriding_explicit_sources() {
 fn lld_mingw_adds_constructor_merges_and_preserves_user_priority() {
     let bytes = object_bytes(b"/merge:.CRT=USER /merge:.rdata=CONST");
     let objects = [CoffObject::parse("<command line>", &bytes).unwrap()];
-    let plan = bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            &objects,
-            Discovered {
-                outsecs: Vec::new(),
-                out_index: Default::default(),
-                placements: vec![Vec::new()],
-                contributions: Vec::new(),
-            },
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::MinGw,
-            None,
-        )
-    })
-    .unwrap();
+    let plan = place_sections(&objects, no_sections(), DefaultMerges::MinGw).unwrap();
     for from in [b".idata".as_slice(), b".didat", b".edata", b".ctors", b".dtors"] {
         assert!(plan.deferred_merges.contains(&(from, b"CONST".as_slice())), "missing merge for {from:?}");
     }
@@ -244,24 +191,7 @@ fn lld_mingw_adds_constructor_merges_and_preserves_user_priority() {
 fn lld_defaults_precede_native_object_directives() {
     let bytes = object_bytes(b"/merge:.CRT=USER /merge:.idata=USER /merge:.rdata=CONST");
     let objects = [CoffObject::parse("native-directives.obj", &bytes).unwrap()];
-    let plan = bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            &objects,
-            Discovered {
-                outsecs: Vec::new(),
-                out_index: Default::default(),
-                placements: vec![Vec::new()],
-                contributions: Vec::new(),
-            },
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::MinGw,
-            None,
-        )
-    })
-    .unwrap();
+    let plan = place_sections(&objects, no_sections(), DefaultMerges::MinGw).unwrap();
     assert!(plan.deferred_merges.contains(&(b".idata".as_slice(), b"CONST".as_slice())));
     assert_eq!(plan.warnings.len(), 2);
     assert!(plan.warnings.iter().all(|warning| warning.to_string().ends_with("already merged into .rdata")));
@@ -288,27 +218,20 @@ fn default_ordinary_aliases_wait_for_directory_reservations() {
         .collect();
     let out_index =
         names.iter().enumerate().map(|(i, &name)| (name, OutputSectionId::from_usize_unchecked(i))).collect();
-    let plan = bald_test_support_par::par(|par| {
-        bald_pe_section_placement::place(
-            par,
-            &objects,
-            Discovered {
-                outsecs,
-                out_index,
-                placements: vec![
-                    (0..5)
-                        .map(|i| Placement { out: OutputSectionId::from_usize_unchecked(i), ..Default::default() })
-                        .collect(),
-                ],
-                contributions: Vec::new(),
-            },
-            Vec::new(),
-            Default::default(),
-            false,
-            bald_pe_section_plan::DefaultMerges::MinGw,
-            None,
-        )
-    })
+    let plan = place_sections(
+        &objects,
+        Discovered {
+            outsecs,
+            out_index,
+            placements: vec![
+                (0..5)
+                    .map(|i| Placement { out: OutputSectionId::from_usize_unchecked(i), ..Default::default() })
+                    .collect(),
+            ],
+            contributions: Vec::new(),
+        },
+        DefaultMerges::MinGw,
+    )
     .unwrap();
     // Zero storage follows individual native chunks; readonly aliases follow
     // generated debug/directory chunks, as observed with lld-link 23.
@@ -364,18 +287,11 @@ fn early_bss_merges_keep_initialized_input_extent_and_virtual_tail() {
             placements.push(Placement { out: id, ..Default::default() });
             contributions.push((InputSectionRef::from_indices_unchecked(0, i), id, 0));
         }
-        let plan = bald_test_support_par::par(|par| {
-            bald_pe_section_placement::place(
-                par,
-                &objects,
-                Discovered { outsecs, out_index, placements: vec![placements], contributions },
-                Vec::new(),
-                Default::default(),
-                false,
-                bald_pe_section_plan::DefaultMerges::Msvc,
-                None,
-            )
-        })
+        let plan = place_sections(
+            &objects,
+            Discovered { outsecs, out_index, placements: vec![placements], contributions },
+            DefaultMerges::Msvc,
+        )
         .unwrap();
         let data = &plan.outsecs[plan.out_index[b".data".as_slice()].index()];
         assert_eq!(data.size, 32768 + u64::from(bss_size));

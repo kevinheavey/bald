@@ -1,34 +1,26 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_incr_endbr_codec::{Head, Member, Targets, decode, encode};
 
+fn member(heads: Vec<Head>) -> Member {
+    Member { bindings: Vec::new(), owner: None, references: Vec::new(), name: String::new(), heads }
+}
+
+fn head(offset: u64, section: u32, value: u64, rewritten: bool) -> Head {
+    Head {
+        offset,
+        section,
+        value,
+        rewritten,
+        complete: true,
+        baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
+    }
+}
+
 #[test]
 fn members_preserve_pre_rewrite_bytes_and_source_guards() {
     let members = vec![
-        Member { bindings: Vec::new(), owner: None, references: Vec::new(), name: String::new(), heads: Vec::new() },
-        Member {
-            bindings: Vec::new(),
-            owner: None,
-            references: Vec::new(),
-            name: "unit.o".into(),
-            heads: vec![
-                Head {
-                    offset: 0x200,
-                    section: 3,
-                    value: 4,
-                    rewritten: true,
-                    complete: true,
-                    baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-                },
-                Head {
-                    offset: 0x210,
-                    section: 6,
-                    value: 0,
-                    rewritten: false,
-                    complete: true,
-                    baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-                },
-            ],
-        },
+        member(Vec::new()),
+        Member { name: "unit.o".into(), ..member(vec![head(0x200, 3, 4, true), head(0x210, 6, 0, false)]) },
     ];
     let bytes = encode(&members);
     assert_eq!(decode(&bytes).unwrap(), members);
@@ -49,76 +41,18 @@ fn members_preserve_pre_rewrite_bytes_and_source_guards() {
 fn compact_and_wide_coordinates_preserve_every_bit() {
     for wide in [false, true] {
         for values in [false, true] {
-            let members = vec![Member {
-                bindings: Vec::new(),
-                owner: None,
-                references: Vec::new(),
-                name: String::new(),
-                heads: vec![
-                    Head {
-                        offset: 1,
-                        section: 0,
-                        value: if values { u64::MAX } else { 0 },
-                        rewritten: true,
-                        complete: true,
-                        baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-                    },
-                    Head {
-                        offset: if wide { u64::MAX } else { 17 },
-                        section: u32::MAX,
-                        value: 0,
-                        rewritten: false,
-                        complete: true,
-                        baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-                    },
-                ],
-            }];
+            let members = vec![member(vec![
+                head(1, 0, if values { u64::MAX } else { 0 }, true),
+                head(if wide { u64::MAX } else { 17 }, u32::MAX, 0, false),
+            ])];
             assert_eq!(decode(&encode(&members)).unwrap(), members);
         }
     }
-    let dense = vec![Member {
-        bindings: Vec::new(),
-        owner: None,
-        references: Vec::new(),
-        name: String::new(),
-        heads: (0..1024)
-            .map(|i| Head {
-                offset: 0x2000 + 96 * i,
-                section: i as u32,
-                value: 0,
-                rewritten: i % 2 == 0,
-                complete: true,
-                baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-            })
-            .collect(),
-    }];
+    let dense = vec![member((0..1024).map(|i| head(0x2000 + 96 * i, i as u32, 0, i % 2 == 0)).collect())];
     let bytes = encode(&dense);
     assert!(bytes.len() < 9300);
     assert_eq!(decode(&bytes).unwrap(), dense);
-    let mut bad = encode(&[Member {
-        bindings: Vec::new(),
-        owner: None,
-        references: Vec::new(),
-        name: String::new(),
-        heads: vec![
-            Head {
-                offset: 1,
-                section: 1,
-                value: 0,
-                rewritten: false,
-                complete: true,
-                baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-            },
-            Head {
-                offset: 2,
-                section: 1,
-                value: 0,
-                rewritten: false,
-                complete: true,
-                baseline: bald_elf_incr_cet_state::Target { count: 0, hard: false, raw: true },
-            },
-        ],
-    }]);
+    let mut bad = encode(&[member(vec![head(1, 1, 0, false), head(2, 1, 0, false)])]);
     Le::put_at::<u64>(&mut bad, 33, u64::MAX);
     assert!(decode(&bad).is_none());
     bad[32] = 4;
@@ -129,10 +63,7 @@ fn compact_and_wide_coordinates_preserve_every_bit() {
 fn references_keep_relocation_identity_and_reject_ambiguous_or_partial_rows() {
     use bald_elf_incr_endbr_codec::Reference;
     let mut members = vec![Member {
-        bindings: Vec::new(),
-        owner: None,
         name: "caller.o".into(),
-        heads: Vec::new(),
         references: vec![
             Reference {
                 section: 4,
@@ -151,6 +82,7 @@ fn references_keep_relocation_identity_and_reject_ambiguous_or_partial_rows() {
                 executable: true,
             },
         ],
+        ..member(Vec::new())
     }];
     let bytes = encode(&members);
     assert_eq!(decode(&bytes).unwrap(), members);
@@ -189,18 +121,11 @@ fn raw_landing_pads_only_rewrite_without_indirect_or_hard_roots() {
 fn owner_baselines_preserve_nonzero_counts_and_owner_extremes() {
     for owner in [0, u32::MAX] {
         let members = vec![Member {
-            bindings: Vec::new(),
-            name: String::new(),
             owner: Some(owner),
-            references: Vec::new(),
-            heads: vec![Head {
-                offset: 7,
-                section: 1,
-                value: 0,
-                complete: true,
-                rewritten: false,
+            ..member(vec![Head {
                 baseline: bald_elf_incr_cet_state::Target { count: u64::MAX, hard: true, raw: true },
-            }],
+                ..head(7, 1, 0, false)
+            }])
         }];
         let bytes = encode(&members);
         assert_eq!(decode(&bytes), Some(members));
@@ -214,14 +139,11 @@ fn owner_baselines_preserve_nonzero_counts_and_owner_extremes() {
 fn selected_binding_directory_roundtrips_and_rejects_duplicate_or_unsorted_indices() {
     use bald_elf_incr_endbr_codec::Binding;
     let mut members = vec![Member {
-        name: String::new(),
-        owner: None,
-        heads: Vec::new(),
-        references: Vec::new(),
         bindings: vec![
             Binding { index: 3, address: 0, gnu_hidden: false },
             Binding { index: 9, address: u64::MAX, gnu_hidden: true },
         ],
+        ..member(Vec::new())
     }];
     assert_eq!(decode(&encode(&members)), Some(members.clone()));
     let mut invalid = encode(&members);
