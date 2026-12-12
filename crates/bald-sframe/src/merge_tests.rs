@@ -1,4 +1,4 @@
-use super::{FDE, Fde, HEADER, Reader, header, merge_relocatable, table};
+use super::{Counts, FDE, Fde, FdeCount, FreBytes, FreCount, HEADER, Reader, header, merge_relocatable, table};
 
 fn original(bytes: &mut [u8], big_endian: bool, relocations: &mut [u64]) -> bool {
     let r = Reader { bytes, big_endian };
@@ -47,7 +47,7 @@ fn original(bytes: &mut [u8], big_endian: bool, relocations: &mut [u64]) -> bool
         return false;
     }
     let mut merged = vec![0; bytes.len()];
-    let counts = [fdes.len() as u32, num_fres, fre_bytes as u32];
+    let counts = Counts(FdeCount(fdes.len() as u32), FreCount(num_fres), FreBytes(fre_bytes as u32));
     header::<FDE>(&mut merged, big_endian, abi, frame_pointer, counts);
     merged[3] &= !super::F_FDE_SORTED;
     let mut fre_at = 0;
@@ -94,7 +94,13 @@ fn input(count: usize, seed: usize, be: bool) -> Vec<u8> {
         }
         rows += num_rows;
     }
-    header::<FDE>(&mut bytes, be, [3, 0, 0xf8], seed.is_multiple_of(2), [count as u32, rows as u32, fres.len() as u32]);
+    header::<FDE>(
+        &mut bytes,
+        be,
+        [3, 0, 0xf8],
+        seed.is_multiple_of(2),
+        Counts(FdeCount(count as u32), FreCount(rows as u32), FreBytes(fres.len() as u32)),
+    );
     bytes.extend(fres);
     bytes
 }

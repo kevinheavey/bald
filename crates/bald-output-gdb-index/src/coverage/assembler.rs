@@ -8,7 +8,7 @@
 use bald_dwarf_read::{
     AttrSpec, DW_FORM_ADDR, DW_FORM_DATA1, DW_FORM_DATA2, DW_FORM_DATA4, DW_FORM_DATA8, DW_FORM_FLAG,
     DW_FORM_FLAG_PRESENT, DW_FORM_IMPLICIT_CONST, DW_FORM_LINE_STRP, DW_FORM_SDATA, DW_FORM_SEC_OFFSET, DW_FORM_STRING,
-    DW_FORM_STRP, DW_FORM_UDATA, Reader, Value, read_form,
+    DW_FORM_STRP, DW_FORM_UDATA, Reader, Value,
 };
 use std::collections::BTreeMap;
 
@@ -49,8 +49,8 @@ fn declarations(sections: &DebugSections<'_>, unit: &Unit) -> Option<BTreeMap<u6
             if attr == 0 || form == 0 || attrs.len() == 16 || attrs.iter().any(|spec| spec.attr == attr) {
                 return None;
             }
-            let implicit_const = if form == DW_FORM_IMPLICIT_CONST { reader.sleb().ok()? } else { 0 };
-            attrs.push(AttrSpec { attr, form, implicit_const });
+
+            attrs.push(AttrSpec::read(attr, form, &mut reader).ok()?);
         }
         if decls.insert(code, Decl { tag, children, attrs }).is_some() {
             return None;
@@ -71,7 +71,7 @@ fn attributes<const ROOT: bool>(reader: &mut Reader<'_>, decl: &Decl, unit: &Uni
         };
         if !allowed
             || !matches!(
-                spec.form,
+                spec.form(),
                 DW_FORM_ADDR
                     | DW_FORM_DATA1
                     | DW_FORM_DATA2
@@ -90,8 +90,7 @@ fn attributes<const ROOT: bool>(reader: &mut Reader<'_>, decl: &Decl, unit: &Uni
         {
             return None;
         }
-        let value =
-            read_form(reader, spec.form, spec.implicit_const, unit.addr_size, unit.offset_size, unit.version).ok()?;
+        let value = spec.value(reader, unit.addr_size, unit.offset_size, unit.version).ok()?;
         if spec.attr == DW_AT_LANGUAGE {
             let Value::Num(value) = value else {
                 return None;

@@ -132,10 +132,17 @@ pub fn nul_string(bytes: &[u8], start: usize) -> Result<&[u8]> {
     Ok(&tail[..len])
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Version {
+    V1 = 1,
+    V3 = 3,
+    V4 = 4,
+}
 /// Header offsets are relative to the end of the uncompressed header.
 pub struct Header<'a> {
     pub endian: Endian,
-    pub version: u8,
+    pub version: Version,
     pub flags: u8,
     pub parent_label: u32,
     pub parent_name: u32,
@@ -154,26 +161,29 @@ impl<'a> Header<'a> {
             _ => bail!("invalid CTF dictionary magic"),
         };
         let version = preamble[2];
-        ensure!((1..=4).contains(&version), "unsupported CTF version {version}");
-        // Version 2 is the rare persisted upgraded-v1 representation. Its mixed
-        // historical layout is not described by the current wire specification.
-        ensure!(version != 2, "unsupported CTF upgraded-v1 version 2");
+        let version = match version {
+            1 => Version::V1,
+            3 => Version::V3,
+            4 => Version::V4,
+            2 => bail!("unsupported CTF upgraded-v1 version 2"),
+            _ => bail!("unsupported CTF version {version}"),
+        };
         let flags = preamble[3];
         ensure!(flags & !0xf == 0, "unsupported CTF flags {flags:#x}");
-        ensure!(version == 4 || flags & !1 == 0, "unsupported flags on legacy CTF dictionary");
+        ensure!(version == Version::V4 || flags & !1 == 0, "unsupported flags on legacy CTF dictionary");
         // Both historical GNU layouts use ctf_header_v2 (40 bytes),
         // including cth_varoff. Version 1 only narrows the type records/IDs;
         // the 36-byte Solaris header is a different dialect.
-        let header_len = if version == 4 { 52 } else { 40 };
+        let header_len = if version == Version::V4 { 52 } else { 40 };
         let mut c = Cursor::new(range(bytes, 4, header_len - 4)?, endian);
         let parent_label = c.u32()?;
         let parent_name = c.u32()?;
-        let cu_name = if version == 4 { c.u32()? } else { 0 };
+        let cu_name = if version == Version::V4 { c.u32()? } else { 0 };
         let label = c.u32()? as usize;
         let object = c.u32()? as usize;
         let function = c.u32()? as usize;
-        let object_index = if version == 4 { c.u32()? as usize } else { function };
-        let function_index = if version == 4 { c.u32()? as usize } else { function };
+        let object_index = if version == Version::V4 { c.u32()? as usize } else { function };
+        let function_index = if version == Version::V4 { c.u32()? as usize } else { function };
         let variable = c.u32()? as usize;
         let types = c.u32()? as usize;
         let strings = c.u32()? as usize;
@@ -182,8 +192,8 @@ impl<'a> Header<'a> {
             label,
             object,
             function,
-            if version == 4 { object_index } else { variable },
-            if version == 4 { function_index } else { variable },
+            if version == Version::V4 { object_index } else { variable },
+            if version == Version::V4 { function_index } else { variable },
             variable,
             types,
             strings,
@@ -191,7 +201,7 @@ impl<'a> Header<'a> {
         ];
         ensure!(offsets.windows(2).all(|w| w[0] <= w[1]), "CTF section offsets are not ordered");
         ensure!(
-            offsets[..8].iter().all(|x| x % if version == 1 { 2 } else { 4 } == 0),
+            offsets[..8].iter().all(|x| x % if version == Version::V1 { 2 } else { 4 } == 0),
             "misaligned CTF section offset"
         );
         let expected = offsets[8];
@@ -223,14 +233,14 @@ impl Strings<'_> {
 
 /// Every variable-length array is checked against its containing section before
 /// allocating. IDs from the 16-bit version are normalized to current child IDs.
-pub fn type_id(raw: u32, version: u8) -> bald_ctf_types::TypeId {
-    bald_ctf_types::TypeId(if version == 1 && raw & 0x8000 != 0 { (raw & 0x7fff) | 0x8000_0000 } else { raw })
+pub fn type_id(raw: u32, version: Version) -> bald_ctf_types::TypeId {
+    bald_ctf_types::TypeId(if version == Version::V1 && raw & 0x8000 != 0 { (raw & 0x7fff) | 0x8000_0000 } else { raw })
 }
 
 pub fn read_types(
     bytes: &[u8],
     endian: Endian,
-    version: u8,
+    version: Version,
     strings: &mut Strings<'_>,
     type_limit: usize,
     reference_limit: &mut usize,
@@ -240,18 +250,18 @@ pub fn read_types(
     let mut types = Vec::new();
     while c.remaining() > 0 {
         ensure!(types.len() < type_limit, "CTF type limit exceeded");
-        ensure!(version != 1 || types.len() < 0x7fff, "CTF v1 original type index exceeds 15 bits");
+        ensure!(version != Version::V1 || types.len() < 0x7fff, "CTF v1 original type index exceeds 15 bits");
         let name = strings.get(c.u32()?)?;
-        let info = if version == 1 { u32::from(c.u16()?) } else { c.u32()? };
-        let raw = if version == 1 { u32::from(c.u16()?) } else { c.u32()? };
-        let (code, root, n) = if version == 1 {
+        let info = if version == Version::V1 { u32::from(c.u16()?) } else { c.u32()? };
+        let raw = if version == Version::V1 { u32::from(c.u16()?) } else { c.u32()? };
+        let (code, root, n) = if version == Version::V1 {
             ((info >> 11) as u8, info & 0x400 != 0, (info & 0x3ff) as usize)
         } else {
             ((info >> 26) as u8, info & 0x0200_0000 != 0, (info & 0x01ff_ffff) as usize)
         };
         ensure!(code <= 14, "unsupported CTF type kind {code}");
         let size_kind = matches!(code, 0 | 1 | 2 | 4 | 6 | 7 | 8 | 14);
-        let sentinel = if version == 1 { 0xffff } else { u32::MAX };
+        let sentinel = if version == Version::V1 { 0xffff } else { u32::MAX };
         let size = if size_kind && raw == sentinel {
             (u64::from(c.u32()?) << 32) | u64::from(c.u32()?)
         } else {
@@ -268,21 +278,21 @@ pub fn read_types(
         let element_size = match code {
             1 | 2 => 4,
             4 => {
-                if version == 1 {
+                if version == Version::V1 {
                     8
                 } else {
                     12
                 }
             }
             5 => {
-                if version == 1 {
+                if version == Version::V1 {
                     2
                 } else {
                     4
                 }
             }
             6 | 7 => {
-                if version == 1 {
+                if version == Version::V1 {
                     if size >= 8192 { 16 } else { 8 }
                 } else if size >= 536_870_912 {
                     16
@@ -324,7 +334,7 @@ pub fn read_types(
                     args.pop();
                 }
                 if n % 2 != 0 {
-                    c.take(if version == 1 { 2 } else { 4 })?;
+                    c.take(if version == Version::V1 { 2 } else { 4 })?;
                 }
                 Kind::Function { returns: id, args, variadic }
             }
@@ -332,7 +342,7 @@ pub fn read_types(
                 let mut members = vector(n)?;
                 for _ in 0..n {
                     let name = strings.get(c.u32()?)?;
-                    let (ty, offset) = if version == 1 {
+                    let (ty, offset) = if version == Version::V1 {
                         let ty = read_id(&mut c, version)?;
                         let low = c.u16()?;
                         let offset = if size >= 8192 {
@@ -368,7 +378,7 @@ pub fn read_types(
             12 => Kind::Const(id),
             13 => Kind::Restrict(id),
             14 => {
-                ensure!(version != 1, "unsupported slice in CTF v1");
+                ensure!(version != Version::V1, "unsupported slice in CTF v1");
                 Kind::Slice { size, base: type_id(c.u32()?, version), offset: c.u16()?, bits: c.u16()? }
             }
             _ => bail!("unsupported CTF type kind {code}"),
@@ -379,8 +389,8 @@ pub fn read_types(
     Ok(types)
 }
 
-pub fn read_id(c: &mut Cursor<'_>, version: u8) -> Result<bald_ctf_types::TypeId> {
-    Ok(type_id(if version == 1 { u32::from(c.u16()?) } else { c.u32()? }, version))
+pub fn read_id(c: &mut Cursor<'_>, version: Version) -> Result<bald_ctf_types::TypeId> {
+    Ok(type_id(if version == Version::V1 { u32::from(c.u16()?) } else { c.u32()? }, version))
 }
 
 #[cfg(test)]
@@ -393,7 +403,7 @@ mod tests {
     fn public_section_access_rejects_overflow_and_unordered_offsets() {
         let mut h = Header {
             endian: Endian::Little,
-            version: 4,
+            version: super::Version::V4,
             flags: 0,
             parent_label: 0,
             parent_name: 0,

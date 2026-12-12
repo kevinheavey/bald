@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::Endian;
 use bald_dwarf_read::{
     DW_AT_ADDR_BASE, DW_AT_HIGH_PC, DW_AT_LOW_PC, DW_AT_RANGES, DW_AT_RNGLISTS_BASE, Reader, Value,
-    parse_abbrevs_traced, read_form, short,
+    parse_abbrevs_traced, short,
 };
 use bald_error::implementation::integer_context as int_context;
 pub mod reuse;
@@ -157,7 +157,7 @@ fn decoded_ranges(
     let mut addr_base = if dwarf64 { 16 } else { 8 };
     let mut rnglists_base = if dwarf64 { 20 } else { 12 };
     for spec in attrs {
-        let value = read_form(&mut r, spec.form, spec.implicit_const, unit.addr_size, unit.offset_size, unit.version)?;
+        let value = spec.value(&mut r, unit.addr_size, unit.offset_size, unit.version)?;
         match spec.attr {
             DW_AT_LOW_PC => low_pc = Some(value),
             DW_AT_HIGH_PC => high_pc = Some(value),

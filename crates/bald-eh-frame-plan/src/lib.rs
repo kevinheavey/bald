@@ -109,6 +109,13 @@ fn classify(context: &Context<'_, '_>, relocation: bald_elf_abi::Rela, pc_enc: u
     })
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Decision {
+    #[default]
+    Proven,
+    NeedsReplay,
+    Omit,
+}
 /// Per-input proof state: no metadata is retained for individual FDEs.
 #[derive(Default)]
 pub struct Tracker {
@@ -118,8 +125,7 @@ pub struct Tracker {
     /// key changes, when an FDE has no relocation, or as soon as it proves
     /// uncertain, since nothing more is counted after that.
     run: Option<Run>,
-    omitted: bool,
-    uncertain: bool,
+    decision: Decision,
 }
 /// Consecutive FDEs whose `pc_begin` names the same known target.
 struct Run {
@@ -145,16 +151,16 @@ impl Tracker {
         relas: Relocations<'_>,
         extent: Option<u64>,
     ) {
-        if self.omitted || (self.uncertain && context.policy.lld) {
+        if self.decision == Decision::Omit || (self.decision == Decision::NeedsReplay && context.policy.lld) {
             return;
         }
         let Some(relocation) = relocation else {
             self.flush();
             if context.policy.lld {
-                self.uncertain = true;
+                self.decision = Decision::NeedsReplay;
                 self.builder.push_unknown();
             } else {
-                self.omitted = true;
+                self.decision = Decision::Omit;
                 self.builder.push_omit();
             }
             return;
@@ -165,22 +171,22 @@ impl Tracker {
             self.key = Some(key);
             match classify(context, relocation, pc_enc, converted) {
                 Target::Omit => {
-                    self.omitted = true;
+                    self.decision = Decision::Omit;
                     self.builder.push_omit();
                     return;
                 }
                 Target::Unknown => {
-                    self.uncertain = true;
+                    self.decision = Decision::NeedsReplay;
                     self.builder.push_unknown();
                     return;
                 }
                 Target::Known(coordinate) => {
                     if coordinate.exact || context.unsorted {
-                        self.uncertain = true;
+                        self.decision = Decision::NeedsReplay;
                         self.builder.push_unknown();
                         return;
                     }
-                    if !self.uncertain {
+                    if self.decision == Decision::Proven {
                         let addend = relocation.r_addend;
                         self.run = Some(Run {
                             coordinate,
@@ -258,7 +264,9 @@ impl Tracker {
         // first <= last < end. The two outer endpoints prove the whole run.
         let high = if run.ranges { run.end.wrapping_sub(1) } else { run.last };
         let exact = run.exact || run.unordered || outside(run.first) || outside(high);
-        self.uncertain |= exact;
+        if exact && self.decision == Decision::Proven {
+            self.decision = Decision::NeedsReplay;
+        }
         self.builder.push_span(
             run.count,
             bald_eh_frame_policy::Span {

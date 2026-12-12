@@ -242,3 +242,9 @@ pub struct Partition {
     /// Classes sorted by first input node; members retain input order.
     pub classes: Vec<Vec<usize>>,
 }
+
+impl<'a> ReadContext<'a> {
+    pub fn source(&self, dynamic: bool) -> (Option<&'a [u8]>, &'a [Symbol<'a>]) {
+        if dynamic { (self.dynamic_strings, self.dynamic_symbols) } else { (self.strings, self.symbols) }
+    }
+}
