@@ -187,6 +187,10 @@ pub struct Order {
     /// defined the name again. Between equally strong definitions, wasm-ld
     /// keeps the one it met first.
     pub first_definitions: Vec<(usize, usize)>,
+    /// Each native parse suspended for extraction: object, triggering
+    /// symbol and number of already finished objects. This preserves
+    /// encounter order without storing a rank per symbol occurrence.
+    pub suspensions: Vec<(usize, usize, usize)>,
     /// Names defined again after a definition in a bitcode file, or in a
     /// bitcode file after another definition: the name and the file that
     /// defined it first (an object, or the bitcode file after the objects).
@@ -354,6 +358,12 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
         if std::mem::replace(&mut self.extracted[member], true) {
             return;
         }
+        if let Some(&(file, next)) = self.stack.last()
+            && file < self.input.active.len()
+        {
+            let trigger = self.input.symbols.get(file)[next - 1].index as usize;
+            self.order.suspensions.push((file, trigger, self.order.list.0.len()));
+        }
         self.order.extractions.push((member, Some(id)));
         if let Some(object) = self.input.members[member] {
             self.begin::<true>(object);
@@ -412,6 +422,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             parse: ParseOrder(Vec::with_capacity(objects)),
             list: ListOrder(Vec::with_capacity(objects)),
             first_definitions: Vec::new(),
+            suspensions: Vec::new(),
             contested: Vec::new(),
             shared_weak: Vec::new(),
             bitcode_parse: Vec::new(),

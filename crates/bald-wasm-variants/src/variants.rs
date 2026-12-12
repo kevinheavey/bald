@@ -76,7 +76,7 @@ pub fn analyze(
     active: &[bool],
     opts: &crate::Options,
     warnings: &mut Vec<String>,
-    first: &[Ref],
+    suspensions: &[(usize, usize, usize)],
 ) -> Result<BTreeMap<String, Resolution>> {
     let mut first_definitions = HashMap::new();
     let mut candidates = hashbrown::HashSet::new();
@@ -102,16 +102,19 @@ pub fn analyze(
             }
         }
     }
-    // wasm-ld meets a definition in an object before those in the members
-    // that object goes on to extract, though they are listed first.
-    for &r in first {
-        if let Some(refs) = groups.get_mut(objects[r.0].symbols[r.1].name)
-            && let Some(at) = refs.iter().position(|&d| d == r)
-            && let Some(to) = (refs.iter()).position(|d| !objects[d.0].symbols[d.1].undefined())
-            && to < at
-        {
-            refs.remove(at);
-            refs.insert(to, r);
+    // A symbol preceding an extraction is encountered before that
+    // member's symbols, including undefined calls that fix variant types.
+    // At the same completion count the outermost parse finishes last.
+    if !suspensions.is_empty() {
+        let mut breaks = BTreeMap::new();
+        for &(object, through, done) in suspensions {
+            breaks.insert((object, through), done);
+        }
+        for refs in groups.values_mut() {
+            refs.sort_unstable_by_key(|&(oi, si)| {
+                let done = breaks.range((oi, si)..=(oi, usize::MAX)).next().map_or(oi, |(_, &done)| done);
+                (done, std::cmp::Reverse(oi), si)
+            });
         }
     }
     for (name, refs) in groups {

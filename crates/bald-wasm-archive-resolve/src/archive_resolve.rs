@@ -506,6 +506,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     continue;
                 }
                 let mut first_definitions = Vec::new();
+                let mut suspensions = Vec::new();
                 let mut unreached = Vec::new();
                 // wasm-ld extracts a member for a reference it meets before
                 // another file defines the name, which selection skips: replay
@@ -522,7 +523,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     || (ordered_exports && lazy_symbol_order)
                     || contested()
                     || !opts.trace_symbols.is_empty())
-                    && let Some(order) = wasm_ld_order(Reorder {
+                    && let Some((order, rebound)) = wasm_ld_order(Reorder {
                         sources,
                         report_order: &mut report_order,
                         extraction_rows: &mut extraction_rows,
@@ -531,6 +532,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         active: &mut active,
                         lto: &mut lto,
                         first_definitions: &mut first_definitions,
+                        suspensions: &mut suspensions,
                         unselected: &mut unselected,
                         unreached: &mut unreached,
                     })
@@ -538,7 +540,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     && replay_definitions(
                         slots,
                         &order,
-                        duplicate_definitions,
+                        duplicate_definitions || rebound,
                         &symbol_ids,
                         &objects,
                         &active,
@@ -590,7 +592,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     &mut duplicate_warnings,
                     &lto,
                     archive_pool.as_deref(),
-                    &first_definitions,
+                    &suspensions,
                 )?;
                 keep_first_definitions(&objects, &lto, &mut defs, &first_definitions);
                 break (defs, variants, duplicate_warnings, lazy_data);
@@ -635,6 +637,7 @@ struct Reorder<'x, 'a> {
     /// Set to the definitions wasm-ld met first although another definition
     /// of their name is listed before them, at the new object indices.
     first_definitions: &'x mut Vec<(usize, usize)>,
+    suspensions: &'x mut Vec<(usize, usize, usize)>,
     /// Set to Order::unselected, leaving the objects unchanged, when wasm-ld
     /// extracts members the link has not selected.
     unselected: &'x mut Vec<(usize, usize)>,
@@ -800,9 +803,9 @@ fn first_met(
     (first, shared_weak, order)
 }
 /// Put the objects in the order wasm-ld lists them, with COMDATs selected in
-/// its parse order. Returns the old index of each object when the order
-/// changed.
-fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
+/// its parse order. When either changes, return the old object indices
+/// and whether COMDAT selection changed.
+fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     let Reorder {
         sources,
         extraction_rows,
@@ -812,6 +815,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
         active,
         lto,
         first_definitions,
+        suspensions,
         unselected,
         unreached,
     } = input;
@@ -880,6 +884,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
     // Bitcode is compiled by now, its generated objects defining its names.
     *unreached = (order.unreached.into_iter()).filter(|&member| members[member].is_some()).collect();
     extract_as_wasm_ld(active, members, unreached);
+    *suspensions = order.suspensions;
     let first = |position: &dyn Fn(usize) -> usize| {
         (order.first_definitions.iter())
             .filter_map(|&(id, object)| {
@@ -889,15 +894,21 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
             })
             .collect()
     };
-    if order.list.layout().iter().enumerate().all(|(i, &object)| i == object) {
+    // Parse starts can differ even when all objects finish in input order.
+    let rebound = (!unreached.is_empty() || !order.parse.comdats().is_sorted())
+        && bald_wasm_select::select::reselect_comdats(objects, active, order.parse.comdats());
+    if order.list.layout().is_sorted() {
         *first_definitions = first(&|object| object);
-        return None;
+        return rebound.then(|| (order.list.into_layout(), true));
     }
     let mut position = vec![0; objects.len()];
     for (index, &object) in order.list.layout().iter().enumerate() {
         position[object] = index;
     }
     *first_definitions = first(&|object| position[object]);
+    for (object, _, _) in suspensions {
+        *object = position[*object];
+    }
     // Follow each cycle of the permutation with swaps, in place.
     let mut done = vec![false; objects.len()];
     for start in 0..objects.len() {
@@ -916,31 +927,5 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
     for object in &mut lto.generated {
         *object = position[*object];
     }
-    // Select COMDATs in wasm-ld's parse order. Only objects whose selection
-    // changes are revisited; a selected group's first entry is kept.
-    let mut selected = HashSet::new();
-    let mut changed = Vec::new();
-    for &object in order.parse.comdats() {
-        let index = position[object];
-        let o = &objects[index];
-        if !active[index] {
-            continue;
-        }
-        let mut discarded = HashSet::new();
-        let mut differs = false;
-        for group in &o.comdats {
-            let discard = o.rejected_comdats.contains(group.name) || !selected.insert(group.name);
-            if discard {
-                discarded.insert(group.name);
-            }
-            differs |= o.comdat_discarded(group).is_some_and(|old| old != discard);
-        }
-        if differs {
-            changed.push((index, discarded));
-        }
-    }
-    for (index, mut discarded) in changed {
-        select_comdats(&mut objects[index..=index], &active[index..=index], &mut discarded);
-    }
-    Some(order.list.into_layout())
+    Some((order.list.into_layout(), rebound))
 }

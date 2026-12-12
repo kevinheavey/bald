@@ -1,4 +1,5 @@
 mod accepted_inputs_and_spellings;
+mod audit_selection_and_pic_strings;
 mod custom_section_relocations;
 mod differential_harness;
 mod emit_relocs_symbol_table;
