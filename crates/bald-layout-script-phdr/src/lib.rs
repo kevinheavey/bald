@@ -139,7 +139,7 @@ pub fn load_groups_at(
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
     anchors: &[i64],
-    physical: &[Option<u64>],
+    physical: &[Option<bases::Physical>],
 ) -> Result<Vec<LoadGroup>> {
     let (members, owners) = if sc.lld {
         let membership = load_members_with_anchors(sc, outsecs, order, anchors)?;
@@ -177,7 +177,7 @@ pub fn load_groups_at(
             if sc.lld {
                 group[0].0 as u64
             } else {
-                physical.get(*index).copied().flatten().unwrap_or(outsecs[group[0].1].lma.get())
+                physical.get(*index).copied().flatten().map_or(outsecs[group[0].1].lma.get(), |at| at.address)
             },
         )
     });

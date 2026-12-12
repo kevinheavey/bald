@@ -443,7 +443,7 @@ fn physical_sort_uses_final_at_expressions_and_target_width() {
     {
         let physical =
             load_addresses(&sections, &[output(4096)], symbols, &Default::default(), 176, 4096, arch).unwrap();
-        assert_eq!(physical, addresses);
+        assert_eq!(physical.iter().map(|at| at.map(|at| at.address)).collect::<Vec<_>>(), addresses);
         assert_eq!(load_groups_at(&sections, &[output(4096)], &ORDER, &[], &physical).unwrap()[0].0, first);
     }
 }

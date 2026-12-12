@@ -32,7 +32,7 @@ pub struct SegmentPolicy<'a> {
     pub anchors: &'a [i64],
     /// LOAD slots already reserved and target PHDR width for removed LLD headers.
     pub header_reserve: (u64, u64),
-    pub physical: &'a [Option<u64>],
+    pub physical: &'a [Option<bald_layout_script_phdr::bases::Physical>],
     pub headerless: bool,
     pub page: u64,
     pub rules: SegmentRules,
@@ -463,7 +463,10 @@ fn layout_retained(
         if !policy.script.lld
             && let Some(physical) = group_physical.get(group_index).copied().flatten()
         {
-            segment.paddr = physical;
+            // Headers mapped below the first section sit at AT; it loads past them.
+            let prefix =
+                physical.headers.filter(|_| segment.vaddr == o.addr).map(|at| segment_offset.saturating_sub(at));
+            segment.paddr = physical.address.wrapping_add(prefix.unwrap_or(0));
         }
         // A physical AT base includes the mapped header prefix. Keep that
         // prefix before adjusting the first section's load address.

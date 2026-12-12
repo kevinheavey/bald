@@ -240,7 +240,10 @@ fn gnu_explicit_load_base_adjusts_initialized_sections_before_file_placement() {
             &order,
             120,
             0x400000,
-            SegmentPolicy { physical: &[Some(physical)], ..policy(&script, SegmentRules::gnu(false)) },
+            SegmentPolicy {
+                physical: &[Some(bald_layout_script_phdr::bases::Physical { address: physical, headers: None })],
+                ..policy(&script, SegmentRules::gnu(false))
+            },
         )
         .unwrap();
         assert_eq!(laid.segments[0].paddr, physical);
