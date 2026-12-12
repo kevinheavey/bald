@@ -239,6 +239,36 @@ parallel work, or calls one that does, takes `par: &Par`.
   `cargo clippy --target x86_64-pc-windows-gnu` and
   `--target aarch64-apple-darwin`; convert such code by reading it.
 
+### Phase B: notes from rounds 6-12
+
+- Callbacks that run outside their owner's lock take `&Par` from the code
+  that runs them: `OutputTransaction::after_publish`'s record and the
+  `ArtifactCheck` (`publish`/`commit` take `par`), `InputContext::defer`
+  jobs (`run_deferred(par)`), `with_retention`'s closures, settle's `Keep`,
+  `Localized`, `EarlyBody`, `Shadow::prepare`, `ResizeProof::permits`.
+- A closure that captures `par` and is then used in a parallel adapter,
+  a `join` arm or a `scope.spawn` cannot compile: give the closure a
+  `par: &Par` parameter and pass the adapter's (`map_par`, `|par| ..`).
+  A `join(|_| ..)` arm whose body now uses `par` becomes `|par| ..`.
+- A plain `fn` pointer that needs a `Par` takes `&Par` as its first
+  argument, and whatever stores it carries the `&Par` too when its caller
+  has none (`Target::for_link(frontend, detect, par)`).
+- Work on a `std::thread` (`bald_execution::threads::scope`, a stack-size
+  thread, `std::thread::scope`) is a real root: put the `#[expect]` on the
+  `let` that holds `Par::enter`'s result (lint attributes on expressions do
+  not take). The command-line root is `bald_execution::install`, whose
+  operation gets the `Par`.
+- Unwrapping `temp_root(|par| -> T { ..; Ok(()) })?` leaves the body's `?`
+  and `return` at function level: equivalent when the closure was the
+  function's tail or ended in `?` with the same error type; otherwise check.
+- An edition-2024 `-> impl Iterator + '_` method gaining `par` needs
+  `+ use<'s>`; a `pub fn f(par, x: T<'_>) -> U<'_>` needs a named lifetime.
+- Tests whose roots capture a `std::cell::OnceCell` or a non-`Send` iterator
+  wrap the whole test body in one root, or add `+ Send` to the helper's
+  `impl Iterator` parameter.
+- `fuzz/` cannot be built from a worktree nested in the main checkout (cargo
+  finds the parent workspace): convert its targets by reading.
+
 ## Rules (Phase A)
 
 - Do not change any public signature, and do not edit crates outside your
