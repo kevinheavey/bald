@@ -1,7 +1,4 @@
-use crate::{
-    CS_PROFILE_GENERATE, DISCARDED_COMDATS, EMIT_ASM, EMIT_LLVM, FORCE_MULTIPLE, MAGIC, NATIVE,
-    PRESERVE_RELOCATION_MODEL, SAVE_MACHO_OBJECTS, STRING_COUNT,
-};
+use crate::{DISCARDED_COMDATS, MAGIC, NATIVE, STRING_COUNT, Settings, Strings};
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 
@@ -15,8 +12,8 @@ pub struct DecodedModule<'a> {
 }
 pub struct Request<'a> {
     pub discarded_comdats: Vec<(usize, Vec<u8>)>,
-    pub settings: [u32; 5],
-    pub strings: [&'a [u8]; STRING_COUNT],
+    pub settings: Settings,
+    pub strings: Strings<&'a [u8]>,
     /// Skipped inputs, native definitions, visible names, interposable names.
     pub lists: [Vec<&'a [u8]>; 4],
     pub modules: Vec<DecodedModule<'a>>,
@@ -55,40 +52,19 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
     for value in &mut settings {
         *value = r.u32()?;
     }
-    ensure!(
-        settings[0]
-            & !(510
-                | EMIT_LLVM
-                | EMIT_ASM
-                | FORCE_MULTIPLE
-                | DISCARDED_COMDATS
-                | SAVE_MACHO_OBJECTS
-                | CS_PROFILE_GENERATE
-                | PRESERVE_RELOCATION_MODEL
-                | crate::LINKER_REDEFINED
-                | crate::NATIVE_PREVAILING
-                | crate::STAGE_WASM_TEMPS
-                | crate::NO_PGO_WARN_MISMATCH
-                | crate::CACHE_PROFILE_NAMESPACE
-                | crate::REGULAR_OBJECT
-                | crate::BACKEND_DEFAULT_THREADS)
-            == 0
-            && settings[1] <= 3
-            && settings[2] <= 3
-            && settings[4] != 0,
-        "invalid LTO request settings"
-    );
+    let settings = Settings::checked(settings)?;
     let mut strings = [&[][..]; STRING_COUNT];
     for value in &mut strings {
         *value = r.bytes()?;
     }
+    let strings = Strings::from_wire(strings);
     let mut lists = std::array::from_fn(|_| Vec::new());
     for list in &mut lists {
         for _ in 0..r.count::<4>()? {
             list.push(r.bytes()?);
         }
     }
-    ensure!(settings[0] & NATIVE != 0 || lists[1].is_empty(), "unexpected native resolutions");
+    ensure!(settings.flags() & NATIVE != 0 || lists[1].is_empty(), "unexpected native resolutions");
     let mut modules = Vec::new();
     for _ in 0..r.count::<9>()? {
         let identifier = r.bytes()?;
@@ -113,7 +89,7 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
         modules.push(DecodedModule { identifier, symbols });
     }
     let mut discarded_comdats = Vec::new();
-    let discarded_count = if settings[0] & DISCARDED_COMDATS == 0 { 0 } else { r.count::<8>()? };
+    let discarded_count = if settings.flags() & DISCARDED_COMDATS == 0 { 0 } else { r.count::<8>()? };
     for _ in 0..discarded_count {
         let module = r.u32()? as usize;
         ensure!(module < modules.len(), "invalid discarded COMDAT module");
@@ -126,7 +102,7 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
 impl Request<'_> {
     /// Apply distributed ThinLTO output mapping before crossing the LLVM boundary.
     pub fn skipped_paths(&self) -> Vec<Vec<u8>> {
-        let [old, replacement, _, suffix]: [&[u8]; 4] = self.strings[4..8].try_into().unwrap();
+        let Strings { old_prefix: old, new_prefix: replacement, suffix_replace: suffix, .. } = self.strings;
         self.lists[0]
             .iter()
             .map(|&name| {

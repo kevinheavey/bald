@@ -38,6 +38,81 @@ pub const CACHE_PROFILE_NAMESPACE: u32 = 1 << 21;
 pub const CS_PROFILE_GENERATE: u32 = 8192;
 pub const STRING_COUNT: usize = 13;
 const DISCARDED_COMDATS: u32 = 4096;
+/// Single wire order for encoded text and decoded byte slices.
+macro_rules! string_slots {
+ ($($slot:ident),+) => {
+ #[derive(Clone,Copy,Default)]
+ pub struct Strings<T>{$(pub $slot:T),+}
+ impl<T> Strings<T>{
+ pub fn from_wire([$($slot),+]:[T;STRING_COUNT])->Self{Self{$($slot),+}}
+ pub fn into_wire(self)->[T;STRING_COUNT]{[$(self.$slot),+]}
+ }
+ };
+}
+string_slots!(
+    temps,
+    linked_objects,
+    cache,
+    cache_policy,
+    old_prefix,
+    new_prefix,
+    native_prefix,
+    suffix_replace,
+    dwo_dir,
+    save_temps_stages,
+    sample_profile,
+    cs_profile,
+    native_object
+);
+
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct IrLevel(u32);
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct CodegenLevel(u32);
+#[derive(Clone, Copy)]
+pub struct Settings {
+    flags: u32,
+    opt: IrLevel,
+    cgo: CodegenLevel,
+    threads: u32,
+    partitions: std::num::NonZeroU32,
+}
+impl Settings {
+    pub fn checked([flags, opt, cgo, threads, partitions]: [u32; 5]) -> Result<Self> {
+        const MASK: u32 = 254
+            | NATIVE
+            | DISCARDED_COMDATS
+            | EMIT_LLVM
+            | EMIT_ASM
+            | FORCE_MULTIPLE
+            | SAVE_MACHO_OBJECTS
+            | STAGE_WASM_TEMPS
+            | BACKEND_DEFAULT_THREADS
+            | NO_PGO_WARN_MISMATCH
+            | CACHE_PROFILE_NAMESPACE
+            | REGULAR_OBJECT
+            | CS_PROFILE_GENERATE
+            | PRESERVE_RELOCATION_MODEL
+            | NATIVE_PREVAILING
+            | LINKER_REDEFINED;
+        ensure!(flags & !MASK == 0 && opt <= 3 && cgo <= 3, "invalid LTO request settings");
+        let partitions = std::num::NonZeroU32::new(partitions).context("invalid LTO request settings")?;
+        Ok(Self { flags, opt: IrLevel(opt), cgo: CodegenLevel(cgo), threads, partitions })
+    }
+    pub fn flags(self) -> u32 {
+        self.flags
+    }
+    pub fn for_probe(mut self, clear: u32) -> Self {
+        self.flags &= !clear;
+        self.partitions = std::num::NonZeroU32::MIN;
+        self
+    }
+    pub fn words(self) -> [u32; 5] {
+        [self.flags, self.opt.0, self.cgo.0, self.threads, self.partitions.get()]
+    }
+}
 #[derive(Default)]
 pub struct Config<'a> {
     pub discarded_comdats: &'a [(usize, Vec<u8>)],
@@ -46,9 +121,7 @@ pub struct Config<'a> {
     pub cgo: u32,
     pub threads: u32,
     pub partitions: u32,
-    /// temps, linked_objects, cache, cache_policy, old_prefix,
-    /// new_prefix, native_prefix, suffix_replace, dwo_dir, save_temps_stages, sample_profile, cs_profile, native_object, in that wire order.
-    pub strings: [&'a str; STRING_COUNT],
+    pub strings: Strings<&'a str>,
     pub skipped: &'a [String],
     pub visible: &'a [String],
     pub interposable: &'a [String],
@@ -73,29 +146,8 @@ pub fn path(path: &Path) -> Result<&str> {
     path.to_str().context("LTO protocol path is not UTF-8")
 }
 pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
-    ensure!(
-        config.flags
-            & !(254
-                | EMIT_LLVM
-                | EMIT_ASM
-                | FORCE_MULTIPLE
-                | SAVE_MACHO_OBJECTS
-                | STAGE_WASM_TEMPS
-                | BACKEND_DEFAULT_THREADS
-                | NO_PGO_WARN_MISMATCH
-                | CACHE_PROFILE_NAMESPACE
-                | REGULAR_OBJECT
-                | CS_PROFILE_GENERATE
-                | PRESERVE_RELOCATION_MODEL
-                | NATIVE_PREVAILING
-                | LINKER_REDEFINED)
-            == 0,
-        "invalid LTO flags"
-    );
-    ensure!(config.opt <= 3 && config.cgo <= 3 && config.partitions > 0, "invalid LTO optimization settings");
-    let mut out = Vec::new();
-    out.extend_from_slice(MAGIC);
-    for n in [
+    ensure!(config.flags & (NATIVE | DISCARDED_COMDATS) == 0, "invalid LTO flags");
+    let settings = Settings::checked([
         config.flags
             | if config.native.is_some() { NATIVE } else { 0 }
             | if config.discarded_comdats.is_empty() { 0 } else { DISCARDED_COMDATS },
@@ -103,10 +155,13 @@ pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
         config.cgo,
         config.threads,
         config.partitions,
-    ] {
+    ])?;
+    let mut out = Vec::new();
+    out.extend_from_slice(MAGIC);
+    for n in settings.words() {
         out.extend_from_slice(&n.to_le_bytes());
     }
-    for value in config.strings {
+    for value in config.strings.into_wire() {
         bytes(&mut out, value.as_bytes())?;
     }
     for values in [config.skipped, config.native.unwrap_or(&[]), config.visible, config.interposable] {

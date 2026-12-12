@@ -8,10 +8,14 @@ pub const LDPK_WEAKDEF: u8 = 1;
 pub const LDPK_UNDEF: u8 = 2;
 pub const LDPK_WEAKUNDEF: u8 = 3;
 pub const LDPK_COMMON: u8 = 4;
-pub const RANK_WEAK: u8 = 1;
-pub const RANK_COMMON: u8 = 2;
-pub const RANK_STRONG: u8 = 3;
-
+/// Defined symbol precedence. Undefined plugin kinds have no rank.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(u8)]
+pub enum DefinitionRank {
+    Weak = 1,
+    Common,
+    Strong,
+}
 // Resolutions (ld_plugin_symbol.resolution).
 pub const LDPR_UNDEF: c_int = 1;
 pub const LDPR_PREVAILING_DEF: c_int = 2;
@@ -49,11 +53,11 @@ pub struct PluginSym {
 }
 
 impl PluginSym {
-    pub fn definition_rank(&self) -> Option<u8> {
+    pub fn definition_rank(&self) -> Option<DefinitionRank> {
         match self.kind {
-            LDPK_DEF => Some(RANK_STRONG),
-            LDPK_COMMON => Some(RANK_COMMON),
-            LDPK_WEAKDEF => Some(RANK_WEAK),
+            LDPK_DEF => Some(DefinitionRank::Strong),
+            LDPK_COMMON => Some(DefinitionRank::Common),
+            LDPK_WEAKDEF => Some(DefinitionRank::Weak),
             _ => None,
         }
     }

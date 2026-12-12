@@ -13,18 +13,18 @@ pub fn finish(
     indexed: &BTreeSet<Vec<u8>>,
     skip_index: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<()> {
-    if request.settings[0] & EMIT_INDEXES == 0 {
+    if request.settings.flags() & EMIT_INDEXES == 0 {
         return Ok(());
     }
-    let imports = request.settings[0] & EMIT_IMPORTS != 0;
+    let imports = request.settings.flags() & EMIT_IMPORTS != 0;
     for module in &request.modules {
         if !indexed.contains(module.identifier) {
             let mapped;
-            let name = if request.settings[0] & bald_lto_request::INDEX_ONLY != 0 {
+            let name = if request.settings.flags() & bald_lto_request::INDEX_ONLY != 0 {
                 mapped = module
                     .identifier
-                    .strip_prefix(request.strings[4])
-                    .map(|suffix| [request.strings[5], suffix].concat());
+                    .strip_prefix(request.strings.old_prefix)
+                    .map(|suffix| [request.strings.new_prefix, suffix].concat());
                 mapped.as_deref().unwrap_or(module.identifier)
             } else {
                 module.identifier
@@ -87,13 +87,13 @@ pub fn save_prelink(
     tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>,
     names: &std::collections::BTreeMap<TaskId, Vec<u8>>,
 ) -> Result<()> {
-    if request.strings[0].is_empty()
-        || !request.strings[9].split(|&byte| byte == b',').any(|stage| stage == b"prelink")
-        || request.settings[0] & (bald_lto_request::EMIT_LLVM | bald_lto_request::EMIT_ASM) != 0
+    if request.strings.temps.is_empty()
+        || !request.strings.save_temps_stages.split(|&byte| byte == b',').any(|stage| stage == b"prelink")
+        || request.settings.flags() & (bald_lto_request::EMIT_LLVM | bald_lto_request::EMIT_ASM) != 0
     {
         return Ok(());
     }
-    let output = path(request.strings[0])?;
+    let output = path(request.strings.temps)?;
     for (&task, bytes) in tasks {
         let module = names.get(&task).context("missing prelink task module name")?;
         let file = bald_llvm_lto_types::temporary_path(&output, &path(module)?, task, "obj");
@@ -104,10 +104,10 @@ pub fn save_prelink(
 
 /// Mach-O saves each native LTO task next to the requested image.
 pub fn save_macho_objects(request: &Request<'_>, tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>) -> Result<()> {
-    if request.settings[0] & bald_lto_request::SAVE_MACHO_OBJECTS == 0 {
+    if request.settings.flags() & bald_lto_request::SAVE_MACHO_OBJECTS == 0 {
         return Ok(());
     }
-    let output = path(request.strings[0])?;
+    let output = path(request.strings.temps)?;
     for (&task, bytes) in tasks {
         let mut name = output.as_os_str().to_os_string();
         if task != TaskId::REGULAR {
@@ -125,14 +125,14 @@ pub fn save_wasm_objects(
     tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>,
     names: &std::collections::BTreeMap<TaskId, Vec<u8>>,
 ) -> Result<()> {
-    if request.strings[0].is_empty() {
+    if request.strings.temps.is_empty() {
         return Ok(());
     }
-    let output = path(request.strings[0])?;
+    let output = path(request.strings.temps)?;
     for (&task, bytes) in tasks {
         if bytes.starts_with(b"\0asm") {
             let module = names.get(&task).context("missing saved WebAssembly task module name")?;
-            let module = if request.settings[0] & bald_lto_request::STAGE_WASM_TEMPS != 0 {
+            let module = if request.settings.flags() & bald_lto_request::STAGE_WASM_TEMPS != 0 {
                 request
                     .modules
                     .iter()
@@ -160,9 +160,9 @@ pub fn save_wasm_objects(
 
 /// COFF /lto-obj-path retains the regular native task during an index-only stage.
 pub fn save_index_object(request: &Request<'_>, tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>) -> Result<()> {
-    if request.settings[0] & bald_lto_request::INDEX_ONLY != 0 && !request.strings[12].is_empty() {
+    if request.settings.flags() & bald_lto_request::INDEX_ONLY != 0 && !request.strings.native_object.is_empty() {
         let object = tasks.get(&TaskId::REGULAR).context("missing regular LTO native object")?;
-        write(&path(request.strings[12])?, object)?;
+        write(&path(request.strings.native_object)?, object)?;
     }
     Ok(())
 }

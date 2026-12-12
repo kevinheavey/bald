@@ -32,7 +32,7 @@ fn emit_flags_round_trip() {
         let config = Config { flags, partitions: 1, ..Default::default() };
         let wire = encode(&config, &modules).unwrap();
         let decoded = bald_lto_request::decode::decode(&wire).unwrap();
-        assert_eq!(decoded.settings[0], flags);
+        assert_eq!(decoded.settings.flags(), flags);
     }
     let config = Config { flags: 4096, partitions: 1, ..Default::default() };
     assert!(encode(&config, &modules).is_err());
