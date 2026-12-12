@@ -1,7 +1,8 @@
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, segments};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, sym_addr};
+use bald_test_support_macho::macho::{Md, have_tools, sym_addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -48,9 +49,7 @@ fn link(t: &Md, arch: &str, input: &Path, incremental: bool, fresh: bool) -> (Pa
         .arg(&output)
         .env("ZERO_AR_DATE", "1")
         .env("BALD_CACHE", if fresh { PathBuf::from("0") } else { t.path("cache") })
-        .output()
-        .unwrap();
-    assert_success(&result, "constructor body link");
+        .checked_output();
     (output, String::from_utf8_lossy(&result.stderr).into_owned())
 }
 

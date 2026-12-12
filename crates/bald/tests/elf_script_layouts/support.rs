@@ -6,9 +6,10 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::elf_x86_64_host;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,13 +29,16 @@ pub(crate) fn bald_lld(dir: &Path) -> PathBuf {
 
 /// Compile `source` (named `name`) with clang for `target`.
 pub(crate) fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let obj = src.with_extension("o");
-    output_ok(
-        Command::new("clang").arg(format!("--target={target}")).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj),
-        "clang",
-    );
+    Command::new("clang")
+        .arg(format!("--target={target}"))
+        .args(flags)
+        .arg("-c")
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
@@ -89,9 +93,7 @@ pub(crate) fn nm_values(image: &Path) -> Vec<(String, u64)> {
 }
 
 pub(crate) fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, text).unwrap();
-    path
+    write_fixture(t.path(name), text)
 }
 
 pub(crate) fn x86_64_tools() -> bool {
@@ -127,8 +129,7 @@ impl BinCase {
     pub(crate) fn assemble(&self, object: &str, source: &str) {
         let src = format!("{object}.s");
         self.write(&src, source);
-        let out = Command::new("as").args([src.as_str(), "-o", object]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("as").args([src.as_str(), "-o", object]).current_dir(&self.dir).checked_output();
     }
 
     pub(crate) fn run(&self, linker: &str, args: &[&str]) -> Output {

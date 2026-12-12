@@ -1,6 +1,8 @@
 //! Batch b26: GNU ld bugzilla PRs 22828-23428 (SPARC TLS/GOT, AArch64 veneers, hidden script symbols, LTO exports).
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// Parse a hex number with or without a `0x` prefix.
 fn b26_hex(text: &str) -> u64 {
@@ -283,8 +285,7 @@ fn pr_22972_sparc64_pie_mixed_gotdata_and_got_relocations() {
     );
     for (name, inputs) in [("ab", [&main, &got]), ("ba", [&got, &main])] {
         let exe = t.path(name);
-        let out = driver(&t, "sparc64-linux-gnu-gcc").arg("-pie").args(inputs).arg("-o").arg(&exe).output().unwrap();
-        assert_success(&out);
+        driver(&t, "sparc64-linux-gnu-gcc").arg("-pie").args(inputs).arg("-o").arg(&exe).checked_output();
         let result = qemu_run("qemu-sparc64-static", "/usr/sparc64-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n", "{name}: {}", readelf_stdout(&["-rW"], &exe));
     }
@@ -464,15 +465,13 @@ fn pr_23201_hidden_script_symbols_need_no_dynamic_relocs() {
     let source = "extern int __hidden_sym;\nint *foo(void) { return &__hidden_sym; }\n";
     let object = cc(&t, "gcc", &["-O2", "-fpic"], "x.c", source);
     for keyword in ["HIDDEN", "PROVIDE_HIDDEN"] {
-        let script = t.path(&format!("{keyword}.t"));
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path(&format!("{keyword}.t")),
             format!(
                 "EXTERN(_start)\nENTRY(_start)\nSECTIONS\n{{\n  .text :\n  {{\n    {keyword} (__hidden_sym = .);\n\
                  \x20   *(.text*)\n  }}\n}}\n"
             ),
-        )
-        .unwrap();
+        );
         let library = t.path("libx.so");
         assert_success(&ld(&["-shared", "-T", script.to_str().unwrap()], &[&object], &library));
         let relocs = readelf_stdout(&["-rW"], &library);

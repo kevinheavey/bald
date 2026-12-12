@@ -4,8 +4,9 @@
 //! its debug info) stayed in front of it, so gdb loaded the stale file.
 //! bfd's other debugging sections (`.line`, `.debug`) also stayed.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -19,23 +20,19 @@ fn the_output_keeps_only_its_own_debuglink() {
     );
     for personality in ["ld.bfd", "ld.lld"] {
         let partial = t.path("ab.o");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-flavor", personality, "-r", "--separate-debug-file", "-o"])
-                .arg(&partial)
-                .args([&a, &b]),
-            "bald -r",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-flavor", personality, "-r", "--separate-debug-file", "-o"])
+            .arg(&partial)
+            .args([&a, &b])
+            .checked_output();
         let exe = t.path("prog");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-flavor", personality, "--separate-debug-file", "-o"])
-                .arg(&exe)
-                .arg(&partial),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-flavor", personality, "--separate-debug-file", "-o"])
+            .arg(&exe)
+            .arg(&partial)
+            .checked_output();
         let sections = readelf_stdout(&["-SW"], &exe);
         assert_eq!(sections.matches(".gnu_debuglink").count(), 1, "{personality}:\n{sections}");
         assert!(!sections.contains(" .line ") && !sections.contains(" .debugfoo "), "{personality}:\n{sections}");

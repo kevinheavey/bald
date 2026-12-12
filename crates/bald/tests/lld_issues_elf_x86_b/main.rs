@@ -8,6 +8,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, tools_available};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -24,19 +26,19 @@ fn ready(tools: &[&str]) -> bool {
 }
 
 fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, text).unwrap();
-    path
+    write_fixture(t.path(name), text)
 }
 
 /// Assemble `source` for x86-64 Linux into `<name>.o`.
 fn asm(t: &TestDir, name: &str, source: &str) -> PathBuf {
     let src = write(t, &format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
-    output_ok(
-        Command::new("llvm-mc").args(["-filetype=obj", "-triple=x86_64-unknown-linux"]).arg(&src).arg("-o").arg(&obj),
-        "llvm-mc",
-    );
+    Command::new("llvm-mc")
+        .args(["-filetype=obj", "-triple=x86_64-unknown-linux"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
@@ -56,7 +58,7 @@ fn lld(t: &TestDir) -> Command {
 }
 
 fn lld_ok(t: &TestDir, args: &[&str]) -> Output {
-    output_ok(lld(t).args(args), "bald as ld.lld")
+    lld(t).args(args).checked_as("bald as ld.lld")
 }
 
 fn stderr(out: &Output) -> String {
@@ -321,14 +323,12 @@ fn lld_85616_split_stack_with_patchable_entry_links() {
         &["-fsplit-stack", "-fpatchable-function-entry=1"],
     );
     let program = t.path("ss");
-    output_ok(
-        Command::new("clang")
-            .arg(format!("--ld-path={}", bald_as(t.dir.path(), "ld.lld").display()))
-            .arg(&obj)
-            .arg("-o")
-            .arg(&program),
-        "clang with Bald as ld.lld",
-    );
+    Command::new("clang")
+        .arg(format!("--ld-path={}", bald_as(t.dir.path(), "ld.lld").display()))
+        .arg(&obj)
+        .arg("-o")
+        .arg(&program)
+        .checked_as("clang with Bald as ld.lld");
     let ran = Command::new(&program).output().unwrap();
     assert_eq!(ran.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "hello\n");
@@ -408,7 +408,7 @@ fn lld_97845_reproduce_tarball_replays_thin_archive_with_absolute_member() {
     lld_ok(&t, &["foo.a", "-u", "_start", "-o", "first.out", "--reproduce", "repro.tar"]);
     std::fs::remove_file(&foo).unwrap();
     std::fs::create_dir(t.path("x")).unwrap();
-    output_ok(Command::new("tar").current_dir(t.path("x")).arg("xf").arg(t.path("repro.tar")), "tar");
+    Command::new("tar").current_dir(t.path("x")).arg("xf").arg(t.path("repro.tar")).checked_output();
     let out = Command::new(bald_as(t.dir.path(), "ld.lld"))
         .current_dir(t.path("x/repro"))
         .arg("@response.txt")

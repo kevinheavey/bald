@@ -1,7 +1,8 @@
 //! INCLUDE contexts, FILL patterns and INSERT groups in scripts, compared
 //! with GNU ld 2.44 and LLD.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;
@@ -254,16 +255,10 @@ fn fill_expression_spellings_match_the_references() {
 fn fill_patterns_keep_big_endian_byte_order() {
     let Some((t, pairs)) = setup() else { return };
     t.write("ppc.s", ".text\n.globl _start\n_start: blr\n");
-    output_ok(
-        Command::new("clang").current_dir(t.path("")).args([
-            "--target=powerpc64-linux-gnu",
-            "-c",
-            "ppc.s",
-            "-o",
-            "ppc.o",
-        ]),
-        "clang",
-    );
+    Command::new("clang")
+        .current_dir(t.path(""))
+        .args(["--target=powerpc64-linux-gnu", "-c", "ppc.s", "-o", "ppc.o"])
+        .checked_output();
     t.write("script.ld", "SECTIONS { .text 0x10000 : { *(.text) } .probe : { BYTE(0xaa); FILL(0x1234); . += 17; } }");
     let probe = |linker: &Path, partial: bool| {
         let flags: &[&str] = if partial { &["-r"] } else { &[] };

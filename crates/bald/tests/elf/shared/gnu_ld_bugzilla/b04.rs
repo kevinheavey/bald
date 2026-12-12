@@ -1,6 +1,7 @@
 //! Batch b04: GNU ld PRs 2218-3103.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// Link `inputs` with `compiler` (through Bald) and `args`, asserting success.
 fn b04_driver_link(t: &TestDir, compiler: &str, args: &[&str], inputs: &[&Path], name: &str) -> PathBuf {
@@ -11,8 +12,7 @@ fn b04_driver_link(t: &TestDir, compiler: &str, args: &[&str], inputs: &[&Path],
 
 /// Can `gcc -m32` link a C program through Bald?
 fn b04_i386_ok(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
     if !ok {
         eprintln!("skipping: no i386 C library");
@@ -117,7 +117,7 @@ fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
     // Without ld.so.conf only the stale copies are found.
     let stderr = rejected(&link());
     assert!(stderr.contains("dep_new"), "{stderr}");
-    std::fs::write(t.path("sys/etc/ld.so.conf"), "/opt/conf\n").unwrap();
+    write_fixture(t.path("sys/etc/ld.so.conf"), "/opt/conf\n");
     assert_success(&link());
 }
 
@@ -143,7 +143,7 @@ fn pr_2362_sh4_hidden_symbol_stays_local_despite_version_script() {
         "bar2.c",
         "int func(void) __attribute((visibility(\"hidden\")));\nint func(void) { return 41; }\n",
     );
-    std::fs::write(t.path("bar.ver"), "{global:\nbar;\nfunc;\nlocal:*;};\n").unwrap();
+    write_fixture(t.path("bar.ver"), "{global:\nbar;\nfunc;\nlocal:*;};\n");
     let args = ["-shared", "-Wl,--version-script,bar.ver"];
     let lib = b04_driver_link(&t, "sh4-linux-gnu-gcc", &args, &[&bar, &bar2], "libbar.so");
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
@@ -244,12 +244,11 @@ fn pr_2434_as_needed_whole_archive_libsupcxx_shared_library() {
 #[test]
 fn pr_2443_dwarf_call_file_zero_in_undefined_reference_diagnostic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    std::fs::write(
+    write_fixture(
         t.path("d.c"),
         "extern int missing_fn(int);\nstatic inline int helper(int x) { return missing_fn(x) + 1; }\n\
          int entry(int x) { return helper(x) * 2; }\nint main(void) { return entry(3); }\n",
-    )
-    .unwrap();
+    );
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-g", "-O2", "-gdwarf-4", "-dA", "-S", "d.c"]));
     let asm = std::fs::read_to_string(t.path("d.s")).unwrap();
     let mut patched = String::new();
@@ -532,13 +531,12 @@ fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
         "\t.text\n\t.globl _start\n_start:\n\tret\n\t.section .mybss,\"aw\",@nobits\n\t.p2align 3\n\
          \t.globl buf\nbuf:\n\t.zero 16\n\t.bss\n\t.globl other\nother:\n\t.zero 8\n",
     );
-    std::fs::write(
+    write_fixture(
         t.path("nb.t"),
         "SECTIONS {\n  . = 0x400000 + SIZEOF_HEADERS;\n  .text : { *(.text) }\n  . = ALIGN(0x1000);\n\
          .data : { *(.data) }\n  .mybss : { LONG(0x12345678) *(.mybss) }\n  __bss_start = .;\n\
          .bss : { *(.bss) }\n  _end = .;\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("nb");
     let script = t.path("nb.t");
     assert_success(&ld(&["-m", "elf_x86_64", "-T", script.to_str().unwrap()], &[&object], &exe));
@@ -635,7 +633,7 @@ const B04_SORT_SOURCE: &str = "\t.section .text.2,\"ax\",@progbits\n\t.p2align 3
 #[test]
 fn pr_3006_sort_section_name_with_discard_wildcard() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    std::fs::write(t.path("sort.t"), B04_SORT_SCRIPT).unwrap();
+    write_fixture(t.path("sort.t"), B04_SORT_SCRIPT);
     let script = t.path("sort.t");
     let foo = cc(&t, "gcc", &[], "x.c", "void foo (void) { }\n");
     let out = t.path("x");
@@ -657,7 +655,7 @@ fn pr_3006_sort_section_name_with_discard_wildcard() {
 #[test]
 fn pr_3009_sort_section_alignment_with_wildcard_list() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    std::fs::write(t.path("sort.t"), B04_SORT_SCRIPT).unwrap();
+    write_fixture(t.path("sort.t"), B04_SORT_SCRIPT);
     let script = t.path("sort.t");
     let object = gas(&t, "as", &["--64"], "sort.s", B04_SORT_SOURCE);
     let out = t.path("sorted");
@@ -686,12 +684,11 @@ fn pr_3103_overlay_load_symbols_are_absolute() {
         "\t.section .text1,\"ax\",%progbits\n\t.space 0x10\n\t.section .text2,\"ax\",%progbits\n\t.space 0x20\n\
          \t.text\n\t.space 0x30\n",
     );
-    std::fs::write(
+    write_fixture(
         t.path("ov.t"),
         "SECTIONS\n{\n  OVERLAY 0x1000 : AT (0x4000)\n  {\n    .text1 {*(.text1)}\n    .text2 {*(.text2)}\n  }\n\
          /DISCARD/ : { *(.*) }\n}\n",
-    )
-    .unwrap();
+    );
     let script = t.path("ov.t");
     let out = t.path("ov");
     let names = ["__load_start_text1", "__load_stop_text1", "__load_start_text2", "__load_stop_text2"];

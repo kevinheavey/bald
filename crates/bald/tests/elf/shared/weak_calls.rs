@@ -1,4 +1,6 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// A PIE that calls an undefined weak function reaches it through a PLT
 /// entry, so a definition supplied at run time (LD_PRELOAD, a later DSO) is
@@ -9,7 +11,7 @@ fn called_weak_undefined_functions_bind_at_run_time_in_a_pie() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let hook = t.obj("hook.c", "int hook(void) { return 42; }", &["-fPIC"]);
     let library = t.path("libhook.so");
-    output_ok(Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook), "cc -shared");
+    Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook).checked_output();
     let program = link_via_gcc(
         &t,
         "main.c",
@@ -36,15 +38,19 @@ fn weak_undefined_words_bind_at_run_time_in_a_pie() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let hook = t.obj("hook.c", "int hook = 42;", &["-fPIC"]);
     let library = t.path("libhook.so");
-    output_ok(Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook), "cc -shared");
-    let source = t.path("main.c");
-    std::fs::write(&source, "#include <stdio.h>\nextern int hook __attribute__((weak));\nint *p = &hook;\nint main(void) { if (p) printf(\"hook=%d\\n\", *p); else puts(\"no hook\"); return 0; }\n").unwrap();
+    Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook).checked_output();
+    let source = write_fixture(
+        t.path("main.c"),
+        "#include <stdio.h>\nextern int hook __attribute__((weak));\nint *p = &hook;\nint main(void) { if (p) printf(\"hook=%d\\n\", *p); else puts(\"no hook\"); return 0; }\n",
+    );
     for lld in [false, true] {
         let program = t.path("word-pie");
-        output_ok(
-            personality_driver(&t, "gcc", lld).args(["-O1", "-fPIE", "-pie"]).arg(&source).arg("-o").arg(&program),
-            "link weak data word",
-        );
+        personality_driver(&t, "gcc", lld)
+            .args(["-O1", "-fPIE", "-pie"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&program)
+            .checked_as("link weak data word");
         assert_eq!(String::from_utf8_lossy(&run(&program).stdout), "no hook\n");
         let output = Command::new(&program).env("LD_PRELOAD", &library).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&output.stdout), if lld { "hook=42\n" } else { "no hook\n" }, "{output:?}");
@@ -64,8 +70,7 @@ fn weak_references_to_an_unneeded_library_stay_unbound() {
         "skipping: x86-64 ELF interpreter not available",
     ));
     let mut lib = TestDir::new();
-    let script = lib.path("l.map");
-    std::fs::write(&script, "V2 { global: f; };\n").unwrap();
+    let script = write_fixture(lib.path("l.map"), "V2 { global: f; };\n");
     lib.compile("l.s", ".text\n.globl f\n.type f,@function\nf:\n ret\n", &[]);
     let script = format!("--version-script={}", script.display());
     let library = lib.link_ok(&["-shared", &script]).display().to_string();

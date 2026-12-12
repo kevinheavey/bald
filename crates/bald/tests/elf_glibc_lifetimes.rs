@@ -2,6 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -52,10 +53,10 @@ fn drive(t: &mut TestDir, source: &str) -> String {
     let source = format!("{COMMON}\n{source}");
     let main = t.obj("main.c", &source, &["-fPIE"]);
     let exe = link(t, "lifetime-test", &[&main], &["-pie", "-ldl"]);
-    let output = output_ok(
-        Command::new(exe).env_remove("LD_LIBRARY_PATH").env_remove("LD_BIND_NOW"),
-        "exercise DSO dependencies",
-    );
+    let output = Command::new(exe)
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_BIND_NOW")
+        .checked_as("exercise DSO dependencies");
     String::from_utf8(output.stdout).unwrap()
 }
 
@@ -879,7 +880,7 @@ __attribute__((destructor)) static void end(void) {puts("plugin destructor");}
         &["-fPIE"],
     );
     let exe = link(&t, "nodelete-dlclose", &[&object, &main_dso], &["-pie", "-ldl"]);
-    let out = output_ok(&mut Command::new(exe), "close a NODELETE plugin after its destructor runs");
+    let out = Command::new(exe).checked_as("close a NODELETE plugin after its destructor runs");
     assert_eq!(out.stdout, b"started\nplugin destructor\nprimary destructor\n");
 }
 

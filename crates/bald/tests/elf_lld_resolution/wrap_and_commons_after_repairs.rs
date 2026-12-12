@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -102,7 +102,7 @@ fn lld_forced_root_over_a_weak_reference_keeps_an_as_needed_weak_definition_libr
 
 /// `.dynsym` names (with version suffixes) of `path` that start with `prefix`.
 fn dynamic_names(path: &Path, prefix: &str) -> Vec<String> {
-    let out = output_ok(Command::new("llvm-readelf").arg("--dyn-syms").arg(path), "llvm-readelf");
+    let out = Command::new("llvm-readelf").arg("--dyn-syms").arg(path).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| line.split_whitespace().nth(7))
@@ -125,7 +125,7 @@ fn lld_lto_excluded_member_stays_unexported_despite_an_anonymous_version_script_
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "a", "int g2(void) { return 2; }\n", &["-flto"]);
     compile(&dir, "main", "int g2(void);\nint main(void) { return g2() - 2; }\n", &[]);
-    output_ok(Command::new("llvm-ar").current_dir(&dir).args(["rcs", "liba.a", "a.o"]), "llvm-ar");
+    Command::new("llvm-ar").current_dir(&dir).args(["rcs", "liba.a", "a.o"]).checked_output();
     std::fs::write(dir.join("v.map"), "{ global: *; };\n").unwrap();
     let args = ["-flto", "main.o", "liba.a", "-Wl,--exclude-libs=ALL", "-Wl,-E", "-Wl,--version-script=v.map"];
     let reference = link_and_run(&dir, &reference_lld_path(Flavor::LdLld), &args, "ref.out");

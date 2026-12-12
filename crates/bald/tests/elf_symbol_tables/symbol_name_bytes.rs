@@ -1,8 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_elf64_view::Elf64View;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use std::collections::HashSet;
 use std::process::Command;
 
@@ -25,14 +26,12 @@ fn local_and_global_names_keep_boundary_lengths_and_terminators() {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("names");
-            output_ok(
-                Command::new(&driver)
-                    .env("BALD_CACHE", "0")
-                    .args(["--no-fork", threads, "-o"])
-                    .arg(&image)
-                    .arg(&object),
-                "symbol-name boundary link",
-            );
+            Command::new(&driver)
+                .env("BALD_CACHE", "0")
+                .args(["--no-fork", threads, "-o"])
+                .arg(&image)
+                .arg(&object)
+                .checked_as("symbol-name boundary link");
             assert_eq!(run(&image).status.code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();
             let view = Elf64View::parse(&bytes).unwrap();

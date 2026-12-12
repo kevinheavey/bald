@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -10,7 +11,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// The `(value, type, name)` of every `.symtab` entry of `file`.
 fn symbols(file: &Path) -> Vec<(u64, String, String)> {
-    let out = output_ok(Command::new(readelf()).args(["-sW"]).arg(file), "readelf");
+    let out = Command::new(readelf()).args(["-sW"]).arg(file).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -64,20 +65,18 @@ fn thumb_long_branch_thunk_has_a_function_symbol() {
     let src = dir.path().join("ramfunc.c");
     std::fs::write(&src, RAMFUNC_SOURCE).expect("write source");
     let obj = dir.path().join("ramfunc.o");
-    output_ok(
-        Command::new("clang")
-            .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O1", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj),
-        "clang",
-    );
+    Command::new("clang")
+        .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O1", "-c"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     let script = dir.path().join("stm32.ld");
     std::fs::write(&script, RAMFUNC_SCRIPT).expect("write script");
 
     let reference = dir.path().join("lld.elf");
     let lld = reference_lld_path(Flavor::LdLld);
-    output_ok(Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&reference), "LLD");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&reference).checked_as("LLD");
     assert!(thunk_symbol(&reference, "ram_copy").is_some(), "premise: LLD names its thunk");
 
     let mut missing = Vec::new();
@@ -97,7 +96,7 @@ fn thumb_long_branch_thunk_has_a_function_symbol() {
 }
 
 fn thunk_records(file: &Path) -> Vec<(u64, u64)> {
-    let output = output_ok(Command::new(readelf()).args(["-sW"]).arg(file), "readelf thunk records");
+    let output = Command::new(readelf()).args(["-sW"]).arg(file).checked_as("readelf thunk records");
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
@@ -130,24 +129,20 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
         let out = dir.path().join("reference.elf");
         std::fs::write(&src, RAMFUNC_SOURCE).unwrap();
         let obj = dir.path().join("reference.o");
-        output_ok(
-            Command::new("clang")
-                .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O1", "-c"])
-                .arg(&src)
-                .arg("-o")
-                .arg(&obj),
-            "reference fixture",
-        );
-        output_ok(
-            Command::new(reference_lld_path(Flavor::LdLld))
-                .arg("-T")
-                .arg(&script)
-                .arg(&obj)
-                .args(&flags)
-                .arg("-o")
-                .arg(&out),
-            "reference strip policy",
-        );
+        Command::new("clang")
+            .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O1", "-c"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_as("reference fixture");
+        Command::new(reference_lld_path(Flavor::LdLld))
+            .arg("-T")
+            .arg(&script)
+            .arg(&obj)
+            .args(&flags)
+            .arg("-o")
+            .arg(&out)
+            .checked_as("reference strip policy");
         assert_eq!(thunk_records(&out).is_empty(), flags.contains(&"-s"), "LLD policy: {flags:?}");
     }
     for (target, cpu, thumb_only, length, local) in [
@@ -164,14 +159,12 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
         };
         std::fs::write(&src, source).unwrap();
         let obj = dir.path().join("input.o");
-        output_ok(
-            Command::new("clang")
-                .args([&format!("--target={target}"), &format!("-mcpu={cpu}"), "-O1", "-c"])
-                .arg(&src)
-                .arg("-o")
-                .arg(&obj),
-            "compile thunk entry fixture",
-        );
+        Command::new("clang")
+            .args([&format!("--target={target}"), &format!("-mcpu={cpu}"), "-O1", "-c"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_as("compile thunk entry fixture");
         for personality in ["ld", "ld.lld"] {
             for flags in [
                 vec![],
@@ -183,17 +176,15 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
                 vec!["--emit-relocs"],
             ] {
                 let out = dir.path().join("bald.elf");
-                output_ok(
-                    Command::new(bald_as(dir.path(), personality))
-                        .env("BALD_CACHE", "0")
-                        .arg("-T")
-                        .arg(&script)
-                        .arg(&obj)
-                        .args(&flags)
-                        .arg("-o")
-                        .arg(&out),
-                    "link thunk entries",
-                );
+                Command::new(bald_as(dir.path(), personality))
+                    .env("BALD_CACHE", "0")
+                    .arg("-T")
+                    .arg(&script)
+                    .arg(&obj)
+                    .args(&flags)
+                    .arg("-o")
+                    .arg(&out)
+                    .checked_as("link thunk entries");
                 let records = thunk_records(&out);
                 if flags.contains(&"-s") {
                     assert!(records.is_empty(), "{target}/{personality}/{flags:?}: {records:?}");
@@ -208,7 +199,7 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
                     assert_eq!(read_at_va(&out, thumb.0 & !1, 4), [0x78, 0x47, 0xc0, 0x46]);
                 }
                 if flags.contains(&"--emit-relocs") {
-                    let relocs = output_ok(Command::new(readelf()).arg("-rW").arg(&out), "retained relocations");
+                    let relocs = Command::new(readelf()).arg("-rW").arg(&out).checked_as("retained relocations");
                     assert!(
                         String::from_utf8_lossy(&relocs.stdout).contains("ram_copy"),
                         "relocation symbol indices shifted"

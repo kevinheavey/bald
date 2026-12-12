@@ -2,7 +2,9 @@
 use crate::support::have;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,13 +39,9 @@ fn gnu_ld_dir(t: &TestDir) -> PathBuf {
 }
 
 fn mingw_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.c")), source);
     let object = t.path(&format!("{name}.o"));
-    output_ok(
-        Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-g", "-c"]).arg(&src).arg("-o").arg(&object),
-        "x86_64-w64-mingw32-gcc",
-    );
+    Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-g", "-c"]).arg(&src).arg("-o").arg(&object).checked_output();
     object
 }
 
@@ -57,17 +55,15 @@ fn mingw_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
 fn gnu_icf_and_gc_sections_accept_gcc_lto_early_debug_objects() {
     skip_unless!(have("gcc") && have("ld.gold"));
     let t = TestDir::new();
-    let src = t.path("a.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("a.c"),
         "#include <stdio.h>\n\
          __attribute__((noinline)) int f1(int x) { return x * 3 + 7; }\n\
          __attribute__((noinline)) int f2(int x) { return x * 3 + 7; }\n\
          int main(int c, char **v) { printf(\"%d %s\\n\", f1(c) + f2(c), \"hi\"); return 0; }\n",
-    )
-    .unwrap();
+    );
     let object = t.path("a.o");
-    output_ok(Command::new("gcc").args(["-O2", "-g", "-flto", "-c"]).arg(&src).arg("-o").arg(&object), "gcc -flto");
+    Command::new("gcc").args(["-O2", "-g", "-flto", "-c"]).arg(&src).arg("-o").arg(&object).checked_output();
     let link = |out: &str, how: &[&str]| {
         let exe = t.path(out);
         let output = Command::new("gcc")
@@ -83,11 +79,11 @@ fn gnu_icf_and_gc_sections_accept_gcc_lto_early_debug_objects() {
     };
     let (gold, output) = link("gold", &["-fuse-ld=gold"]);
     assert!(output.status.success(), "gold: {}", String::from_utf8_lossy(&output.stderr));
-    let want = output_ok(&mut Command::new(&gold), "gold program").stdout;
+    let want = Command::new(&gold).checked_as("gold program").stdout;
     let bin = gnu_ld_dir(&t);
     let (exe, output) = link("bald", &[&format!("-B{}", bin.display())]);
     assert!(output.status.success(), "bald: {}", String::from_utf8_lossy(&output.stderr));
-    let got = output_ok(&mut Command::new(&exe), "bald program").stdout;
+    let got = Command::new(&exe).checked_as("bald program").stdout;
     assert_eq!(String::from_utf8_lossy(&got), String::from_utf8_lossy(&want));
 }
 
@@ -116,19 +112,17 @@ fn gnu_pe_pdb_does_not_record_the_gcc_resolution_temp_file() {
     let link = |linker: &Path, resolution: &str| {
         let pdb = t.path("out.pdb");
         let _ = std::fs::remove_file(&pdb);
-        output_ok(
-            Command::new(linker)
-                .current_dir(t.dir.path())
-                .arg("-plugin")
-                .arg(&plugin)
-                .arg(format!("-plugin-opt={}", wrapper.display()))
-                .arg(format!("-plugin-opt=-fresolution={}", t.path(resolution).display()))
-                .args(["-m", "i386pep", "-e", "start", "-o", "out.exe"])
-                .arg(&object)
-                .arg("--pdb=out.pdb")
-                .env("BALD_CACHE", "0"),
-            "PE link",
-        );
+        Command::new(linker)
+            .current_dir(t.dir.path())
+            .arg("-plugin")
+            .arg(&plugin)
+            .arg(format!("-plugin-opt={}", wrapper.display()))
+            .arg(format!("-plugin-opt=-fresolution={}", t.path(resolution).display()))
+            .args(["-m", "i386pep", "-e", "start", "-o", "out.exe"])
+            .arg(&object)
+            .arg("--pdb=out.pdb")
+            .env("BALD_CACHE", "0")
+            .checked_as("PE link");
         pdb_bytes(&pdb)
     };
     let reference = (link(&gnu_pe_ld(), "ccAAAAAA.res"), link(&gnu_pe_ld(), "ccBBBBBB.res"));
@@ -152,15 +146,13 @@ fn gnu_pe_pdb_guid_does_not_depend_on_the_working_directory_with_a_defsym() {
     let link = |linker: &Path, dir: &str| {
         let dir = t.path(dir);
         std::fs::create_dir_all(&dir).unwrap();
-        output_ok(
-            Command::new(linker)
-                .current_dir(&dir)
-                .args(["-m", "i386pep", "-e", "start", "--defsym=build_flag=1", "-o", "out.exe"])
-                .arg(&object)
-                .arg("--pdb=out.pdb")
-                .env("BALD_CACHE", "0"),
-            "PE link",
-        );
+        Command::new(linker)
+            .current_dir(&dir)
+            .args(["-m", "i386pep", "-e", "start", "--defsym=build_flag=1", "-o", "out.exe"])
+            .arg(&object)
+            .arg("--pdb=out.pdb")
+            .env("BALD_CACHE", "0")
+            .checked_as("PE link");
         std::fs::read(dir.join("out.exe")).unwrap()
     };
     let reference = (link(&gnu_pe_ld(), "ref/one"), link(&gnu_pe_ld(), "ref/two/deeper"));

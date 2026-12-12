@@ -3,6 +3,7 @@ use crate::support::hex;
 use crate::support::x86_64_tools;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -65,7 +66,7 @@ fn reloc_offsets(image: &Path, kind: &str) -> Vec<u64> {
 #[test]
 fn gnu_z_now_keeps_irelative_slots_inside_relro() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
-    std::fs::write(
+    write_fixture(
         t.path("m.c"),
         "#include <stdio.h>\n\
          static int ia(int x) { return x + 1; }\n\
@@ -74,8 +75,7 @@ fn gnu_z_now_keeps_irelative_slots_inside_relro() {
          static void *rf(void) { return sel ? (void *)ib : (void *)ia; }\n\
          int f(int) __attribute__((ifunc(\"rf\")));\n\
          int main(void) { printf(\"%d\\n\", f(3)); return 0; }\n",
-    )
-    .unwrap();
+    );
     must_link(&t, &["-O1", "-fPIE", "-pie", "-Wl,-z,relro,-z,now", "m.c", "-o", "m"]);
     let image = t.path("m");
     let run = Command::new(&image).output().expect("run m");
@@ -113,7 +113,7 @@ fn section(image: &Path, name: &str) -> Option<(u64, u64)> {
 #[test]
 fn gnu_lazy_relro_covers_got_plt_header() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
-    std::fs::write(t.path("h.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n").unwrap();
+    write_fixture(t.path("h.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     must_link(&t, &["-fPIE", "-pie", "-Wl,-z,relro,-z,lazy", "h.c", "-o", "h"]);
     let image = t.path("h");
     let run = Command::new(&image).output().expect("run h");

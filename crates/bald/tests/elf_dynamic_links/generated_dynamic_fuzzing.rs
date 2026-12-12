@@ -3,6 +3,7 @@
 use crate::support::{bald_dir, ok, output};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld_path;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -23,9 +24,8 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
     let Some(t) = TestDir::requiring(&["g++"], "g++ missing") else {
         return;
     };
-    let src = t.path("d.cc");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("d.cc"),
         "#include <cstdio>\n#include <cstdlib>\n\
          int main(int c, char **v) {\n\
            unsigned __int128 a = (unsigned __int128)std::strtoull(v[0], 0, 0) + ((unsigned __int128)c << 70);\n\
@@ -33,8 +33,7 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
            std::printf(\"%llu\\n\", (unsigned long long)(a / b));\n\
            return 0;\n\
          }\n",
-    )
-    .unwrap();
+    );
     let obj = t.path("d.o");
     let compiled = output(Command::new("g++").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj));
     skip_unless!(compiled.status.success(), "skipping: g++ -flto unavailable");
@@ -103,8 +102,7 @@ fn gnu_aarch64_lto_exported_ifunc_without_gnu_osabi() {
     let gcc = "aarch64-linux-gnu-gcc";
     skip_unless!(available(gcc), "skipping: {gcc} missing");
     let t = TestDir::new();
-    let lib = t.path("l.c");
-    std::fs::write(&lib, "extern int fn(int);\nint lib_call(int x) { return fn(x); }\n").unwrap();
+    let lib = write_fixture(t.path("l.c"), "extern int fn(int);\nint lib_call(int x) { return fn(x); }\n");
     let main = t.path("m.c");
     std::fs::write(
         &main,

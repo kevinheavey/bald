@@ -3,6 +3,8 @@ use crate::support::bald;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -17,7 +19,7 @@ fn link_ok(t: &TestDir, linker: &str, args: &[&str]) {
 
 /// The LOAD program headers of `image` as `(p_filesz, p_memsz, flags)`.
 fn loads(image: &Path) -> Vec<(u64, u64, String)> {
-    let output = output_ok(Command::new("readelf").arg("-lW").arg(image), "readelf");
+    let output = Command::new("readelf").arg("-lW").arg(image).checked_output();
     let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
     String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -40,7 +42,7 @@ fn nmagic_bss_only_image_keeps_the_page_gap_out_of_the_file() {
     let Some(t) = TestDir::requiring(&["gcc", "readelf"], "gcc or readelf not installed") else {
         return;
     };
-    std::fs::write(
+    write_fixture(
         t.path("boot.c"),
         "static const char msg[] = \"booting\";\n\
          static unsigned char boot_stack[16384] __attribute__((aligned(16)));\n\
@@ -48,15 +50,12 @@ fn nmagic_bss_only_image_keeps_the_page_gap_out_of_the_file() {
          for (int i = 0; msg[i]; i++) vga[i] = 0x0f00 | msg[i]; }\n\
          void _start(void) { __asm__ volatile(\"mov %0, %%rsp\" :: \"r\"(boot_stack + sizeof boot_stack));\n\
          kmain(); for (;;) __asm__(\"hlt\"); }\n",
-    )
-    .unwrap();
-    output_ok(
-        Command::new("gcc")
-            .current_dir(t.dir.path())
-            .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-stack-protector"])
-            .args(["-fcf-protection=none", "-c", "boot.c", "-o", "boot.o"]),
-        "gcc",
     );
+    Command::new("gcc")
+        .current_dir(t.dir.path())
+        .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-stack-protector"])
+        .args(["-fcf-protection=none", "-c", "boot.c", "-o", "boot.o"])
+        .checked_output();
     let args = ["-n", "-Ttext=0x100000", "-z", "noexecstack", "boot.o"];
     if Path::new(GNU_LD).exists() {
         link_ok(&t, GNU_LD, &[&args[..], &["-o", "boot.ref"]].concat());
@@ -81,14 +80,13 @@ fn dataless_static_executable_has_no_empty_writable_load() {
     let Some(t) = TestDir::requiring(&["as", "readelf"], "as or readelf not installed") else {
         return;
     };
-    std::fs::write(
+    write_fixture(
         t.path("hello.s"),
         "  .section .rodata\nmsg: .ascii \"hello\\n\"\n  .text\n  .globl _start\n_start:\n\
          mov $1, %eax\n  mov $1, %edi\n  lea msg(%rip), %rsi\n  mov $6, %edx\n  syscall\n\
          mov $60, %eax\n  xor %edi, %edi\n  syscall\n  .section .note.GNU-stack,\"\",@progbits\n",
-    )
-    .unwrap();
-    output_ok(Command::new("as").current_dir(t.dir.path()).args(["hello.s", "-o", "hello.o"]), "as");
+    );
+    Command::new("as").current_dir(t.dir.path()).args(["hello.s", "-o", "hello.o"]).checked_output();
     let mut reference_count = None;
     if Path::new(GNU_LD).exists() {
         link_ok(&t, GNU_LD, &["hello.o", "-o", "hello.ref"]);
@@ -193,8 +191,8 @@ fn orphan_error_ignores_got_sections_s390x_and_ppc64_never_make() {
             continue;
         }
         let t = TestDir::new();
-        std::fs::write(t.path("kernel.c"), source).unwrap();
-        std::fs::write(t.path("vmlinux.lds"), script).unwrap();
+        write_fixture(t.path("kernel.c"), source);
+        write_fixture(t.path("vmlinux.lds"), script);
         output_ok(
             Command::new(&gcc)
                 .current_dir(t.dir.path())
@@ -217,7 +215,7 @@ fn orphan_error_ignores_got_sections_s390x_and_ppc64_never_make() {
 
 /// Symbol names of the wasm `linking` symbol table, in order.
 fn wasm_symbol_names(module: &Path) -> Vec<String> {
-    let output = output_ok(Command::new("llvm-readobj").arg("--symbols").arg(module), "llvm-readobj");
+    let output = Command::new("llvm-readobj").arg("--symbols").arg(module).checked_output();
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| line.trim().strip_prefix("Name: ").map(str::to_owned))
@@ -247,10 +245,10 @@ fn emit_relocs_export_all_lists_no_unused_abi_symbols() {
          void _start(void) { run(1); }\n",
     )
     .unwrap();
-    output_ok(
-        Command::new("clang").current_dir(dir).args(["--target=wasm32-unknown-unknown", "-O2", "-c", "a.c"]),
-        "clang",
-    );
+    Command::new("clang")
+        .current_dir(dir)
+        .args(["--target=wasm32-unknown-unknown", "-O2", "-c", "a.c"])
+        .checked_output();
     let mut failures = Vec::new();
     for option in ["--export-all", "--export-dynamic"] {
         let mut names = Vec::new();
@@ -293,7 +291,6 @@ fn gnu_help_lists_no_demangle_for_gcc_configure() {
     if Path::new(GNU_LD).exists() {
         assert!(help(Path::new(GNU_LD)).contains("no-demangle"));
     }
-    let output = Command::new(&ld).env("BALD_CACHE", "0").args(["--no-demangle", "--version"]).output().unwrap();
-    assert!(output.status.success(), "bald rejects --no-demangle");
+    Command::new(&ld).env("BALD_CACHE", "0").args(["--no-demangle", "--version"]).checked_output();
     assert!(help(&ld).contains("no-demangle"), "GCC's `grep no-demangle` finds nothing in bald's --help");
 }

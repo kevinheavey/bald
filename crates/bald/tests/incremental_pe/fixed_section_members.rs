@@ -1,6 +1,7 @@
 //! Hot archive members whose COMDAT data sits in fixed-order sections leave
 //! the warm image once nothing references them.
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::P;
 use bald_test_support_pe::pe::bald_as_lld_link;
 use bald_test_support_pe::pe::has;
@@ -11,8 +12,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn assemble(t: &P, name: &str, source: &str, arch: &str) -> PathBuf {
-    let path = t.path(&format!("{name}.s"));
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}.s")), source);
     let object = path.with_extension("obj");
     run(Command::new("clang")
         .args(["-target", &format!("{arch}-pc-windows-msvc"), "-c"])

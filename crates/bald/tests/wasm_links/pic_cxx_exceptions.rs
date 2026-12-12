@@ -1,4 +1,6 @@
 use crate::support::{limits, link, names, setup_with};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_reader::{leb, name, section};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,19 +13,16 @@ fn setup() -> Option<tempfile::TempDir> {
 /// Compiles `source` (C, or C++ when `extension` is `cpp`) for wasm32 with
 /// `flags` into `dir/name.o`.
 fn compile(dir: &Path, name: &str, extension: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let file = dir.join(format!("{name}.{extension}"));
-    std::fs::write(&file, source).unwrap();
+    let file = write_fixture(dir.join(format!("{name}.{extension}")), source);
     let object = dir.join(format!("{name}.o"));
     let compiler = if extension == "cpp" { "clang++" } else { "clang" };
-    let output = Command::new(compiler)
+    Command::new(compiler)
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
         .arg(&file)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 

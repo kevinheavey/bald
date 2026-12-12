@@ -3,9 +3,10 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use std::process::Command;
 
 #[test]
@@ -66,9 +67,7 @@ fn exercise_sequence(arch: &str, capture: &str, introduce: bool) {
             .arg(t.path(if fresh { "fresh" } else { "out" }))
             .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&out, "PC-derived address link");
+            .checked_output();
         String::from_utf8(out.stderr).unwrap()
     };
     let verify = |name, capture| {
@@ -151,9 +150,7 @@ fn x86_64_patched_tlv_loads_of_defined_variables_become_leaq() {
             .args([t.path("main.o"), t.path("pick.o")])
             .args(sdk.libs())
             .env("BALD_CACHE", t.path("cache"))
-            .output()
-            .unwrap();
-        assert_success(&out, "TLV link");
+            .checked_output();
         String::from_utf8(out.stderr).unwrap()
     };
     for variable in ["_ta", "_tb"] {

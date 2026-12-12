@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -50,10 +51,7 @@ fn ppc64_elfv1_shared_library_does_not_export_dot_code_entry_aliases() {
     let obj = obj.to_str().unwrap();
     if available("powerpc64-linux-gnu-ld") {
         let reference = dir.path().join("libref.so");
-        output_ok(
-            Command::new("powerpc64-linux-gnu-ld").args(["-shared", obj, "-o"]).arg(&reference),
-            "powerpc64-linux-gnu-ld",
-        );
+        Command::new("powerpc64-linux-gnu-ld").args(["-shared", obj, "-o"]).arg(&reference).checked_output();
         let mut names = exported(&reference);
         names.sort();
         assert_eq!(names, ["api", "api2"], "GNU ld exports only the descriptors");
@@ -101,13 +99,11 @@ fn ppc64le_plt_call_stubs_are_labelled_with_their_own_imports() {
     bald_ok(dir.path(), "ld", &["-shared", lib, "-o", "liblib.so"]);
     if available("powerpc64le-linux-gnu-ld") {
         let reference = dir.path().join("ref.so");
-        output_ok(
-            Command::new("powerpc64le-linux-gnu-ld")
-                .current_dir(dir.path())
-                .args(["-shared", user, "liblib.so", "-o"])
-                .arg(&reference),
-            "powerpc64le-linux-gnu-ld",
-        );
+        Command::new("powerpc64le-linux-gnu-ld")
+            .current_dir(dir.path())
+            .args(["-shared", user, "liblib.so", "-o"])
+            .arg(&reference)
+            .checked_output();
         let calls = call_labels(objdump, &reference);
         assert!(
             calls.iter().all(|(function, label)| label.ends_with(&format!("plt_call.lib_{}", &function[5..]))),
@@ -282,7 +278,7 @@ fn ppc64le_gnu_debug_info_dtprel_of_exported_tls_is_its_offset() {
         let out = dir.path().join(format!("lib-{personality}.so"));
         match linker {
             None if available("powerpc64le-linux-gnu-ld") => {
-                output_ok(Command::new("powerpc64le-linux-gnu-ld").args(["-shared", lib, "-o"]).arg(&out), "GNU ld");
+                Command::new("powerpc64le-linux-gnu-ld").args(["-shared", lib, "-o"]).arg(&out).checked_as("GNU ld");
             }
             None => continue,
             Some(name) => {

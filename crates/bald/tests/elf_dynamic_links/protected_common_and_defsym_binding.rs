@@ -5,14 +5,15 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn loader(t: &TestDir, definitions: &str) -> PathBuf {
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         format!(
             "#include <dlfcn.h>\n#include <stdlib.h>\n{definitions}\n\
              int main(int argc, char **argv) {{\n\
@@ -22,13 +23,13 @@ fn loader(t: &TestDir, definitions: &str) -> PathBuf {
                if (!get) return 101;\n\
                return get() == atoi(argv[3]) ? 0 : 102;\n}}\n"
         ),
-    )
-    .unwrap();
-    let exe = t.path("loader");
-    output_ok(
-        Command::new("cc").arg(&source).args(["-Wl,--export-dynamic", "-ldl", "-o"]).arg(&exe),
-        "compile interposer and loader",
     );
+    let exe = t.path("loader");
+    Command::new("cc")
+        .arg(&source)
+        .args(["-Wl,--export-dynamic", "-ldl", "-o"])
+        .arg(&exe)
+        .checked_as("compile interposer and loader");
     exe
 }
 
@@ -80,7 +81,7 @@ fn protected_common_references_bind_locally() {
 #[test]
 fn protected_common_cross_references_bind_locally() {
     skip_unless!(available("clang"), "skipping: clang required for cross assembly");
-    let targets = output_ok(Command::new("clang").arg("--print-targets"), "list clang targets");
+    let targets = Command::new("clang").arg("--print-targets").checked_as("list clang targets");
     let targets = String::from_utf8_lossy(&targets.stdout);
     for (target, backend, body) in [
         ("aarch64-linux-gnu", "aarch64", "adrp x0,target\n ldr w0,[x0,:lo12:target]\n ret"),
@@ -91,12 +92,10 @@ fn protected_common_cross_references_bind_locally() {
             continue;
         }
         let mut t = TestDir::new();
-        let source = t.path("cross.s");
-        std::fs::write(
-            &source,
+        let source = write_fixture(
+            t.path("cross.s"),
             format!(".text\n.globl get\n.type get,%function\nget:\n {body}\n.protected target\n.comm target,4,4\n"),
-        )
-        .unwrap();
+        );
         let object = t.path("cross.o");
         output_ok(
             Command::new("clang").arg(format!("--target={target}")).arg("-c").arg(&source).arg("-o").arg(&object),

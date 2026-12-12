@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::{Command, Output};
 
@@ -13,7 +14,7 @@ fn object(t: &TestDir, name: &str, text: &str) {
     );
 }
 fn archive(t: &TestDir, name: &str, members: &[&str]) {
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", name]).args(members), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", name]).args(members).checked_output();
 }
 fn link(t: &TestDir, reference: bool, inputs: &[&str]) -> Output {
     let mut command = if reference {
@@ -79,7 +80,7 @@ fn cxx_default_lazy_versions_match_demangled_names_without_extraction() {
     compare(&t, &["versioned.a"], true, "");
     // This spelling remains lazy: listing it in the map must not extract it.
     for file in ["ref.so", "bald.so"] {
-        let symbols = output_ok(Command::new("readelf").args(["-Ws"]).arg(t.path(file)), "readelf");
+        let symbols = Command::new("readelf").args(["-Ws"]).arg(t.path(file)).checked_output();
         assert!(!String::from_utf8_lossy(&symbols.stdout).contains("_ZN2ns3fooEi"));
     }
 }

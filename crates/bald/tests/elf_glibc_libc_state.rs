@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ fn module(t: &mut TestDir, name: &str, source: &str) -> PathBuf {
 }
 
 fn run(t: &TestDir, exe: &Path) -> String {
-    let output = output_ok(Command::new(exe).env("LD_LIBRARY_PATH", t.dir.path()), "run glibc process state fixture");
+    let output = Command::new(exe).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run glibc process state fixture");
     String::from_utf8(output.stdout).unwrap()
 }
 
@@ -366,9 +367,11 @@ fn tst_unused_dep() {
         .lines()
         .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
         .expect("hosted PIE must have an interpreter");
-    let out = output_ok(
-        Command::new(loader).env_clear().env("LD_TRACE_LOADED_OBJECTS", "1").env("LD_DEBUG", "unused").arg(lib),
-        "run unused dependency trace",
-    );
+    let out = Command::new(loader)
+        .env_clear()
+        .env("LD_TRACE_LOADED_OBJECTS", "1")
+        .env("LD_DEBUG", "unused")
+        .arg(lib)
+        .checked_as("run unused dependency trace");
     assert!(out.stdout.is_empty(), "{:?}", String::from_utf8_lossy(&out.stdout));
 }

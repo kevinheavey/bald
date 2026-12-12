@@ -1,21 +1,20 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
 fn link(image: &Path, objects: &[&Path], flags: &[&str]) {
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .args(["--no-fork", "--threads=1"])
-            .args(flags)
-            .args(objects)
-            .arg("-o")
-            .arg(image),
-        "link",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "--threads=1"])
+        .args(flags)
+        .args(objects)
+        .arg("-o")
+        .arg(image)
+        .checked_as("link");
 }
 #[test]
 fn non_comdat_groups_survive_partial_links_and_gc_keeps_all_members() {
@@ -78,15 +77,13 @@ fn retained_gc_rechecks_group_membership_when_only_group_words_change() {
     let input = t.compile("groups.s", ".section .text.start,\"axG\",@progbits,live_group,comdat\n.globl _start\n_start: ret\n.section .data.one,\"awG\",@progbits,live_group,comdat\n.globl one\none: .quad 1\n.section .data.two,\"awG\",@progbits,dead_group,comdat\n.globl two\ntwo: .quad 2\n", &[]);
     let image = t.path("cached");
     let cached = || {
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env_remove("BALD_CACHE")
-                .args(["--no-fork", "--threads=1", "--gc-sections"])
-                .arg(&input)
-                .arg("-o")
-                .arg(&image),
-            "cached GC link",
-        );
+        Command::new(bald_bfd_executable())
+            .env_remove("BALD_CACHE")
+            .args(["--no-fork", "--threads=1", "--gc-sections"])
+            .arg(&input)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("cached GC link");
     };
     cached();
     assert!(readelf_stdout(&["-sW"], &image).contains(" one"));

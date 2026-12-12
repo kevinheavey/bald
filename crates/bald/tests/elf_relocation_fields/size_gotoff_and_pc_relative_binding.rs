@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_bfd_executable, i386};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -41,15 +42,13 @@ fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
             for icf in ["--icf=none", "--icf=all"] {
                 for threads in ["--threads=1", "--threads=4"] {
                     let image = t.path("sizes");
-                    output_ok(
-                        Command::new(bald_bfd_executable())
-                            .env("BALD_CACHE", "0")
-                            .args(["--no-fork", icf, threads, "--defsym=alias=target", "--defsym=chain=alias"])
-                            .args(&t.objects)
-                            .arg("-o")
-                            .arg(&image),
-                        "cold link alias sizes",
-                    );
+                    Command::new(bald_bfd_executable())
+                        .env("BALD_CACHE", "0")
+                        .args(["--no-fork", icf, threads, "--defsym=alias=target", "--defsym=chain=alias"])
+                        .args(&t.objects)
+                        .arg("-o")
+                        .arg(&image)
+                        .checked_as("cold link alias sizes");
                     // Some x86-64 kernels lack IA32 execution support. Still
                     // check the linked SIZE32 fields and folding on those hosts.
                     let executed = if bits == 32 { i386::run(&image) } else { Command::new(&image).output() };
@@ -100,7 +99,7 @@ fn gotoff_imports_get_copy_storage_and_canonical_function_addresses() {
         &[],
     );
     let library = t.path("provider.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library), "link reference provider");
+    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library).checked_as("link reference provider");
     t.compile(
         "consumer.s",
         ".text\n.globl _start\n_start:\n\
@@ -116,16 +115,14 @@ fn gotoff_imports_get_copy_storage_and_canonical_function_addresses() {
     for pie in ["-no-pie", "-pie"] {
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("consumer");
-            output_ok(
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
-                    .args(["--no-fork", pie, threads])
-                    .args(&t.objects)
-                    .arg(&library)
-                    .arg("-o")
-                    .arg(&image),
-                "cold link GOT-relative imports",
-            );
+            Command::new(bald_bfd_executable())
+                .env("BALD_CACHE", "0")
+                .args(["--no-fork", pie, threads])
+                .args(&t.objects)
+                .arg(&library)
+                .arg("-o")
+                .arg(&image)
+                .checked_as("cold link GOT-relative imports");
             assert_eq!(run(&image).status.code(), Some(0), "{pie}/{threads}");
             let relocations = readelf_stdout(&["-rW"], &image);
             assert!(relocations.contains("R_X86_64_COPY"), "{relocations}");
@@ -144,10 +141,12 @@ fn shared_gotoff_references_require_local_binding() {
             call: "call fn@PLT",
             assemble: &|source| {
                 let object = source.with_extension("o");
-                output_ok(
-                    Command::new("cc").arg("-c").arg(source).arg("-o").arg(&object),
-                    "assemble GOT-relative reference",
-                );
+                Command::new("cc")
+                    .arg("-c")
+                    .arg(source)
+                    .arg("-o")
+                    .arg(&object)
+                    .checked_as("assemble GOT-relative reference");
                 object
             },
         },

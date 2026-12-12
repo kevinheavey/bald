@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -97,10 +98,8 @@ INSERT AFTER .note.gnu.build-id;
 fn gnu_insert_script_keeps_a_separate_rela_plt_section() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("notes.ld"), PACKAGE_NOTES).unwrap();
-    std::fs::write(t.path("main.c"), "#include <stdio.h>\nint main(void) { printf(\"%d\\n\", 4); return 0; }\n")
-        .unwrap();
-    std::fs::write(t.path("lib.c"), "int printf(const char *, ...);\nint lf(void) { return printf(\"x\"); }\n")
-        .unwrap();
+    write_fixture(t.path("main.c"), "#include <stdio.h>\nint main(void) { printf(\"%d\\n\", 4); return 0; }\n");
+    write_fixture(t.path("lib.c"), "int printf(const char *, ...);\nint lf(void) { return printf(\"x\"); }\n");
     let bald = driver_dir(&t, "bald-bin", &bald_bfd_executable());
     let gnu = Path::new(GNU_LD_244).exists().then(|| driver_dir(&t, "gnu-bin", Path::new(GNU_LD_244)));
 
@@ -157,7 +156,7 @@ fn gnu_insert_script_keeps_a_separate_rela_plt_section() {
 #[test]
 fn gnu_insert_script_links_more_than_8192_input_sections() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
-    std::fs::write(t.path("notes.ld"), PACKAGE_NOTES).unwrap();
+    write_fixture(t.path("notes.ld"), PACKAGE_NOTES);
     // What gcc -O1 -ffunction-sections emits for `int fN(int x) { return x + N; }`.
     let mut asm = String::new();
     for i in 0..8300 {
@@ -167,8 +166,8 @@ fn gnu_insert_script_links_more_than_8192_input_sections() {
         ));
     }
     asm.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    std::fs::write(t.path("many.s"), asm).unwrap();
-    std::fs::write(t.path("main.c"), "int f8299(int);\nint main(void) { return f8299(1) - 8300; }\n").unwrap();
+    write_fixture(t.path("many.s"), asm);
+    write_fixture(t.path("main.c"), "int f8299(int);\nint main(void) { return f8299(1) - 8300; }\n");
     let bald = driver_dir(&t, "bald-bin", &bald_bfd_executable());
 
     let mut bad = Vec::new();

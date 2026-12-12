@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -12,8 +13,7 @@ use bald_test_support_macho::macho::{Md, assert_success};
 /// the function's address).
 fn initializer_order(image: &Path) -> Vec<String> {
     let dump =
-        Command::new("llvm-objdump").args(["--macho", "-s", "-j", "__mod_init_func"]).arg(image).output().unwrap();
-    assert_success(&dump, "llvm-objdump -s");
+        Command::new("llvm-objdump").args(["--macho", "-s", "-j", "__mod_init_func"]).arg(image).checked_output();
     let mut bytes = Vec::new();
     for line in String::from_utf8_lossy(&dump.stdout).lines() {
         let line = line.trim_start();
@@ -31,8 +31,7 @@ fn initializer_order(image: &Path) -> Vec<String> {
             }
         }
     }
-    let nm = Command::new("llvm-nm").arg(image).output().unwrap();
-    assert_success(&nm, "llvm-nm");
+    let nm = Command::new("llvm-nm").arg(image).checked_output();
     let symbols: Vec<(u64, String)> = String::from_utf8_lossy(&nm.stdout)
         .lines()
         .filter_map(|line| {
@@ -99,8 +98,7 @@ fn objc_flag_loads_class_members_before_category_members() {
         let main =
             t.compile(&["clang", "-target", &target], &format!("main_{tag}.c"), "int main(void) { return 0; }\n", &[]);
         let archive = t.path(&format!("libkit_{tag}.a"));
-        let ar = Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&category).arg(&class).output().unwrap();
-        assert_success(&ar, "llvm-ar");
+        Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&category).arg(&class).checked_output();
         let args = [
             "-arch",
             arch,

@@ -3,6 +3,7 @@
 //! `abs.o: unable to order absolute symbol`, `o.o: unable to order
 //! undefined symbol`, `libsh.so: unable to order shared symbol`.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn ordering_warnings_name_their_files() {
@@ -14,8 +15,7 @@ fn ordering_warnings_name_their_files() {
     let main =
         t.obj("o.s", ".globl _start\n_start: call undef_fn@PLT\nret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let absolute = t.obj("abs.s", ".globl absy\nabsy = 0x1234\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    let order = t.path("order.txt");
-    std::fs::write(&order, "undef_fn\nabsy\nshfn\n").unwrap();
+    let order = write_fixture(t.path("order.txt"), "undef_fn\nabsy\nshfn\n");
     let output = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .current_dir(t.path("x").parent().unwrap())
         .args(["-flavor", "ld.lld", "-o", "out", "--unresolved-symbols=ignore-all"])

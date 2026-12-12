@@ -3,7 +3,9 @@ use crate::support::hex;
 use crate::support::llvm_mc;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -342,14 +344,12 @@ fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable()
              int main(void) { wtab[1] = 13; printf(\"%d %d\\n\", wtab[0], wtab[1]); return 0; }\n",
         )
         .unwrap();
-        let cc = Command::new("clang")
+        Command::new("clang")
             .current_dir(&dir)
             .arg("--target=riscv64-linux-gnu")
             .arg(format!("--sysroot={}", sysroot.display()))
             .args(["-O1", "-fno-pic", "-c", "w.c"])
-            .output()
-            .unwrap();
-        assert!(cc.status.success(), "{}", String::from_utf8_lossy(&cc.stderr));
+            .checked_output();
         let (s, g) = (libraries.to_str().unwrap(), gcc.to_str().unwrap());
         let args = [
             "-static".to_owned(),
@@ -397,18 +397,15 @@ fn a34_insertrun3_08_gnu_insert_reflow_with_tbss_below_base_links() {
     std::fs::write(dir.join("a.ld"), "SECTIONS { .w : { . = ALIGN(16); KEEP(*(.wtab)) } } INSERT AFTER .data;\n")
         .unwrap();
     let source = |name: &str, body: &str| {
-        let src = dir.join(format!("{name}.s"));
-        std::fs::write(
-            &src,
+        let src = write_fixture(
+            dir.join(format!("{name}.s")),
             format!(
                 ".globl _start\n.text\n_start:\n{body} add wv(%rip), %edi\n mov $60, %eax\n syscall\n.data\n.long 3\n\
                  .bss\n.globl zb\nzb: .zero 16\n.section .wtab,\"aw\"\n.globl wv\nwv: .long 7\n"
             ),
-        )
-        .unwrap();
+        );
         let obj = dir.join(format!("{name}.o"));
-        let out = Command::new("as").arg(&src).arg("-o").arg(&obj).output().unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
         obj
     };
     let dynamic = source("d", " mov zb+4(%rip), %edi\n");

@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -8,8 +10,7 @@ use std::process::Command;
 /// symlinks; `-fuse-ld=lld` in `args` selects the ld.lld personality).
 fn gcc_link(dir: &Path, source: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
-    let src = dir.join(format!("{out}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{out}.c")), source);
     let result = Command::new("gcc")
         .current_dir(dir)
         .env("BALD_CACHE", "0")
@@ -168,36 +169,30 @@ fn relro_and_section(exe: &Path, name: &str) -> (Option<(u64, u64)>, Option<u64>
 fn a34_scriptrun2_04_gnu_ppc64le_now_insert_before_data_stays_writable() {
     let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path();
-    let src = dir.join("a.s");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        dir.join("a.s"),
         "\t.abiversion 2\n\t.text\n\t.globl _start\n_start:\n\tlis 2, .TOC.@ha\n\taddi 2, 2, .TOC.@l\n\
          \taddis 3, 2, .Lc@toc@ha\n\tld 3, .Lc@toc@l(3)\n\tli 4, 7\n\tstw 4, 0(3)\n\tli 3, 42\n\tli 0, 1\n\tsc\n\
          \t.section .toc,\"aw\"\n.Lc:\t.quad tb\n\t.section .tb.a,\"aw\"\ntb:\t.long 1\n\t.data\n\t.long 5\n",
-    )
-    .unwrap();
+    );
     let obj = dir.join("a.o");
-    let asm = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["--triple=powerpc64le-linux-gnu", "--filetype=obj"])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(asm.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&asm.stderr));
+        .checked_output();
     std::fs::write(dir.join("i.ld"), "SECTIONS { .tb : { KEEP(*(.tb.*)) } } INSERT BEFORE .data;\n").unwrap();
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
     let exe = dir.join("a.out");
-    let link = Command::new(bin.join("ld"))
+    Command::new(bin.join("ld"))
         .current_dir(dir)
         .env("BALD_CACHE", "0")
         .args(["-static", "-z", "now", "-z", "relro", "-T", "i.ld"])
         .arg(&obj)
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "ld: {}", String::from_utf8_lossy(&link.stderr));
+        .checked_output();
     let (relro, tb) = relro_and_section(&exe, ".tb");
     let tb = tb.expect(".tb is emitted");
     if let Some((start, end)) = relro {

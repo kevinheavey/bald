@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -138,8 +139,8 @@ fn ifc_header_unit_types_are_resolved_once() {
     ifc.extend(words(&[0, offset as u32, records.len() as u32, 1]));
     ifc.extend_from_slice(&records);
     fs::write(t.path("unit.ifc"), &ifc).unwrap();
-    let map = t.path("units.toml");
-    fs::write(&map, "[[header-unit]]\nname = [\"quote\", 'src\\unit.h']\nifc = \"unit.ifc\"\n").unwrap();
+    let map =
+        write_fixture(t.path("units.toml"), "[[header-unit]]\nname = [\"quote\", 'src\\unit.h']\nifc = \"unit.ifc\"\n");
 
     let mut placeholder = 2u16.to_le_bytes().to_vec();
     placeholder.extend_from_slice(&FIRST_TYPE.to_le_bytes());
@@ -170,8 +171,7 @@ fn ifc_header_unit_types_are_resolved_once() {
             .args([&root, &a, &b]);
         command
     };
-    let output = cached().output().unwrap();
-    assert_ok(&output);
+    cached().checked_output();
     let pdb = fs::read(t.path("header.pdb")).unwrap();
     assert_eq!(tpi_records(&pdb), [records, pointer(FIRST_TYPE)]);
     let reader = Reader::new(&pdb).unwrap();
@@ -179,13 +179,12 @@ fn ifc_header_unit_types_are_resolved_once() {
         && Le::get_at::<u32>(record, 4) == FIRST_TYPE
         && super::string_at(record, 8) == b"HeaderType"));
 
-    let unchanged = cached().output().unwrap();
-    assert_ok(&unchanged);
+    let unchanged = cached().checked_output();
     let stats = String::from_utf8_lossy(&unchanged.stderr);
     assert!(stats.contains("null-link"), "{stats}");
 
     ifc[4] ^= 1;
-    fs::write(t.path("unit.ifc"), &ifc).unwrap();
+    write_fixture(t.path("unit.ifc"), &ifc);
     let error = run_err(&mut cached());
     assert!(error.contains("IFC digest mismatch"), "{error}");
 }
@@ -245,9 +244,7 @@ fn debug_p_sig_mismatch() {
     let result = console(&t, "stale.exe")
         .args(["/debug:full", "/pdb:stale.pdb"])
         .args([&entry(&t), &consumer, &provider])
-        .output()
-        .unwrap();
-    assert_ok(&result);
+        .checked_output();
     let warning = String::from_utf8_lossy(&result.stderr);
     assert!(warning.contains("PCH signature mismatch for `pch.obj`: expected 0xdeadbeef, got 0xcafebabe"), "{warning}");
     let pdb = fs::read(t.path("stale.pdb")).unwrap();

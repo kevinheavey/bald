@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::{gnu_ld, have, ok};
 use std::path::PathBuf;
 use std::process::Command;
@@ -36,7 +37,7 @@ impl Case {
 
     fn gcc(&self, flags: &[&str], file: &str, out: &str, text: &str) {
         self.write(file, text);
-        ok(Command::new("gcc").args(flags).args([file, "-o", out]).current_dir(&self.dir), "gcc");
+        Command::new("gcc").args(flags).args([file, "-o", out]).current_dir(&self.dir).checked_output();
     }
 
     fn link(&self, linker: &str, out: &str, args: &[&str]) {
@@ -58,7 +59,7 @@ impl Case {
 
     fn readelf(&self, flags: &[&str], file: &str) -> String {
         String::from_utf8_lossy(
-            &ok(Command::new("readelf").args(flags).arg(file).current_dir(&self.dir), "readelf").stdout,
+            &Command::new("readelf").args(flags).arg(file).current_dir(&self.dir).checked_output().stdout,
         )
         .into_owned()
     }

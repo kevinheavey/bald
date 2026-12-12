@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::CheckedCommand;
 use std::{os::unix::fs::PermissionsExt, process::Command};
 
 #[test]
@@ -43,14 +44,12 @@ fn newer_llvm_explicit_liblto_builds_once_and_reuses_the_helper_without_developm
     ] {
         for mode in ["-flto=full", "-flto=thin"] {
             let object = path(&format!("{target}{mode}.o"));
-            let compile = Command::new(llvm.tool("clang"))
+            Command::new(llvm.tool("clang"))
                 .args(["-target", target, "-O2", mode, "-c"])
                 .arg(path("main.c"))
                 .arg("-o")
                 .arg(&object)
-                .output()
-                .unwrap();
-            assert!(compile.status.success(), "{compile:?}");
+                .checked_output();
             let output = path(&format!("out-{target}{mode}"));
             let link = |cache: &str, helper: Option<&std::path::Path>| {
                 let mut command = Command::new(&bald);

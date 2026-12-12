@@ -3,6 +3,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -27,13 +29,15 @@ fn check_legacy_slots(count: u64) {
          .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let versions = t.path("versions.ld");
-    std::fs::write(&versions, "GLIBC_ABI_DT_RELR { remote_hook; };\n").unwrap();
+    let versions = write_fixture(t.path("versions.ld"), "GLIBC_ABI_DT_RELR { remote_hook; };\n");
     let library = t.path("provider.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "--version-script"]).arg(&versions).arg(&provider).arg("-o").arg(&library),
-        "link RELR ABI provider",
-    );
+    Command::new("ld")
+        .args(["-shared", "--version-script"])
+        .arg(&versions)
+        .arg(&provider)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link RELR ABI provider");
     for (legacy, array) in [(".ctors", "init"), (".dtors", "fini")] {
         for local_first in [false, true] {
             let (entries, local_offset, remote_offset) =
@@ -107,10 +111,12 @@ fn check_subalign(count: u64) {
         &[],
     );
     for alignment in [1, 2, 4, 8] {
-        let script = t.path("layout.ld");
-        std::fs::write(&script, format!(
-            "SECTIONS {{ .pointers : SUBALIGN({alignment}) {{ BYTE(0x55); *(.data.pointers) }} }} INSERT AFTER .data;\n"
-        )).unwrap();
+        let script = write_fixture(
+            t.path("layout.ld"),
+            format!(
+                "SECTIONS {{ .pointers : SUBALIGN({alignment}) {{ BYTE(0x55); *(.data.pointers) }} }} INSERT AFTER .data;\n"
+            ),
+        );
         for deferred in [false, true] {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("subalign");
@@ -166,18 +172,15 @@ fn check_deferred(count: usize) {
         ".data\n.globl imported\n.type imported,@object\n.size imported,8\nimported: .quad 42\n",
         &["--target=riscv64-linux-gnu"],
     );
-    let versions = t.path("versions.ld");
-    std::fs::write(&versions, "GLIBC_ABI_DT_RELR { imported; };\n").unwrap();
+    let versions = write_fixture(t.path("versions.ld"), "GLIBC_ABI_DT_RELR { imported; };\n");
     let library = t.path("provider.so");
-    output_ok(
-        Command::new(reference)
-            .args(["-shared", "--version-script"])
-            .arg(&versions)
-            .arg(&provider)
-            .arg("-o")
-            .arg(&library),
-        "link RISC-V provider",
-    );
+    Command::new(reference)
+        .args(["-shared", "--version-script"])
+        .arg(&versions)
+        .arg(&provider)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link RISC-V provider");
     for (calls, padding) in [(1, 0), (2, 0), (1, 4)] {
         for symbolic in [false, true] {
             let object = clang_object(

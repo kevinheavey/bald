@@ -1,4 +1,6 @@
 use bald_binary_read::endian::{Be, ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::{LC_BUILD_VERSION, LC_CODE_SIGNATURE, load_commands, read_at_vmaddr, section};
 use bald_test_support_macho::macho::{
     Md, Sdk, exports_text, file_headers, fixups_text, have_clangxx, have_tools, ld64, nm, objdump, objdump_d, sym_addr,
@@ -643,8 +645,7 @@ fn macho_malformed_objects_are_rejected_without_crashing() {
     }
 
     for (i, v) in variants.iter().enumerate() {
-        let p = m.path(&format!("mm{i}.o"));
-        std::fs::write(&p, v).unwrap();
+        let p = write_fixture(m.path(&format!("mm{i}.o")), v);
         for mode in [&["-arch", "arm64", "-dylib"][..], &["-arch", "arm64"][..]] {
             let out = bald_test_support_macho::macho::link_command()
                 .arg("--no-fork")
@@ -791,13 +792,11 @@ fn merged_commons_keep_public_visibility_in_either_order() {
     for objects in [[private.as_path(), public.as_path()], [public.as_path(), private.as_path()]] {
         let bald = t.dylib_ok("merged.dylib", &objects);
         let reference = t.path("reference.dylib");
-        let output = Command::new(ld64())
+        Command::new(ld64())
             .args(["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-dylib", "-o"])
             .arg(&reference)
             .args(objects)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         for image in [&bald, &reference] {
             assert!(exports_text(image).contains("_value"));
             let symbols = bald_test_support_macho::macho::nm_with(&["-m"], image);
@@ -855,8 +854,7 @@ fn hidden_archives_hide_common_and_absolute_definitions() {
     let member = t.cc_with("member.c", "int archive_common;\nasm(\".globl _archive_absolute\\n_archive_absolute = 23\");\nint archive_function(void){ return archive_common; }", &["-fcommon"]);
     let library = t.archive("libhidden.a", &[&member]);
     if !cfg!(target_os = "macos") {
-        let output = bald_test_support_macho::macho::llvm_tool("llvm-ranlib").arg(&library).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        bald_test_support_macho::macho::llvm_tool("llvm-ranlib").arg(&library).checked_output();
     }
     let caller = t.cc("caller.c", "int archive_function(void); int answer(void){ return archive_function(); }");
     let dir = t.path("");
@@ -874,8 +872,7 @@ fn hidden_archives_hide_common_and_absolute_definitions() {
     ];
     let bald = t.link_to_ok("hidden.dylib", &[&caller], &options);
     let reference = t.path("reference.dylib");
-    let output = Command::new(ld64()).args(options).arg("-o").arg(&reference).arg(&caller).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    Command::new(ld64()).args(options).arg("-o").arg(&reference).arg(&caller).checked_output();
     for image in [&bald, &reference] {
         let exports = exports_text(image);
         assert!(exports.contains("_answer"), "{exports}");

@@ -1,8 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -59,7 +61,7 @@ fn split_stack_objects_link_in_both_personalities() {
         &[],
     );
     let archive = t.path("libsplit.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&split), "create split archive");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&split).checked_as("create split archive");
     let ordinary = t.compile(
         "ordinary.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -105,29 +107,25 @@ fn gcc_split_stack_program_runs_when_linked_by_the_gnu_personality() {
     let probe = Command::new("gcc").args(["-fsplit-stack", "-x", "c", "-c", "-o", "/dev/null", "-"]).output();
     skip_unless!(probe.is_ok_and(|output| output.status.success()), "skipping: gcc -fsplit-stack unavailable");
     let t = TestDir::new();
-    let source = t.path("deep.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("deep.c"),
         "#include <stdio.h>\n\
          static int deep(int n) { volatile char pad[256]; pad[0] = (char)n; \
          return n == 0 ? pad[0] : deep(n - 1) + 1; }\n\
          int main(void) { printf(\"%d\\n\", deep(100000)); return 0; }\n",
-    )
-    .unwrap();
+    );
     let bin = t.path("bin");
     std::fs::create_dir_all(&bin).unwrap();
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), bin.join("ld")).unwrap();
     let exe = t.path("deep");
-    output_ok(
-        Command::new("gcc")
-            .env("BALD_CACHE", "0")
-            .arg(format!("-B{}/", bin.display()))
-            .args(["-O0", "-fsplit-stack"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&exe),
-        "link a gcc -fsplit-stack program with bald",
-    );
-    let run = output_ok(&mut Command::new(&exe), "run the split-stack program");
+    Command::new("gcc")
+        .env("BALD_CACHE", "0")
+        .arg(format!("-B{}/", bin.display()))
+        .args(["-O0", "-fsplit-stack"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link a gcc -fsplit-stack program with bald");
+    let run = Command::new(&exe).checked_as("run the split-stack program");
     assert_eq!(String::from_utf8_lossy(&run.stdout), "100000\n");
 }

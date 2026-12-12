@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 /// GNU ld checks every section's load address against its `AT>` region,
@@ -11,13 +13,11 @@ use std::process::Command;
 fn lma_starting_at_full_region_end_reports_overflow() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("full.s", ".text\n.globl _start\n_start: .fill 0x100,1,0x90\n.data\n.fill 0x80,1,1\n", &[]);
-    let script = t.path("full.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("full.ld"),
         "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 0x100\n         RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 0x1000 }\n\
          SECTIONS { .text : { *(.text) } > FLASH\n           .data : { *(.data) } > RAM AT> FLASH }\n",
-    )
-    .unwrap();
+    );
     let output = Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .arg("-T")
@@ -50,24 +50,20 @@ fn orphan_init_array_merges_into_data_only_script_section() {
          .data\n.quad 4\n",
         &[],
     );
-    let script = t.path("ia.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("ia.ld"),
         "SECTIONS { . = 0x1000; .text : { *(.text*) } .data : { *(.data*) }\n\
          .init_array : { QUAD(0x99) } .fini_array : { QUAD(0x98) } .bss : { *(.bss) } }\n",
-    )
-    .unwrap();
-    let image = t.path("image");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .arg("-T")
-            .arg(&script)
-            .arg(&object)
-            .arg("-o")
-            .arg(&image),
-        "link data-only .init_array",
     );
+    let image = t.path("image");
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .arg("-T")
+        .arg(&script)
+        .arg(&object)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("link data-only .init_array");
     let sections = readelf_stdout(&["-SW"], &image);
     for (name, size) in [(".init_array", "000010"), (".fini_array", "000010")] {
         let rows: Vec<_> = sections.lines().filter(|line| line.split_whitespace().any(|word| word == name)).collect();

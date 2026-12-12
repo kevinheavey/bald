@@ -6,6 +6,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -51,9 +52,7 @@ pub(crate) fn show(out: &Output) -> String {
 }
 
 pub(crate) fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, text).unwrap();
-    path
+    write_fixture(t.path(name), text)
 }
 
 pub(crate) fn run(cmd: &mut Command) -> Output {

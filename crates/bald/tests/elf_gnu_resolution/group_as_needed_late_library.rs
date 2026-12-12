@@ -4,7 +4,8 @@
 //! references it, and a third pass extracts the member of `liba.a` that its
 //! references need.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
@@ -21,27 +22,23 @@ fn a_library_kept_on_a_later_group_pass_extracts_from_an_earlier_archive() {
     let g0 = t.obj("g0.s", &format!(".text\n.globl g0\n.type g0,@function\ng0:\n  jmp g2@PLT\n{STACK}"), &[]);
     let g2 = t.obj("g2.s", &format!(".text\n.globl g2\n.type g2,@function\ng2:\n  jmp g4@PLT\n{STACK}"), &[]);
     let (first, last) = (t.path("liba.a"), t.path("libc.a"));
-    output_ok(Command::new("ar").arg("rcs").arg(&first).arg(&g4), "ar");
-    output_ok(Command::new("ar").arg("rcs").arg(&last).arg(&g0), "ar");
+    Command::new("ar").arg("rcs").arg(&first).arg(&g4).checked_output();
+    Command::new("ar").arg("rcs").arg(&last).arg(&g0).checked_output();
     let library = t.path("libb.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["-flavor", "ld.bfd", "-shared", "-soname", "libb.so", "-o"])
-            .arg(&library)
-            .arg(&g2),
-        "bald -shared",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["-flavor", "ld.bfd", "-shared", "-soname", "libb.so", "-o"])
+        .arg(&library)
+        .arg(&g2)
+        .checked_output();
     let exe = t.path("out");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["-flavor", "ld.bfd", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o"])
-            .arg(&exe)
-            .arg(&start)
-            .args(["--as-needed", "--start-group"])
-            .args([&first, &library, &last])
-            .arg("--end-group"),
-        "bald",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["-flavor", "ld.bfd", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o"])
+        .arg(&exe)
+        .arg(&start)
+        .args(["--as-needed", "--start-group"])
+        .args([&first, &library, &last])
+        .arg("--end-group")
+        .checked_output();
     let status = Command::new(&exe).env("LD_LIBRARY_PATH", t.dir.path()).status().unwrap();
     assert_eq!(status.code(), Some(7));
 }

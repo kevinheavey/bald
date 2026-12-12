@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -10,7 +10,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// The address of `name` in `.symtab`.
 fn symbol_address(file: &Path, name: &str) -> String {
-    let out = output_ok(Command::new("nm").arg(file), "nm");
+    let out = Command::new("nm").arg(file).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let line = text.lines().find(|line| line.split_whitespace().nth(2) == Some(name)).expect("symbol in nm output");
     format!("0x{}", line.split_whitespace().next().expect("address"))
@@ -18,7 +18,7 @@ fn symbol_address(file: &Path, name: &str) -> String {
 
 /// The `.symtab` order of the global and weak symbols in `names`.
 fn symtab_order(file: &Path, names: &[&str]) -> Vec<String> {
-    let out = output_ok(Command::new("readelf").args(["-sW"]).arg(file), "readelf -s");
+    let out = Command::new("readelf").args(["-sW"]).arg(file).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let symtab = text.split("Symbol table '.symtab'").nth(1).expect(".symtab present");
     symtab
@@ -47,21 +47,19 @@ fn command_line_alias_symbolization_names_a_defining_alias_deterministically() {
          int main(int c, char **v) { return alias_a(c) + alias_z(c) + alias_m(c); }\n",
     )
     .expect("write al.c");
-    output_ok(Command::new("clang").current_dir(dir).args(["-O1", "-c", "al.c", "-o", "al.o"]), "clang -c");
+    Command::new("clang").current_dir(dir).args(["-O1", "-c", "al.c", "-o", "al.o"]).checked_output();
     let bald = bald_as(dir, "ld.lld");
     let names = ["impl", "alias_m", "alias_z", "alias_a"];
     let mut previous: Option<Vec<u8>> = None;
     for threads in ["--threads=1", "--threads=4", "--threads=8"] {
-        output_ok(
-            Command::new("clang")
-                .current_dir(dir)
-                .env("BALD_CACHE", "0")
-                .arg("-fuse-ld=lld")
-                .arg(format!("--ld-path={}", bald.display()))
-                .arg(format!("-Wl,{threads}"))
-                .args(["al.o", "-o", "bald"]),
-            "bald",
-        );
+        Command::new("clang")
+            .current_dir(dir)
+            .env("BALD_CACHE", "0")
+            .arg("-fuse-ld=lld")
+            .arg(format!("--ld-path={}", bald.display()))
+            .arg(format!("-Wl,{threads}"))
+            .args(["al.o", "-o", "bald"])
+            .checked_output();
         let file = dir.join("bald");
         let mut order = symtab_order(&file, &names);
         order.sort();
@@ -69,10 +67,8 @@ fn command_line_alias_symbolization_names_a_defining_alias_deterministically() {
         expected.sort();
         assert_eq!(order, expected, "{threads}: every alias keeps its .symtab entry");
         let address = symbol_address(&file, "impl");
-        let out = output_ok(
-            Command::new("llvm-symbolizer").arg(format!("--obj={}", file.display())).arg(&address),
-            "llvm-symbolizer",
-        );
+        let out =
+            Command::new("llvm-symbolizer").arg(format!("--obj={}", file.display())).arg(&address).checked_output();
         let name = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_owned();
         assert!(names.contains(&name.as_str()), "{threads}: symbolized as {name:?}");
         let bytes = std::fs::read(&file).expect("read output");
@@ -92,19 +88,15 @@ fn lld_emitted_relocations_follow_global_insertion_order() {
         ".text\n.globl _start,z,a\n_start: ret\nz: ret\na: ret\n.data\n.quad z\n.quad a\n",
     )
     .unwrap();
-    output_ok(Command::new("clang").current_dir(dir.path()).args(["-c", "refs.s", "-o", "refs.o"]), "assemble");
+    Command::new("clang").current_dir(dir.path()).args(["-c", "refs.s", "-o", "refs.o"]).checked_as("assemble");
     let mut results = Vec::new();
     for (linker, out) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald_as(dir.path(), "ld.lld"), "bald")] {
-        output_ok(
-            Command::new(linker).current_dir(dir.path()).env("BALD_CACHE", "0").args([
-                "--emit-relocs",
-                "refs.o",
-                "-o",
-                out,
-            ]),
-            "link",
-        );
-        let dump = output_ok(Command::new("readelf").current_dir(dir.path()).args(["-rW", out]), "read relocations");
+        Command::new(linker)
+            .current_dir(dir.path())
+            .env("BALD_CACHE", "0")
+            .args(["--emit-relocs", "refs.o", "-o", out])
+            .checked_as("link");
+        let dump = Command::new("readelf").current_dir(dir.path()).args(["-rW", out]).checked_as("read relocations");
         let names: Vec<_> = String::from_utf8_lossy(&dump.stdout)
             .lines()
             .filter_map(|line| {

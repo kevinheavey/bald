@@ -1,21 +1,20 @@
 //! Batch b28: GNU ld PRs 24156-24685.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// Link with `compiler <args>` through the GNU personality into `name` in
 /// the temp dir; the link must succeed.
 fn b28_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
     let exe = t.path(name);
-    let out = driver(t, compiler).args(args).arg("-o").arg(&exe).output().unwrap();
-    assert_success(&out);
+    driver(t, compiler).args(args).arg("-o").arg(&exe).checked_output();
     exe
 }
 
 /// Write `bytes` to `name` in the temp dir.
 fn b28_file(t: &TestDir, name: &str, bytes: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, bytes).unwrap();
-    path
+    write_fixture(t.path(name), bytes)
 }
 
 /// `(vaddr, memsz)` of every program header of `kind` in `readelf -lW`.

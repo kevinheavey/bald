@@ -1,29 +1,22 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald_lld;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Assemble `source` for `triple` with LLVM MC into `dir/name.o`.
 fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
 /// Links `objs` with bald as `ld.lld -T script`.
 fn link(dir: &Path, script: &str, objs: &[PathBuf], args: &[&str], out: &str) -> Result<PathBuf, String> {
-    let script_path = dir.join(format!("{out}.ld"));
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(dir.join(format!("{out}.ld")), script);
     let exe = dir.join(out);
     let result = Command::new(bald_lld(dir))
         .current_dir(dir)

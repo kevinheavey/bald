@@ -3,6 +3,7 @@
 //! shared libraries. LLVM's object reader does not yet accept GC types, so
 //! results come from running the output under Node, not from LLD parity.
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::gc_links::{GcLinks, archive_bytes, each_width, instance_export, padding_types};
 use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, STRUCT, func, reference};
 use bald_test_support_wasm_objects::{cat, traps};
@@ -368,8 +369,7 @@ fn archive_members_with_gc_types_are_extracted() {
                 ..GcObject::default()
             },
         );
-        let archive = g.path("libgc.a");
-        std::fs::write(&archive, archive_bytes(&std::fs::read(&a).unwrap())).unwrap();
+        let archive = write_fixture(g.path("libgc.a"), archive_bytes(&std::fs::read(&a).unwrap()));
         g.check_roundtrips(&[b, archive], &[], "e.result()", "{}");
     });
 }
@@ -516,8 +516,7 @@ fn passive_element_imports_follow_wrapping_archives_and_mismatches() {
             },
         );
         g.check_roundtrips(&[obj.clone(), provider.clone()], &["--wrap=hidden"], "e.result()", "{}");
-        let archive = g.path("libelements.a");
-        std::fs::write(&archive, archive_bytes(&std::fs::read(&provider).unwrap())).unwrap();
+        let archive = write_fixture(g.path("libelements.a"), archive_bytes(&std::fs::read(&provider).unwrap()));
         g.check_roundtrips(&[obj.clone(), archive], &["--wrap=hidden"], "e.result()", "{}");
         let mismatch = g.object(
             "mismatch",

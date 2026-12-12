@@ -4,6 +4,7 @@ use crate::support::bald_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, readobj, run};
@@ -31,8 +32,7 @@ fn gnu_short_import_descriptors_in_one_archive_follow_member_names() {
     );
     let t = P::new();
     for dll in ["zeta", "alpha"] {
-        let def = t.path(&format!("{dll}.def"));
-        std::fs::write(&def, format!("LIBRARY {dll}.dll\nEXPORTS\n{dll}_v\n")).unwrap();
+        let def = write_fixture(t.path(&format!("{dll}.def")), format!("LIBRARY {dll}.dll\nEXPORTS\n{dll}_v\n"));
         let library = t.path(&format!("{dll}.lib"));
         run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     }
@@ -96,7 +96,7 @@ fn gnu_arm_verbose_script_keeps_lazy_plt_slots_writable() {
     );
     let t = TestDir::new();
     let bin = format!("-B{}/", bald_dir(&t, "ld").display());
-    std::fs::write(t.path("p.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n").unwrap();
+    write_fixture(t.path("p.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let gcc = || {
         let mut c = Command::new("arm-linux-gnueabihf-gcc");
         c.current_dir(t.path("")).arg(&bin);
@@ -114,7 +114,7 @@ fn gnu_arm_verbose_script_keeps_lazy_plt_slots_writable() {
         }
     }
     assert!(script.contains("SECTIONS"), "no script in --verbose output:\n{verbose}");
-    std::fs::write(t.path("verbose.lds"), script).unwrap();
+    write_fixture(t.path("verbose.lds"), script);
     run_ok(gcc().args(["-O1", "-no-pie", "p.c", "-Wl,-T,verbose.lds", "-o", "scripted"]), "scripted link");
     for image in ["default", "scripted"] {
         let out = Command::new("qemu-arm-static")
@@ -146,7 +146,7 @@ fn lld_gc_keeps_live_weak_imports_on_i386_and_s390x() {
     skip_unless!(reference.is_file(), "skipping: reference LLD is not available");
     let t = TestDir::new();
     let bald = bald_dir(&t, "ld.lld").join("ld.lld");
-    std::fs::write(
+    write_fixture(
         t.path("main.c"),
         "extern void hook(void) __attribute__((weak));\nextern int weak_var __attribute__((weak));\n\
          extern void hidden_hook(void) __attribute__((weak, visibility(\"hidden\")));\n\
@@ -154,9 +154,8 @@ fn lld_gc_keeps_live_weak_imports_on_i386_and_s390x() {
          extern void provided(void);\n\
          int _start(void) { provided(); if (hook) hook(); if (hidden_hook) hidden_hook();\n\
          return (&weak_var ? weak_var : -1) + (&hidden_var ? hidden_var : 0); }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("lib.c"), "void provided(void) {}\n").unwrap();
+    );
+    write_fixture(t.path("lib.c"), "void provided(void) {}\n");
     let weak_imports = |image: &Path| -> Vec<String> {
         let out = run_ok(Command::new("llvm-readelf").arg("--dyn-syms").arg(image), "llvm-readelf");
         let mut names: Vec<String> = out

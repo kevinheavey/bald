@@ -4,6 +4,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -12,22 +13,20 @@ fn debugger(image: &Path) {
     if !Command::new(&gdb).arg("--version").output().is_ok_and(|out| out.status.success()) {
         return;
     }
-    let out = output_ok(
-        Command::new(gdb)
-            .args([
-                "-nx",
-                "-batch",
-                "-iex",
-                "set debuginfod enabled off",
-                "-iex",
-                "set index-cache enabled off",
-                "-iex",
-                "set auto-load off",
-            ])
-            .arg(image)
-            .args(["-ex", "ptype struct Indexed", "-ex", "info line asm_probe"]),
-        "read mixed C/assembly index in GDB",
-    );
+    let out = Command::new(gdb)
+        .args([
+            "-nx",
+            "-batch",
+            "-iex",
+            "set debuginfod enabled off",
+            "-iex",
+            "set index-cache enabled off",
+            "-iex",
+            "set auto-load off",
+        ])
+        .arg(image)
+        .args(["-ex", "ptype struct Indexed", "-ex", "info line asm_probe"])
+        .checked_as("read mixed C/assembly index in GDB");
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("long value;"), "{text}");
     assert!(text.contains("assembly.S") && text.contains("asm_probe"), "{text}");

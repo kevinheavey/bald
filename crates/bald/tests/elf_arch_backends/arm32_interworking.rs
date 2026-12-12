@@ -1,5 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -28,9 +30,8 @@ fn gnu_unwind_index_inside_the_text_output_section_gets_its_cantunwind_entries()
         return;
     }
     let t = TestDir::new();
-    let src = t.path("m.s");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("m.s"),
         "\t.syntax unified\n\t.thumb\n\
          \t.section .text._start,\"ax\",%progbits\n\t.globl _start\n\t.type _start,%function\n\t.thumb_func\n\
          _start:\t.fnstart\n\t.save {r4, lr}\n\tpush {r4, lr}\n\tbl plain\n\tpop {r4, pc}\n\t.fnend\n\
@@ -39,34 +40,27 @@ fn gnu_unwind_index_inside_the_text_output_section_gets_its_cantunwind_entries()
          plain:\tadds r0, r0, #1\n\tbx lr\n\t.size plain, .-plain\n\
          \t.globl __aeabi_unwind_cpp_pr0\n\t.type __aeabi_unwind_cpp_pr0,%function\n\t.thumb_func\n\
          __aeabi_unwind_cpp_pr0:\tbx lr\n",
-    )
-    .unwrap();
+    );
     let obj = t.path("m.o");
-    let out = Command::new("arm-linux-gnueabihf-as").arg(&src).arg("-o").arg(&obj).output().expect("run as");
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
-    std::fs::write(
+    Command::new("arm-linux-gnueabihf-as").arg(&src).arg("-o").arg(&obj).checked_output();
+    write_fixture(
         t.path("t.ld"),
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0x8000;\n  .text :\n  {\n    *(.text .text.*)\n    . = ALIGN(4);\n    \
          __exidx_start = .;\n    *(.ARM.exidx*)\n    __exidx_end = .;\n  }\n}\n",
-    )
-    .unwrap();
+    );
     let ld = bald_link(&t, "arm-linux-gnueabihf-ld");
     let image = t.path("image");
-    let out = Command::new(&ld)
+    Command::new(&ld)
         .env("BALD_CACHE", "0")
         .current_dir(t.path(""))
         .args(["-T", "t.ld", "m.o", "-o", "image"])
-        .output()
-        .expect("run bald");
-    assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let raw = t.path("text.bin");
-    let out = Command::new("arm-linux-gnueabihf-objcopy")
+    Command::new("arm-linux-gnueabihf-objcopy")
         .args(["-O", "binary", "--only-section=.text"])
         .arg(&image)
         .arg(&raw)
-        .output()
-        .expect("run objcopy");
-    assert!(out.status.success(), "objcopy: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let text = std::fs::read(&raw).unwrap();
     let (start, end, plain) =
         (nm_value(&image, "__exidx_start"), nm_value(&image, "__exidx_end"), nm_value(&image, "plain") & !1);

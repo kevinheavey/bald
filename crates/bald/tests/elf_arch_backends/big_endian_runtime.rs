@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 use crate::support::Case;
@@ -36,7 +37,6 @@ fn a34_berun_01_lld_relocatable_identical_merge_strings_in_distinct_sections() {
         assert_eq!(&partial[section.file_range(partial.len()).unwrap()], b"same\n\0", "{name}");
     }
     case.link("ld.lld", &["-o", "prog", "partial.o"]);
-    let out = Command::new(case.path("prog")).output().unwrap();
-    assert!(out.status.success(), "{out:?}");
+    let out = Command::new(case.path("prog")).checked_output();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "same\n".repeat(300));
 }

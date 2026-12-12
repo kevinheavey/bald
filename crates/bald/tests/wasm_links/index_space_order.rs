@@ -1,5 +1,7 @@
 use crate::support::imports;
 use crate::support::{compile, link_both, names, setup_with};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_reader::{leb, name, section};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,17 +13,14 @@ fn setup() -> Option<tempfile::TempDir> {
 
 /// Assembles wasm32 `source` into `dir/name.o`.
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let s = dir.join(format!("{name}.s"));
-    std::fs::write(&s, source).unwrap();
+    let s = write_fixture(dir.join(format!("{name}.s")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-triple=wasm32-unknown-unknown", "-filetype=obj", "-mattr=+reference-types"])
         .arg(&s)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 

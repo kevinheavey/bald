@@ -1,7 +1,8 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 fn cc(t: &TestDir, flags: &[&str], source: &str, object: &str) {
-    output_ok(Command::new("cc").current_dir(t.dir.path()).args(flags).args(["-c", source, "-o", object]), "cc");
+    Command::new("cc").current_dir(t.dir.path()).args(flags).args(["-c", source, "-o", object]).checked_output();
 }
 
 fn bald(t: &TestDir, args: &[&str]) -> Output {

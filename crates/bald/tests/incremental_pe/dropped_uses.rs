@@ -1,6 +1,7 @@
 //! Edits that stop using an import or a name.
 use crate::support::{assemble, link_incremental};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::{P, run};
 use std::process::Command;
 
@@ -51,8 +52,7 @@ fn only_removing_the_last_import_from_a_dll_requires_a_full_link() {
 
 /// The DLLs and function names an image imports, in import-table order.
 fn imported_names(image: &std::path::Path) -> Vec<String> {
-    let output = Command::new("llvm-readobj").arg("--coff-imports").arg(image).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = Command::new("llvm-readobj").arg("--coff-imports").arg(image).checked_output();
     let report = String::from_utf8(output.stdout).unwrap();
     report
         .lines()
@@ -86,15 +86,13 @@ fn an_import_whose_last_use_goes_leaves_the_import_table() {
     entry(&["one", "three"]);
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("patch-link"), "{log}");
-    let output = Command::new(bald_executable())
+    Command::new(bald_executable())
         .args(["--no-fork", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
         .args(["/opt:noref", "/safeseh:no", "/machine:x64"])
         .arg(format!("/out:{}", t.path("fresh.exe").display()))
         .args(inputs.iter().map(|input| t.path(input)))
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let fresh = imported_names(&t.path("fresh.exe"));
     assert!(!fresh.iter().any(|line| line.starts_with("Symbol: two ")), "{fresh:?}");
     assert_eq!(imported_names(&t.path("app.exe")), fresh, "{log}");

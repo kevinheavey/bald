@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
@@ -99,13 +100,11 @@ fn incremental_patch_recomputes_weak_import_after_a_dead_strong_reference_is_rem
         "skipping: Mach-O tools not available"
     );
     let t = bald_test_support_macho::macho::Md::new();
-    let library = t.path("libp.tbd");
-    std::fs::write(
-        &library,
+    let library = write_fixture(
+        t.path("libp.tbd"),
         "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/libp.dylib'\n\
          exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _pd0 ]\n...\n",
-    )
-    .unwrap();
+    );
     let main = t.cc_with(
         "main.c",
         "extern int pd0 __attribute__((weak_import));\nint *pa = &pd0;\nint main(void) { return pa ? 1 : 0; }\n",

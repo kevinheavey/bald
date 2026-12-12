@@ -2,6 +2,8 @@
 //! constant expressions, runtime segment indices, drops and their checks.
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::gc_links::{GcLinks, RESULT_THEN_TRAP, each_width, padding_types};
 use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, STRUCT, func, reference};
 use bald_test_support_wasm_objects::{cat, is_custom, parts, u, validates, write};
@@ -39,9 +41,7 @@ fn section(path: &Path, id: u8) -> Vec<u8> {
 }
 
 fn readobj(path: &Path) -> String {
-    let output = Command::new("llvm-readobj").args(["--relocations", "--symbols"]).arg(path).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    Command::new("llvm-readobj").args(["--relocations", "--symbols"]).arg(path).checked_stdout()
 }
 
 #[test]
@@ -453,8 +453,7 @@ fn core_passive_data_links_with_or_without_feature_metadata() {
 
 /// The `Segment:` indices of the data symbols obj2yaml lists for `path`.
 fn yaml_segments(path: &Path) -> Vec<u32> {
-    let output = Command::new("obj2yaml").arg(path).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = Command::new("obj2yaml").arg(path).checked_output();
     let yaml = String::from_utf8_lossy(&output.stdout);
     let segments: Vec<u32> = yaml
         .lines()
@@ -472,18 +471,16 @@ fn yaml_segments(path: &Path) -> Vec<u32> {
 #[test]
 fn retained_runtime_data_metadata_stays_readable_by_llvm() {
     each_width(&["clang", "llvm-readobj", "obj2yaml"], |g| {
-        let source = g.path("addressable.c");
-        std::fs::write(&source, "int value=21; int *ptr=&value; int result(void){return *ptr*2;}\n").unwrap();
+        let source =
+            write_fixture(g.path("addressable.c"), "int value=21; int *ptr=&value; int result(void){return *ptr*2;}\n");
         let addressable = g.path("addressable.o");
         let target = if g.wide { "--target=wasm64-unknown-unknown" } else { "--target=wasm32-unknown-unknown" };
-        let output = Command::new("clang")
+        Command::new("clang")
             .args([target, "-O1", "-fPIC", "-c"])
             .arg(&source)
             .arg("-o")
             .arg(&addressable)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let pad =
             g.object("padding", GcObject { data: vec![b"zero".to_vec(); 130], modern: false, ..GcObject::default() });
         let literal = g.object(

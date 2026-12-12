@@ -3,6 +3,7 @@ use crate::support::{link_as, records, refused, success};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::i386;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_metadata::section_address;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,8 +18,8 @@ fn i386_ready() -> bool {
     *OK.get_or_init(|| {
         let ok = libc32().exists() && i386::loader().exists() && {
             let t = TestDir::new();
-            let src = t.path("probe.s");
-            std::fs::write(&src, ".globl _start\n_start: mov $1, %eax\nxor %ebx, %ebx\nint $0x80\n").unwrap();
+            let src =
+                write_fixture(t.path("probe.s"), ".globl _start\n_start: mov $1, %eax\nxor %ebx, %ebx\nint $0x80\n");
             let obj = t.path("probe.o");
             let image = t.path("probe");
             Command::new("cc").args(["-m32", "-c", "-o"]).arg(&obj).arg(&src).output().is_ok_and(|o| o.status.success())
@@ -33,8 +34,7 @@ fn i386_ready() -> bool {
 }
 /// Assemble i386 `source` with `cc -m32` (GNU as: `@SIZE`, `@dtpoff`).
 fn i386_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let obj = src.with_extension("o");
     let out = Command::new("cc").args(["-m32", "-c", "-o"]).arg(&obj).arg(&src).output().unwrap();
     success(out);

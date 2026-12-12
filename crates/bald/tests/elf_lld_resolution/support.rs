@@ -6,6 +6,8 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use std::path::Path;
@@ -15,7 +17,7 @@ use std::process::Output;
 
 pub(crate) fn archive(dir: &Path, name: &str, members: &[&str]) {
     let _ = std::fs::remove_file(dir.join(name));
-    output_ok(Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members), "llvm-ar");
+    Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members).checked_output();
 }
 
 /// Write `source` to `<stem>.c` and compile it with `clang -c -O1 -fPIE`
@@ -83,8 +85,7 @@ impl Case {
 
     /// `clang -c -O1 <case flags> <flags> name.c -o name.o`.
     pub(crate) fn cc(&self, name: &str, source: &str, flags: &[&str]) {
-        let c = self.dir.join(format!("{name}.c"));
-        std::fs::write(&c, source).unwrap();
+        let c = write_fixture(self.dir.join(format!("{name}.c")), source);
         let out = Command::new("clang")
             .args(["-c", "-O1"])
             .args(self.cflags)

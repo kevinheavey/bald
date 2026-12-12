@@ -3,6 +3,7 @@ use std::process::{Command, Output};
 
 /// Run `command`, panicking with its stdout and stderr unless it succeeds. A spawn meeting ETXTBSY is
 /// retried: a program this process just wrote stays open in children other test threads forked.
+#[track_caller]
 pub fn output_ok(command: &mut Command, what: &str) -> Output {
     let mut output = command.output();
     for _ in 0..100 {
@@ -13,10 +14,11 @@ pub fn output_ok(command: &mut Command, what: &str) -> Output {
         std::thread::sleep(std::time::Duration::from_millis(10));
         output = command.output();
     }
-    let output = output.unwrap_or_else(|error| panic!("cannot run {what}: {error}"));
+    let output = output.unwrap_or_else(|error| panic!("cannot run {what} ({command:?}): {error}"));
     assert!(
         output.status.success(),
-        "{what} failed:\n{}{}",
+        "{what} failed ({command:?}, {}):\n{}{}",
+        output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );

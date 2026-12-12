@@ -1,4 +1,5 @@
 #![cfg(unix)]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::Tbd;
 use std::collections::BTreeSet;
@@ -65,9 +66,7 @@ fn warm_stub_rows_match_cold_and_invalidate_changed_content_targets_and_modes() 
                 .arg("-o")
                 .arg(t.path(if cold { "fresh/out" } else { "out" }))
                 .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            assert_success(&result, "stub-cache link");
+                .checked_output();
             String::from_utf8_lossy(&result.stderr).into_owned()
         };
         let compare = |input: &std::path::Path| {

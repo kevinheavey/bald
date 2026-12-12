@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -59,9 +60,7 @@ fn static_export_dynamic_keeps_lto_definitions_like_gnu_ld() {
          }\n",
     )
     .unwrap();
-    let compile =
-        Command::new("gcc").args(["-O2", "-flto", "-c", "r.c", "-o", "r.o"]).current_dir(&dir).output().unwrap();
-    assert!(compile.status.success(), "gcc -c: {}", String::from_utf8_lossy(&compile.stderr));
+    Command::new("gcc").args(["-O2", "-flto", "-c", "r.c", "-o", "r.o"]).current_dir(&dir).checked_output();
     let link = Command::new("gcc")
         .arg(format!("-B{}", dir.join("bin").display()))
         .args(["-O2", "-flto", "-static", "-Wl,-E", "r.o", "-o", "r.out"])

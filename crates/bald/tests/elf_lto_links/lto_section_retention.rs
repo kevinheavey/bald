@@ -1,22 +1,16 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::{path::Path, process::Command};
 
 fn compile(t: &TestDir, mode: &str, source: &str, name: &str) {
     std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
-    output_ok(
-        Command::new("clang").current_dir(t.dir.path()).args([
-            "-O2",
-            mode,
-            "-c",
-            &format!("{name}.c"),
-            "-o",
-            &format!("{name}.o"),
-        ]),
-        "compile fixture",
-    );
+    Command::new("clang")
+        .current_dir(t.dir.path())
+        .args(["-O2", mode, "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
+        .checked_as("compile fixture");
 }
 fn vary(file: &Path, kind: &str) {
     let original = std::fs::read(file).unwrap();
@@ -39,17 +33,15 @@ fn vary(file: &Path, kind: &str) {
     std::fs::write(file, changed).unwrap();
 }
 fn link(t: &TestDir, linker: &Path, tag: &str, files: &[&str], options: &[&str]) -> String {
-    output_ok(
-        Command::new("clang")
-            .current_dir(t.dir.path())
-            .env("BALD_CACHE", "0")
-            .arg(format!("--ld-path={}", linker.display()))
-            .args(files)
-            .args(options)
-            .args(["-o", tag]),
-        "link fixture",
-    );
-    String::from_utf8(output_ok(&mut Command::new(t.path(tag)), "run fixture").stdout).unwrap()
+    Command::new("clang")
+        .current_dir(t.dir.path())
+        .env("BALD_CACHE", "0")
+        .arg(format!("--ld-path={}", linker.display()))
+        .args(files)
+        .args(options)
+        .args(["-o", tag])
+        .checked_as("link fixture");
+    String::from_utf8(Command::new(t.path(tag)).checked_as("run fixture").stdout).unwrap()
 }
 const DEAD: &str = "#include <stdio.h>\n__attribute__((section(\"ds_a\"))) int g=7;\n__attribute__((noinline,section(\"handlers\"))) int live(int x){return x+1;}\n__attribute__((noinline,section(\"handlers\"))) int dead(void){return g;}\nextern char __start_ds_a[] __attribute__((weak)),__stop_ds_a[] __attribute__((weak));\nint main(int c,char**v){printf(\"%ld %d\\n\",(long)(__stop_ds_a-__start_ds_a),live(c));return 0;}\n";
 /// LLD 13+'s default marker policy, explicit: Bald defaults to
@@ -101,7 +93,7 @@ fn native_and_ir_markers_preserve_named_section_and_original_input() {
                     &["-flto", "-Wl,--gc-sections,-z,nostart-stop-gc"],
                 );
                 assert_eq!(actual, expected, "{mode} {reader_mode} {kind}");
-                let sections = output_ok(Command::new("readelf").args(["-SW"]).arg(t.path("out")), "read sections");
+                let sections = Command::new("readelf").args(["-SW"]).arg(t.path("out")).checked_as("read sections");
                 assert!(String::from_utf8_lossy(&sections.stdout).contains(" entries "));
             }
         }
@@ -155,15 +147,13 @@ fn rebuilt_metadata_keeps_non_utf8_input_names() {
     let object = t.dir.path().join(OsString::from_vec(b"module-\xff.o".to_vec()));
     std::fs::rename(t.path("dead.o"), &object).unwrap();
     for (linker, tag) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald_as(t.dir.path(), "ld.lld"), "out")] {
-        output_ok(
-            Command::new("clang")
-                .current_dir(t.dir.path())
-                .env("BALD_CACHE", "0")
-                .arg(format!("--ld-path={}", linker.display()))
-                .arg(&object)
-                .args(["-flto=thin", LLD_GC, "-o", tag]),
-            "link non-UTF-8 input",
-        );
+        Command::new("clang")
+            .current_dir(t.dir.path())
+            .env("BALD_CACHE", "0")
+            .arg(format!("--ld-path={}", linker.display()))
+            .arg(&object)
+            .args(["-flto=thin", LLD_GC, "-o", tag])
+            .checked_as("link non-UTF-8 input");
         assert_eq!(
             String::from_utf8(output_ok(&mut Command::new(t.path(tag)), "run non-UTF-8 fixture").stdout).unwrap(),
             "0 2\n"

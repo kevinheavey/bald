@@ -4,6 +4,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_reader::function_names;
 use std::process::Command;
 
@@ -27,13 +28,11 @@ fn wasm_relocatable_names_every_function() {
             return;
         }
     }
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .current_dir(dir)
         .env("BALD_CACHE", "0")
         .args(["-flavor", "wasm", "-r", "t.o", "u.o", "-o", "r.o"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let names = function_names(&std::fs::read(dir.join("r.o")).unwrap());
     assert_eq!(names.iter().filter(|(_, name)| name == "wk").count(), 2, "{names:?}");
 }

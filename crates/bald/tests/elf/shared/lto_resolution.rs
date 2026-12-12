@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 #[test]
@@ -20,10 +21,11 @@ fn lto_and_regular_objects_mix() {
         "#include <stdio.h>\nextern int viair(void);\nint main(void){printf(\"%d\\n\",viair());return viair()-42;}\n",
     );
     let exe = t.path("mix.out");
-    output_ok(
-        with_bald("gcc", &t).args(["-O2", "-flto", "-no-pie", "-o"]).arg(&exe).args([&m, &ir, &plain]),
-        "mixed link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-no-pie", "-o"])
+        .arg(&exe)
+        .args([&m, &ir, &plain])
+        .checked_as("mixed link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "42\n");
     assert_eq!(res.status.code(), Some(0));
@@ -42,14 +44,12 @@ fn lto_weak_definition_satisfies_ir_references() {
     let main = compile("weak-main.c", "extern int weak_hook(void); int main(void) { return weak_hook() - 42; }\n");
     let weak = compile("weak-def.c", "__attribute__((weak)) int weak_hook(void) { return 42; }\n");
     let exe = t.path("weak-lto.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-no-pie", "-o"])
-            .arg(&exe)
-            // Reference first.
-            .args([&main, &weak]),
-        "weak LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-no-pie", "-o"])
+        .arg(&exe)
+        // Reference first.
+        .args([&main, &weak])
+        .checked_as("weak LTO link");
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
@@ -72,7 +72,7 @@ int dead(int x) { return never_defined(x) + 1; }
 ",
     );
     let arc = t.path("libdead.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&arc).arg(&libo), "ar");
+    Command::new("ar").arg("rcs").arg(&arc).arg(&libo).checked_output();
     let mo = mk_lto(
         "dmain.c",
         r#"
@@ -85,10 +85,12 @@ int main(void){ printf("%d\n", live(7)); return live(7) - 21; }
     let exe = t.path("deadlto.out");
     // -save-temps keeps GCC's auxiliary debug object beside the extracted
     // member, which must outlive every plugin output.
-    output_ok(
-        with_bald("gcc", &t).args(["-O2", "-g", "-flto", "-save-temps", "-no-pie", "-o"]).arg(&exe).arg(&mo).arg(&arc),
-        "LTO archive-member link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-g", "-flto", "-save-temps", "-no-pie", "-o"])
+        .arg(&exe)
+        .arg(&mo)
+        .arg(&arc)
+        .checked_as("LTO archive-member link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "21\n");
     assert_eq!(res.status.code(), Some(0));

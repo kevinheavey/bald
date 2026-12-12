@@ -2,22 +2,22 @@
 use crate::support::tool;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn assemble_with(dir: &Path, triple: &str, extra: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple])
         .args(extra)
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
@@ -86,8 +86,7 @@ fn lld_reproduce_stores_a_file_once() {
     let dir = scratch.dir.path().to_path_buf();
     assemble(&dir, "t", ".globl _start\n_start: ret\n");
     assemble(&dir, "m", ".globl m\nm: ret\n");
-    let out = Command::new("ar").current_dir(&dir).args(["rc", "libz.a", "m.o"]).output().unwrap();
-    assert!(out.status.success());
+    Command::new("ar").current_dir(&dir).args(["rc", "libz.a", "m.o"]).checked_output();
     linked(&dir, &["t.o", "-L.", "-lz", "libz.a", "--reproduce=r.tar", "-o", "t"]);
     let list = Command::new("tar").current_dir(&dir).args(["tf", "r.tar"]).output().unwrap();
     let list = String::from_utf8(list.stdout).unwrap();
@@ -295,8 +294,7 @@ fn lld_trace_symbol_reports_lazy_and_command_line_references() {
     assemble(&dir, "t", ".globl _start\n_start: ret\n");
     assemble(&dir, "f", ".globl foo\nfoo: call bar\n ret\n");
     assemble(&dir, "m", ".globl bar\nbar: ret\n");
-    let out = Command::new("ar").current_dir(&dir).args(["rc", "lib.a", "m.o", "f.o"]).output().unwrap();
-    assert!(out.status.success());
+    Command::new("ar").current_dir(&dir).args(["rc", "lib.a", "m.o", "f.o"]).checked_output();
     let out = link(&dir, &["t.o", "lib.a", "-u", "foo", "-y", "bar", "-o", "t"]);
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(text.contains("lib.a(m.o): lazy definition of bar"), "-y bar:\n{text}");

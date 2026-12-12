@@ -1,8 +1,9 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_libc::{GLIBC_DIR, gcc_dir};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_fixtures::PLAIN;
 use bald_test_support_elf::elf_harness::{assert_success, driver, write_file, x86_64_host};
 use bald_test_support_elf::elf_metadata::static_symbol_names;
@@ -40,15 +41,13 @@ fn package_metadata_note_matches_gnu_ld() {
     let mut built = Vec::new();
     for (tag, bald) in [("bald", true), ("gnu", false)] {
         let exe = t.path(&format!("p-{tag}.out"));
-        let out = gcc(&t, bald)
+        gcc(&t, bald)
             .arg("-o")
             .arg(&exe)
             .arg(&src)
             .arg("-Xlinker")
             .arg(format!("--package-metadata={json}"))
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         // The note's bytes, without the address column where the two images
         // legitimately differ.
         let body: String = readelf_stdout(&["-x", ".note.package"], &exe)
@@ -95,15 +94,13 @@ fn retain_symbols_file_trims_the_symbol_table_like_gnu_ld() {
     let mut names = Vec::new();
     for (tag, bald) in [("bald", true), ("gnu", false)] {
         let exe = t.path(&format!("r-{tag}.out"));
-        let out = gcc(&t, bald)
+        gcc(&t, bald)
             .arg("-o")
             .arg(&exe)
             .arg(&src)
             .arg("-Xlinker")
             .arg(format!("--retain-symbols-file={}", list.display()))
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         assert_eq!(run(&exe).status.code(), Some(0));
         let mut got = static_symbol_names(&exe);
         got.sort();
@@ -121,7 +118,7 @@ fn no_section_header_still_produces_a_running_program() {
     let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "s.c", "#include <stdio.h>\nint main(void){puts(\"headerless\");return 0;}\n");
     let exe = t.path("s.out");
-    output_ok(driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).args(["-Wl,-z,nosectionheader"]), "gcc/bald");
+    driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).args(["-Wl,-z,nosectionheader"]).checked_as("gcc/bald");
     let r = run(&exe);
     assert_eq!(String::from_utf8_lossy(&r.stdout), "headerless\n");
 
@@ -179,14 +176,12 @@ fn shared_library_undefined_references_are_checked() {
     // liborphan.so references a name that exists nowhere.
     let orphan_src = write_file(&t, "orphan.c", "extern int nowhere(void);\nint libfn(void){return nowhere();}\n");
     let orphan = dir.join("liborphan.so");
-    output_ok(
-        Command::new("gcc")
-            .args(["-shared", "-fPIC", "-o"])
-            .arg(&orphan)
-            .arg(&orphan_src)
-            .arg("-Wl,--allow-shlib-undefined"),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&orphan)
+        .arg(&orphan_src)
+        .arg("-Wl,--allow-shlib-undefined")
+        .checked_output();
 
     let main_src = write_file(&t, "m.c", "extern int libfn(void);\nint main(void){return libfn();}\n");
     let link = |args: &[&str], name: &str| {
@@ -226,29 +221,23 @@ fn shared_library_undefined_references_are_checked() {
     let dep_dir = dir.join("deps");
     std::fs::create_dir_all(&dep_dir).unwrap();
     let a_src = write_file(&t, "a.c", "int fa(void){return 42;}\n");
-    output_ok(
-        Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(dep_dir.join("liba.so")).arg(&a_src),
-        "gcc -shared",
-    );
+    Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(dep_dir.join("liba.so")).arg(&a_src).checked_output();
     let b_src = write_file(&t, "b.c", "extern int fa(void);\nint fb(void){return fa();}\n");
-    output_ok(
-        Command::new("gcc")
-            .args(["-shared", "-fPIC", "-o"])
-            .arg(dir.join("libb.so"))
-            .arg(&b_src)
-            .arg(format!("-L{}", dep_dir.display()))
-            .args(["-la", "-Wl,-rpath,$ORIGIN/deps"]),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(dir.join("libb.so"))
+        .arg(&b_src)
+        .arg(format!("-L{}", dep_dir.display()))
+        .args(["-la", "-Wl,-rpath,$ORIGIN/deps"])
+        .checked_output();
     let mb_src = write_file(&t, "mb.c", "extern int fb(void);\nint main(void){return fb()-42;}\n");
-    output_ok(
-        driver(&t, "gcc").arg("-o").arg(t.path("mb.out")).arg(&mb_src).arg(format!("-L{}", dir.display())).args([
-            "-lb",
-            "-Wl,-rpath,",
-            "-Wl,--no-allow-shlib-undefined",
-        ]),
-        "a resolvable DT_NEEDED chain",
-    );
+    driver(&t, "gcc")
+        .arg("-o")
+        .arg(t.path("mb.out"))
+        .arg(&mb_src)
+        .arg(format!("-L{}", dir.display()))
+        .args(["-lb", "-Wl,-rpath,", "-Wl,--no-allow-shlib-undefined"])
+        .checked_as("a resolvable DT_NEEDED chain");
 }
 
 /// `--just-symbols` takes another program's symbols as absolute addresses,
@@ -263,7 +252,7 @@ fn just_symbols_borrows_another_programs_addresses() {
         "int other_data = 5;\nint other_func(void){return other_data;}\nint main(void){return other_func();}\n",
     );
     let other = t.path("other.out");
-    output_ok(Command::new("gcc").args(["-no-pie", "-o"]).arg(&other).arg(&other_src), "gcc");
+    Command::new("gcc").args(["-no-pie", "-o"]).arg(&other).arg(&other_src).checked_output();
 
     let user_src = write_file(
         &t,
@@ -272,15 +261,13 @@ fn just_symbols_borrows_another_programs_addresses() {
          int main(void){ printf(\"%p\\n\", (void*)other_func); return 0; }\n",
     );
     let exe = t.path("user.out");
-    output_ok(
-        driver(&t, "gcc")
-            .args(["-no-pie", "-Wl,--gc-sections", "-o"])
-            .arg(&exe)
-            .arg(&user_src)
-            .arg("-Xlinker")
-            .arg(format!("--just-symbols={}", other.display())),
-        "gcc/bald",
-    );
+    driver(&t, "gcc")
+        .args(["-no-pie", "-Wl,--gc-sections", "-o"])
+        .arg(&exe)
+        .arg(&user_src)
+        .arg("-Xlinker")
+        .arg(format!("--just-symbols={}", other.display()))
+        .checked_as("gcc/bald");
     // The borrowed address is the one the other program gave it...
     let want = symbol_value(&other, "other_func").expect("other_func in the other program");
     let got = run(&exe);
@@ -387,15 +374,13 @@ fn dead_reloc_in_nonalloc_chooses_the_tombstone() {
     ];
     for (args, want) in cases {
         let exe = t.path("out");
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["-flavor", "gnu", "--gc-sections"])
             .args(args)
             .args(&t.objects)
             .arg("-o")
             .arg(&exe)
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         for (section, want) in [".debug_info", ".debug_ranges", ".foo"].into_iter().zip(want) {
             assert!(words(&exe, section).starts_with(&want[..17]), "{args:?} {section}: {}", words(&exe, section));
         }
@@ -420,7 +405,7 @@ fn weak_unresolved_symbols_turns_missing_references_weak() {
     let exe = t.path("wu");
     let out = driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).output().unwrap();
     assert!(!out.status.success(), "a missing function links only when made weak");
-    output_ok(driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).arg("-Wl,--weak-unresolved-symbols"), "gcc/bald");
+    driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).arg("-Wl,--weak-unresolved-symbols").checked_as("gcc/bald");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "1\n");
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     let line = dynsym.lines().find(|line| line.ends_with(" missing")).unwrap();
@@ -440,17 +425,15 @@ fn discard_modes_choose_the_temporaries_symtab_keeps() {
         ".globl _start\n.text\n_start: .Ltext: nop\n.L2: ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.Lstr: .asciz \"hello\"\n.Lstr2: .asciz \"lo\"\n.data\n.quad .Lstr\n.quad .Lstr2\n",
     );
     let object = t.path("lt.o");
-    output_ok(Command::new("as").arg("-L").arg("-o").arg(&object).arg(&src), "as -L");
+    Command::new("as").arg("-L").arg("-o").arg(&object).arg(&src).checked_output();
     let exe = t.path("out");
     let symbols = |args: &[&str]| {
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .args(args)
             .arg("-o")
             .arg(&exe)
             .arg(&object)
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         let mut names: Vec<String> =
             static_symbol_names(&exe).into_iter().filter(|name| name.starts_with(".L")).collect();
         names.sort();
@@ -494,9 +477,7 @@ fn print_gc_sections_reports_what_was_removed() {
             .arg(t.path(&format!("g-{tag}.out")))
             .arg(&obj)
             .args(["-Wl,--gc-sections,--print-gc-sections"])
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         // Both linkers write it as `<tool>: removing unused section '<name>'
         // in file '<file>'`; the name is what has to agree.
         let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
@@ -529,14 +510,12 @@ fn z_keywords_reach_the_dynamic_flags_and_the_stack() {
     let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "z.c", "int zfn(void){return 1;}\n");
     let so = t.path("z.so");
-    output_ok(
-        driver(&t, "gcc")
-            .args(["-shared", "-fPIC", "-o"])
-            .arg(&so)
-            .arg(&src)
-            .args(["-Wl,-z,nodelete,-z,interpose,-z,origin,-z,nodlopen"]),
-        "gcc/bald",
-    );
+    driver(&t, "gcc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&so)
+        .arg(&src)
+        .args(["-Wl,-z,nodelete,-z,interpose,-z,origin,-z,nodlopen"])
+        .checked_as("gcc/bald");
     let text = readelf_stdout(&["-dW"], &so);
     for want in ["NODELETE", "NOOPEN", "ORIGIN", "INTERPOSE"] {
         assert!(text.contains(want), "DT_FLAGS_1 is missing {want}:\n{text}");
@@ -547,7 +526,7 @@ fn z_keywords_reach_the_dynamic_flags_and_the_stack() {
 
     let exe = t.path("z.out");
     let msrc = write_file(&t, "zm.c", "int main(void){return 0;}\n");
-    output_ok(driver(&t, "gcc").arg("-o").arg(&exe).arg(&msrc).args(["-Wl,-z,stack-size=0x800000"]), "gcc/bald");
+    driver(&t, "gcc").arg("-o").arg(&exe).arg(&msrc).args(["-Wl,-z,stack-size=0x800000"]).checked_as("gcc/bald");
     let stack =
         readelf_stdout(&["-lW"], &exe).lines().find(|l| l.contains("GNU_STACK")).expect("no PT_GNU_STACK").to_string();
     assert!(stack.contains("0x800000"), "stack size not requested: {stack}");
@@ -706,16 +685,14 @@ fn dependency_file_lists_scripts_and_names_the_output_as_given() {
     bald_test_support_lld::stage_elf_linker(t.path("real"), &link).unwrap();
     for output in [link.as_path(), Path::new("/dev/null")] {
         let dep = t.path("out.d");
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .arg("-o")
             .arg(output)
             .args(["-e", "main", "-T"])
             .arg(&script)
             .arg(format!("--dependency-file={}", dep.display()))
             .args(&t.objects)
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         let text = std::fs::read_to_string(&dep).unwrap();
         assert!(text.starts_with(&format!("{}: \\\n", output.display())), "{text}");
         assert!(text.contains(&format!("\n{}:\n", script.display())), "{text}");
@@ -733,9 +710,7 @@ fn reports_named_dash_go_to_standard_output() {
         .current_dir(&dir)
         .args(["-o", "out", "-e", "main", "--why-extract=-", "-Map=-"])
         .args(&t.objects)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.starts_with("reference\textracted\tsymbol\n"), "{stdout}");
     assert!(stdout.contains("Linker script and memory map"), "{stdout}");
@@ -767,9 +742,7 @@ void _start(void) {
         .args(["--gc-sections", "--why-live=middle", "--why-live=unused*", "-e", "_start", "-o"])
         .arg(&exe)
         .args(&t.objects)
-        .output()
-        .expect("run bald");
-    assert_success(&out);
+        .checked_output();
     let report = String::from_utf8_lossy(&out.stdout);
     assert!(report.contains("live symbol: middle"), "{report}");
     assert!(report.contains("referenced by"), "{report}");
@@ -871,7 +844,7 @@ fn dependent_libraries_are_added_on_the_two_stage_route() {
     };
     let dep = assemble("dep", ".text\n.globl depfun\ndepfun:\n mov $42, %eax\n ret\n").unwrap();
     let filler = assemble("fill", ".data\n.byte 1\n").unwrap();
-    output_ok(Command::new("ar").arg("rcs").arg(t.path("libdep.a")).arg(&dep), "ar");
+    Command::new("ar").arg("rcs").arg(t.path("libdep.a")).arg(&dep).checked_output();
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
         .env_remove("BALD_THREADS")
         .args(["--no-fork", "--stats", "-o"])
@@ -880,9 +853,7 @@ fn dependent_libraries_are_added_on_the_two_stage_route() {
         .args(std::iter::repeat_n(&filler, 320))
         .arg("-L")
         .arg(t.dir.path())
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     skip_unless!(
         String::from_utf8_lossy(&out.stderr).contains("bootstrap-pool"),
         "skipping: this host is too narrow for the two-stage route"
@@ -998,7 +969,7 @@ fn elf_links_refuse_pe_options() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "e.c", "int main(void) { return 0; }\n");
     let obj = t.path("e.o");
-    output_ok(Command::new("cc").args(["-c", "-o"]).arg(&obj).arg(&src), "cc");
+    Command::new("cc").args(["-c", "-o"]).arg(&obj).arg(&src).checked_output();
     t.objects.push(obj);
     for option in ["--dynamicbase", "--nxcompat", "--heap=4096", "--pdb=x.pdb"] {
         let output = t.path("e");

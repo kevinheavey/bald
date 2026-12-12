@@ -1,7 +1,8 @@
 //! A dlopened library's initialized and aligned zero TLS gives each thread its
 //! own storage, native or ThinLTO, under every driver.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, PT_TLS};
@@ -53,10 +54,10 @@ fn dlopened_tls_has_per_thread_storage() {
     let gold = gold.display().to_string();
     let t = AsmLinks::new();
     t.write("loader.c", LOADER);
-    output_ok(
-        Command::new("clang").current_dir(t.path("")).args(["loader.c", "-ldl", "-pthread", "-o", "loader"]),
-        "clang",
-    );
+    Command::new("clang")
+        .current_dir(t.path(""))
+        .args(["loader.c", "-ldl", "-pthread", "-o", "loader"])
+        .checked_output();
     for thin in [false, true] {
         let obj = if thin {
             t.compile("clang", "thread-thin.c", &["-fPIC", "-flto=thin"], SOURCE)

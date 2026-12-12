@@ -6,10 +6,11 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::{MachoSection, c_str};
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
 use bald_test_support_macho::macho::Md;
-use bald_test_support_macho::macho::assert_success;
 use bald_test_support_macho::macho::llvm_tool;
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 use std::cell::Cell;
@@ -29,16 +30,13 @@ pub(crate) fn run_linker(program: &Path, bald: bool, args: &[&str], out: &Path, 
 
 /// Assemble `source` for `triple` with llvm-mc.
 pub(crate) fn assemble(t: &Md, triple: &str, name: &str, source: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args([&format!("-triple={triple}"), "-filetype=obj", "-o"])
         .arg(&object)
         .arg(&path)
-        .output()
-        .unwrap();
-    assert_success(&out, "llvm-mc");
+        .checked_output();
     object
 }
 
@@ -160,8 +158,7 @@ pub(crate) fn macos11_pairs() -> LldPairs {
 }
 
 pub(crate) fn llvm_archive(path: &Path, members: &[&Path]) -> PathBuf {
-    let out = llvm_tool("llvm-ar").arg("rcs").arg(path).args(members).output().unwrap();
-    assert_success(&out, "llvm-ar");
+    llvm_tool("llvm-ar").arg("rcs").arg(path).args(members).checked_output();
     path.to_owned()
 }
 

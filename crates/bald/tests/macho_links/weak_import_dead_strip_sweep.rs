@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -6,7 +7,7 @@ use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_as, bald_executable};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{dylib_commands, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success};
+use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 const LC_LOAD_DYLIB: u32 = 0xc;
@@ -26,7 +27,7 @@ fn macho_sdk(t: &Md) -> PathBuf {
 /// The load commands naming `/usr/lib/liblog.dylib` in the image `linker`
 /// writes for `inputs` and `flags`.
 fn liblog_loads(linker: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&Path], flags: &[&str]) -> Vec<u32> {
-    let output = Command::new(linker)
+    Command::new(linker)
         .env("BALD_CACHE", "0")
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
         .arg(root)
@@ -35,9 +36,7 @@ fn liblog_loads(linker: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&P
         .args(inputs)
         .args(["-llog", "-lSystem"])
         .args(flags)
-        .output()
-        .unwrap();
-    assert_success(&output, "ld64.lld link");
+        .checked_output();
     let data = std::fs::read(out).unwrap();
     assert!(symbol_table(&data).iter().any(|s| s.name == "_main"), "{} has a main", out.display());
     dylib_commands(&data).into_iter().filter(|c| c.name == "/usr/lib/liblog.dylib").map(|c| c.cmd).collect()
@@ -150,19 +149,16 @@ fn wasm_setup() -> Option<tempfile::TempDir> {
 
 /// Compiles C `source` at -O1 for `target` with `flags` into `dir/name.o`.
 fn wasm_compile(dir: &Path, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .args(flags)
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -353,17 +349,14 @@ fn shared_library_does_not_export_export_name_function_by_symbol_name_for_a_weak
 
 /// Compiles C `source` for x86_64 macOS at -O1 with `-fcommon` into `dir/name.o`.
 fn clang_macho_common(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=x86_64-apple-macos11", "-O1", "-fcommon", "-c"])
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -375,9 +368,7 @@ fn ld64_incremental(dir: &Path, cache: &str, out: &Path, inputs: &[&Path]) -> St
         .args(inputs)
         .arg("-o")
         .arg(out)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
@@ -394,8 +385,7 @@ fn macho_patch_lets_a_new_common_definition_preempt_an_archive_member() {
     let m1 = clang_macho_common(dir, "m1", "int unrelated(int x) { return x; }\n");
     let m2 = clang_macho_common(dir, "m2", "int g = 77;\nint f(int x) { return x * 79 + 4989; }\n");
     let archive = dir.join("libm.a");
-    let ar = Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&m2).output().unwrap();
-    assert!(ar.status.success());
+    Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&m2).checked_output();
     let image = dir.join("out.dylib");
     let cache = dir.join("app.cache");
     let cache = cache.to_str().unwrap();

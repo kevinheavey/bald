@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 use bald_test_support_base::bald_as;
@@ -33,18 +33,16 @@ fn lld_noseparate_code_read_only_data_keeps_valgrind_unwinding() {
     .expect("write source");
     let ld = bald_as(&dir, "ld.lld");
     let exe = dir.join("t");
-    output_ok(
-        Command::new("clang")
-            .env("BALD_CACHE", "0")
-            .current_dir(&dir)
-            .args(["-g", "-O1", "-fuse-ld=lld"])
-            .arg(format!("--ld-path={}", ld.display()))
-            .arg("-Wl,-z,noseparate-code")
-            .arg(&src)
-            .arg("-o")
-            .arg(&exe),
-        "clang + bald ld.lld",
-    );
+    Command::new("clang")
+        .env("BALD_CACHE", "0")
+        .current_dir(&dir)
+        .args(["-g", "-O1", "-fuse-ld=lld"])
+        .arg(format!("--ld-path={}", ld.display()))
+        .arg("-Wl,-z,noseparate-code")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("clang + bald ld.lld");
     let out = Command::new("valgrind").arg("-q").arg(&exe).output().expect("run valgrind");
     let report = String::from_utf8_lossy(&out.stderr).into_owned();
     let mut lines = report.lines().skip_while(|line| !line.contains("Invalid read"));

@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -324,8 +325,7 @@ fn gnu_exported_common_and_absolute_object_got_slots_stay_symbolic() {
 }
 
 fn got_section_size(case: &Case, exe: &str) -> u64 {
-    let output = Command::new("readelf").args(["-SW", exe]).current_dir(&case.dir).output().unwrap();
-    assert!(output.status.success());
+    let output = Command::new("readelf").args(["-SW", exe]).current_dir(&case.dir).checked_output();
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .find_map(|line| {

@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::gcc_bald_command as gcc_bald;
 use bald_test_support_pe::pe::{P, assert_ok, bald_as_lld_link, has, mingw_tool, pe_command, run, stderr};
@@ -120,13 +122,10 @@ fn resource_objects_merge_into_one_directory() {
     assert_eq!(output(&t, "m.exe"), "1:one 33:thirty-three\r\n");
     // Identical repeated input coalesces. Real content conflicts below
     // still receive the strict LLD resource diagnostic.
-    let duplicate = gcc_bald(gcc, t.dir.path(), &["m.o", "a.o", "a.o", "-o", "d.exe"]).output().unwrap();
-    assert_ok(&duplicate);
+    gcc_bald(gcc, t.dir.path(), &["m.o", "a.o", "a.o", "-o", "d.exe"]).checked_output();
     assert_eq!(output(&t, "d.exe"), "1:one 33:-\r\n");
     let reference = gcc_bald(gcc, t.dir.path(), &["m.o", "a.o", "a.o", "-o", "reference.exe"]);
-    let duplicate =
-        Command::new(mingw_tool("x86_64", "ld")).current_dir(t.dir.path()).args(reference.get_args()).output().unwrap();
-    assert_ok(&duplicate);
+    Command::new(mingw_tool("x86_64", "ld")).current_dir(t.dir.path()).args(reference.get_args()).checked_output();
     assert_eq!(output(&t, "reference.exe"), "1:one 33:-\r\n");
     std::fs::write(t.path("conflict.rc"), r#"STRINGTABLE { 1 "different" }"#).unwrap();
     run(Command::new(&windres).current_dir(t.dir.path()).args(["conflict.rc", "-o", "conflict.o"]));
@@ -528,13 +527,11 @@ fn ld_lld_mingw_options_apply() {
         actual.push(layout(&image));
         let image = format!("reference-p{index}.exe");
         let source = gcc_bald(gcc, t.dir.path(), &["m.o", "-L.", "-ld", "-o", &image]);
-        let out = Command::new(reference_lld_path(Flavor::LdLld))
+        Command::new(reference_lld_path(Flavor::LdLld))
             .current_dir(t.dir.path())
             .args(source.get_args())
             .args(options)
-            .output()
-            .unwrap();
-        assert_ok(&out);
+            .checked_output();
         expected.push(layout(&image));
     }
     for index in [1, 2] {
@@ -654,12 +651,10 @@ fn leading_underscore_options_match_the_default_or_are_refused() {
             assert!(String::from_utf8_lossy(&changed.stderr).contains("is not supported"));
         } else {
             assert_ok(&changed);
-            let reference = Command::new("x86_64-w64-mingw32-ld")
+            Command::new("x86_64-w64-mingw32-ld")
                 .current_dir(t.dir.path())
                 .args(["-m", emulation, "-e", entry, "-o", "reference.exe", object, other])
-                .output()
-                .unwrap();
-            assert_ok(&reference);
+                .checked_output();
             let text = |image| bald_test_support_pe::pe::pe_section_bytes(&t.path(image), b".text");
             assert_eq!(text("a.exe"), text("c.exe"), "naming does not rewrite the input function");
         }
@@ -723,12 +718,11 @@ fn definition_imports_import_as_gnu_ld_does() {
             continue;
         }
         let t = P::new();
-        std::fs::write(
+        write_fixture(
             t.path("d.c"),
             "int foo(void){ return 1; }\nint bar(void){ return 20; }\nint qux(void){ return 300; }\n",
-        )
-        .unwrap();
-        std::fs::write(t.path("d.def"), "LIBRARY d.dll\nEXPORTS\n foo @1\n bar @2\n qux @3\n").unwrap();
+        );
+        write_fixture(t.path("d.def"), "LIBRARY d.dll\nEXPORTS\n foo @1\n bar @2\n qux @3\n");
         run(Command::new(&gcc).current_dir(t.dir.path()).args(["-shared", "d.c", "d.def", "-o", "d.dll"]));
         compile(
             &t,
@@ -738,7 +732,7 @@ fn definition_imports_import_as_gnu_ld_does() {
              int main(){ printf(\"%d\\n\", myfoo() + bar() + baz()); return 0; }\n",
             &[],
         );
-        std::fs::write(t.path("m.def"), "IMPORTS\n myfoo = d.foo\n d.bar\n baz = d.3\n").unwrap();
+        write_fixture(t.path("m.def"), "IMPORTS\n myfoo = d.foo\n d.bar\n baz = d.3\n");
         run(&mut gcc_bald(&gcc, t.dir.path(), &["m.o", "m.def", "-o", "m.exe"]));
         assert_eq!(output(&t, "m.exe"), "321\r\n", "{arch}");
     }
@@ -752,7 +746,7 @@ fn gnu_refuses_truncated_absolute_relocations() {
     bald_test_support_host_tools::skip_unless!(has(&gas), "skipping: MinGW binutils unavailable");
     let t = P::new();
     let assemble = |name: &str, source: &str| {
-        std::fs::write(t.path(name), source).unwrap();
+        write_fixture(t.path(name), source);
         run(Command::new(&gas).current_dir(t.dir.path()).args([name, "-o", &name.replace(".s", ".o")]));
     };
     assemble("rel.s", ".globl mainCRTStartup\n.text\nmainCRTStartup: call far\n ret\n");
@@ -923,7 +917,7 @@ fn gnu_pe_option_semantics() {
                __declspec(dllexport) int explicit_internal(void){ return 5; }\n";
     compile(&t, gcc, "lib.c", lib, &[]);
     compile(&t, gcc32, "lib.c", lib, &["-o", "lib32.o"]);
-    std::fs::write(t.path("lib.ver"), "LIB_1.0 { global: api_*; local: *; };\n").unwrap();
+    write_fixture(t.path("lib.ver"), "LIB_1.0 { global: api_*; local: *; };\n");
     for (emulation, object) in [("i386pep", "lib.o"), ("i386pe", "lib32.o")] {
         let out = bald(&[
             "-m",
@@ -948,7 +942,7 @@ fn gnu_pe_option_semantics() {
     assert!(stderr(&out).contains("missing_sym"), "{}", stderr(&out));
     assert_ok(&bald(&["-m", "i386pep", "--dll", "--require-defined=api_open", "lib.o", "-o", "r.dll"]));
     // GNU placement and raw inputs are supported; LLD keeps its refusals.
-    std::fs::write(t.path("blob.txt"), "blob").unwrap();
+    write_fixture(t.path("blob.txt"), "blob");
     let out = bald(&["-m", "i386pep", "-r", "lib.o", "-o", "r.o"]);
     assert!(!out.status.success());
     assert!(stderr(&out).contains("relocatable output"), "{}", stderr(&out));
@@ -964,13 +958,11 @@ fn gnu_pe_option_semantics() {
     for option in ["--section-start=.data=0x140100000", "-Tdata=0x140100000"] {
         let args = ["-m", "i386pep", option, "lib.o", "-e", "api_open", "-o", "placed.exe"];
         assert_ok(&bald(&args));
-        let reference = Command::new("x86_64-w64-mingw32-ld")
+        Command::new("x86_64-w64-mingw32-ld")
             .current_dir(t.dir.path())
             .args(&args[..args.len() - 1])
             .arg("reference-placed.exe")
-            .output()
-            .unwrap();
-        assert_ok(&reference);
+            .checked_output();
         for image in ["placed.exe", "reference-placed.exe"] {
             assert_eq!(section_address(image, ".data"), 0x140100000);
             let data = bald_test_support_pe::pe::pe_section_bytes(&t.path(image), b".data");
@@ -1029,11 +1021,10 @@ fn gnu_pe_option_semantics() {
         assert!(stderr(&out).contains(message), "LLD {args:?}: {}", stderr(&out));
     }
     // A `.def` file's sizes yield to the command line's; VERSION is ignored.
-    std::fs::write(
+    write_fixture(
         t.path("e.def"),
         "NAME foo.exe\nSTACKSIZE 0x300000,0x3000\nHEAPSIZE 0x400000\nVERSION 2.5\nEXPORTS\napi_open\n",
-    )
-    .unwrap();
+    );
     assert_ok(&bald(&["-m", "i386pep", "--stack", "0x500000", "lib.o", "e.def", "-o", "e.exe", "-e", "api_open"]));
     assert_eq!(field("e.exe", "SizeOfStackReserve"), "0000000000500000");
     assert_eq!(field("e.exe", "SizeOfHeapReserve"), "0000000000400000");
@@ -1130,9 +1121,7 @@ fn i386_default_dll_entry_takes_no_stdcall_fixup() {
             .current_dir(t.dir.path())
             .args(["-m", "i386pe", "-shared", "-o", "bald.dll", "fix.o"])
             .args(fixup)
-            .output()
-            .unwrap();
-        assert_ok(&out);
+            .checked_output();
         assert_eq!(entry_point(&t.path("gnu.dll")), 0, "{fixup:?}");
         assert_eq!(entry_point(&t.path("bald.dll")), 0, "{fixup:?}: {}", stderr(&out));
         assert!(!stderr(&out).contains("_DllMainCRTStartup"), "{fixup:?}: {}", stderr(&out));
@@ -1145,7 +1134,7 @@ fn i386_default_dll_entry_takes_no_stdcall_fixup() {
 #[test]
 fn output_def_keeps_names_resolved_by_stdcall_fixup() {
     let Some((t, reference)) = i386_fixup_dll() else { return };
-    std::fs::write(t.path("fix.def"), "EXPORTS\n  ex1\n  sc\n").unwrap();
+    write_fixture(t.path("fix.def"), "EXPORTS\n  ex1\n  sc\n");
     let args = |name: &str| {
         ["-m", "i386pe", "fix.o", "fix.def", "--entry=_DllMainCRTStartup", "--enable-stdcall-fixup", "-shared"]
             .into_iter()
@@ -1220,7 +1209,7 @@ fn lld_mingw_library_search_does_not_skip_other_machines() {
     let Some(t) = lld_mingw_search_case() else { return };
     for (dir, machine) in [("arm", "arm64"), ("x64", "i386:x86-64")] {
         std::fs::create_dir_all(t.path(dir)).unwrap();
-        std::fs::write(t.path(&format!("{dir}.def")), format!("LIBRARY {dir}.dll\nEXPORTS\nfoo\n")).unwrap();
+        write_fixture(t.path(&format!("{dir}.def")), format!("LIBRARY {dir}.dll\nEXPORTS\nfoo\n"));
         run(Command::new("llvm-dlltool").current_dir(t.dir.path()).args([
             "-m",
             machine,
@@ -1286,11 +1275,10 @@ fn gnu_def_sections_block_leaves_section_attributes_alone() {
     ) else {
         return;
     };
-    std::fs::write(
+    write_fixture(
         t.path("v.def"),
         "LIBRARY vv\nSECTIONS\n \".text\" READ\n \".rdata\" READ WRITE\n \".data\" READ WRITE SHARED\nEXPORTS\n fexp\n",
-    )
-    .unwrap();
+    );
     let out = mingw_gnu_link(&t, &["--dll", "m.o", "v.def", "-o", "v.dll", "-e", "start"]);
     assert_ok(&out);
     let (_, sections) = pe_characteristics(&t.path("v.dll"));
@@ -1349,7 +1337,7 @@ fn gnu_import_library_case(f_source: &str) -> Option<P> {
         return None;
     }
     let t = P::new();
-    std::fs::write(t.path("k.def"), "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetTickCount\n").unwrap();
+    write_fixture(t.path("k.def"), "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetTickCount\n");
     run(Command::new(&dlltool).current_dir(t.dir.path()).args(["-d", "k.def", "-l", "libk.a"]));
     compile(
         &t,
@@ -1365,15 +1353,12 @@ fn gnu_import_library_case(f_source: &str) -> Option<P> {
 /// An incremental link of the `gnu_import_library_case` objects by Bald
 /// named `linker`, writing `o.exe`.
 fn gnu_import_library_link(t: &P, linker: &str) -> std::process::Output {
-    let out = Command::new(bald_test_support_base::bald_as(t.dir.path(), linker))
+    Command::new(bald_test_support_base::bald_as(t.dir.path(), linker))
         .current_dir(t.dir.path())
         .env_remove("BALD_CACHE")
         .args(["--no-fork", "-m", "i386pep", "-e", "start", "--incremental", "--stats"])
         .args(["m.o", "f.o", "libk.a", "-o", "o.exe"])
-        .output()
-        .unwrap();
-    assert_ok(&out);
-    out
+        .checked_output()
 }
 
 /// A GNU ld link whose output keeps its COFF symbol table re-places a grown
@@ -1402,13 +1387,11 @@ fn gnu_relinks_with_binutils_import_libraries_re_place_grown_code() {
     assert!(!log.contains("has no contribution owner"), "{log}");
     assert!(log.contains(" pe-replace:") && log.contains("patch-link"), "{log}");
     assert_eq!(exit_code(&t, "o.exe"), Some(3));
-    let fresh = Command::new(bald_test_support_base::bald_as(t.dir.path(), ld))
+    Command::new(bald_test_support_base::bald_as(t.dir.path(), ld))
         .current_dir(t.dir.path())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-m", "i386pep", "-e", "start", "m.o", "f.o", "libk.a", "-o", "fresh.exe"])
-        .output()
-        .unwrap();
-    assert_ok(&fresh);
+        .checked_output();
     assert_eq!(exit_code(&t, "fresh.exe"), Some(3));
 }
 

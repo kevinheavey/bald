@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -10,7 +11,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Size column of the `.symtab` entry called `name`.
 fn symbol_size(path: &Path, name: &str) -> Option<String> {
-    let out = output_ok(Command::new("llvm-readelf").arg("-s").arg(path), "llvm-readelf -s");
+    let out = Command::new("llvm-readelf").arg("-s").arg(path).checked_output();
     String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         (fields.len() >= 8 && fields[7] == name).then(|| fields[2].to_owned())

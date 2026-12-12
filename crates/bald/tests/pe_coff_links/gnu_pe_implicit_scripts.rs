@@ -1,4 +1,5 @@
 //! GNU PE implicit scripts retain file order, search paths and diagnostics.
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald, bald_as_lld_link, pe_section, run, run_err};
 
 #[test]
@@ -21,11 +22,10 @@ fn gnu_pe_expands_nested_input_and_group_scripts_and_library_wrappers() {
         run(&mut command);
         assert_eq!(pe_section(&exe, b".data").1[..4], 42u32.to_le_bytes());
     }
-    std::fs::write(
+    write_fixture(
         t.path("search.ld"),
         format!("SEARCH_DIR(\"{}\")\nINCLUDE inner.ld\n", t.dir.path().to_string_lossy().replace('\\', "/")),
-    )
-    .unwrap();
+    );
     run(bald("entry", &t.path("search.exe")).current_dir(t.dir.path()).arg(&entry).arg(t.path("search.ld")));
 }
 
@@ -38,12 +38,12 @@ fn implicit_script_errors_and_recursive_inputs_are_reported() {
         ("GROUP (", "invalid linker script"),
         ("INPUT ( script.ld )", "recursive linker script"),
     ] {
-        std::fs::write(t.path("script.ld"), source).unwrap();
+        write_fixture(t.path("script.ld"), source);
         let error =
             run_err(bald("entry", &t.path("bad.exe")).current_dir(t.dir.path()).arg(&entry).arg(t.path("script.ld")));
         assert!(error.contains(expected), "{error}");
     }
-    std::fs::write(t.path("script.ld"), "INPUT ( entry.obj )").unwrap();
+    write_fixture(t.path("script.ld"), "INPUT ( entry.obj )");
     let error = run_err(
         bald_as_lld_link(t.dir.path())
             .args(["/entry:entry", "/subsystem:console"])
@@ -69,8 +69,8 @@ fn script_unwind_terminator_follows_extracted_archive_frames() {
         ".text\n.globl answer\nanswer: ret\n.section .eh_frame,\"dr\"\n.long 2\n",
     );
     t.llvm_ar("libframes.a", &[&member]);
-    let script = t.path("frames.ld");
-    std::fs::write(&script, "SECTIONS { .text : { *(.text) } .frames : { KEEP(*(.eh_frame)) } }").unwrap();
+    let script =
+        write_fixture(t.path("frames.ld"), "SECTIONS { .text : { *(.text) } .frames : { KEEP(*(.eh_frame)) } }");
     let exe = t.path("frames.exe");
     run(bald("entry", &exe).arg(&entry).arg(t.path("libframes.a")).arg(&end).arg("-T").arg(script));
     let bytes = pe_section(&exe, b".frames").1;
@@ -87,9 +87,10 @@ fn gnu_pe_insert_accepts_empty_default_output_statements() {
     );
     for anchor in [".debug_types", ".stab", ".edata", ".debug_info", ".reloc"] {
         for direction in ["BEFORE", "AFTER"] {
-            let script = t.path("insert.ld");
-            std::fs::write(&script, format!("SECTIONS {{ .added : {{ *(.mine) }} }} INSERT {direction} {anchor};"))
-                .unwrap();
+            let script = write_fixture(
+                t.path("insert.ld"),
+                format!("SECTIONS {{ .added : {{ *(.mine) }} }} INSERT {direction} {anchor};"),
+            );
             let image = t.path("insert.exe");
             run(bald("entry", &image).arg(&object).arg("-T").arg(&script));
             assert_eq!(pe_section(&image, b".added").1[..4], 42u32.to_le_bytes());
@@ -106,8 +107,10 @@ fn script_repacking_keeps_zero_size_file_sorted_inputs() {
         ".text\n.globl entry\nentry: ret\n.section .tag,\"dw\"\n.byte 0x42\n",
     );
     let empty = t.assemble("aempty", "x86_64-windows-gnu", ".section .tag,\"dw\"\n.globl marker\nmarker:\n");
-    let script = t.path("order.ld");
-    std::fs::write(&script, "SECTIONS { .text : { *(.text) } .data : { QUAD(marker) KEEP(SORT(*)(.tag)) } }").unwrap();
+    let script = write_fixture(
+        t.path("order.ld"),
+        "SECTIONS { .text : { *(.text) } .data : { QUAD(marker) KEEP(SORT(*)(.tag)) } }",
+    );
     let exe = t.path("order.exe");
     run(bald("entry", &exe).args(["-m", "i386pep"]).arg(&full).arg(&empty).arg("-T").arg(&script));
     let (rva, data) = pe_section(&exe, b".data");

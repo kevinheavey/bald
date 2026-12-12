@@ -1,6 +1,8 @@
 //! Batch b34: GNU ld PRs 28138-28844.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// The `(type, vaddr, memsz, align)` of each program header `readelf -lW`
 /// lists for `image`.
@@ -57,7 +59,7 @@ fn pr_28138_lto_members_of_a_thin_archive() {
     checked(Command::new("gcc-ar").arg("rcT").arg(&archive).args(&members));
     let exe = t.path("chain");
     let gcc = driver(&t, "gcc");
-    let out = Command::new("sh")
+    Command::new("sh")
         .current_dir(t.dir.path())
         .args(["-c", "ulimit -n 25 && exec \"$@\"", "sh", "gcc"])
         .args(gcc.get_args())
@@ -66,9 +68,7 @@ fn pr_28138_lto_members_of_a_thin_archive() {
         .arg(&archive)
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let result = run(&exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n", "{result:?}");
 }
@@ -112,14 +112,12 @@ fn pr_28264_lto_symver_attributes_with_version_script() {
     );
     write(&t, "pr28264.ver", "VERSION.1\n{\n  global:\n    foo;\n    bar;\n  local:\n    *;\n};\n");
     let lib = t.path("pr28264.so");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-O2", "-flto", "-shared", "-Wl,--version-script=pr28264.ver"])
         .arg(&object)
         .arg("-o")
         .arg(&lib)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     let names: Vec<&str> = dynsyms.lines().filter_map(|line| line.split_whitespace().nth(7)).collect();
     assert!(names.contains(&"foo@VERSION.1"), "{dynsyms}");
@@ -158,15 +156,13 @@ fn pr_28370_aarch64_adrp_address_of_hidden_ifunc_in_shared_object() {
     assert_success(&ld(&["-m", "aarch64linux", "-shared"], &[&a, &b], &lib));
     write(&t, "m.c", "int check(void);\nint main(void) { return check(); }\n");
     let exe = t.path("m");
-    let out = driver(&t, "aarch64-linux-gnu-gcc")
+    driver(&t, "aarch64-linux-gnu-gcc")
         .arg("m.c")
         .arg(&lib)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(42), "{}", String::from_utf8_lossy(&result.stderr));
 }
@@ -192,11 +188,11 @@ fn pr_28393_aarch64_tlsdesc_against_weak_undefined() {
     let relocs = readelf_stdout(&["-rW"], &c);
     assert!(relocs.contains("R_AARCH64_TLSDESC"), "{relocs}");
     let exe = t.path("w");
-    assert_success(&driver(&t, "aarch64-linux-gnu-gcc").arg(&c).arg("-o").arg(&exe).output().unwrap());
+    driver(&t, "aarch64-linux-gnu-gcc").arg(&c).arg("-o").arg(&exe).checked_output();
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(42), "{}", String::from_utf8_lossy(&result.stderr));
     let lib = t.path("w.so");
-    assert_success(&driver(&t, "aarch64-linux-gnu-gcc").arg("-shared").arg(&c).arg("-o").arg(&lib).output().unwrap());
+    driver(&t, "aarch64-linux-gnu-gcc").arg("-shared").arg(&c).arg("-o").arg(&lib).checked_output();
 }
 
 /// PR ld/28410: on RISC-V, the region check ran before alignment padding was
@@ -240,16 +236,14 @@ fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 2\n");
     for relro in ["PT_GNU_RELRO", "1685382482"] {
-        let script = t.path("a.lds");
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path("a.lds"),
             format!(
                 "PHDRS {{\n  exec PT_LOAD;\n  rw   PT_LOAD;\n  dynamic PT_DYNAMIC;\n  relro {relro};\n}}\n\
                  SECTIONS {{\n  .text : {{ *(.text) }} : exec\n  .dynamic : {{ *(.data) }} : rw : dynamic : relro\n  \
                  .data : {{ *(.data) }} : rw\n}}\n"
             ),
-        )
-        .unwrap();
+        );
         let out = ld(&["-T", script.to_str().unwrap()], &[&object], &t.path("a"));
         let stderr = assert_success(&out);
         assert!(!stderr.contains("unknown phdr type"), "{relro}: {stderr}");
@@ -325,8 +319,7 @@ fn pr_28619_output_name_starting_with_dash_m() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".globl _start\n_start: ret\n");
     for name in ["-main", "-mi386"] {
-        let out = gnu().current_dir(t.dir.path()).arg(&object).args(["-o", name]).output().unwrap();
-        assert_success(&out);
+        gnu().current_dir(t.dir.path()).arg(&object).args(["-o", name]).checked_output();
         assert!(t.path(name).exists(), "{name} not written");
     }
 }
@@ -340,9 +333,7 @@ fn pr_28673_output_named_like_a_dash_l_library() {
     let object = gas(&t, "as", &[], "a.s", ".globl _start\n_start: ret\n");
     let member = gas(&t, "as", &[], "g.s", ".globl g\ng: ret\n");
     checked(Command::new("ar").current_dir(t.dir.path()).arg("rcs").arg("libgcov.a").arg(&member));
-    let out =
-        gnu().current_dir(t.dir.path()).args(["-o", "gcov"]).arg(&object).args(["-L.", "-lgcov"]).output().unwrap();
-    assert_success(&out);
+    gnu().current_dir(t.dir.path()).args(["-o", "gcov"]).arg(&object).args(["-L.", "-lgcov"]).checked_output();
     assert!(t.path("gcov").exists());
 }
 
@@ -362,12 +353,10 @@ fn pr_28695_load_alignment_covers_large_section_alignment() {
          return 0;\n}\n",
     );
     let exe = t.path("pie");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-O2", "-fPIE", "-pie", "-Wl,-z,max-page-size=0x1000", "load.c", "-o"])
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let loads: Vec<_> = b34_segments(&exe).into_iter().filter(|segment| segment.0 == "LOAD").collect();
     assert!(loads.iter().any(|load| load.3 >= 0x200000), "{loads:?}");
     for _ in 0..3 {
@@ -449,13 +438,11 @@ fn pr_28751_common_page_size_alone_keeps_ppc64_max_page_size() {
          return 0;\n}\n",
     );
     let exe = t.path("mbind2a");
-    let out = driver(&t, "powerpc64le-linux-gnu-gcc")
+    driver(&t, "powerpc64le-linux-gnu-gcc")
         .args(["-O2", "-no-pie", "-Wl,-z,common-page-size=0x4000", "-Wl,-z,noexecstack", "mbind2a.s", "mbind2b.c"])
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     for load in b34_segments(&exe).into_iter().filter(|segment| segment.0 == "LOAD") {
         assert!(load.3 >= 0x10000, "{load:?}: {}", readelf_stdout(&["-lW"], &exe));
     }
@@ -567,20 +554,18 @@ fn pr_28827_ppc64_many_plt_call_stubs_after_eh_frame_editing() {
     write(&t, "f.c", &callees);
     let libf = t.path("libf.so");
     let gcc = "powerpc64le-linux-gnu-gcc";
-    assert_success(&driver(&t, gcc).args(["-O1", "-fPIC", "-shared", "f.c", "-o"]).arg(&libf).output().unwrap());
+    driver(&t, gcc).args(["-O1", "-fPIC", "-shared", "f.c", "-o"]).arg(&libf).checked_output();
     let main = "extern int count;\nvoid callall(void);\nint main(void) { callall(); return count == 5000 ? 0 : 1; }\n";
     write(&t, "m.c", main);
     let exe = t.path("m");
-    let out = driver(&t, gcc)
+    driver(&t, gcc)
         .arg("m.c")
         .arg(&lib)
         .arg(&libf)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let result = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(0), "{}", String::from_utf8_lossy(&result.stderr));
 }

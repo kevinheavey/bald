@@ -1,4 +1,5 @@
 use crate::lld_link_fixture::Image;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald, pe_section, run, tools};
 use std::path::Path;
 
@@ -28,8 +29,7 @@ fn check_creation(target: &str, emulation: &str) {
         ("label = .; *(.rsec) LONG(5)", 0x40000040),
         (". = . + 16;", 0xc0000080),
     ] {
-        std::fs::write(t.path("script.ld"), format!("SECTIONS {{ .text : {{ *(.text) }} .tab : {{ {body} }} }}"))
-            .unwrap();
+        write_fixture(t.path("script.ld"), format!("SECTIONS {{ .text : {{ *(.text) }} .tab : {{ {body} }} }}"));
         let exe = t.path("image.exe");
         run(bald("entry", &exe).args(["-m", emulation, "-T"]).arg(t.path("script.ld")).arg(&obj));
         assert_eq!(flags(&exe, b".tab"), expected, "{body}");
@@ -51,8 +51,7 @@ fn check_creation(target: &str, emulation: &str) {
     ] {
         let entry = if name == ".text" { "" } else { ".text : { *(.text) }" };
         let text_input = if name == ".text" { "*(.text)" } else { "" };
-        std::fs::write(t.path("script.ld"), format!("SECTIONS {{ {entry} {name} : {{ {text_input} *({input}) }} }}"))
-            .unwrap();
+        write_fixture(t.path("script.ld"), format!("SECTIONS {{ {entry} {name} : {{ {text_input} *({input}) }} }}"));
         let exe = t.path("image.exe");
         run(bald("entry", &exe).args(["-m", emulation, "-T"]).arg(t.path("script.ld")).arg(&obj));
         assert_eq!(flags(&exe, name.as_bytes()), expected, "{name}");
@@ -80,11 +79,10 @@ fn sweep_exempt_metadata_does_not_mark_dependencies() {
     let Some(t) = P::with_tools_quiet() else { return };
     let obj = t.assemble("gc", "x86_64-windows-gnu",
         ".text\n.globl entry\nentry: ret\n.section .dead,\"dr\"\ndead: .long 23\n.section .rsrcx,\"dr\"\n.quad dead\n.section .idatax,\"dr\"\n.long 1\n.section .pdatax,\"dr\"\n.long 2\n.section .xdatax,\"dr\"\n.long 3\n");
-    std::fs::write(
+    write_fixture(
         t.path("script.ld"),
         "SECTIONS { .text : { *(.text) } .meta : { *(.rsrc*) *(.idata*) *(.pdata*) *(.xdata*) } .dead : { *(.dead) } }",
-    )
-    .unwrap();
+    );
     let exe = t.path("image.exe");
     run(bald("entry", &exe).args(["-m", "i386pep", "--gc-sections", "-T"]).arg(t.path("script.ld")).arg(obj));
     assert_ne!(flags(&exe, b".meta"), 0);
@@ -98,7 +96,10 @@ fn sweep_exempt_metadata_does_not_mark_dependencies() {
 fn generated_tables_are_initialized_after_dot_reservations() {
     let Some(t) = P::with_tools_quiet() else { return };
     let obj = t.assemble("tables", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n.data\n.quad entry\n");
-    std::fs::write(t.path("script.ld"), "SECTIONS { .text : { *(.text) } .data : { *(.data) } .edata : { *(.edata) . = . + 16; } .reloc : { *(.reloc) . = . + 16; } }").unwrap();
+    write_fixture(
+        t.path("script.ld"),
+        "SECTIONS { .text : { *(.text) } .data : { *(.data) } .edata : { *(.edata) . = . + 16; } .reloc : { *(.reloc) . = . + 16; } }",
+    );
     let exe = t.path("image.dll");
     run(bald("entry", &exe)
         .args(["-m", "i386pep", "--shared", "--export-all-symbols", "-T"])
@@ -117,11 +118,10 @@ fn generated_tables_preserve_real_bss_input_permissions() {
     let Some(t) = P::with_tools_quiet() else { return };
     let obj = t.assemble("mixed", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n.bss\n.space 8\n");
     for inputs in ["*(.bss) *(.edata)", "*(.edata) *(.bss)"] {
-        std::fs::write(
+        write_fixture(
             t.path("script.ld"),
             format!("SECTIONS {{ .text : {{ *(.text) }} .tab : {{ {inputs} . = . + 16; }} }}"),
-        )
-        .unwrap();
+        );
         let exe = t.path("mixed.dll");
         run(bald("entry", &exe)
             .args(["-m", "i386pep", "--shared", "--export-all-symbols", "-T"])
@@ -145,11 +145,10 @@ fn exception_table_is_sorted_in_place_when_exports_follow_other_input() {
          .section .xdata,\"dr\"\nunwind: .long 1\n\
          .section .pdata,\"dr\"\n.rva second\n.rva second_end\n.rva unwind\n.rva first\n.rva first_end\n.rva unwind\n",
     );
-    std::fs::write(
+    write_fixture(
         t.path("script.ld"),
         "SECTIONS { .text : { *(.text) } .rdata : { *(.rdata) *(.edata) } .xdata : { *(.xdata) } .pdata : { *(.pdata) } }",
-    )
-    .unwrap();
+    );
     let exe = t.path("unwind.dll");
     run(bald("entry", &exe)
         .args(["-m", "i386pep", "--shared", "--export-all-symbols", "-T"])

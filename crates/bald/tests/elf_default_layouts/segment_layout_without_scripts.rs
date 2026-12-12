@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -12,7 +13,7 @@ fn bald_ok(dir: &Path, personality: &str, args: &[&str]) {
 
 /// Value of every defined symbol called `name` in the static symbol table.
 fn symbol(file: &Path, name: &str) -> Option<u64> {
-    let out = output_ok(Command::new("nm").arg(file), "nm");
+    let out = Command::new("nm").arg(file).checked_output();
     String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
         let mut fields = line.split_whitespace();
         let (value, _kind, symbol) = (fields.next()?, fields.next()?, fields.next()?);
@@ -41,14 +42,12 @@ fn gnu_tdata_without_data_input_still_places_following_bss() {
          void _start(void){ for (int i = 0; i < 16; i++) buf[i] = msg[i & 1]; counter++; for (;;); }\n",
     )
     .expect("write source");
-    output_ok(
-        Command::new("gcc")
-            .args(["-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector", "-c"])
-            .arg(&source)
-            .arg("-o")
-            .arg(dir.path().join("fw.o")),
-        "gcc",
-    );
+    Command::new("gcc")
+        .args(["-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector", "-c"])
+        .arg(&source)
+        .arg("-o")
+        .arg(dir.path().join("fw.o"))
+        .checked_output();
     bald_ok(dir.path(), "ld", &["-Ttext=0x8000000", "-Tdata=0x20000000", "fw.o", "-o", "fw"]);
     let out = dir.path().join("fw");
     let buf = symbol(&out, "buf").expect("buf defined");

@@ -1,5 +1,7 @@
 mod map;
 
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
@@ -370,8 +372,7 @@ int mainCRTStartup(void){ return chosen(); }
 
 /// An x64 COFF object assembled from `source`.
 fn assemble(t: &P, name: &str, source: &str) -> PathBuf {
-    let path = t.path(&format!("{name}.s"));
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}.s")), source);
     let object = t.path(&format!("{name}.obj"));
     run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&path));
     object
@@ -404,7 +405,7 @@ fn same_as_lld_link(t: &P, name: &str, args: &[std::ffi::OsString], error: Optio
 /// `y`, where lld-link 23 leaves `x` undefined (LLD #159669).
 fn chain_links_where_lld_link_stops(t: &P, name: &str, args: &[std::ffi::OsString]) {
     let out = t.path(&format!("{name}_bald.dll"));
-    assert_ok(&bald_as_lld_link(t.dir.path()).args(args).arg(format!("/out:{}", out.display())).output().unwrap());
+    bald_as_lld_link(t.dir.path()).args(args).arg(format!("/out:{}", out.display())).checked_output();
     let out = t.path(&format!("{name}_lld.dll"));
     let linked = reference_lld(Flavor::LldLink).args(args).arg(format!("/out:{}", out.display())).output().unwrap();
     assert!(!linked.status.success() && stderr(&linked).contains("undefined symbol"), "{name} lld");
@@ -431,8 +432,7 @@ fn alternatename_chains_through_exports_entries_and_import_libraries() {
         "  .text\n  .globl d\nd: ret\n  .globl f\nf: call c\n  ret\n\
          \x20 .section .drectve,\"yn\"\n  .ascii \" /alternatename:c=d\"\n",
     );
-    let def = t.path("chain.def");
-    std::fs::write(&def, "LIBRARY foo.dll\nEXPORTS\n c\n").unwrap();
+    let def = write_fixture(t.path("chain.def"), "LIBRARY foo.dll\nEXPORTS\n c\n");
     let library = t.path("chain_foo.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     let dll = |inputs: &[&Path], extra: &[&str]| -> Vec<std::ffi::OsString> {
@@ -832,8 +832,7 @@ fn malformed_archive_claim_cannot_repeat_across_fixpoint_rounds() {
     let needle = b"ExitProcess\0kernel32.dll\0";
     let at = bytes.windows(needle.len()).rposition(|window| window == needle).expect("short-import payload");
     bytes[at + b"ExitProcess".len() - 1] = b'X';
-    let corrupt = t.path("corrupt-index.lib");
-    std::fs::write(&corrupt, bytes).unwrap();
+    let corrupt = write_fixture(t.path("corrupt-index.lib"), bytes);
     let root = t.cc(
         "corrupt_index_root.c",
         r"

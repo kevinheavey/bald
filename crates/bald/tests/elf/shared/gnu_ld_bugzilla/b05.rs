@@ -1,6 +1,7 @@
 //! Batch b05: GNU ld PRs 3111-4424.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// `(address, file offset, size)` of section `name` in `readelf -SW` output.
 fn b05_section(sections: &str, name: &str) -> (u64, u64, u64) {
@@ -49,13 +50,11 @@ fn pr_3206_arm_exidx_for_discarded_exit_text_is_not_kept() {
          void __aeabi_unwind_cpp_pr0(void) {}\nint _start(void) { return setup(3); }\n",
     );
     assert!(readelf_stdout(&["-SW"], &object).contains(".ARM.exidx.exit.text"));
-    let script = t.path("kernel.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("kernel.ld"),
         "SECTIONS {\n  . = 0x8000;\n  .text : { *(.text) *(.init.text) }\n  .ARM.exidx : { *(.ARM.exidx*) }\n\
          /DISCARD/ : { *(.exit.text) *(.exit.data) *(.exitcall.exit) }\n  .data : { *(.data) }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("vmlinux");
     let out = ld(&["-m", "armelf_linux_eabi", "-T", script.to_str().unwrap()], &[&object], &exe);
     if !out.status.success() {
@@ -114,14 +113,12 @@ fn pr_3267_symbols_in_empty_output_section_stay_section_relative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object =
         gas(&t, "as", &[], "smp.s", "\t.text\n\t.globl _start\n_start:\tret\n\t.data\n\t.quad __smp_alt_begin\n");
-    let script = t.path("smp.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("smp.ld"),
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) }\n\
          .smp_altinstructions : { __smp_alt_begin = .; *(.smp_altinstructions) __smp_alt_end = .; }\n\
          .data : { *(.data) }\n}\n",
-    )
-    .unwrap();
+    );
     let script = script.to_str().unwrap();
     let exe = t.path("smp");
     assert_success(&ld(&["-T", script, "--emit-relocs"], &[&object], &exe));
@@ -296,13 +293,11 @@ fn pr_4090_at_using_addr_of_later_section() {
         "foo.s",
         "\t.section .bar,\"ax\",\"progbits\"\n\t.byte 0\n\t.section .foo,\"aw\",\"progbits\"\n\t.byte 0\n",
     );
-    let script = t.path("foo.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("foo.t"),
         "SECTIONS\n{\n  .bar : AT ((ADDR(.foo) + 4095) & ~(4095)) { *(.bar) }\n  .foo : { *(.foo) }\n\
          /DISCARD/ : { *(.*) }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("foo");
     let out = ld(&["-T", script.to_str().unwrap()], &[&object], &exe);
     if !out.status.success() {
@@ -332,15 +327,13 @@ fn pr_4210_pe_size_of_image_covers_section_gaps() {
         "image_size.s",
         "\t.text\n\t.global _start\n_start:\n\t.byte 1\n\t.global data\n\t.data\ndata:\n\t.byte 2\n",
     );
-    let script = t.path("image_size.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("image_size.t"),
         "SECTIONS\n{\n  . = SIZEOF_HEADERS;\n  . = ALIGN(__section_alignment__);\n\
          .text  __image_base__ + ( __section_alignment__ < 0x1000 ? . : __section_alignment__ ) :\n\
          {\n    *(.text)\n  }\n  . = . + 0x1000;\n  .data BLOCK(__section_alignment__) :\n  {\n    *(.data)\n  }\n\
          /DISCARD/ : { *(.*) }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("image_size.exe");
     assert_success(&ld(&["-m", "i386pep", "-e", "_start", "-T", script.to_str().unwrap()], &[&object], &exe));
     let header = objdump(&["-p"], &exe);

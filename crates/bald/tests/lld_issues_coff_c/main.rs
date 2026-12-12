@@ -8,6 +8,7 @@
 mod malformed_objects;
 mod option_semantics;
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald_as_lld_link, has, output_with_timeout, run, stderr, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -24,8 +25,7 @@ fn coff_tools() -> bool {
 
 /// `yaml` assembled by yaml2obj into `<name>.obj`.
 fn yaml_object(t: &P, name: &str, yaml: &str) -> PathBuf {
-    let source = t.path(&format!("{name}.yaml"));
-    std::fs::write(&source, yaml).unwrap();
+    let source = write_fixture(t.path(&format!("{name}.yaml")), yaml);
     let object = t.path(&format!("{name}.obj"));
     run(Command::new("yaml2obj").arg(&source).arg("-o").arg(&object));
     object

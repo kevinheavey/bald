@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_host_tools::{gnu_ld, have, ok};
+use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,14 +46,12 @@ fn scratch(name: &str) -> PathBuf {
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    ok(
-        Command::new("gcc")
-            .arg("-O2")
-            .args(flags)
-            .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(dir),
-        "gcc -c",
-    );
+    Command::new("gcc")
+        .arg("-O2")
+        .args(flags)
+        .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
+        .current_dir(dir)
+        .checked_output();
 }
 
 /// Link `args` with `gcc -B<dir>/<linker>` into `<linker>.out`; on success
@@ -98,7 +97,7 @@ fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
     );
     cc(&dir, "log", &[], "__attribute__((weak)) int log_level = 2;\nint log_init(void) { return 0; }\n");
     cc(&dir, "app", &[], "int log_level = 3;\nint log_init(void) { return 1; }\n");
-    ok(Command::new("ar").args(["rcs", "liblog.a", "log.o"]).current_dir(&dir), "ar");
+    Command::new("ar").args(["rcs", "liblog.a", "log.o"]).current_dir(&dir).checked_output();
     let args = ["-flto", "main.o", "liblog.a", "app.o"];
     if gnu_ld().is_file() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("3\n"), "GNU ld 2.44");
@@ -124,8 +123,8 @@ fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
     );
     cc(&dir, "shared", &["-fPIC"], "const char *hook(void) { return \"shared\"; }\n");
     cc(&dir, "member", &[], "const char *hook(void) { return \"archive\"; }\n");
-    ok(Command::new("gcc").args(["-shared", "shared.o", "-o", "libhook.so"]).current_dir(&dir), "libhook.so");
-    ok(Command::new("ar").args(["rcs", "libhook_static.a", "member.o"]).current_dir(&dir), "ar");
+    Command::new("gcc").args(["-shared", "shared.o", "-o", "libhook.so"]).current_dir(&dir).checked_output();
+    Command::new("ar").args(["rcs", "libhook_static.a", "member.o"]).current_dir(&dir).checked_output();
     std::fs::write(dir.join("alias.ld"), "hook_alias = hook;\n").unwrap();
     let args = ["main.o", "alias.ld", "-L.", "-Wl,--as-needed", "-lhook", "-Wl,--no-as-needed", "libhook_static.a"];
     if gnu_ld().is_file() {
@@ -156,7 +155,7 @@ fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
         return;
     }
     cc(&dir, "g", &["-flto", "-ffat-lto-objects"], "const char *g0(void) { return \"fat\"; }\n");
-    ok(Command::new("ar").args(["rcs", "libg.a", "g.o"]).current_dir(&dir), "ar");
+    Command::new("ar").args(["rcs", "libg.a", "g.o"]).current_dir(&dir).checked_output();
     let args = ["-flto", "main.o", "libg.a"];
     if gnu_ld().is_file() {
         assert_eq!(driver_link_and_run(&dir, "clang", "ref", &args).as_deref(), Ok("g0=fat\n"), "GNU ld 2.44");
@@ -188,7 +187,7 @@ fn ir_common_does_not_extract_a_tentative_archive_member() {
         "#include <stdio.h>\nint v0;\n__attribute__((constructor)) static void c(void) { puts(\"ctor a00\"); }\n",
     );
     cc(&dir, "a11", &[], "int v0 = 195;\n");
-    ok(Command::new("ar").args(["rcs", "lib.a", "a00.o", "a11.o"]).current_dir(&dir), "ar");
+    Command::new("ar").args(["rcs", "lib.a", "a00.o", "a11.o"]).current_dir(&dir).checked_output();
     let args = ["-flto", "main.o", "lib.a"];
     if gnu_ld().is_file() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("v0=195\n"), "GNU ld 2.44");
@@ -219,7 +218,7 @@ fn post_plugin_rescan_loads_a_fat_member_after_an_earlier_weak_reference() {
         "#include <stdio.h>\nextern int f3(void);\nvoid use(void) { printf(\"use %d\\n\", f3()); }\n",
     );
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], "int f3(void) { return 7; }\n");
-    ok(Command::new("ar").args(["rcs", "libfat.a", "fat.o"]).current_dir(&dir), "ar");
+    Command::new("ar").args(["rcs", "libfat.a", "fat.o"]).current_dir(&dir).checked_output();
     let args = ["-flto", "main.o", "libfat.a", "use.o"];
     if gnu_ld().is_file() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("7\nuse 7\n"), "GNU ld 2.44");
@@ -257,10 +256,10 @@ fn earlier_defsym_definition_leaves_an_as_needed_library_unneeded() {
         "#include <stdio.h>\nconst char *api(void) { return \"shared\"; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor shared\"); }\n",
     );
-    ok(Command::new("gcc").args(["-shared", "shared.o", "-o", "libapi.so"]).current_dir(&dir), "libapi.so");
+    Command::new("gcc").args(["-shared", "shared.o", "-o", "libapi.so"]).current_dir(&dir).checked_output();
     let args = ["-Wl,--defsym=api=impl", "main.o", "-L.", "-Wl,-rpath,.", "-Wl,--as-needed", "-lapi"];
     let needed = |linker: &str| {
-        let out = ok(Command::new("readelf").args(["-dW", &format!("{linker}.out")]).current_dir(&dir), "readelf");
+        let out = Command::new("readelf").args(["-dW", &format!("{linker}.out")]).current_dir(&dir).checked_output();
         String::from_utf8_lossy(&out.stdout).contains("libapi.so")
     };
     if gnu_ld().is_file() {
@@ -290,8 +289,8 @@ fn excluded_archive_common_beside_ir_common_and_dso_definition_stays_defined() {
     );
     cc(&dir, "member", &["-fcommon"], "int v1;\nconst char *f3(void) { return \"archive\"; }\n");
     cc(&dir, "shared", &["-fPIC"], "int v1 = 163;\nint other(void) { return 0; }\n");
-    ok(Command::new("ar").args(["rcs", "libA.a", "member.o"]).current_dir(&dir), "ar");
-    ok(Command::new("gcc").args(["-shared", "shared.o", "-o", "libshared.so"]).current_dir(&dir), "libshared.so");
+    Command::new("ar").args(["rcs", "libA.a", "member.o"]).current_dir(&dir).checked_output();
+    Command::new("gcc").args(["-shared", "shared.o", "-o", "libshared.so"]).current_dir(&dir).checked_output();
     let args = ["-flto", "-Wl,--exclude-libs=ALL", "main.o", "libA.a", "-L.", "-Wl,-rpath,.", "-lshared"];
     if gnu_ld().is_file() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("v1=7 archive\n"), "GNU ld 2.44");
@@ -316,8 +315,8 @@ fn ir_reference_binds_a_later_shared_library_not_an_earlier_archive() {
     );
     cc(&dir, "a", &[], "const char *f3(void) { return \"archive\"; }\n");
     cc(&dir, "s", &["-fPIC"], "const char *f3(void) { return \"shared\"; }\n");
-    ok(Command::new("ar").args(["rcs", "libfoo.a", "a.o"]).current_dir(&dir), "ar");
-    ok(Command::new("gcc").args(["-shared", "s.o", "-o", "libfoo.so"]).current_dir(&dir), "libfoo.so");
+    Command::new("ar").args(["rcs", "libfoo.a", "a.o"]).current_dir(&dir).checked_output();
+    Command::new("gcc").args(["-shared", "s.o", "-o", "libfoo.so"]).current_dir(&dir).checked_output();
     let args = ["-flto", "libfoo.a", "main.o", "-L.", "-Wl,-rpath,.", "-lfoo"];
     if gnu_ld().is_file() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("f3=shared\n"), "GNU ld 2.44");

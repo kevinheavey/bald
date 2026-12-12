@@ -1,20 +1,20 @@
 //! WebAssembly links that wasm-ld accepts: unusual inputs and spellings.
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    let output = Command::new("clang")
+    Command::new("clang")
         .current_dir(dir)
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c"])
         .args(flags)
         .arg(format!("{name}.c"))
         .args(["-o", &format!("{name}.o")])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
 }
 
 fn bald(dir: &Path, args: &[&str]) -> Output {
@@ -104,12 +104,10 @@ fn universal_linker_infers_wasm_from_library_search() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && stderr.contains("unsupported WebAssembly option: --bad-wasm-flag"), "{stderr}");
 
-    let elf = Command::new("clang")
+    Command::new("clang")
         .current_dir(dir)
         .args(["--target=x86_64-unknown-linux-gnu", "-fPIC", "-c", "entry.c", "-o", "elf.o"])
-        .output()
-        .unwrap();
-    assert!(elf.status.success(), "{}", String::from_utf8_lossy(&elf.stderr));
+        .checked_output();
     for args in
         [&["-shared", "elf.o", "-o", "libs/libregular.so"][..], &["-e", "0", "-Llibs", "-lregular", "-o", "native.elf"]]
     {
@@ -196,8 +194,7 @@ fn wasm_reports_preserve_input_output_and_stdout() {
     }
     assert!(!run("out.wasm", &["--Map=shared.txt", "--why-extract=./shared.txt"]).status.success());
     assert!(!dir.join("shared.txt").exists());
-    let default_trace = dir.join("out.wasm.time-trace.json");
-    std::fs::write(&default_trace, &object).unwrap();
+    let default_trace = write_fixture(dir.join("out.wasm.time-trace.json"), &object);
     let output = bald(dir, &["--no-entry", "out.wasm.time-trace.json", "-o", "out.wasm", "--time-trace"]);
     assert!(!output.status.success());
     assert_eq!(std::fs::read(&default_trace).unwrap(), object);
@@ -467,12 +464,7 @@ fn foreign_archive_members_are_skipped_with_a_warning() {
     compile(dir, "m", "int x(void);\nint m(void) { return x() + 7; }\n", &[]);
     std::fs::write(dir.join("junk.txt"), "hello\n").unwrap();
     // Keep the fixture identical on hosts where llvm-ar defaults to Darwin.
-    let output = Command::new("llvm-ar")
-        .current_dir(dir)
-        .args(["--format=gnu", "rc", "junk.a", "junk.txt", "x.o"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
+    Command::new("llvm-ar").current_dir(dir).args(["--format=gnu", "rc", "junk.a", "junk.txt", "x.o"]).checked_output();
     let stderr = linked(dir, &["m.o", "junk.a", "--no-entry", "--export=m", "-o", "out.wasm"]);
     assert!(stderr.contains("is neither Wasm object file nor LLVM bitcode"), "{stderr}");
     let whole = bald(dir, &["m.o", "--whole-archive", "junk.a", "--no-entry", "--export=m", "-o", "out.wasm"]);
@@ -517,15 +509,13 @@ fn relocatable_patch_relinks_refresh_the_build_id() {
         let log = linked(dir, &[&args[..], &["out.wasm"]].concat());
         assert!(log.contains("patch-link:"), "{log}");
         assert_eq!(std::fs::read(&depfile).unwrap(), dependencies);
-        let cold = Command::new(bald_executable())
+        Command::new(bald_executable())
             .current_dir(dir)
             .env("BALD_CACHE", "0")
             .args(["-flavor", "wasm"])
             .args(args)
             .arg("cold/out.wasm")
-            .output()
-            .unwrap();
-        assert!(cold.status.success());
+            .checked_output();
         assert!(
             std::fs::read(dir.join("out.wasm")).unwrap() == std::fs::read(dir.join("cold/out.wasm")).unwrap(),
             "{id}: the patched output differs from a cold link"

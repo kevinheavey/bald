@@ -4,6 +4,8 @@ use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -96,9 +98,8 @@ fn rust_names_cover_types_functions_statics_and_debug_string_only_edits() {
         "struct Indexed { long value; }; struct Indexed indexed = {42};",
         &["-g", "-gdwarf-4", "-ggnu-pubnames", "-fPIC"],
     );
-    let source = t.path("rust.rs");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("rust.rs"),
         r#"#![no_std]
 pub mod rust_probe {
     pub struct Widget { pub value: u64 }
@@ -111,29 +112,26 @@ pub mod rust_probe {
     rust_probe::compute(&rust_probe::Widget { value })
 }
 "#,
-    )
-    .unwrap();
+    );
     for version in [4, 5] {
         for compressed in [false, true] {
             for mixed in [false, true] {
                 let object = t.path("rust.o");
-                output_ok(
-                    Command::new("rustc")
-                        .args([
-                            "--crate-type=lib",
-                            "--crate-name=rust_fixture",
-                            "--edition=2024",
-                            "--emit=obj",
-                            "-Cdebuginfo=2",
-                            "-Copt-level=2",
-                            "-Cpanic=abort",
-                        ])
-                        .arg(format!("-Cdwarf-version={version}"))
-                        .arg(&source)
-                        .arg("-o")
-                        .arg(&object),
-                    "compile Rust DWARF fixture",
-                );
+                Command::new("rustc")
+                    .args([
+                        "--crate-type=lib",
+                        "--crate-name=rust_fixture",
+                        "--edition=2024",
+                        "--emit=obj",
+                        "-Cdebuginfo=2",
+                        "-Copt-level=2",
+                        "-Cpanic=abort",
+                    ])
+                    .arg(format!("-Cdwarf-version={version}"))
+                    .arg(&source)
+                    .arg("-o")
+                    .arg(&object)
+                    .checked_as("compile Rust DWARF fixture");
                 let cache = t.path(&format!("rust-{version}-{compressed}-{mixed}.cache"));
                 let c = mixed.then_some(c.as_path());
                 for cached in [false, true, true] {
@@ -167,23 +165,21 @@ pub mod rust_probe {
                 if version == 5 && compressed && mixed {
                     let debug = t.path("rust.debug");
                     let program = t.path("split.so");
-                    output_ok(
-                        Command::new(bald_bfd_executable())
-                            .env("BALD_CACHE", "0")
-                            .args([
-                                "--no-fork",
-                                "-shared",
-                                "--gdb-index",
-                                "--fatal-warnings",
-                                "--compress-debug-sections=zlib",
-                            ])
-                            .arg(format!("--separate-debug-file={}", debug.display()))
-                            .arg(&object)
-                            .arg(c.unwrap())
-                            .arg("-o")
-                            .arg(&program),
-                        "build a complete Rust index in a separate debug file",
-                    );
+                    Command::new(bald_bfd_executable())
+                        .env("BALD_CACHE", "0")
+                        .args([
+                            "--no-fork",
+                            "-shared",
+                            "--gdb-index",
+                            "--fatal-warnings",
+                            "--compress-debug-sections=zlib",
+                        ])
+                        .arg(format!("--separate-debug-file={}", debug.display()))
+                        .arg(&object)
+                        .arg(c.unwrap())
+                        .arg("-o")
+                        .arg(&program)
+                        .checked_as("build a complete Rust index in a separate debug file");
                     assert!(readelf_stdout(&["--debug-dump=gdb_index"], &debug).contains("Gadget"));
                     debugger(&program, true, mixed);
                 }

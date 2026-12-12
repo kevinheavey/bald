@@ -5,6 +5,8 @@
 //! moved loads still compute the right value.
 
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::aarch64::{A, tools, without_segment};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -42,8 +44,7 @@ fn link(t: &A, out: &str, objs: &[&Path], args: &[&str], range: Option<u64>) -> 
     if let Some(range) = range {
         command.env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", range.to_string());
     }
-    let result = command.output().unwrap();
-    assert!(result.status.success(), "link failed:\n{}", String::from_utf8_lossy(&result.stderr));
+    command.checked_output();
     exe
 }
 
@@ -145,13 +146,11 @@ fn erratum_843419_stubs_precede_linker_script_data() {
     // `tail` is assigned past them and its data keeps its bytes.
     let t = A::new();
     let o = assemble(&t, "e843419.s", SEQUENCES);
-    let script = t.path("tail.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("tail.ld"),
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) tail = .; LONG(0x12345678) }\n  \
          . = ALIGN(0x10000);\n  .data : { *(.data) }\n}\n",
-    )
-    .unwrap();
+    );
     let script = script.to_str().unwrap();
     let fixed = link(&t, "fixed", &[&o], &["--fix-cortex-a53-843419=adrp", "-T", script], None);
     let tail = sym_addr(&fixed, "tail");
@@ -318,17 +317,15 @@ fn unused_843419_stubs_read_the_same_over_a_reused_output() {
     let args = ["--fix-cortex-a53-843419", "--fix-cortex-a53-835769"];
     let fresh = std::fs::read(link(&t, "reused", &[&o], &args, None)).unwrap();
     let garbage: Vec<u8> = (0..fresh.len() + 4096).map(|i| ((i * 167) ^ (i >> 8)) as u8).collect();
-    std::fs::write(t.path("reused"), garbage).unwrap();
+    write_fixture(t.path("reused"), garbage);
     // Without the input cache the relink writes the whole reused file.
-    let relink = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-static", "-e", "_start", "-o"])
         .arg(t.path("reused"))
         .args(args)
         .arg(&o)
-        .output()
-        .unwrap();
-    assert!(relink.status.success());
+        .checked_output();
     let relinked = std::fs::read(t.path("reused")).unwrap();
     assert!(relinked == fresh, "relinking over an existing file changed the output");
 }
@@ -342,13 +339,11 @@ fn erratum_843419_stubs_between_scripted_inputs_keep_their_room() {
     let src = ERRATUM_REACH;
     let t = A::new();
     let o = assemble(&t, "reach.s", src);
-    let script = t.path("reach.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("reach.ld"),
         "SECTIONS { . = 0x400000; .text : { *(.text.a) *(.text.b) _etext = .; }\n\
          . = ALIGN(0x10000); .data : { *(.data) } }\n",
-    )
-    .unwrap();
+    );
     let args = ["--fix-cortex-a53-843419=adrp", "-T", script.to_str().unwrap()];
     let fixed = link(&t, "fixed", &[&o], &args, Some(8192));
     let (site, far) = (sym_addr(&fixed, "site"), sym_addr(&fixed, "far"));
@@ -414,14 +409,12 @@ sym: .quad 5
 "#;
     let t = A::new();
     let o = assemble(&t, "pad.s", src);
-    let script = t.path("pad.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("pad.ld"),
         "SECTIONS {\n  .text 0x400000 : { *(.text.a) *(.text.g) }\n  \
          .rodata : { LONG(0xdeadbeef) }\n  .data 0x10000000 : { *(.data) }\n  \
          .farcode 0x20000000 : { *(.farcode) }\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-z", "force-bti", "--fix-cortex-a53-843419=adrp", "-T", script.to_str().unwrap()];
     let fixed = link(&t, "fixed", &[&o], &args, None);
     if let Some(status) = run(&fixed) {
@@ -470,13 +463,11 @@ sym: .quad 5
 "#;
     let t = A::new();
     let o = assemble(&t, "end.s", src);
-    let script = t.path("end.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("end.ld"),
         "SECTIONS { . = 0x400000; .text : { *(.text.a) _etext = .; }\n\
          .data 0x10000000 : { *(.data) }\n.farcode 0x20000000 : { *(.farcode) } }\n",
-    )
-    .unwrap();
+    );
     let plain = ["-Ttext=0x400000", "-Tdata=0x10000000", "--section-start=.farcode=0x20000000"];
     let scripted = ["-T", script.to_str().unwrap()];
     for (name, layout) in [("plain", &plain[..]), ("scripted", &scripted[..])] {
@@ -549,14 +540,12 @@ value: .quad 40
     );
     let t = A::new();
     let o = assemble(&t, "ov.s", &src);
-    let script = t.path("ov.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("ov.ld"),
         "SECTIONS {\n  .text 0x100000 : { *(.text) }\n  \
          OVERLAY 0x200000 : AT(0x300000) {\n    .ov1 { *(.o1.a) }\n    .ov2 { *(.o2.a) }\n  }\n  \
          .data 0x400000 : { *(.data) }\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["--fix-cortex-a53-843419=adrp", "-T", script.to_str().unwrap()];
     let exe = link(&t, "ov", &[&o], &args, None);
     // `.ov1` computes 40 + 2, `.ov2` 40 + 4.
@@ -626,15 +615,13 @@ fn incremental_erratum_patches_match_scratch_links() {
     for (dependent, value) in [(false, 1), (false, 2), (true, 2), (false, 2)] {
         let o = assemble(&t, "e835769.s", &src(dependent, value));
         let out = std::fs::read(link(&t, "out", &[&o], &args, None)).unwrap();
-        let scratch = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .env("BALD_CACHE", "0")
             .args(["--no-fork", "-static", "-e", "_start", "-o"])
             .arg(t.path("scratch"))
             .args(args)
             .arg(&o)
-            .output()
-            .unwrap();
-        assert!(scratch.status.success());
+            .checked_output();
         assert!(
             out == std::fs::read(t.path("scratch")).unwrap(),
             "relink differs from a scratch link ({dependent}, {value})"
@@ -665,15 +652,13 @@ fn cached_links_with_erratum_fixes_patch_in_place() {
         let log = String::from_utf8_lossy(&linked.stderr);
         assert!(linked.status.success(), "{log}");
         assert_eq!(log.contains("patch-link"), patched, "{value}: {log}");
-        let scratch = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .env("BALD_CACHE", "0")
             .args(["--no-fork", "-static", "-e", "_start", "-o"])
             .arg(t.path("scratch"))
             .args(args)
             .arg(&o)
-            .output()
-            .unwrap();
-        assert!(scratch.status.success());
+            .checked_output();
         assert!(std::fs::read(t.path("out")).unwrap() == std::fs::read(t.path("scratch")).unwrap(), "{value}");
     }
 }

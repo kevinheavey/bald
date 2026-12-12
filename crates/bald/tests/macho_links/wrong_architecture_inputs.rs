@@ -2,6 +2,7 @@
 //! architecture, warning: a universal file without the target's slice, a
 //! 32-bit object, and (silently, in ld64.lld) a thin dylib for another
 //! CPU. `-arch_errors_fatal` still refuses them.
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,9 +26,7 @@ fn universal(dir: &Path, slice: &Path, cputype: u32, subtype: u32) -> PathBuf {
     }
     data.resize(4096, 0);
     data.extend_from_slice(&body);
-    let out = dir.join("fat.o");
-    std::fs::write(&out, data).unwrap();
-    out
+    write_fixture(dir.join("fat.o"), data)
 }
 
 #[test]

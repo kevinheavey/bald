@@ -3,6 +3,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -10,8 +12,7 @@ use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_lld::{Flavor, reference_lld};
 
 fn compile(dir: &Path, name: &str, march: &str, source: &str) -> Option<PathBuf> {
-    let source_path = dir.join(format!("{name}.s"));
-    std::fs::write(&source_path, source).unwrap();
+    let source_path = write_fixture(dir.join(format!("{name}.s")), source);
     let object = dir.join(format!("{name}.o"));
     let output = Command::new("clang")
         .args(["-target", "riscv64-linux-gnu", &format!("-march={march}"), "-c"])
@@ -201,8 +202,7 @@ fn raw_arch_object(dir: &Path, name: &str, arch: &str) -> PathBuf {
         bytes.join(",")
     );
     // llvm-mc, unlike the clang driver, adds no build attributes of its own.
-    let source_path = dir.join(format!("{name}.s"));
-    std::fs::write(&source_path, source).unwrap();
+    let source_path = write_fixture(dir.join(format!("{name}.s")), source);
     let object = dir.join(format!("{name}.o"));
     let status = Command::new("llvm-mc")
         .args(["-triple=riscv64", "-filetype=obj", "-o"])
@@ -259,8 +259,7 @@ fn ld_lld_writes_implied_extensions_into_the_output_arch() {
         let inputs: Vec<&Path> = inputs.iter().map(PathBuf::as_path).collect();
         let bald = link_ok(dir, "ld.lld", &[], &inputs, "bald.out");
         assert_eq!(output_arch(&bald), *expected, "{archs:?}");
-        let lld = reference_lld(Flavor::LdLld).args(&inputs).arg("-o").arg(dir.join("lld.out")).output().unwrap();
-        assert!(lld.status.success(), "{lld:?}");
+        reference_lld(Flavor::LdLld).args(&inputs).arg("-o").arg(dir.join("lld.out")).checked_output();
         assert_eq!(output_arch(&dir.join("lld.out")), *expected, "{archs:?}");
         if let [single] = archs {
             let gnu = link_ok(dir, "ld", &[], &inputs, "gnu.out");

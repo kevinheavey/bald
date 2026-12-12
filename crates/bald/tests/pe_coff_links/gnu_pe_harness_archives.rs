@@ -1,4 +1,5 @@
 use crate::support::{bald_as, gcc, imported, link, reference};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
 use std::path::Path;
 use std::process::Command;
@@ -258,13 +259,11 @@ fn gnu_def_imports_after_a_direct_dll_import_the_name() {
 fn gnu_exclude_libs_keeps_exporting_a_comdat_a_plain_object_also_defines() {
     let Some(t) = mingw(&["x86_64-w64-mingw32-g++"]) else { return };
     let inline = "extern \"C\" {\ninline int t(void) { return 2; }\n}\n";
-    std::fs::write(
+    write_fixture(
         t.path("a.cpp"),
         format!("extern \"C\" int s[1] = {{1}};\n{inline}__attribute__((used)) static int (*keep_a)(void) = t;\n"),
-    )
-    .unwrap();
-    std::fs::write(t.path("o.cpp"), format!("{inline}__attribute__((used)) static int (*keep_o)(void) = t;\n"))
-        .unwrap();
+    );
+    write_fixture(t.path("o.cpp"), format!("{inline}__attribute__((used)) static int (*keep_o)(void) = t;\n"));
     run(Command::new("x86_64-w64-mingw32-g++").current_dir(t.path("")).args(["-O1", "-c", "a.cpp", "o.cpp"]));
     gcc(&t, "m", "extern int s[];\nint entry(void) { return s[0]; }\n");
     archive(&t, "liba.a", "a.o");

@@ -1,6 +1,7 @@
 //! Symbol resolution, TLS, input and driver issues.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// LLD #35397: for a TLS definition referenced as a non-TLS symbol, LLD's
 /// "TLS attribute mismatch" error said "defined in" for the object that only
@@ -144,7 +145,7 @@ fn lld_45142_hidden_archive_definition_extracted_for_dso_reference_stays_local()
     ]);
     let hermetic = f.cc("cc", "hermetic.c", "void impl_symbol(void) {}\n", &["-fPIC", "-fvisibility=hidden"]);
     let archive = f.path("libimpl-hermetic.a");
-    output_ok(Command::new("llvm-ar").arg("cq").arg(&archive).arg(&hermetic), "llvm-ar");
+    Command::new("llvm-ar").arg("cq").arg(&archive).arg(&hermetic).checked_output();
     let plugin =
         f.cc("cc", "plugin.c", "void api_symbol(void);\nvoid plugin_symbol(void) { api_symbol(); }\n", &["-fPIC"]);
     let out = f.path("plugin.so");
@@ -196,7 +197,7 @@ fn lld_46871_response_file_backslash_escaped_spaces() {
     let dir = f.path("dir with spaces");
     std::fs::create_dir(&dir).unwrap();
     let foo = f.asm("foo", ".globl foo\nfoo: ret\n");
-    output_ok(Command::new("llvm-ar").arg("rc").arg(dir.join("libfoo.a")).arg(&foo), "llvm-ar");
+    Command::new("llvm-ar").arg("rc").arg(dir.join("libfoo.a")).arg(&foo).checked_output();
     let main = f.asm("main", ".globl _start\n_start: call foo\n");
     let escaped = dir.to_str().unwrap().replace(' ', "\\ ");
     let out = f.path("r.out");

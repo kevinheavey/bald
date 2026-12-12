@@ -1,4 +1,5 @@
 //! Trace, why-extract and map outputs of cached and uncached wasm links.
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_objects::{Linker, Scratch, execute};
 use std::path::PathBuf;
 use std::process::Output;
@@ -80,8 +81,7 @@ fn observation_combinations_success_failure_and_map_edits() {
         let link = |cache: PathBuf| {
             let mut command = Linker::Bald.command();
             command.env("BALD_CACHE", cache).args(["--no-entry", "--export=result", &map]);
-            let result = command.arg(&root).arg(&archive).arg("-o").arg(&output).output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            command.arg(&root).arg(&archive).arg("-o").arg(&output).checked_output();
         };
         for _ in 0..2 {
             link(t.path("map.cache"));

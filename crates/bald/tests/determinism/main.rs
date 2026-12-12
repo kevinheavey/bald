@@ -8,6 +8,7 @@ mod corpus;
 mod harness;
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::macho::{Sdk, have_tools};
 use corpus::{Size, compile, driver_link_line};
@@ -121,9 +122,8 @@ fn elf_x86_64() {
         &["g++"],
         &["-g", "-O1", "-DNO_TLS", "-fno-pic", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections"],
     );
-    let script = dir.join("script.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        dir.join("script.ld"),
         "ENTRY(det_entry)\nSECTIONS {\n\
          \x20 . = 0x400000 + SIZEOF_HEADERS;\n\
          \x20 .text : { *(.text.det_entry) *(.text .text.*) } =0x90909090\n\
@@ -131,8 +131,7 @@ fn elf_x86_64() {
          \x20 . = ALIGN(0x1000);\n\
          \x20 .data : { *(.data .data.*) FILL(0x5a5a) . += 32; QUAD(ADDR(.text)) }\n\
          \x20 .bss : { *(.bss .bss.* COMMON) }\n}\n",
-    )
-    .unwrap();
+    );
     links.push(Link {
         name: "script-fill-long-quad".into(),
         dir: dir.to_owned(),

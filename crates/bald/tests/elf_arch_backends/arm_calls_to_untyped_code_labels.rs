@@ -5,8 +5,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::clang_object;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 const CALLER: &str = ".arch armv7-a\n.syntax unified\n.thumb\n.text\n\
@@ -40,7 +40,7 @@ fn thumb_calls_to_labels_keep_their_encoded_state() {
     let image = t.path("calls");
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
-    output_ok(Command::new(lld).arg("-o").arg(&image).args([&caller, &callees]), "LLVM link");
+    Command::new(lld).arg("-o").arg(&image).args([&caller, &callees]).checked_as("LLVM link");
     let calls = start_calls(&image);
     if calls.is_empty() {
         eprintln!("skipping: no llvm-objdump");
@@ -57,12 +57,10 @@ fn gnu_absolute_notype_targets_use_arm_state() {
     let source = ".arch armv7-a\n.syntax unified\n.thumb\n.text\n.globl _start\n.thumb_func\n_start: bl rom\n bx lr\n.globl rom\n.set rom, 0x11000\n";
     let object = clang_object(&t.path("rom.s"), source, &["--target=armv7a-linux-gnueabihf"]);
     let image = t.path("rom");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", "--section-start=.text=0x10000", "-o"])
-            .arg(&image)
-            .arg(object),
-        "GNU link",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["--no-fork", "--section-start=.text=0x10000", "-o"])
+        .arg(&image)
+        .arg(object)
+        .checked_as("GNU link");
     assert_eq!(start_calls(&image).first().map(String::as_str), Some("blx"));
 }

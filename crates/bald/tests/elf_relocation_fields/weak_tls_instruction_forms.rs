@@ -3,13 +3,14 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
 
 fn relocation_offset(object: &Path, kind: &str) -> u64 {
     // Older GNU readelf versions do not name LLVM 22's PCADD relocations.
-    let records = output_ok(Command::new("llvm-readelf").arg("-rW").arg(object), "input relocations");
+    let records = Command::new("llvm-readelf").arg("-rW").arg(object).checked_as("input relocations");
     let records = String::from_utf8(records.stdout).unwrap();
     let row = records
         .lines()
@@ -22,7 +23,7 @@ fn relocation_offset_by_type(object: &Path, kinds: &[u32]) -> (u64, u32) {
     // r_info is ABI-defined even when the external reader has an older
     // relocation-name table. ELF32 reserves its low byte for the type.
     let elf32 = std::fs::read(object).unwrap()[4] == 1;
-    let records = output_ok(Command::new("llvm-readelf").arg("-rW").arg(object), "numeric input relocations");
+    let records = Command::new("llvm-readelf").arg("-rW").arg(object).checked_as("numeric input relocations");
     let records = String::from_utf8(records.stdout).unwrap();
     records
         .lines()
@@ -89,10 +90,12 @@ fn check(target: &str) {
         &[&triple, "-fPIC"],
     );
     let library = t.path("helper.so");
-    output_ok(
-        Command::new(reference_lld_path(Flavor::LdLld)).arg("-shared").arg(&helper).arg("-o").arg(&library),
-        "link unrelated runtime provider",
-    );
+    Command::new(reference_lld_path(Flavor::LdLld))
+        .arg("-shared")
+        .arg(&helper)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link unrelated runtime provider");
     for personality in ["gnu", "lld"] {
         for gd in [false, true] {
             let model = if gd { "global-dynamic" } else { "initial-exec" };

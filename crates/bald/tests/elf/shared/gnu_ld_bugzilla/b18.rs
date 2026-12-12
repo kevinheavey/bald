@@ -1,6 +1,7 @@
 //! Batch b18: GNU ld PRs 16807-17492.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// `(vma, bytes)` of section `name` in `image`, from `objdump -s`.
 fn b18_section(image: &Path, name: &str) -> (u64, Vec<u8>) {
@@ -37,8 +38,7 @@ fn b18_symbol(image: &Path, symbol: &str) -> u64 {
 
 /// Can `gcc -m32` link a C program through Bald?
 fn b18_i386_ok(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
     if !ok {
         eprintln!("skipping: no i386 C library");
@@ -59,8 +59,7 @@ fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
         ("a", "1 RCDATA { \"abc\" }\n2 RCDATA { \"hello\" }\n"),
         ("b", "3 RCDATA { \"xyzzy12\" }\n7 RCDATA { \"q\" }\n"),
     ] {
-        let source = t.path(&format!("{name}.rc"));
-        std::fs::write(&source, rc).unwrap();
+        let source = write_fixture(t.path(&format!("{name}.rc")), rc);
         let object = t.path(&format!("{name}.res.o"));
         checked(bald_test_support_base::cross::mingw_windres().arg(&source).args(["-O", "coff", "-o"]).arg(&object));
         resources.push(object);
@@ -108,15 +107,13 @@ fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
         "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\
          \t.quad __image_base__\n\t.quad __ImageBase\n\t.quad abs_end\n\t.quad list\n",
     );
-    let script = t.path("s.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("s.ld"),
         "SECTIONS {\n  .text __image_base__ + __section_alignment__ : { *(.text) }\n\
          \x20 .data ALIGN(__section_alignment__) : { start_d = .; *(.data) end_d = .; abs_end = ABSOLUTE(.); }\n\
          \x20 d_size = end_d - start_d;\n  list = . - d_size;\n\
          \x20 .reloc ALIGN(__section_alignment__) : { *(.reloc) }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("a.exe");
     let script = script.to_str().unwrap();
     let out = ld(&["-m", "i386pep", "--image-base", "0x180040000", "-e", "start", "-T", script], &[&object], &exe);
@@ -170,8 +167,7 @@ fn pr_16835_def_file_base_sets_image_base_symbols() {
         "a.s",
         "\t.text\n\t.globl foo\nfoo:\n\tret\n\t.data\n\t.quad __image_base__\n\t.quad __ImageBase\n",
     );
-    let def = t.path("x.def");
-    std::fs::write(&def, "LIBRARY x.dll BASE=0x180000000\nEXPORTS\n foo\n").unwrap();
+    let def = write_fixture(t.path("x.def"), "LIBRARY x.dll BASE=0x180000000\nEXPORTS\n foo\n");
     let dll = t.path("x.dll");
     assert_success(&ld(&["-m", "i386pep", "--shared"], &[&object, &def], &dll));
     let headers = objdump(&["-p"], &dll);
@@ -226,8 +222,10 @@ fn pr_16924_ppc_addr16_overflow_is_signed() {
     let source = "\t.text\n\t.globl _start\n_start:\n\tlwz 3, foo(0)\nfoo:\n";
     let object = gas(&t, "powerpc-linux-gnu-as", &[], "a.s", source);
     for (base, fits) in [("0xFFFE0000", false), ("0xFFFF0000", false), ("0xFFFF8000", true)] {
-        let script = t.path(&format!("{base}.ld"));
-        std::fs::write(&script, format!("SECTIONS {{ . = {base}; .all . : {{ *(.text) }} }}\n")).unwrap();
+        let script = write_fixture(
+            t.path(&format!("{base}.ld")),
+            format!("SECTIONS {{ . = {base}; .all . : {{ *(.text) }} }}\n"),
+        );
         let exe = t.path(&format!("{base}.out"));
         let out = ld(&["-m", "elf32ppc", "-T", script.to_str().unwrap()], &[&object], &exe);
         if fits {
@@ -459,8 +457,7 @@ fn pr_17321_pe_enable_reloc_section_for_executables() {
 #[test]
 fn pr_17369_phdr_segment_is_not_executable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let source = t.path("x.c");
-    std::fs::write(&source, "int main () { return 0; }\n").unwrap();
+    let source = write_fixture(t.path("x.c"), "int main () { return 0; }\n");
     let mut flavors = vec![("x64", &[][..])];
     if b18_i386_ok(&t) {
         flavors.push(("x32", &["-m32"][..]));

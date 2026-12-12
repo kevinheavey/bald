@@ -1,4 +1,6 @@
 use crate::support::success;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 // Cached links apply relocations directly: they retain no relocated
@@ -12,8 +14,7 @@ fn relocated_hits(log: &str) -> usize {
         .unwrap_or(0)
 }
 fn compile(dir: &Path, triple: &str, file: &str, source: &str) {
-    let input = dir.join(format!("{file}.c"));
-    std::fs::write(&input, source).unwrap();
+    let input = write_fixture(dir.join(format!("{file}.c")), source);
     success(
         Command::new("clang")
             .args(["-target", triple, "-O1", "-fPIC", "-fno-stack-protector", "-c"])
@@ -329,8 +330,7 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let assemble = |name: &str, source: &str| {
-        let input = dir.join(format!("{name}.s"));
-        std::fs::write(&input, source).unwrap();
+        let input = write_fixture(dir.join(format!("{name}.s")), source);
         success(
             Command::new("clang")
                 .args(["-target", "arm64-apple-macos11", "-c"])
@@ -680,8 +680,7 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
         if !run_wasm {
             continue;
         }
-        let result = Command::new("node").args(["-e", "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1]),{}).then(({instance})=>{console.log(instance.exports.edit())})"]).arg(dir.join("out.wasm")).output().unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let result = Command::new("node").args(["-e", "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1]),{}).then(({instance})=>{console.log(instance.exports.edit())})"]).arg(dir.join("out.wasm")).checked_output();
         assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), (7 + edit + member).to_string());
     }
 }

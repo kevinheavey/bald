@@ -9,6 +9,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr_opt, tools_available};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -45,19 +47,19 @@ impl Fixture {
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.path(name);
-        std::fs::write(&path, text).unwrap();
-        path
+        write_fixture(self.path(name), text)
     }
 
     /// Assemble `source` for x86-64 Linux with `llvm-mc`.
     fn asm(&self, name: &str, source: &str) -> PathBuf {
         let src = self.write(&format!("{name}.s"), source);
         let obj = self.path(&format!("{name}.o"));
-        output_ok(
-            Command::new("llvm-mc").args(["-filetype=obj", "-triple=x86_64-pc-linux"]).arg(&src).arg("-o").arg(&obj),
-            "llvm-mc",
-        );
+        Command::new("llvm-mc")
+            .args(["-filetype=obj", "-triple=x86_64-pc-linux"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_output();
         obj
     }
 
@@ -65,7 +67,7 @@ impl Fixture {
     fn yaml(&self, name: &str, yaml: &str) -> PathBuf {
         let src = self.write(&format!("{name}.yaml"), yaml);
         let obj = self.path(&format!("{name}.o"));
-        output_ok(Command::new("yaml2obj").arg(&src).arg("-o").arg(&obj), "yaml2obj");
+        Command::new("yaml2obj").arg(&src).arg("-o").arg(&obj).checked_output();
         obj
     }
 

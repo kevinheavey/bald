@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, run};
@@ -7,8 +8,7 @@ use std::process::Command;
 
 /// Compile `source` (written to `name`) with clang++ for `target`.
 fn cxx(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new("clang++")
         .arg(format!("--target={target}"))
@@ -191,8 +191,7 @@ fn lld_mingw_lto_locally_imported_definition_is_not_auto_exported_from_an_archiv
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let compile = |name: &str, source: &str| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("o");
         run(Command::new("clang")
             .arg(format!("--target={target}"))
@@ -250,8 +249,7 @@ fn lld_thin_lto_weak_data_definition_keeps_an_earlier_archive_strong_member_lazy
     let mut wrong = Vec::new();
     for (target, flavor) in [("x86_64-pc-windows-msvc", "lld-link"), ("x86_64-w64-mingw32", "ld.lld")] {
         let compile = |name: &str, source: &str, flags: &[&str]| {
-            let path = t.path(&format!("{target}-{name}"));
-            std::fs::write(&path, source).unwrap();
+            let path = write_fixture(t.path(&format!("{target}-{name}")), source);
             let object = path.with_extension("o");
             run(Command::new("clang")
                 .arg(format!("--target={target}"))
@@ -321,8 +319,7 @@ fn lld_mingw_debug_reference_to_a_collected_weak_variable_links() {
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let compile = |name: &str, source: &str, flags: &[&str]| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("o");
         run(Command::new("clang")
             .arg(format!("--target={target}"))

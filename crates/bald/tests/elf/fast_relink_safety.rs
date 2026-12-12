@@ -1,6 +1,8 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_cache::{FAST_A_ASM, FAST_START_ASM, assert_verdict, relink_verdict};
 use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
@@ -78,14 +80,12 @@ fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
                 let (cached, out) = t.link(&args);
                 assert_verdict(&out, Verdict::Patch);
                 let final_image = t.path("final");
-                output_ok(
-                    Command::new(bald_test_support_base::bald_bfd_executable())
-                        .args(["--no-fork", "-o"])
-                        .arg(&final_image)
-                        .arg(&cached)
-                        .env("BALD_CACHE", "0"),
-                    "consume patched partial output",
-                );
+                Command::new(bald_test_support_base::bald_bfd_executable())
+                    .args(["--no-fork", "-o"])
+                    .arg(&final_image)
+                    .arg(&cached)
+                    .env("BALD_CACHE", "0")
+                    .checked_as("consume patched partial output");
                 assert_eq!(run(&final_image).status.code(), Some(i32::from(value)));
                 let fresh = link_image(&t, "fresh.o", &options, UNCACHED);
                 assert!(std::fs::read(&cached).unwrap() == fresh, "stale -r output: {id}");
@@ -250,7 +250,7 @@ fn archives_returning_to_earlier_contents_relink() {
         let object = t.obj("value.s", &format!(".globl value\nvalue:\n movl ${value}, %eax\n ret\n"), &[]);
         let _ = std::fs::remove_file(t.path("libvalue.a"));
         let archive = t.path("libvalue.a");
-        output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&object), "ar");
+        Command::new("ar").arg("rcs").arg(&archive).arg(&object).checked_output();
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     member(&mut t, 7);
@@ -353,8 +353,7 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
 
     // A linker script places sections by the name of their file.
     let mut t = fast_objects();
-    let script = t.path("s.ld");
-    std::fs::write(&script, "SECTIONS { .mine : { *a.o(.data) } .text : { *(.text) } }\n").unwrap();
+    let script = write_fixture(t.path("s.ld"), "SECTIONS { .mine : { *a.o(.data) } .text : { *(.text) } }\n");
     assert_rename_relinks(&mut t, &["-T", script.to_str().unwrap()], "a.o", "b.o");
 
     // So does one read as an input file, which the options never see. It
@@ -362,8 +361,7 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
     // places only what that layout has no place for.
     let mut t = fast_objects();
     t.compile("n.s", ".section .custom,\"aw\",@progbits\n.quad 0x1122334455667788\n", &[]);
-    let script = t.path("i.ld");
-    std::fs::write(&script, "SECTIONS { .mine : { *n.o(.custom) } }\n").unwrap();
+    let script = write_fixture(t.path("i.ld"), "SECTIONS { .mine : { *n.o(.custom) } }\n");
     assert_rename_relinks(&mut t, &[script.to_str().unwrap()], "n.o", "m.o");
 
     // `.ctors` folds into `.init_array` except in crtbegin/crtend, whose
@@ -387,7 +385,7 @@ fn renaming_a_library_a_deplibs_request_names_relinks() {
     let member = t.compile("x.s", ".globl x_value\nx_value: ret\n", &[]);
     t.objects.retain(|object| *object != member);
     let (from, to) = (t.path("libfoo.a"), t.path("libbar.a"));
-    output_ok(Command::new("ar").arg("rc").arg(&from).arg(&member), "ar");
+    Command::new("ar").arg("rc").arg(&from).arg(&member).checked_output();
     t.objects.push(from.clone());
     // The resolver compares the selected file against direct inputs.
     let args = ["--no-fork", "--stats", "-L", from.parent().unwrap().to_str().unwrap()];
@@ -422,8 +420,7 @@ fn incremental_patches_keep_reordered_neighbours() {
              mov %eax, %edi\ncall fb\nadd %eax, %edi\nmov $60, %eax\nsyscall\n",
             &[],
         );
-        let file = t.path("arg");
-        std::fs::write(&file, if option == "-T" { script } else { "fb\nfa\n" }).unwrap();
+        let file = write_fixture(t.path("arg"), if option == "-T" { script } else { "fb\nfa\n" });
         let mut args = vec!["--no-fork", "--stats", "--incremental", option];
         if !option.starts_with("--s") && !option.starts_with("--r") || option.ends_with("file") {
             args.push(file.to_str().unwrap());
@@ -505,7 +502,7 @@ fn damaged_caches_are_ignored() {
             let mut damaged = pristine.clone();
             damaged[offset] ^= 0x40;
             std::fs::write(&cache, damaged).unwrap();
-            std::fs::write(t.path("out"), &base).unwrap();
+            write_fixture(t.path("out"), &base);
             if edit {
                 edit_value(&t, 0x2a, 0x2b);
             }

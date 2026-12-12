@@ -1,6 +1,7 @@
 //! Batch b10: GNU ld PRs 11217-11998.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// Bald's GNU personality running in the test directory, so relative input
 /// names (as `-b binary` symbol names depend on) are kept as written.
@@ -157,16 +158,14 @@ fn pr_11583_script_alias_of_shared_library_symbol_is_clean_error() {
         "extern int _xlfputs(const char *);\nint _llf_func_main_1(void) { return _xlfputs(\"x\"); }\n\
          void _start(void) { _llf_func_main_1(); }\n",
     );
-    let script = t.path("dparse_objs.lds");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("dparse_objs.lds"),
         format!(
             "EXTERN(_llf_func_main_1);\nEXTERN(puts);\n_func_main_1 = _llf_func_main_1;\n_xlfputs = puts;\n\
              cx_main = _llf_func_main_1;\nINPUT({});\n",
             object.display()
         ),
-    )
-    .unwrap();
+    );
     let dir = format!("-L{}", t.dir.path().display());
     let out = ld(&[&dir], &[&script, Path::new("-lp")], &t.path("dparse"));
     let stderr = rejected(&out);
@@ -187,8 +186,7 @@ fn pr_11603_pe_export_of_dotted_symbol_is_not_forwarder() {
         "dot.s",
         "\t.text\n\t.globl foo.bar\nfoo.bar:\n\tret\n\t.globl plain\nplain:\n\tret\n",
     );
-    let def = t.path("dot.def");
-    std::fs::write(&def, "EXPORTS\n  foo.bar\n  plain\n").unwrap();
+    let def = write_fixture(t.path("dot.def"), "EXPORTS\n  foo.bar\n  plain\n");
     let directive =
         gas(&t, "x86_64-w64-mingw32-as", &[], "dd.s", "\t.section .drectve\n\t.ascii \" -export:foo.bar\"\n");
     for (name, extra) in [("dot.dll", &def), ("dot2.dll", &directive)] {
@@ -301,12 +299,10 @@ fn pr_11817_undefined_reference_line_from_compressed_debug_info() {
 fn pr_11887_unknown_version_dependency_is_clean_error() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "x.s", "\t.text\n");
-    let script = t.path("test.ld");
-    std::fs::write(&script, "VERSION {\n    T1 {};\n    T2 {} T_1;\n}\n").unwrap();
+    let script = write_fixture(t.path("test.ld"), "VERSION {\n    T1 {};\n    T2 {} T_1;\n}\n");
     let stderr = rejected(&ld(&["-shared"], &[&object, &script], &t.path("t1.so")));
     assert!(stderr.contains("T_1"), "{stderr}");
-    let map = t.path("test.map");
-    std::fs::write(&map, "T1 {};\nT2 {} T_1;\n").unwrap();
+    let map = write_fixture(t.path("test.map"), "T1 {};\nT2 {} T_1;\n");
     let map = format!("--version-script={}", map.display());
     let stderr = rejected(&ld(&["-shared", &map], &[&object], &t.path("t2.so")));
     assert!(stderr.contains("T_1"), "{stderr}");
@@ -359,15 +355,13 @@ fn pr_11931_assignment_in_dropped_only_if_rw_section() {
         "hello.s",
         "\t.text\n\t.global _start\n_start:\n\tbx lr\n\t.data\n\t.word 1\n",
     );
-    let script = t.path("script.x");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("script.x"),
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0x8000 + SIZEOF_HEADERS;\n  .text : { *(.text .text.*) }\n\
          . = DATA_SEGMENT_ALIGN (CONSTANT (MAXPAGESIZE), CONSTANT (COMMONPAGESIZE));\n\
          .eh_frame : ONLY_IF_RW { KEEP (*(.eh_frame)) symbol = .; }\n  .data : { *(.data .data.*) }\n\
          _end = .;\n  . = DATA_SEGMENT_END (.);\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("hello");
     let map = format!("-Map={}", t.path("hello.map").display());
     assert_success(&ld(&["-T", script.to_str().unwrap(), &map], &[&object], &exe));
@@ -414,7 +408,7 @@ fn pr_11933_i386_object_in_x86_64_link_is_clean_error() {
 fn pr_11937_build_id_with_non_elf_first_input() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &[], "y.c", "int y(void) { return 1; }\n");
-    std::fs::write(t.path("blob.bin"), "hello").unwrap();
+    write_fixture(t.path("blob.bin"), "hello");
     let exe = t.path("foo");
     let args = [
         "-m",
@@ -453,14 +447,12 @@ fn pr_11939_ppc32_binary_input_with_script() {
         "bootloader.s",
         "\t.text\n\t.globl _start\n_start:\n\tblr\n\t.data\n\t.long 7\n",
     );
-    std::fs::write(t.path("rtems.gz"), "GZDATA").unwrap();
-    let script = t.path("ppcboot.lds");
-    std::fs::write(
-        &script,
+    write_fixture(t.path("rtems.gz"), "GZDATA");
+    let script = write_fixture(
+        t.path("ppcboot.lds"),
         "SECTIONS\n{\n  .text : { LONG(0x48000000 + _start); *(.text) }\n  .image : { rtems.gz(*) . = ALIGN(4); }\n\
          .data : { *(.data) _edata = .; }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("minimum");
     let args = [object.to_str().unwrap(), "-b", "binary", "rtems.gz", "-T", script.to_str().unwrap()];
     assert_success(&link_with(b10_gnu_in(&t), &args, &[], &exe));
@@ -482,7 +474,7 @@ fn pr_11939_ppc32_binary_input_with_script() {
 fn pr_11946_binary_input_named_binary() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "x.s", "");
-    std::fs::write(t.path("binary"), "abc").unwrap();
+    write_fixture(t.path("binary"), "abc");
     let exe = t.path("a.out");
     let args = [object.to_str().unwrap(), "-b", "binary", "binary"];
     assert_success(&link_with(b10_gnu_in(&t), &args, &[], &exe));
@@ -515,8 +507,7 @@ fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
         "\t.globl here\n\t.data\nhere:\n\t.long\t1\n\t.globl there\n\t.section\t.discard,\"aw\",%progbits\n\
          \t.align 4\nthere:\n\t.long\t2\n\t.section\t.debug_info,\"\",%progbits\n\t.long\there\n\t.long\tthere\n",
     );
-    let script = t.path("discard.ld");
-    std::fs::write(&script, "SECTIONS {\n  /DISCARD/ : { *(.discard) }\n}\n").unwrap();
+    let script = write_fixture(t.path("discard.ld"), "SECTIONS {\n  /DISCARD/ : { *(.discard) }\n}\n");
     let script = script.to_str().unwrap();
     let out = t.path("discard3.o");
     assert_success(&ld(&["-r", "-T", script], &[&d1, &d2], &out));
@@ -564,12 +555,10 @@ fn pr_11913_discarded_got_is_not_silently_misresolved() {
          \t.size\t_start, .-_start\n.globl x\n\t.data\n\t.align 4\n\t.type\tx, @object\n\
          \t.size\tx, 4\nx:\n\t.long\t2\n",
     );
-    let script = t.path("discarded1.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("discarded1.t"),
         "ENTRY(_start)\nSECTIONS\n{\n  .text : {*(.text)}\n  .data : {*(.data)}\n  /DISCARD/ : {*(*)}\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("discarded1");
     let out = ld(&["-m", "elf_x86_64", "-T", script.to_str().unwrap(), "--no-error-rwx-segments"], &[&object], &exe);
     no_crash(&out);

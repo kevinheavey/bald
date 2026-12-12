@@ -1,7 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_elf64_view::Elf64View;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use std::collections::HashSet;
 use std::process::Command;
 
@@ -37,15 +38,13 @@ fn wide_and_deep_gc_frontiers_keep_cycles_and_discard_unreachable_nodes() {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("image");
-            output_ok(
-                Command::new(&driver)
-                    .env("BALD_CACHE", "0")
-                    .args(["--no-fork", "--gc-sections", "-e", "_start", threads])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image),
-                "GC frontier link",
-            );
+            Command::new(&driver)
+                .env("BALD_CACHE", "0")
+                .args(["--no-fork", "--gc-sections", "-e", "_start", threads])
+                .arg(&object)
+                .arg("-o")
+                .arg(&image)
+                .checked_as("GC frontier link");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();
             let view = Elf64View::parse(&bytes).unwrap();
@@ -94,14 +93,12 @@ fn an_edge_from_a_dead_section_does_not_suppress_a_live_sections_edge() {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("shared-edge");
-            output_ok(
-                Command::new(&driver)
-                    .env("BALD_CACHE", "0")
-                    .args(["--no-fork", "--gc-sections", threads, "-o"])
-                    .arg(&image)
-                    .arg(&object),
-                "GC shared-edge link",
-            );
+            Command::new(&driver)
+                .env("BALD_CACHE", "0")
+                .args(["--no-fork", "--gc-sections", threads, "-o"])
+                .arg(&image)
+                .arg(&object)
+                .checked_as("GC shared-edge link");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &image);
             assert!(!symbols.lines().any(|line| line.split_whitespace().last() == Some("dead")));

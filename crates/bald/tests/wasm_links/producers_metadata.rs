@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -33,16 +35,13 @@ fn assemble_with_producers(dir: &Path, name: &str, language: &str, tool: &str, v
         tool.len(),
         version.len(),
     );
-    let assembly = dir.join(format!("{name}.s"));
-    std::fs::write(&assembly, source).unwrap();
-    let output = Command::new("llvm-mc")
+    let assembly = write_fixture(dir.join(format!("{name}.s")), source);
+    Command::new("llvm-mc")
         .args(["-triple=wasm32-unknown-unknown", "-filetype=obj"])
         .arg(&assembly)
         .arg("-o")
         .arg(dir.join(format!("{name}.o")))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
 }
 
 fn read_leb(bytes: &[u8], at: &mut usize) -> usize {
@@ -110,14 +109,12 @@ fn producers_metadata_keeps_input_order() {
         (["first.o", "second.o", "third.o"], [("Rust", "rustc", "1.99.0"), ("C11", "clang", "18.1")]),
         (["second.o", "third.o", "first.o"], [("C11", "clang", "18.1"), ("Rust", "rustc", "2.0")]),
     ] {
-        let output = Command::new(bald_executable())
+        Command::new(bald_executable())
             .current_dir(dir)
             .env("BALD_CACHE", "0")
             .args(["-flavor", "wasm", "--no-entry", "-o", "out.wasm"])
             .args(inputs)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let module = std::fs::read(dir.join("out.wasm")).unwrap();
         let expected = vec![
             (

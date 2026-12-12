@@ -4,6 +4,8 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::bald_as_ld;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn riscv64() -> Option<Cross> {
@@ -77,19 +79,17 @@ fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
     let list = format!("--dynamic-list={}", t.path("list").display());
     for policy in ["-Bsymbolic-non-weak-functions", "-Bsymbolic-non-weak"] {
         let so = t.path("libl.so");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-shared", "-soname", "libl.so", "-o"])
-                .arg(&so)
-                .arg(&list)
-                .arg(policy)
-                .arg(&lib),
-            "bald -shared",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-shared", "-soname", "libl.so", "-o"])
+            .arg(&so)
+            .arg(&list)
+            .arg(policy)
+            .arg(&lib)
+            .checked_output();
         let exe = t.path("main");
-        output_ok(Command::new("cc").arg("-o").arg(&exe).arg(&main).arg(&so).arg("-Wl,--no-as-needed"), "cc main");
-        let run = output_ok(Command::new(&exe).env("LD_LIBRARY_PATH", t.path("")), "run main");
+        Command::new("cc").arg("-o").arg(&exe).arg(&main).arg(&so).arg("-Wl,--no-as-needed").checked_as("cc main");
+        let run = Command::new(&exe).env("LD_LIBRARY_PATH", t.path("")).checked_as("run main");
         // Only the listed `data` is interposed by the executable.
         assert_eq!(String::from_utf8_lossy(&run.stdout), "100 2 10 20\n", "{policy}");
     }
@@ -126,18 +126,17 @@ fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
         &["-fPIE", "-ffunction-sections"],
     );
     let sv = format!("-Wl,--version-script={}", t.path("sv").display());
-    output_ok(
-        Command::new("cc").args(["-shared", "-Wl,-soname,libb.so", &sv, "-o"]).arg(t.path("hid/libb.so")).arg(&b),
-        "libb.so",
-    );
-    output_ok(
-        Command::new("cc")
-            .args(["-shared", "-Wl,-soname,liba.so", "-o"])
-            .arg(t.path("liba.so"))
-            .arg(&a)
-            .arg(t.path("hid/libb.so")),
-        "liba.so",
-    );
+    Command::new("cc")
+        .args(["-shared", "-Wl,-soname,libb.so", &sv, "-o"])
+        .arg(t.path("hid/libb.so"))
+        .arg(&b)
+        .checked_as("libb.so");
+    Command::new("cc")
+        .args(["-shared", "-Wl,-soname,liba.so", "-o"])
+        .arg(t.path("liba.so"))
+        .arg(&a)
+        .arg(t.path("hid/libb.so"))
+        .checked_output();
     // libb.so is not on the search path when the executable is linked.
     // GC and ICF can populate the shared export lookup cache before emission.
     let bdir = bald_as_ld(&t);
@@ -156,7 +155,7 @@ fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
             command.arg(option);
         }
         output_ok(&mut command, "bald exe");
-        let run = output_ok(Command::new(&exe).env("LD_LIBRARY_PATH", &libs), "run m");
+        let run = Command::new(&exe).env("LD_LIBRARY_PATH", &libs).checked_as("run m");
         // GNU ld: the executable's foo@@V2 (2) and foo@V1 (1) both interpose.
         assert_eq!(String::from_utf8_lossy(&run.stdout), "201\n", "{mode}");
     }
@@ -170,23 +169,24 @@ fn riscv64_nonpie_canonical_ifunc_has_a_distinct_address_got_word() {
         "skipping: llvm-mc not available"
     );
     let t = TestDir::new();
-    let source = t.path("canonical.s");
-    std::fs::write(&source,
-        ".text\n.globl _start, f\n.type f,@gnu_indirect_function\nf: ret\n_start:\n lui a0,%hi(f)\n addi a0,a0,%lo(f)\n .Lgot:\n auipc a1,%got_pcrel_hi(f)\n ld a1,%pcrel_lo(.Lgot)(a1)\n ret\n").unwrap();
+    let source = write_fixture(
+        t.path("canonical.s"),
+        ".text\n.globl _start, f\n.type f,@gnu_indirect_function\nf: ret\n_start:\n lui a0,%hi(f)\n addi a0,a0,%lo(f)\n .Lgot:\n auipc a1,%got_pcrel_hi(f)\n ld a1,%pcrel_lo(.Lgot)(a1)\n ret\n",
+    );
     let object = t.path("canonical.o");
-    output_ok(
-        Command::new("llvm-mc")
-            .args(["-triple=riscv64-linux-gnu", "-filetype=obj"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&object),
-        "assemble canonical IFUNC",
-    );
+    Command::new("llvm-mc")
+        .args(["-triple=riscv64-linux-gnu", "-filetype=obj"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&object)
+        .checked_as("assemble canonical IFUNC");
     let image = t.path("canonical");
-    output_ok(
-        Command::new(bald_bfd_executable()).env("BALD_CACHE", "0").args(["-static", "-o"]).arg(&image).arg(&object),
-        "link canonical IFUNC",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .args(["-static", "-o"])
+        .arg(&image)
+        .arg(&object)
+        .checked_as("link canonical IFUNC");
     let headers = bald_test_support_base::elf_tools::readelf_stdout(&["-SW"], &image);
     let iplt = headers
         .lines()

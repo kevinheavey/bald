@@ -1,24 +1,24 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
 fn cold_link(t: &TestDir, output: &Path, options: &[&str]) {
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .arg("--no-fork")
-            .arg("-o")
-            .arg(output)
-            .args(options)
-            .args(&t.objects),
-        "cold link",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .arg("--no-fork")
+        .arg("-o")
+        .arg(output)
+        .args(options)
+        .args(&t.objects)
+        .checked_as("cold link");
 }
 
 #[test]
@@ -32,8 +32,7 @@ fn common_dynamic_list_exports_survive_gc() {
     );
     // A different input's COMMON block must still be collected.
     t.compile("unused.s", ".comm unused,8,8\n", &[]);
-    let list = t.path("exports.list");
-    std::fs::write(&list, "{ exported; };\n").unwrap();
+    let list = write_fixture(t.path("exports.list"), "{ exported; };\n");
     for option in [
         "--export-dynamic-symbol=exported".to_owned(),
         "--export-dynamic-symbol=exp*".to_owned(),
@@ -76,7 +75,7 @@ fn gc_dynamic_hook(hook: &str, name: &str) {
         ),
         &["-fPIC", "-ffunction-sections"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("main.c"),
         "#include <dlfcn.h>\nint observed = 1;\n\
          int main(int argc, char **argv) {\n\
@@ -84,13 +83,13 @@ fn gc_dynamic_hook(hook: &str, name: &str) {
            if (!h) return 2;\n\
            if (dlclose(h)) return 3;\n\
            return observed;\n}\n",
-    )
-    .unwrap();
-    let exe = t.path("main");
-    output_ok(
-        Command::new("cc").arg(t.path("main.c")).args(["-Wl,--export-dynamic", "-ldl", "-o"]).arg(&exe),
-        "compile dynamic loader",
     );
+    let exe = t.path("main");
+    Command::new("cc")
+        .arg(t.path("main.c"))
+        .args(["-Wl,--export-dynamic", "-ldl", "-o"])
+        .arg(&exe)
+        .checked_as("compile dynamic loader");
     for threads in ["--threads=1", "--threads=8"] {
         let library = t.path("hook.so");
         let mut flags = vec!["-shared", "--gc-sections", threads];
@@ -168,13 +167,11 @@ fn script_defined_hooks_receive_their_layout_addresses() {
          .global fini_body\n.hidden fini_body\n.type fini_body,@function\nfini_body: endbr64\n ret\n",
         &[],
     );
-    let script = t.path("hooks.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("hooks.ld"),
         "SECTIONS { . = 0x1000; .init : { KEEP(*(.init)) } .fini : { KEEP(*(.fini)) }\n\
          _init = ADDR(.init) + 2; _fini = ADDR(.fini) + 2; }\n",
-    )
-    .unwrap();
+    );
     for flags in [&[][..], &["-init", "_init", "-fini", "_fini"], &["-z", "rewrite-endbr"]] {
         let library = t.path("script-hooks.so");
         let mut options = vec!["-shared", "--gc-sections", "-T", script.to_str().unwrap()];
@@ -222,14 +219,12 @@ fn symbolic_functions_and_dynamic_data_keep_tls_interposable() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 ELF compiler and glibc required");
     let mut t = TestDir::new();
     t.compile("tls.c", "__thread int value = 1; int read_value(void) { return value; }\n", &["-fPIC"]);
-    std::fs::write(
+    write_fixture(
         t.path("main.c"),
         "__thread int padding = 17; __thread int value = 42; int read_value(void);\n\
          int main(void) { return read_value(); }\n",
-    )
-    .unwrap();
-    let list = t.path("none.list");
-    std::fs::write(&list, "{ absent; };\n").unwrap();
+    );
+    let list = write_fixture(t.path("none.list"), "{ absent; };\n");
     let list_option = format!("--dynamic-list={}", list.display());
     for options in [
         &["-Bsymbolic-functions"][..],
@@ -246,7 +241,7 @@ fn symbolic_functions_and_dynamic_data_keep_tls_interposable() {
         flags.extend_from_slice(options);
         cold_link(&t, &library, &flags);
         let exe = t.path("tls-main");
-        output_ok(Command::new("cc").arg(t.path("main.c")).arg(&library).arg("-o").arg(&exe), "compile TLS consumer");
+        Command::new("cc").arg(t.path("main.c")).arg(&library).arg("-o").arg(&exe).checked_as("compile TLS consumer");
         assert_eq!(
             run(&exe).status.code(),
             Some(if options == ["-Bsymbolic"] { 1 } else { 42 }),

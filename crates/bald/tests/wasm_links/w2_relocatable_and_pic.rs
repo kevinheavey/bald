@@ -1,4 +1,5 @@
 use crate::harness::{BALD, IMPORT_DYNAMIC, LLD, W, p, read, skip_import, tool, uleb, wasm_sections};
+use bald_test_support_drivers::write_fixture;
 use std::collections::BTreeMap;
 
 /// As in wasm-ld: global symbols in the order their names first appear,
@@ -175,8 +176,7 @@ fn relocatable_diagnostic(stderr: &str) -> bool {
 fn relocatable_option_diagnostics_match_wasm_ld() {
     let Some(w) = W::new() else { return };
     let obj = w.obj("partial_options", "int result(void){return 42;}", &[]);
-    let out = w.path("partial.o");
-    std::fs::write(&out, b"previous output").unwrap();
+    let out = write_fixture(w.path("partial.o"), b"previous output");
     for (flags, message) in [
         (&["--entry=result"][..], "entry point specified for relocatable output file"),
         (&["--gc-sections"], "-r and --gc-sections may not be used together"),

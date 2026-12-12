@@ -3,6 +3,7 @@
 //! issue it comes from.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 /// Clang takes `--target=<triple>`, not `--target <triple>`.
@@ -56,15 +57,13 @@ fn mold_509_relocatable_gcc_lto_link_runs_whole_program_pass() {
         "class Container { public: virtual ~Container(); };\nclass List : public Container {};\nstatic List cache[256];\nint main(void) { return 0; }\n",
     );
     let partial = t.path("partial-rel.o");
-    let out = output_ok(
-        with_bald("g++", &t)
-            .args(flags)
-            .args(["-r", "-nostdlib", "-flinker-output=nolto-rel"])
-            .arg(&object)
-            .arg("-o")
-            .arg(&partial),
-        "g++ -r",
-    );
+    let out = with_bald("g++", &t)
+        .args(flags)
+        .args(["-r", "-nostdlib", "-flinker-output=nolto-rel"])
+        .arg(&object)
+        .arg("-o")
+        .arg(&partial)
+        .checked_output();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("-Wsuggest-final-methods"), "the LTO plugin did not run: {stderr}");
     let sections = readelf_ok(&["-SW"], &partial);
@@ -84,10 +83,10 @@ fn mold_957_relocatable_debug_relocations_name_valid_symbols() {
         checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&object).arg("-o").arg(&partial));
         // The system GNU ld checks every relocation's symbol index.
         let gnu = t.path("gnu.out");
-        output_ok(Command::new("gcc").arg(&partial).arg("-o").arg(&gnu), "gcc with GNU ld");
+        Command::new("gcc").arg(&partial).arg("-o").arg(&gnu).checked_as("gcc with GNU ld");
         assert_eq!(run(&gnu).status.code(), Some(0));
         let program = t.path("bald.out");
-        output_ok(with_bald("gcc", &t).arg(&partial).arg("-o").arg(&program), "gcc with Bald");
+        with_bald("gcc", &t).arg(&partial).arg("-o").arg(&program).checked_as("gcc with Bald");
         assert_eq!(run(&program).status.code(), Some(0));
     }
 }
@@ -105,15 +104,13 @@ fn mold_1311_debug_reference_to_discarded_comdat_vtt_links() {
     let main = compile_with(&t, "clang++", &["-O1"], "main.cpp", "#include \"s.hpp\"\nint main() { S s; return 0; }\n");
     for lld in [false, true] {
         let program = t.path("a.out");
-        output_ok(
-            Command::new("clang++")
-                .arg(format!("--ld-path={}", personality_linker(&t, lld).display()))
-                .arg(&main)
-                .arg(&lib)
-                .arg("-o")
-                .arg(&program),
-            "clang++",
-        );
+        Command::new("clang++")
+            .arg(format!("--ld-path={}", personality_linker(&t, lld).display()))
+            .arg(&main)
+            .arg(&lib)
+            .arg("-o")
+            .arg(&program)
+            .checked_output();
         assert_eq!(run(&program).status.code(), Some(0));
     }
 }
@@ -159,10 +156,12 @@ fn mold_1095_merge_sections_have_an_entry_size() {
     );
     for lld in [false, true] {
         let program = t.path("p.out");
-        output_ok(
-            personality_driver(&t, "gcc", lld).args(["-g", "-O2"]).arg(t.path("p.c")).arg("-o").arg(&program),
-            "gcc",
-        );
+        personality_driver(&t, "gcc", lld)
+            .args(["-g", "-O2"])
+            .arg(t.path("p.c"))
+            .arg("-o")
+            .arg(&program)
+            .checked_output();
         assert_eq!(run(&program).status.code(), Some(0));
         let sections = readelf_ok(&["-SW"], &program);
         let mut merged = 0;
@@ -194,14 +193,12 @@ fn mold_1764_ttext_does_not_overlap_other_segments() {
     );
     for lld in [false, true] {
         let program = t.path("table.out");
-        output_ok(
-            personality_driver(&t, "gcc", lld)
-                .args(["-no-pie", "-Wl,-Ttext=0x280000"])
-                .arg(t.path("table.c"))
-                .arg("-o")
-                .arg(&program),
-            "gcc -Ttext",
-        );
+        personality_driver(&t, "gcc", lld)
+            .args(["-no-pie", "-Wl,-Ttext=0x280000"])
+            .arg(t.path("table.c"))
+            .arg("-o")
+            .arg(&program)
+            .checked_output();
         let headers = readelf_ok(&["-lW"], &program);
         let mut loads: Vec<(u64, u64)> = headers
             .lines()
@@ -265,7 +262,7 @@ fn mold_1758_common_symbol_beats_a_weak_definition() {
     for lld in [false, true] {
         for order in [[&common, &weak], [&weak, &common]] {
             let program = t.path("common.out");
-            output_ok(personality_driver(&t, "gcc", lld).arg(&main).args(order).arg("-o").arg(&program), "gcc");
+            personality_driver(&t, "gcc", lld).arg(&main).args(order).arg("-o").arg(&program).checked_output();
             assert_eq!(run(&program).status.code(), Some(0), "lld={lld} {order:?}: the weak definition won");
         }
     }
@@ -302,15 +299,13 @@ fn mold_1742_shared_library_reference_extracts_no_archive_member() {
     let dir = t.dir.path();
     let shared = |name: &str, source: &str, extra: &[&str]| {
         write(&t, &format!("{name}.c"), source);
-        output_ok(
-            Command::new("gcc")
-                .args(["-shared", "-fPIC"])
-                .arg(t.path(&format!("{name}.c")))
-                .arg("-o")
-                .arg(t.path(&format!("lib{name}.so")))
-                .args(extra),
-            "gcc -shared",
-        );
+        Command::new("gcc")
+            .args(["-shared", "-fPIC"])
+            .arg(t.path(&format!("{name}.c")))
+            .arg("-o")
+            .arg(t.path(&format!("lib{name}.so")))
+            .args(extra)
+            .checked_output();
     };
     shared("base", "__attribute__((weak)) void s(void) {}\nvoid base(void) { s(); }\n", &[]);
     shared("dep", "void s(void);\nvoid dep(void) { s(); }\n", &["-L", dir.to_str().unwrap(), "-lbase"]);
@@ -333,14 +328,12 @@ fn mold_1742_shared_library_reference_extracts_no_archive_member() {
     checked(Command::new("ar").arg("rcs").arg(&archive).arg(&b).arg(&a));
     for lld in [false, true] {
         let program = t.path("m.out");
-        output_ok(
-            personality_driver(&t, "gcc", lld)
-                .arg(&main)
-                .arg(&archive)
-                .args(["-L", dir.to_str().unwrap(), "-ldep", "-lbase", "-o"])
-                .arg(&program),
-            "gcc",
-        );
+        personality_driver(&t, "gcc", lld)
+            .arg(&main)
+            .arg(&archive)
+            .args(["-L", dir.to_str().unwrap(), "-ldep", "-lbase", "-o"])
+            .arg(&program)
+            .checked_output();
         assert_eq!(run_with_library_path(&program, dir).status.code(), Some(0), "lld={lld}");
     }
 }
@@ -562,10 +555,13 @@ fn mold_1797_rela_plt_has_the_info_link_flag() {
     for lld in [false, true] {
         for mode in [&["-pie"][..], &["-no-pie"], &["-shared", "-fPIC"]] {
             let image = t.path("out");
-            output_ok(
-                personality_driver(&t, "gcc", lld).arg("-O2").args(mode).arg(t.path("main.c")).arg("-o").arg(&image),
-                "gcc",
-            );
+            personality_driver(&t, "gcc", lld)
+                .arg("-O2")
+                .args(mode)
+                .arg(t.path("main.c"))
+                .arg("-o")
+                .arg(&image)
+                .checked_output();
             let sections = readelf_ok(&["-SW"], &image);
             let mut plt = false;
             for line in sections.lines().filter(|line| line.contains(" RELA ") || line.contains(" REL ")) {
@@ -600,15 +596,13 @@ fn mold_1796_retain_symbols_file_names_a_collected_function() {
     write(&t, "retain.txt", "unused\n");
     for lld in [false, true] {
         let program = t.path("program");
-        output_ok(
-            personality_driver(&t, "cc", lld)
-                .arg(&object)
-                .arg("-Wl,--gc-sections")
-                .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
-                .arg("-o")
-                .arg(&program),
-            "cc",
-        );
+        personality_driver(&t, "cc", lld)
+            .arg(&object)
+            .arg("-Wl,--gc-sections")
+            .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
+            .arg("-o")
+            .arg(&program)
+            .checked_output();
         assert_eq!(run(&program).status.code(), Some(0), "lld={lld}");
         let symbols = readelf_ok(&["-sW"], &program);
         assert!(!symbols.lines().any(|line| line.ends_with(" unused")), "lld={lld}: {symbols}");
@@ -666,10 +660,12 @@ fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
     );
     assert!(readelf_ok(&["-rW"], &consumer).contains("R_X86_64_TPOFF32"));
     let library = t.path("libt.so");
-    output_ok(
-        Command::new("gcc").args(["-shared", "-Wl,-soname,libt.so"]).arg(&provider).arg("-o").arg(&library),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .args(["-shared", "-Wl,-soname,libt.so"])
+        .arg(&provider)
+        .arg("-o")
+        .arg(&library)
+        .checked_output();
     for lld in [false, true] {
         for mode in ["-pie", "-no-pie"] {
             let out = personality_driver(&t, "gcc", lld)
@@ -713,10 +709,12 @@ fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
         "int call_hidden(void);\nint main(void) { return call_hidden(); }\n",
     );
     let library = t.path("libdef.so");
-    output_ok(
-        Command::new("gcc").args(["-shared", "-Wl,-soname,libdef.so"]).arg(&definition).arg("-o").arg(&library),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .args(["-shared", "-Wl,-soname,libdef.so"])
+        .arg(&definition)
+        .arg("-o")
+        .arg(&library)
+        .checked_output();
     for lld in [false, true] {
         let partial = t.path("partial.o");
         checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&reference).arg(&pad).arg("-o").arg(&partial));
@@ -862,10 +860,12 @@ fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
     );
     for lld in [false, true] {
         let program = t.path("icf.out");
-        output_ok(
-            personality_driver(&t, "gcc", lld).arg("-Wl,--icf=all").arg(&object).arg("-o").arg(&program),
-            "gcc --icf=all",
-        );
+        personality_driver(&t, "gcc", lld)
+            .arg("-Wl,--icf=all")
+            .arg(&object)
+            .arg("-o")
+            .arg(&program)
+            .checked_as("gcc --icf=all");
         let library = t.path("icf.so");
         checked(
             Command::new(personality_linker(&t, lld))
@@ -911,10 +911,12 @@ fn mold_1103_gdb_index_lists_nested_types() {
     );
     for lld in [false, true] {
         let library = t.path("libfoo.so");
-        output_ok(
-            personality_driver(&t, "g++", lld).args(["-shared", "-Wl,--gdb-index"]).arg(&foo).arg("-o").arg(&library),
-            "g++ -shared --gdb-index",
-        );
+        personality_driver(&t, "g++", lld)
+            .args(["-shared", "-Wl,--gdb-index"])
+            .arg(&foo)
+            .arg("-o")
+            .arg(&library)
+            .checked_output();
         let index = readelf_ok(&["--debug-dump=gdb_index"], &library);
         assert!(index.contains("Outer::Inner: 0 [global, type]"), "lld={lld}: {index}");
     }
@@ -930,14 +932,12 @@ fn mold_1103_gdb_index_lists_nested_types() {
         "#include \"foo.hpp\"\nint main() {\n    Outer o;\n    return o.impl->x + 1;\n}\n",
     );
     let exe = t.path("main");
-    output_ok(
-        personality_driver(&t, "g++", true)
-            .arg(&main)
-            .arg(format!("-L{}", t.dir.path().display()))
-            .args(["-lfoo", "-Wl,-rpath,$ORIGIN", "-Wl,--gdb-index", "-o"])
-            .arg(&exe),
-        "g++ main",
-    );
+    personality_driver(&t, "g++", true)
+        .arg(&main)
+        .arg(format!("-L{}", t.dir.path().display()))
+        .args(["-lfoo", "-Wl,-rpath,$ORIGIN", "-Wl,--gdb-index", "-o"])
+        .arg(&exe)
+        .checked_as("g++ main");
     let gdb = Command::new("gdb")
         .args(["--nh", "-batch", "-ex", "break main", "-ex", "run", "-ex", "ptype o.impl"])
         .arg(&exe)

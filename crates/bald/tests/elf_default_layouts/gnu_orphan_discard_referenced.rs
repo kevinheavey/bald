@@ -3,6 +3,7 @@
 //! `/DISCARD/` does, so a reference into such a section is an error in GNU
 //! ld.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn references_into_discarded_orphans_fail() {
@@ -13,8 +14,7 @@ fn references_into_discarded_orphans_fail() {
          .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let script = t.path("s.ld");
-    std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text*) } .data : { *(.data*) } }").unwrap();
+    let script = write_fixture(t.path("s.ld"), "SECTIONS { . = 0x10000; .text : { *(.text*) } .data : { *(.data*) } }");
     let script = script.to_str().unwrap();
     let (_, output) = t.link(&["-flavor", "ld.bfd", "-T", script, "--orphan-handling=discard"]);
     let stderr = String::from_utf8_lossy(&output.stderr);

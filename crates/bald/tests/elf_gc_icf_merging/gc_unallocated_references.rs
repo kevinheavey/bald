@@ -4,6 +4,7 @@
 //! a debug (or another unallocated) section alone does not keep it, unless
 //! --emit-relocs copies that relocation into the output.
 
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -26,8 +27,7 @@ _start:
 "#;
 
 fn symtab_names(file: &Path) -> Vec<String> {
-    let out = Command::new("readelf").args(["-sW"]).arg(file).output().expect("run readelf");
-    assert!(out.status.success(), "readelf failed: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("readelf").args(["-sW"]).arg(file).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let symtab = text.split("Symbol table '.symtab'").nth(1).unwrap_or_default();
     symtab.lines().filter_map(|line| line.split_whitespace().nth(7)).map(str::to_owned).collect()

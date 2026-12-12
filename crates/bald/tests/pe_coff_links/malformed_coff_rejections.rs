@@ -6,6 +6,7 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::u32_at;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn missing_symbol_sections_are_diagnosed_before_ordering() {
@@ -80,8 +81,7 @@ fn long_associative_comdat_chains_do_not_use_the_stack() {
     data[code] = 0xc3;
     let end = data.len() - 4;
     put32(&mut data, end, 4);
-    let object = f.path("deep.obj");
-    std::fs::write(&object, &data).unwrap();
+    let object = write_fixture(f.path("deep.obj"), &data);
     bald_threads(&f, "deep", &[&object], &["/opt:noref"], 8);
     // A long back edge still diagnoses a cycle instead of hanging.
     let at = symbols + 40 * (count - 1);
@@ -158,7 +158,7 @@ fn long_names_must_end_inside_the_declared_string_table() {
                     let declared = &data[start..start + (size as usize).min(table.len() + 4)];
                     let valid = offset >= 4 && offset < size && declared[offset as usize..].contains(&0);
                     let context = format!("{table:?} big={big} size={size} offset={offset}");
-                    std::fs::write(f.path("bald.exe"), b"previous").unwrap();
+                    write_fixture(f.path("bald.exe"), b"previous");
                     f.raw_link(Linker::Bald, &[&entry, &object], &[], valid);
                     if !valid {
                         assert_eq!(std::fs::read(f.path("bald.exe")).unwrap(), b"previous", "{context}");

@@ -1,5 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 const LEAVES: &str = r#"
@@ -99,26 +100,24 @@ fn large_cross_file_plain_cies_preserve_signal_and_personality_distinctions() {
     t.compile("a.s", &format!(".set number,0\n{LEAVES}{SIGNAL}"), &[]);
     t.compile("b.s", &format!(".set number,32768\n{LEAVES}{PERSONALITIES}{START}"), &[]);
     let image = t.link_ok(&["--no-fork", "--icf=all"]);
-    let result = output_ok(&mut Command::new(image), "run CIE identity fixture");
+    let result = Command::new(image).checked_as("run CIE identity fixture");
     assert!(result.stdout.is_empty());
     let cached = t.path("cached");
     let mut original = None;
     for round in 0..2 {
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", t.path("cache"))
-                .args(["--no-fork", "--icf=all", "--incremental", "--stats", "-o"])
-                .arg(&cached)
-                .args(&t.objects),
-            "cache CIE fixture",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", t.path("cache"))
+            .args(["--no-fork", "--icf=all", "--incremental", "--stats", "-o"])
+            .arg(&cached)
+            .args(&t.objects)
+            .checked_as("cache CIE fixture");
         let bytes = std::fs::read(&cached).unwrap();
         if let Some(original) = &original {
             assert_eq!(&bytes, original, "cached CIE identities changed the image");
         } else {
             original = Some(bytes);
         }
-        output_ok(&mut Command::new(&cached), "run cached CIE fixture");
+        Command::new(&cached).checked_as("run cached CIE fixture");
         if round == 0 {
             std::fs::remove_file(&cached).unwrap();
         }

@@ -4,7 +4,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::Path;
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use std::process::Command;
 
 pub(crate) fn archive(dir: &Path, name: &str, members: &[&str]) {
     let _ = std::fs::remove_file(dir.join(name));
-    output_ok(Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members), "llvm-ar");
+    Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members).checked_output();
 }
 
 /// Compile `source` with `gcc -O1 <flags> -c`; false when gcc (or its LTO
@@ -86,7 +86,7 @@ impl GnuCase {
     /// Write `file` and compile it with `gcc [-O1] <flags> -c`.
     pub(crate) fn compile(&self, flags: &[&str], file: &str, text: &str) {
         self.write(file, text);
-        ok(Command::new("gcc").args(self.cflags).args(flags).args(["-c", file]).current_dir(&self.dir), "gcc");
+        Command::new("gcc").args(self.cflags).args(flags).args(["-c", file]).current_dir(&self.dir).checked_output();
     }
 
     /// `gcc -shared <object> -o <library>` with the system linker.
@@ -95,12 +95,12 @@ impl GnuCase {
     }
 
     pub(crate) fn shared_with(&self, args: &[&str]) {
-        ok(Command::new("gcc").arg("-shared").args(args).current_dir(&self.dir), "gcc -shared");
+        Command::new("gcc").arg("-shared").args(args).current_dir(&self.dir).checked_output();
     }
 
     /// The `libL*.so` entries of `out`'s `DT_NEEDED`, in order.
     pub(crate) fn needed(&self, out: &str) -> Vec<String> {
-        let dynamic = ok(Command::new("readelf").args(["-dW", out]).current_dir(&self.dir), "readelf -d");
+        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&self.dir).checked_output();
         String::from_utf8_lossy(&dynamic.stdout)
             .lines()
             .filter(|line| line.contains("(NEEDED)"))
@@ -110,7 +110,7 @@ impl GnuCase {
     }
 
     pub(crate) fn ar(&self, archive: &str, members: &[&str]) {
-        ok(Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir), "ar");
+        Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir).checked_output();
     }
 
     /// Link `args` with `gcc -B<linker>/ -o <out>`.

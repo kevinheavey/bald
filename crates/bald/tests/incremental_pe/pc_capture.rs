@@ -1,6 +1,7 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_pe::pe::{P, assert_ok, export_rva, read_at_rva, stderr, tools};
+use bald_test_support_pe::pe::{P, export_rva, read_at_rva, stderr, tools};
 use std::process::Command;
 
 #[test]
@@ -61,7 +62,7 @@ fn exercise(target: &str, code: &str, introduce: bool) {
         &[],
     );
     let link = |fresh| {
-        let out = Command::new(bald_executable())
+        Command::new(bald_executable())
             .args([
                 "--no-fork",
                 "--threads=1",
@@ -76,10 +77,7 @@ fn exercise(target: &str, code: &str, introduce: bool) {
             .arg(format!("/out:{}", t.path(if fresh { "fresh.exe" } else { "app.exe" }).display()))
             .args([caller.clone(), t.path("helper.obj")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
+            .checked_output()
     };
     for (step, size) in [32, 384, 384, 768, 32].into_iter().enumerate() {
         let capture = !introduce || step >= 2;

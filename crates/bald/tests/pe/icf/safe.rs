@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 
 fn functions(names: &[&str]) -> String {
     names.iter().map(|name| comdat(name, "movl $42, %eax\nretq")).collect()
@@ -163,8 +164,7 @@ fn safe_icf_uses_clang_metadata_and_rebuilds_after_address_significance_changes(
     run(command.arg("--threads=4"));
     assert_eq!(std::fs::read(t.path("app.exe")).unwrap(), image);
     assert_eq!(std::fs::read(t.path("app.pdb")).unwrap(), pdb);
-    let warm = command.output().unwrap();
-    assert_ok(&warm);
+    let warm = command.checked_output();
     assert!(stderr(&warm).contains("null-link"), "{warm:?}");
     compile(true);
     run(&mut command);

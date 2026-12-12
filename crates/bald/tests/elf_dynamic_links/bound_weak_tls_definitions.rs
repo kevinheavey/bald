@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf_rewrite::retype_relocations;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -95,7 +97,7 @@ fn tls(target: &'static str) {
         return;
     };
     let provider = t.assembly("provider", ".section .tdata,\"awT\",@progbits\n.p2align 3\n.space 64\n.globl val\n.type val,@tls_object\n.size val,4\nval:.long 42\n");
-    std::fs::write(t.path("helpers.c"), "void keep(void) {}\nvoid *__tls_get_addr(void *p) { return p; }\n").unwrap();
+    write_fixture(t.path("helpers.c"), "void keep(void) {}\nvoid *__tls_get_addr(void *p) { return p; }\n");
     let out = t.compiler("helpers.c", "helpers.o", &["-fPIC"]);
     assert!(out.status.success(), "{out:?}");
     for shared_provider in [false, true] {
@@ -105,16 +107,19 @@ fn tls(target: &'static str) {
         if shared_provider {
             linker.arg(&provider);
         }
-        let out = linker.arg("-o").arg(&library).output().unwrap();
-        assert!(out.status.success(), "{out:?}");
+        linker.arg("-o").arg(&library).checked_output();
         for model in ["local-exec", "initial-exec", "local-dynamic", "global-dynamic"] {
             if shared_provider && matches!(model, "local-exec" | "local-dynamic") {
                 continue;
             }
             for weak in [false, true] {
-                std::fs::write(t.path("get.c"), format!(
-                    "extern __thread int val{};\nextern void keep(void);\nint get(void) {{ keep(); return val; }}\n",
-                    if weak { " __attribute__((weak))" } else { "" })).unwrap();
+                write_fixture(
+                    t.path("get.c"),
+                    format!(
+                        "extern __thread int val{};\nextern void keep(void);\nint get(void) {{ keep(); return val; }}\n",
+                        if weak { " __attribute__((weak))" } else { "" }
+                    ),
+                );
                 let object = if weak { "weak.o" } else { "strong.o" };
                 let out = t.compiler("get.c", object, &["-fPIC", "-O1", &format!("-ftls-model={model}")]);
                 assert!(out.status.success(), "{out:?}");
@@ -208,15 +213,13 @@ fn loongarch_pcadd_pairs_reach_the_right_address_and_tls_slots() {
             let flags = ["--no-pie", "-e", "get"];
             let out = t.link("pcadd-bald", &[&object, &provider], &flags);
             assert!(out.status.success(), "{target} {kind}: {out:?}");
-            let out = reference_lld(Flavor::LdLld)
+            reference_lld(Flavor::LdLld)
                 .args(flags)
                 .arg(&object)
                 .arg(&provider)
                 .arg("-o")
                 .arg(t.path("pcadd-lld"))
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{out:?}");
+                .checked_output();
             for image in ["pcadd-bald", "pcadd-lld"] {
                 let slot = pcadd_target(&t, image).wrapping_sub(bias);
                 let data = read_at_va(&t.path(image), slot, if kind.is_empty() { 4 } else { word });
@@ -395,8 +398,7 @@ fn actually_undefined_weak_tls_fields_follow_the_frontend() {
             let lld = t.path("ld.lld");
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
             for (name, mut linker) in [("lld", Command::new(&lld)), ("reference", reference_lld(Flavor::LdLld))] {
-                let output = linker.arg(&object).arg("-o").arg(t.path(name)).output().unwrap();
-                assert!(output.status.success(), "{output:?}");
+                linker.arg(&object).arg("-o").arg(t.path(name)).checked_output();
                 let start = bald_test_support_base::elf_tools::sym_addr(&t.path(name), "_start");
                 assert_eq!(read_at_va(&t.path(name), start, 4), 0xffff_8000u32.to_be_bytes());
             }
@@ -507,14 +509,7 @@ fn aarch64_pc_relative_references_to_an_unbound_weak_symbol() {
     assert!(!out.status.success(), "GNU still has a loader: {out:?}");
     let out = t.link_lld("pie-lld", &[&object], &settled);
     assert!(out.status.success(), "{out:?}");
-    let reference = reference_lld(Flavor::LdLld)
-        .args(&settled)
-        .arg(&object)
-        .arg("-o")
-        .arg(t.path("pie-reference"))
-        .output()
-        .unwrap();
-    assert!(reference.status.success(), "{reference:?}");
+    reference_lld(Flavor::LdLld).args(&settled).arg(&object).arg("-o").arg(t.path("pie-reference")).checked_output();
 }
 
 /// A GNU PIE with an interpreter leaves weak calls to its loader. LLD

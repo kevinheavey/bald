@@ -3,6 +3,8 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -59,7 +61,7 @@ read_pointer:
     let final_relocs = readelf_stdout(&["-Wr"], final_image);
     let expected = if exported && !pie { "R_X86_64_64" } else { "R_X86_64_RELATIVE" };
     assert!(final_relocs.contains(expected), "{final_relocs}");
-    output_ok(&mut Command::new(exe), "call through relocated .quad");
+    Command::new(exe).checked_as("call through relocated .quad");
 }
 
 #[test]
@@ -293,19 +295,18 @@ int main(void) {printf("foo %d\n", *extra);return 0;}
 "#,
         &["-fPIE"],
     );
-    let script = t.path("layout.ld");
-    std::fs::write(&script, "SECTIONS { .bar : { *(.bar) } } INSERT AFTER .rela.dyn;\n").unwrap();
+    let script = write_fixture(t.path("layout.ld"), "SECTIONS { .bar : { *(.bar) } } INSERT AFTER .rela.dyn;\n");
     let exe = link(&t, "split", &[&main], &["-pie", &format!("-Wl,-T,{}", script.display())]);
     let sections = readelf_stdout(&["-WS"], &exe);
     let start = sections.find(" .rela.dyn ").unwrap();
     assert!(sections[start..].contains(" .bar "), "{sections}");
-    let output = output_ok(Command::new(exe).env("LD_BIND_NOW", "1"), "run ELF with inserted relocated section");
+    let output = Command::new(exe).env("LD_BIND_NOW", "1").checked_as("run ELF with inserted relocated section");
     assert_eq!(output.stdout, b"foo 42\n");
 }
 
 fn plt_rewrite(mode: u8) {
     let mut t = TestDir::new();
-    let help = output_ok(Command::new("ld").arg("--help"), "find mark-plt support");
+    let help = Command::new("ld").arg("--help").checked_as("find mark-plt support");
     bald_test_support_host_tools::skip_unless!(
         String::from_utf8(help.stdout).unwrap().contains("-z mark-plt"),
         "skipping PLT rewrite check: system linker cannot generate DT_X86_64_PLT"
@@ -317,13 +318,11 @@ fn plt_rewrite(mode: u8) {
     let object = t.obj("marked.c", module_source, &["-fPIC", "-fsemantic-interposition"]);
     let library = t.path("marked.so");
     // The marked DSO is the GNU runtime-loader fixture. Bald links the caller.
-    output_ok(
-        Command::new("cc")
-            .arg(object)
-            .args(["-shared", "-Wl,-z,mark-plt,-z,now,-soname,marked.so", "-o"])
-            .arg(&library),
-        "link GNU PLT fixture",
-    );
+    Command::new("cc")
+        .arg(object)
+        .args(["-shared", "-Wl,-z,mark-plt,-z,now,-soname,marked.so", "-o"])
+        .arg(&library)
+        .checked_as("link GNU PLT fixture");
     let tags = readelf_stdout(&["-Wd"], &library);
     assert!(tags.contains("X86_64_PLT"), "{tags}");
     let source = if mode == 1 {
@@ -333,13 +332,11 @@ fn plt_rewrite(mode: u8) {
     };
     let main = t.obj("caller.c", source, &["-fPIC"]);
     let executable = link(&t, "rewrite", &[&main, &library], &["-no-pie", "-Wl,-z,now,-rpath,$ORIGIN", "-rdynamic"]);
-    let out = output_ok(
-        Command::new(executable)
-            .env_clear()
-            .env("GLIBC_TUNABLES", format!("glibc.cpu.plt_rewrite={mode}"))
-            .env("LD_DEBUG", "files:bindings"),
-        "run loader PLT rewrite mode",
-    );
+    let out = Command::new(executable)
+        .env_clear()
+        .env("GLIBC_TUNABLES", format!("glibc.cpu.plt_rewrite={mode}"))
+        .env("LD_DEBUG", "files:bindings")
+        .checked_as("run loader PLT rewrite mode");
     let log = String::from_utf8(out.stderr).unwrap();
     assert!(log.contains("marked.so") && log.contains(if mode == 1 { "inner" } else { "distant" }), "{log}");
     if mode == 1 && log.contains("changing '") {

@@ -2,6 +2,7 @@
 //! mismatches of definitions and imports, compared with wasm-ld.
 
 use crate::harness::{W, differential_linkers, execute, execute_with, p, wide_flag, widths};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::path::PathBuf;
@@ -30,8 +31,7 @@ fn duplicate_and_signature_errors_preserve_output() {
     let a = t.obj("a", "int value(void) { return 42; }", &[]);
     let b = t.obj("b", "int value(void) { return 1; }", &[]);
     let c = t.obj("c", "extern int value(int); int result(void) { return value(1); }", &[]);
-    let out = t.path("output.wasm");
-    std::fs::write(&out, b"keep me").unwrap();
+    let out = write_fixture(t.path("output.wasm"), b"keep me");
     for (inputs, expected) in [([&a, &b], "duplicate symbol"), ([&a, &c], "function signature mismatch")] {
         let result = t.run(BALD, &[&["--no-entry", "--fatal-warnings"], &strs(&inputs)[..], &["-o", p(&out)]].concat());
         assert!(!result.ok(), "expected {expected}: {}", result.stderr);
@@ -385,8 +385,7 @@ fn signature_mismatched_imports_are_rejected() {
     let a = t.obj("import_sig_a", "extern int host(void); int a(void){return host();}", &[]);
     let b = t.obj("import_sig_b", "extern int host(int); int b(void){return host(1);}", &[]);
     for linker in LINKERS {
-        let out = t.path("imports.wasm");
-        std::fs::write(&out, b"previous").unwrap();
+        let out = write_fixture(t.path("imports.wasm"), b"previous");
         let result = t
             .run(linker, &["--no-entry", "--export=a", "--export=b", "--allow-undefined", p(&a), p(&b), "-o", p(&out)]);
         assert!(!result.ok(), "{linker:?}");
@@ -501,8 +500,7 @@ fn address_only_import_keeps_direct_signature_errors() {
                 &["--no-entry", "--allow-undefined", "--export=address", "--export=direct", "--export=bad"][..],
                 &["-r"],
             ] {
-                let out = t.path("conflict.wasm");
-                std::fs::write(&out, b"previous").unwrap();
+                let out = write_fixture(t.path("conflict.wasm"), b"previous");
                 let result = t.run(linker, &[flags, &strs(&inputs), &["-o", p(&out)]].concat());
                 assert!(!result.ok(), "{linker:?} {flags:?}");
                 assert!(result.stderr.contains("mismatch"), "{}", result.stderr);

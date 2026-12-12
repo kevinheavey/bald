@@ -4,6 +4,8 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use crate::lld_link_fixture::Image;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld;
 use bald_test_support_pe::pe::P;
@@ -36,19 +38,16 @@ pub(crate) fn bald_command(t: &P, name: &str) -> Command {
 
 pub(crate) fn assemble(t: &P, name: &str, source: &str) {
     std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
-    let output = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .current_dir(t.dir.path())
         .args(["-filetype=obj", "-triple", "x86_64-pc-windows-msvc", &format!("{name}.s")])
         .args(["-o", &format!("{name}.obj")])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
 }
 
 /// Write `source` as `name` and compile it with clang for x86-64 MSVC.
 pub(crate) fn cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     run(Command::new("clang")
         .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])
@@ -61,8 +60,7 @@ pub(crate) fn cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 
 /// Write `source` as `name` and compile it with clang for `target`.
 pub(crate) fn cc_for(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     let driver = if name.ends_with(".cpp") { "clang++" } else { "clang" };
     run(Command::new(driver)
@@ -158,7 +156,7 @@ pub(crate) fn exports(dll: &Path) -> Vec<String> {
 }
 
 pub(crate) fn gcc(t: &P, name: &str, source: &str) {
-    std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
+    write_fixture(t.path(&format!("{name}.c")), source);
     run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.path("")).args(["-O1", "-c", &format!("{name}.c")]));
 }
 
@@ -261,8 +259,7 @@ pub(crate) fn link_both(t: &P, stem: &str, ext: &str, args: &[&Path]) -> [(PathB
 
 /// Compile MinGW C `source` as `name` into `name.o`.
 pub(crate) fn mingw_cc(t: &P, name: &str, source: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).arg(&path).arg("-o").arg(&object));
     object
@@ -309,7 +306,7 @@ pub(crate) fn section_names(image: &Path) -> Vec<String> {
 /// A kernel32 import library with `ExitProcess` at `lib`, from `dlltool`
 /// (the program and its leading arguments).
 pub(crate) fn kernel32_import(t: &P, dlltool: &[&str], lib: &Path) {
-    std::fs::write(t.path("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
+    write_fixture(t.path("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n");
     run(Command::new(dlltool[0]).args(&dlltool[1..]).arg("-d").arg(t.path("k32.def")).arg("-l").arg(lib));
 }
 

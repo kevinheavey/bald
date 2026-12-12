@@ -6,6 +6,8 @@
 //! produce.
 
 use bald_test_support_base::elf_tools::{available, bald_ok, clang_object, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::aarch64::{A, tools};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -184,13 +186,7 @@ fn pac_plt_authenticates_entries() {
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
     let lld_exe = t.path("pac_lld");
-    let output = Command::new(&lld)
-        .args(["--no-fork", "-z", "pac-plt", "-o"])
-        .arg(&lld_exe)
-        .args([&main, &so])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    Command::new(&lld).args(["--no-fork", "-z", "pac-plt", "-o"]).arg(&lld_exe).args([&main, &so]).checked_output();
     assert_eq!(features(&lld_exe), PAC);
     let words = plt(&exe);
     assert_eq!(words.len(), (32 + 2 * 24) / 4, "{words:08x?}");
@@ -547,15 +543,13 @@ fn link_far(t: &A, out: &str, object: &Path) -> PathBuf {
 
 fn link_far_with(t: &A, out: &str, object: &Path, args: &[&str]) -> PathBuf {
     let exe = t.path(out);
-    let output = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-static", "-e", "_start", "-o"])
         .arg(&exe)
         .arg(object)
         .args(args)
         .env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", "1048576")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     exe
 }
 
@@ -648,8 +642,7 @@ fn bti_pads_survive_a_linker_script() {
              .far : { _sfar = .; *(.text.far) _efar = .; } }",
         ),
     ] {
-        let path = t.path(&format!("{name}.ld"));
-        std::fs::write(&path, script).unwrap();
+        let path = write_fixture(t.path(&format!("{name}.ld")), script);
         let exe = link_far_with(&t, name, &object, &["-T", path.to_str().unwrap()]);
         let local = sym_addr(&exe, "far_local");
         // `mov x0, #40` survives, and the veneer goes through a pad to it.

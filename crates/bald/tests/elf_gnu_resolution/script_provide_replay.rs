@@ -1,11 +1,12 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::CheckedCommand;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::{gnu_ld, have, ok};
+use bald_test_support_host_tools::{gnu_ld, have};
 
 /// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
 struct Case {
@@ -36,7 +37,7 @@ impl Case {
     }
 
     fn gcc(&self, args: &[&str]) {
-        ok(Command::new("gcc").args(args).current_dir(&self.dir), "gcc");
+        Command::new("gcc").args(args).current_dir(&self.dir).checked_output();
     }
 
     fn run(&self, linker: &str, args: &[&str]) -> Result<String, String> {
@@ -63,10 +64,10 @@ impl Case {
 
     /// Whether the last `run` output of `linker` defines `name` in `.dynsym`.
     fn exports(&self, linker: &str, name: &str) -> bool {
-        let out = ok(
-            Command::new("readelf").args(["--dyn-syms", "-W", &format!("{linker}.out")]).current_dir(&self.dir),
-            "readelf",
-        );
+        let out = Command::new("readelf")
+            .args(["--dyn-syms", "-W", &format!("{linker}.out")])
+            .current_dir(&self.dir)
+            .checked_output();
         String::from_utf8_lossy(&out.stdout).lines().any(|line| {
             let fields: Vec<_> = line.split_whitespace().collect();
             fields.len() >= 8 && fields[7] == name && fields[6] != "UND"
@@ -344,8 +345,8 @@ fn gnu_guarded_defaults_keep_command_order_and_only_selected_archive_branch() {
     for lto in [false, true] {
         case.gcc(&["-O1", if lto { "-flto" } else { "-fno-lto" }, "-c", "caller.c"]);
         case.gcc(&["-O1", "-fno-lto", "-c", "fast.c", "slow.c"]);
-        ok(Command::new("ar").args(["rcs", "fast.a", "fast.o"]).current_dir(&case.dir), "archive fast");
-        ok(Command::new("ar").args(["rcs", "slow.a", "slow.o"]).current_dir(&case.dir), "archive generic");
+        Command::new("ar").args(["rcs", "fast.a", "fast.o"]).current_dir(&case.dir).checked_as("archive fast");
+        Command::new("ar").args(["rcs", "slow.a", "slow.o"]).current_dir(&case.dir).checked_as("archive generic");
         for (script, cli, expected) in [
             (provide.to_owned(), vec!["-Wl,--defsym=fast_mode=1"], "ctor fast\nfast\n"),
             (format!("fast_mode = 1; {provide}"), vec![], "ctor fast\nfast\n"),

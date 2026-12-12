@@ -3,6 +3,8 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fs;
@@ -124,15 +126,16 @@ impl Root {
             fs::create_dir_all(root.join(directory)).unwrap();
         }
         fs::copy(LOADER, root.join(LOADER.trim_start_matches('/'))).unwrap();
-        let libc = output_ok(Command::new("cc").arg("-print-file-name=libc.so.6"), "find libc");
+        let libc = Command::new("cc").arg("-print-file-name=libc.so.6").checked_as("find libc");
         let libc = std::str::from_utf8(&libc.stdout).unwrap().trim();
         fs::copy(libc, root.join("lib/libc.so.6")).unwrap();
         let mut fixture = Self { test, root, ldconfig };
         let runner = fixture.test.obj("runner.c", RUNNER, &["-fPIE"]);
-        output_ok(
-            with_bald("cc", &fixture.test).arg(runner).args(["-pie", "-ldl", "-o"]).arg(fixture.root.join("runner")),
-            "link cache test program",
-        );
+        with_bald("cc", &fixture.test)
+            .arg(runner)
+            .args(["-pie", "-ldl", "-o"])
+            .arg(fixture.root.join("runner"))
+            .checked_as("link cache test program");
         let probe = fixture.in_root(&[], SONAME);
         if probe.as_ref().is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
             || probe.as_ref().is_ok_and(|out| {
@@ -202,7 +205,7 @@ fn tst_ldconfig_ld_so_conf_update() {
 }
 
 fn isa_levels() -> Vec<&'static str> {
-    let out = output_ok(Command::new(LOADER).arg("--help").env_clear(), "list loader ISA levels");
+    let out = Command::new(LOADER).arg("--help").env_clear().checked_as("list loader ISA levels");
     let help = String::from_utf8(out.stdout).unwrap();
     ["x86-64-v2", "x86-64-v3", "x86-64-v4"]
         .into_iter()
@@ -275,10 +278,12 @@ fn tst_glibc_hwcaps_prepend_cache() {
 
 fn root_program(root: &mut Root, source: &str, flags: &[&str]) {
     let object = root.test.obj("test.c", source, &["-fPIE"]);
-    output_ok(
-        with_bald("cc", &root.test).arg(object).args(flags).arg("-o").arg(root.root.join("test")),
-        "link isolated-root program",
-    );
+    with_bald("cc", &root.test)
+        .arg(object)
+        .args(flags)
+        .arg("-o")
+        .arg(root.root.join("test"))
+        .checked_as("link isolated-root program");
 }
 
 #[test]
@@ -374,7 +379,7 @@ int main(void) {
 #[test]
 fn tst_preload_pthread_libc() {
     let Some(root) = Root::new() else { return };
-    let library = output_ok(Command::new("cc").arg("-print-file-name=libpthread.so.0"), "find libpthread");
+    let library = Command::new("cc").arg("-print-file-name=libpthread.so.0").checked_as("find libpthread");
     let libpthread = std::str::from_utf8(&library.stdout).unwrap().trim();
     fs::copy(libpthread, root.root.join("lib/libpthread.so.0")).unwrap();
     let out = output_ok(
@@ -436,7 +441,7 @@ int main(void) {
         &["-fPIE"],
     );
     let executable = t.path("inspect");
-    output_ok(with_bald("cc", &t).arg(fixture).args(["-pie", "-o"]).arg(&executable), "link pldd's child fixture");
+    with_bald("cc", &t).arg(fixture).args(["-pie", "-o"]).arg(&executable).checked_as("link pldd's child fixture");
     let out = Command::new("timeout").arg("20s").arg(executable).env_clear().output().unwrap();
     let diagnostic = String::from_utf8_lossy(&out.stderr);
     if !out.status.success() && diagnostic.contains("Operation not permitted") {
@@ -551,8 +556,7 @@ fn tst_ldconfig_bad_aux_cache() {
     // Exercise a stale format signature without passing untrusted offsets to the loader.
     let aux_dir = root.root.join("var/cache/ldconfig");
     fs::create_dir_all(&aux_dir).unwrap();
-    let aux = aux_dir.join("aux-cache");
-    fs::write(&aux, b"old cache format\n").unwrap();
+    let aux = write_fixture(aux_dir.join("aux-cache"), b"old cache format\n");
     output_ok(
         root.namespace().arg(&root.ldconfig).arg("-r").arg(&root.root),
         "regenerate loader cache with an unrecognized auxiliary file",

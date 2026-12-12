@@ -1,4 +1,6 @@
 use bald_binary_read::endian::{Be, ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{
     DylibCommand, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, dylib_commands, load_commands, macho_sections, section,
@@ -39,8 +41,7 @@ fn a_debug_build_gets_a_debug_map_instead_of_embedded_dwarf() {
 
     // 2. lldb resolves a breakpoint to a source line through the map.
     if Command::new("xcrun").args(["lldb", "--version"]).output().is_ok() {
-        let cmds = t.path("cmds.lldb");
-        std::fs::write(&cmds, "breakpoint set --name helper\nquit\n").unwrap();
+        let cmds = write_fixture(t.path("cmds.lldb"), "breakpoint set --name helper\nquit\n");
         let r = Command::new("xcrun").args(["lldb", "-b", "-s"]).arg(&cmds).arg(&exe).output().unwrap();
         let o = String::from_utf8_lossy(&r.stdout);
         assert!(o.contains("dbg.c:1"), "lldb did not find the source line through the debug map:\n{o}");
@@ -48,8 +49,7 @@ fn a_debug_build_gets_a_debug_map_instead_of_embedded_dwarf() {
 
     // 3. dsymutil builds a .dSYM from it.
     if Command::new("xcrun").args(["dsymutil", "--version"]).output().is_ok() {
-        let r = Command::new("xcrun").arg("dsymutil").arg(&exe).output().unwrap();
-        assert_success(&r, "dsymutil");
+        Command::new("xcrun").arg("dsymutil").arg(&exe).checked_output();
         let dsym = exe.with_extension("out.dSYM");
         let dsym = if dsym.exists() { dsym } else { PathBuf::from(format!("{}.dSYM", exe.display())) };
         assert!(dsym.exists(), "dsymutil produced no .dSYM at {}", dsym.display());
@@ -68,12 +68,10 @@ fn the_debug_map_names_thin_archive_members_by_their_stored_name() {
     std::fs::create_dir_all(t.path("sub/deep")).unwrap();
     let member = t.cc_with("sub/deep/f.c", "int f(void){ return 42; }\n", &["-g"]);
     assert_eq!(member, t.path("sub/deep/f.o"));
-    let out = bald_test_support_macho::macho::llvm_tool("llvm-ar")
+    bald_test_support_macho::macho::llvm_tool("llvm-ar")
         .current_dir(t.path("sub"))
         .args(["rcT", "libt.a", "deep/f.o"])
-        .output()
-        .unwrap();
-    assert_success(&out, "ar");
+        .checked_output();
     assert!(std::fs::read(t.path("sub/libt.a")).unwrap().starts_with(b"!<thin>\n"));
     let exe = t.link_to_ok("thin.out", &[&main, &t.path("sub/libt.a")], &sdk.libs());
     let oso: Vec<String> =
@@ -233,8 +231,7 @@ fn unexported_symbols_list_hides_what_it_names() {
          int hide_me(void){ return 2; }\n\
          int main(void){ return keep_me() + hide_me() + 39; }\n",
     );
-    let list = t.path("hide.txt");
-    std::fs::write(&list, "_hide_me\n").unwrap();
+    let list = write_fixture(t.path("hide.txt"), "_hide_me\n");
     let list_s = list.display().to_string();
     let exe = t.link_to_ok("unex.out", &[&o], &sdk.with(&["-unexported_symbols_list", &list_s]));
     assert_eq!(exit_code(&exe), Some(42), "the program stopped working");
@@ -251,8 +248,7 @@ fn unexported_symbols_list_hides_what_it_names() {
 
     // 2. A dylib's export trie, which is what dyld binds against.
     let d = t.cc("unexd.c", "int pub_fn(void){ return 1; }\nint priv_fn(void){ return 2; }\n");
-    let list2 = t.path("hide2.txt");
-    std::fs::write(&list2, "_priv_fn\n").unwrap();
+    let list2 = write_fixture(t.path("hide2.txt"), "_priv_fn\n");
     let list2_s = list2.display().to_string();
     let dy = t.link_to_ok(
         "unex.dylib",
@@ -306,12 +302,10 @@ fn order_file_lays_out_functions_in_the_order_it_names() {
     );
 
     // Three of the four, reversed; _alpha is left out deliberately.
-    let ord = t.path("order.txt");
-    std::fs::write(
-        &ord,
+    let ord = write_fixture(
+        t.path("order.txt"),
         format!("# a comment\n_delta\narm64:_gamma_\n{}:_beta\n\n", o.file_name().unwrap().to_str().unwrap()),
-    )
-    .unwrap();
+    );
     let ord_s = ord.display().to_string();
     let exe = t.link_to_ok("ord.out", &[&o], &sdk.with(&["-order_file", &ord_s, "-dead_strip"]));
     assert_eq!(exit_code(&exe), Some(42), "the program stopped working");
@@ -395,8 +389,7 @@ fn alias_adds_a_second_name_for_the_same_symbol() {
 
     // 2. A dylib exporting only the alias, called through dlsym.
     let d = t.cc("ald.c", "int impl_fn(void){ return 42; }\n");
-    let exported = t.path("alias.exports");
-    std::fs::write(&exported, "_public_fn\n").unwrap();
+    let exported = write_fixture(t.path("alias.exports"), "_public_fn\n");
     let dy = t.link_to_ok(
         "al.dylib",
         &[&d],
@@ -444,8 +437,8 @@ fn alias_adds_a_second_name_for_the_same_symbol() {
 fn a_universal_binary_builds_and_both_slices_run() {
     skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
-    let src = t.path("uni.c");
-    std::fs::write(&src, "#include <stdio.h>\nint main(void){ printf(\"universal\\n\"); return 42; }\n").unwrap();
+    let src =
+        write_fixture(t.path("uni.c"), "#include <stdio.h>\nint main(void){ printf(\"universal\\n\"); return 42; }\n");
     let out_path = t.path("uni");
     let stage = t.linker_stage("stage");
     let cc = Command::new("xcrun")

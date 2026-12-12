@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::ok;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -8,8 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn have_gcc_lto(dir: &Path) -> bool {
-    let probe = dir.join("probe.c");
-    std::fs::write(&probe, "int main(void){return 0;}\n").unwrap();
+    let probe = write_fixture(dir.join("probe.c"), "int main(void){return 0;}\n");
     let out = Command::new("gcc").args(["-flto", "-c"]).arg(&probe).arg("-o").arg(dir.join("probe.o")).output();
     if !out.is_ok_and(|out| out.status.success()) {
         eprintln!("skipping: gcc -flto unavailable");
@@ -20,16 +21,14 @@ fn have_gcc_lto(dir: &Path) -> bool {
 
 fn cc(dir: &Path, name: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    ok(
-        Command::new("gcc")
-            .args(["-fcommon", "-O1", "-c"])
-            .args(flags)
-            .arg(format!("{name}.c"))
-            .arg("-o")
-            .arg(format!("{name}.o"))
-            .current_dir(dir),
-        "gcc -c",
-    );
+    Command::new("gcc")
+        .args(["-fcommon", "-O1", "-c"])
+        .args(flags)
+        .arg(format!("{name}.c"))
+        .arg("-o")
+        .arg(format!("{name}.o"))
+        .current_dir(dir)
+        .checked_output();
 }
 
 /// Link with `gcc -B<dir>` (an `ld` symlink to `linker`) and return stdout.
@@ -83,7 +82,7 @@ fn gnu_gcc_ir_common_or_weak_probe_contributes_no_code() {
         );
         cc(dir, "member", &["-flto"], &source);
         let _ = std::fs::remove_file(dir.join("lib.a"));
-        ok(Command::new("ar").args(["rcs", "lib.a", "member.o"]).current_dir(dir), "ar");
+        Command::new("ar").args(["rcs", "lib.a", "member.o"]).current_dir(dir).checked_output();
         let args = ["-flto", "main.o", "common.o", "lib.a"];
         let expected = link_and_run(dir, &reference, &format!("ref-{kind}"), &args);
         assert!(
@@ -124,16 +123,14 @@ fn lld_fortran_common_upgrades_a_common_after_a_shared_definition() {
     skip_unless!(clang.is_ok_and(|out| out.status.success()), "skipping: clang unavailable");
     let compile = |name: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-        ok(
-            Command::new("clang")
-                .args(["-fcommon", "-O1"])
-                .args(flags)
-                .arg(format!("{name}.c"))
-                .arg("-o")
-                .arg(name)
-                .current_dir(dir),
-            "clang",
-        );
+        Command::new("clang")
+            .args(["-fcommon", "-O1"])
+            .args(flags)
+            .arg(format!("{name}.c"))
+            .arg("-o")
+            .arg(name)
+            .current_dir(dir)
+            .checked_output();
     };
     compile(
         "prog.o",
@@ -143,7 +140,7 @@ fn lld_fortran_common_upgrades_a_common_after_a_shared_definition() {
     );
     compile("blk.o", &["-c"], "int d0[4] = {91};\nint g(void) { return 5; }\n");
     compile("libs.so", &["-shared", "-fPIC"], "int d0[4];\nint lib_read(void) { return d0[0]; }\n");
-    ok(Command::new("ar").args(["rcs", "libblk.a", "blk.o"]).current_dir(dir), "ar");
+    Command::new("ar").args(["rcs", "libblk.a", "blk.o"]).current_dir(dir).checked_output();
     let reference = reference_lld_path(Flavor::LdLld);
     let bald_dir = dir.join("bald-bin");
     std::fs::create_dir_all(&bald_dir).unwrap();

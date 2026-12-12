@@ -2,6 +2,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::{assert_success, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
@@ -34,9 +36,7 @@ impl Fixture {
             std::fs::copy(seed, &object).unwrap();
             let lib = t.path(&format!("{base}/archives/{}", if index == 0 { archive } else { "other.a" }));
             std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
-            assert_success(
-                &Command::new("ar").arg(if thin { "rcsT" } else { "rcs" }).arg(&lib).arg(&object).output().unwrap(),
-            );
+            Command::new("ar").arg(if thin { "rcsT" } else { "rcs" }).arg(&lib).arg(&object).checked_output();
             objects.push(object);
             archives.push(lib);
         }
@@ -223,8 +223,12 @@ fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(
         for selector in selectors {
             for partial in [false, true] {
                 for build_id in [false, true] {
-                    let script = t.path("selector.ld");
-                    std::fs::write(&script, format!("SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pick 0x9000 : {{ BYTE(0x5a); *(EXCLUDE_FILE (\"{selector}\") .payload .note.gnu.build-id COMMON) }} .rest : {{ BYTE(0x6b); *(.payload .note.gnu.build-id COMMON) }} /DISCARD/ : {{ *(.data .bss) }} }}")).unwrap();
+                    let script = write_fixture(
+                        t.path("selector.ld"),
+                        format!(
+                            "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pick 0x9000 : {{ BYTE(0x5a); *(EXCLUDE_FILE (\"{selector}\") .payload .note.gnu.build-id COMMON) }} .rest : {{ BYTE(0x6b); *(.payload .note.gnu.build-id COMMON) }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                        ),
+                    );
                     let mut images = Vec::new();
                     for (tool, label) in [(Path::new(ld), "gnu"), (&bald_bfd_executable(), "bald")] {
                         let output = t.path(&format!("result-{label}"));
@@ -285,8 +289,12 @@ fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(elf3
                     _ => (String::new(), "", format!("\"{selector}\"(.payload COMMON)")),
                 };
                 let constraint = if action == "constraint" { "ONLY_IF_RW" } else { "" };
-                let script = t.path("qualified.ld");
-                std::fs::write(&script, format!("SECTIONS {{ .text 0x8000 : {{ *(.text) }} {prefix} .pick 0x9000 {kind} : {constraint} {{ BYTE(0x5a); {body} }} .rest : {{ BYTE(0x6b); *(.payload COMMON) }} /DISCARD/ : {{ *(.data .bss) }} }}")).unwrap();
+                let script = write_fixture(
+                    t.path("qualified.ld"),
+                    format!(
+                        "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {prefix} .pick 0x9000 {kind} : {constraint} {{ BYTE(0x5a); {body} }} .rest : {{ BYTE(0x6b); *(.payload COMMON) }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                    ),
+                );
                 let mut images = Vec::new();
                 for (tool, label) in [(Path::new(ld), "gnu"), (&bald_bfd_executable(), "bald")] {
                     let output = t.path(&format!("result-{label}"));
@@ -377,14 +385,11 @@ fn common_gc_marks_input_blocks_from_live_references_and_named_roots() {
                     .enumerate()
                     .map(|(i, object)| {
                         let archive = t.path(&format!("gc-{elf32}-{mode}-{i}.a"));
-                        assert_success(
-                            &Command::new("ar")
-                                .arg(if mode.starts_with("thin") { "rcsT" } else { "rcs" })
-                                .arg(&archive)
-                                .arg(object)
-                                .output()
-                                .unwrap(),
-                        );
+                        Command::new("ar")
+                            .arg(if mode.starts_with("thin") { "rcsT" } else { "rcs" })
+                            .arg(&archive)
+                            .arg(object)
+                            .checked_output();
                         archive
                     })
                     .collect()
@@ -459,8 +464,10 @@ fn partial_script_header_order_preserves_section_symbol_relocations_when_relinke
         let object = t.obj(&format!("header-order-{elf32}.s"), &format!(
             ".section .second,\"aw\"\n.globl root_left\nroot_left: {pointer} .first\n.section .first,\"aw\"\n{pointer} .second\n"
         ), if elf32 { &["-m32"] } else { &[] });
-        let script = t.path("header-order.ld");
-        std::fs::write(&script, "SECTIONS { .pick 0x9000 : { *(.first) } .rest 0x8000 : { *(.second) } }").unwrap();
+        let script = write_fixture(
+            t.path("header-order.ld"),
+            "SECTIONS { .pick 0x9000 : { *(.first) } .rest 0x8000 : { *(.second) } }",
+        );
         let mut final_images = Vec::new();
         let mut partial_headers = Vec::new();
         for (tool, label) in [(Path::new(ld), "gnu"), (&bald_bfd_executable(), "bald")] {
@@ -476,9 +483,10 @@ fn partial_script_header_order_preserves_section_symbol_relocations_when_relinke
             if elf32 {
                 c.args(["-m", "elf_i386"]);
             }
-            let relink_script = t.path("relink.ld");
-            std::fs::write(&relink_script, "SECTIONS { .pick 0x9000 : { *(.pick) } .rest 0x8000 : { *(.rest) } }")
-                .unwrap();
+            let relink_script = write_fixture(
+                t.path("relink.ld"),
+                "SECTIONS { .pick 0x9000 : { *(.pick) } .rest 0x8000 : { *(.rest) } }",
+            );
             assert_success(
                 &c.arg("-e")
                     .arg("root_left")
@@ -514,8 +522,12 @@ fn unquoted_archive_qualifications_parse_in_file_sort_and_exclusion_positions() 
                 "SORT(*libnormal.a:*leaf.o)(.payload)",
                 "*(EXCLUDE_FILE(*libnormal.a:*leaf.o) .payload)",
             ] {
-                let script = t.path("unquoted.ld");
-                std::fs::write(&script, format!("SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pick 0x9000 : {{ BYTE(0x5a); {body} }} .rest : {{ BYTE(0x6b); *(.payload COMMON) }} }}")).unwrap();
+                let script = write_fixture(
+                    t.path("unquoted.ld"),
+                    format!(
+                        "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pick 0x9000 : {{ BYTE(0x5a); {body} }} .rest : {{ BYTE(0x6b); *(.payload COMMON) }} }}"
+                    ),
+                );
                 let mut images = Vec::new();
                 for (tool, label) in [(Path::new(ld), "gnu"), (&bald_bfd_executable(), "bald")] {
                     let output = t.path(&format!("unquoted-{label}"));
@@ -575,7 +587,7 @@ fn excluded_archive_visibility_survives_strong_weak_and_common_merges() {
                     if archive.exists() {
                         std::fs::remove_file(&archive).unwrap();
                     }
-                    assert_success(&Command::new("ar").arg("rcs").arg(&archive).arg(&member).output().unwrap());
+                    Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();
                     for archive_first in [false, true] {
                         for gc in [false, true] {
                             let mut snapshots = Vec::new();
@@ -642,11 +654,15 @@ fn literal_file_selectors_load_missing_inputs_and_reuse_existing_input_modes() {
         if library.exists() {
             std::fs::remove_file(&library).unwrap();
         }
-        assert_success(&Command::new("ar").arg("rcs").arg(&library).args(&f.objects).output().unwrap());
+        Command::new("ar").arg("rcs").arg(&library).args(&f.objects).checked_output();
         for archive in [false, true] {
             let filename = if archive { "named.a" } else { "named.o" };
-            let script = t.path("literal.ld");
-            std::fs::write(&script, format!("ENTRY(root_left) SECTIONS {{ .text 0x8000 : {{ {filename}(.text) }} .pick 0x9000 : {{ {filename}(.payload COMMON) }} }}")).unwrap();
+            let script = write_fixture(
+                t.path("literal.ld"),
+                format!(
+                    "ENTRY(root_left) SECTIONS {{ .text 0x8000 : {{ {filename}(.text) }} .pick 0x9000 : {{ {filename}(.payload COMMON) }} }}"
+                ),
+            );
             for whole in [false, true] {
                 for supplied in ["none", "before", "after", "absolute"] {
                     for final_whole in [false, true] {
@@ -734,19 +750,20 @@ fn file_literals_and_archive_delimiters_follow_gnu_spelling() {
                     if path.exists() {
                         std::fs::remove_file(&path).unwrap();
                     }
-                    assert_success(
-                        &Command::new("ar")
-                            .current_dir(t.path("."))
-                            .arg(if thin { "rcsT" } else { "rcs" })
-                            .args([archive, member])
-                            .output()
-                            .unwrap(),
-                    );
+                    Command::new("ar")
+                        .current_dir(t.path("."))
+                        .arg(if thin { "rcsT" } else { "rcs" })
+                        .args([archive, member])
+                        .checked_output();
                 }
                 for quoted in [false, true] {
                     let pattern = if quoted { format!("\"{selector}\"") } else { selector.into() };
-                    let script = t.path("spelling.ld");
-                    std::fs::write(&script, format!("ENTRY(root_right) SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pick 0x9000 : {{ {pattern}(.payload COMMON) }} .rest 0xa000 : {{ *(.payload COMMON) }} }}")).unwrap();
+                    let script = write_fixture(
+                        t.path("spelling.ld"),
+                        format!(
+                            "ENTRY(root_right) SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pick 0x9000 : {{ {pattern}(.payload COMMON) }} .rest 0xa000 : {{ *(.payload COMMON) }} }}"
+                        ),
+                    );
                     for supplied in [false, true] {
                         let mut results = Vec::new();
                         for (tool, label) in [(Path::new(ld), "gnu"), (&bald_bfd_executable(), "bald")] {
@@ -804,8 +821,7 @@ fn thin_archive_members_of_nested_archives_are_their_members() {
         Command::new("ar").arg("rcsT").arg(&nest).arg(t.path("liba.a")).arg(t.path("libb.a")).status().unwrap();
     assert!(status.success());
     let exe = t.path("out");
-    let out = Command::new(bald_bfd_executable()).arg("-o").arg(&exe).arg(&start).arg(&nest).output().unwrap();
-    assert_success(&out);
+    Command::new(bald_bfd_executable()).arg("-o").arg(&exe).arg(&start).arg(&nest).checked_output();
     let ran = Command::new(&exe).status().unwrap();
     assert_eq!(ran.code(), Some(7));
 }

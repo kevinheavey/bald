@@ -3,6 +3,7 @@
 //! (relocatable ELF and bitcode), and its warning about any other member
 //! names the archive and the member separately.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -11,8 +12,7 @@ fn stats_skip_foreign_members() {
     let main = t.obj("m.s", ".globl _start\n_start: call f\nret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let lib = t.obj("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let other = t.obj("u.s", ".globl g\ng: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    let note = t.path("note.txt");
-    std::fs::write(&note, "hello\n").unwrap();
+    let note = write_fixture(t.path("note.txt"), "hello\n");
     let archive = t.path("libmix.a");
     let status = Command::new("ar").arg("rc").arg(&archive).arg(&lib).arg(&note).arg(&other).status().unwrap();
     assert!(status.success());

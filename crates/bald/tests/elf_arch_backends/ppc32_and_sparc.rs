@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -85,10 +86,11 @@ fn ppc32_plt_call_stubs_are_labelled_with_their_own_imports() {
         expect_named("GNU ld", &call_labels(objdump, &reference));
     }
     let reference = dir.path().join("lld.so");
-    output_ok(
-        reference_lld(Flavor::LdLld).current_dir(dir.path()).args(["-shared", user, "liblib.so", "-o"]).arg(&reference),
-        "LLD",
-    );
+    reference_lld(Flavor::LdLld)
+        .current_dir(dir.path())
+        .args(["-shared", user, "liblib.so", "-o"])
+        .arg(&reference)
+        .checked_as("LLD");
     expect_named("LLD", &call_labels(objdump, &reference));
     for personality in ["ld", "ld.lld"] {
         let out = format!("use-{personality}.so");
@@ -184,10 +186,8 @@ fn ppc32_rel16_distance_wraps_across_the_address_space_as_gnu_ld() {
     output_ok(Command::new(&assembler).current_dir(dir.path()).args(["-a32", "-mbig", "a.s", "-o", "a.o"]), &assembler);
     let args = ["-m", "elf32ppc", "a.o", "--defsym", "target=0xfffff800", "-Ttext=0x1000"];
     let text = |image: &str| {
-        let dump = output_ok(
-            Command::new("llvm-objdump").current_dir(dir.path()).args(["-s", "-j", ".text", image]),
-            "llvm-objdump",
-        );
+        let dump =
+            Command::new("llvm-objdump").current_dir(dir.path()).args(["-s", "-j", ".text", image]).checked_output();
         String::from_utf8_lossy(&dump.stdout)
             .lines()
             .last()

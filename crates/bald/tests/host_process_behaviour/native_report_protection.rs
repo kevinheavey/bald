@@ -1,12 +1,11 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::have;
 use std::path::Path;
 use std::process::Command;
 
 fn compile(dir: &Path, target: &str, name: &str) {
-    let result =
-        Command::new("clang").current_dir(dir).args(["-target", target, "-c", "entry.s", "-o", name]).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    Command::new("clang").current_dir(dir).args(["-target", target, "-c", "entry.s", "-o", name]).checked_output();
 }
 
 fn refuses(dir: &Path, args: &[&str], input: &str) {
@@ -92,8 +91,7 @@ fn native_reports_protect_resolved_libraries_and_failed_link_inputs() {
     std::fs::write(dir.join("entry.s"), ".text\n.globl _start\n_start: ret\n").unwrap();
     std::fs::write(dir.join("out"), b"previous output").unwrap();
     compile(dir, "x86_64-linux-gnu", "elf.o");
-    let archive = Command::new("llvm-ar").current_dir(dir).args(["rcsT", "libentry.a", "elf.o"]).output().unwrap();
-    assert!(archive.status.success(), "{}", String::from_utf8_lossy(&archive.stderr));
+    Command::new("llvm-ar").current_dir(dir).args(["rcsT", "libentry.a", "elf.o"]).checked_output();
     for path in ["libentry.a", "elf.o"] {
         refuses(
             dir,

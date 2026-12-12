@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};
@@ -7,8 +8,7 @@ use std::process::Command;
 
 /// Compile C `source` (written to `name`) with clang for x86-64 MSVC.
 fn compile(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new("clang")
         .arg("--target=x86_64-pc-windows-msvc")

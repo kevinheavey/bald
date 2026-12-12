@@ -1,4 +1,5 @@
 use crate::{asm, asm_for, console, ready, stderr_of};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{bald_as_lld_link, has, header_field, hex, readobj, run};
 use std::process::Command;
 
@@ -70,8 +71,10 @@ fn lld_37507_release_option_is_accepted_and_sets_the_checksum() {
 fn lld_48151_reserved_def_keywords_are_not_fatal() {
     let Some(t) = ready() else { return };
     let main = asm(&t, "main", MAIN);
-    let def = t.path("handyftp.def");
-    std::fs::write(&def, "NAME HANDYFTP WINDOWAPI\n\nDESCRIPTION 'Handy FTP'\n\nSTACKSIZE 128000\n").unwrap();
+    let def = write_fixture(
+        t.path("handyftp.def"),
+        "NAME HANDYFTP WINDOWAPI\n\nDESCRIPTION 'Handy FTP'\n\nSTACKSIZE 128000\n",
+    );
     let output = console(&t, &t.path("h.exe")).arg(format!("/def:{}", def.display())).arg(&main).output().unwrap();
     assert!(output.status.success(), "{}", stderr_of(&output));
 }
@@ -83,8 +86,7 @@ fn lld_48151_reserved_def_keywords_are_not_fatal() {
 fn lld_43865_def_forwarder_keeps_ordinal_noname_private() {
     let Some(t) = ready() else { return };
     let object = asm(&t, "fw", ".text\n.globl other\nother: ret\n");
-    let def = t.path("fw.def");
-    std::fs::write(&def, "EXPORTS\n  Sleep=kernel32.Sleep @123 NONAME PRIVATE\n  other\n").unwrap();
+    let def = write_fixture(t.path("fw.def"), "EXPORTS\n  Sleep=kernel32.Sleep @123 NONAME PRIVATE\n  other\n");
     let dll = t.path("fw.dll");
     let implib = t.path("fw.lib");
     run(bald_as_lld_link(t.dir.path())
@@ -112,8 +114,7 @@ fn lld_43865_def_forwarder_keeps_ordinal_noname_private() {
 fn lld_32631_def_export_finds_fastcall_definition() {
     let Some(t) = ready() else { return };
     let object = asm_for(&t, "i686-windows-msvc", "fc", ".text\n.globl @foo@8\n@foo@8: movl $42, %eax\n ret $8\n");
-    let def = t.path("fc.def");
-    std::fs::write(&def, "EXPORTS\n  foo\n").unwrap();
+    let def = write_fixture(t.path("fc.def"), "EXPORTS\n  foo\n");
     let dll = t.path("fc.dll");
     run(bald_as_lld_link(t.dir.path())
         .args(["/dll", "/machine:x86", "/noentry", "/nodefaultlib", "/safeseh:no"])

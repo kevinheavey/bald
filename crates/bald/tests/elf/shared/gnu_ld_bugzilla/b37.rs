@@ -1,6 +1,7 @@
 //! Batch b37: GNU ld PRs 30499-31009.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// The address of `name` in `nm` output, if listed.
 fn b37_symbol(symbols: &str, name: &str) -> Option<u64> {
@@ -134,8 +135,7 @@ fn pr_30811_ir_archive_member_with_common_symbol() {
         "extern int common_var;\nvoid utils(void);\nint main(void) { utils(); return common_var == 1 ? 0 : 1; }\n",
     );
     checked(Command::new("llvm-ar").arg("cr").arg(t.path("libutils.a")).arg(&utils));
-    let out = driver(&t, "clang").args(["-flto=thin", "exec.o", "libutils.a", "-o", "main"]).output().unwrap();
-    assert_success(&out);
+    driver(&t, "clang").args(["-flto=thin", "exec.o", "libutils.a", "-o", "main"]).checked_output();
     assert_eq!(run(&t.path("main")).status.code(), Some(0));
 }
 
@@ -154,11 +154,9 @@ fn pr_30824_ppc64_relr_with_words_on_four_byte_boundaries() {
          __builtin_memcpy(&c, tab + 22, 8);\n  return *a + *b + *c == 91 ? 0 : 1;\n}\n",
     );
     write(&t, "tab.s", " .data\n .p2align 3\n .globl tab\ntab:\n .long 0\n .quad x\n .quad y\n .short 0\n .quad x\n");
-    let out = driver(&t, "powerpc64le-linux-gnu-gcc")
+    driver(&t, "powerpc64le-linux-gnu-gcc")
         .args(["-O1", "-fPIE", "-pie", "-Wl,-z,pack-relative-relocs", "main.c", "tab.s", "-o", "main"])
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let exe = t.path("main");
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(dynamic.contains("(RELR)"), "{dynamic}");
@@ -217,12 +215,10 @@ fn pr_30877_riscv_relro_covers_the_got() {
     for (binding, protected) in [("now", &[".got", ".got.plt"][..]), ("lazy", &[".got"][..])] {
         let exe = t.path(binding);
         let relro = format!("-Wl,-z,relro,-z,{binding}");
-        let out = driver(&t, "riscv64-linux-gnu-gcc")
+        driver(&t, "riscv64-linux-gnu-gcc")
             .args(["-O1", "-fPIE", "-pie", &relro, "t.c", "-o"])
             .arg(&exe)
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         let segments = readelf_stdout(&["-lW"], &exe);
         let line = segments.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).expect(&segments);
         let fields: Vec<&str> = line.split_whitespace().collect();

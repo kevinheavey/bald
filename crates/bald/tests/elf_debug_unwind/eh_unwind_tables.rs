@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -90,7 +91,7 @@ fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
                 .arg(&exe),
             &format!("{name} link"),
         );
-        let relocs = output_ok(Command::new("readelf").args(["-rW"]).arg(&exe), "readelf -r");
+        let relocs = Command::new("readelf").args(["-rW"]).arg(&exe).checked_output();
         let relocs = String::from_utf8_lossy(&relocs.stdout).into_owned();
         let plt = relocs.split("'.rel.plt'").nth(1).unwrap_or("").to_owned();
         let foreign = plt.lines().filter(|line| line.starts_with('0') && !line.contains("R_386_JUMP_SLOT")).count();

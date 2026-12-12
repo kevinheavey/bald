@@ -1,6 +1,7 @@
 //! Section grouping and alignment, guard tables and relocation edge cases.
 
 use crate::{available, console, lld_link, ok, s, stderr, with, x64};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::coff_object::{TEXT, coff_object, section, sym};
 use bald_test_support_pe::pe::{P, header_field, hex, pe_section, readobj};
 
@@ -67,12 +68,10 @@ fn lld_57331_separate_guard_ehcont_option_fills_table() {
 fn lld_62148_amd64_absolute_relocation_is_ignored() {
     let Some(t) = available(&[]).then(P::new) else { return };
     let body = [0xc3, 0x90, 0x90, 0x90, 0xaa, 0xbb, 0xcc, 0xdd];
-    let object = t.path("abs.obj");
-    std::fs::write(
-        &object,
+    let object = write_fixture(
+        t.path("abs.obj"),
         coff_object(&[section(".text", &body, TEXT, &[(4, 0, 0)])], &[sym("entry", 0, 1, 2)], 0x8664),
-    )
-    .unwrap();
+    );
     let flags = console("abs.exe");
     ok(&lld_link(&t, &with(&flags, &[s(&object)])));
     let (_, text) = pe_section(&t.path("abs.exe"), b".text");

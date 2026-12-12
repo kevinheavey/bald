@@ -7,6 +7,7 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::Linker;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
@@ -35,8 +36,7 @@ fn fixup_exports_offer_decorated_imports() {
         "i686-w64-windows-gnu",
         &[],
     );
-    let definition = f.path("exports.def");
-    std::fs::write(&definition, "LIBRARY sd.dll\nEXPORTS\n SFun\n FFun\n").unwrap();
+    let definition = write_fixture(f.path("exports.def"), "LIBRARY sd.dll\nEXPORTS\n SFun\n FFun\n");
     let library = f.path("libsd.a");
     let implib = format!("--out-implib={}", library.display());
     gnu(&f, &[&object, &definition], &["-m", "i386pe", "-shared", &implib, "--entry=0"]);
@@ -60,8 +60,7 @@ fn fixup_exports_offer_decorated_imports() {
 #[test]
 fn text_segment_does_not_set_the_pe_image_base() {
     let Some(f) = Fixture::with_tools(&[]) else { return };
-    let source = f.path("pe.s");
-    std::fs::write(&source, ".globl start\nstart: ret\n").unwrap();
+    let source = write_fixture(f.path("pe.s"), ".globl start\nstart: ret\n");
     let object = f.path("pe.o");
     let args: [&OsStr; 5] =
         ["--target=x86_64-w64-windows-gnu".as_ref(), "-c".as_ref(), source.as_ref(), "-o".as_ref(), object.as_ref()];

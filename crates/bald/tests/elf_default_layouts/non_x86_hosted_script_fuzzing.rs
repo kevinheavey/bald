@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::driver_dir;
 use std::process::Command;
 
@@ -42,14 +43,12 @@ fn ppc64_iplt_statement_in_the_default_data_segment_gets_no_code() {
          int main(void) { printf(\"%d\\n\", triple(14)); return 0; }\n",
     )
     .unwrap();
-    let out = Command::new(gcc)
+    Command::new(gcc)
         .env("BALD_CACHE", "0")
         .current_dir(t.path(""))
         .arg(format!("-B{}/", driver_dir(&t, &["ld"]).display()))
         .args(["-O1", "ifunc.c", "-Wl,-z,now", "-Wl,-T,pie-now.ld", "-o", "prog"])
-        .output()
-        .expect("run gcc");
-    assert!(out.status.success(), "link: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 
     let headers = Command::new("readelf").args(["-lW"]).arg(t.path("prog")).output().expect("readelf");
     let headers = String::from_utf8_lossy(&headers.stdout).into_owned();

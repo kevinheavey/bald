@@ -1,4 +1,5 @@
 use crate::support::{cc_for, have};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, readobj, run};
 use std::path::{Path, PathBuf};
@@ -23,8 +24,7 @@ fn link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
 
 /// An x64 import library for `dll` with `exports`, from llvm-dlltool.
 fn implib(t: &P, dll: &str, exports: &[&str]) -> PathBuf {
-    let def = t.path(&format!("{dll}.def"));
-    std::fs::write(&def, format!("LIBRARY {dll}\nEXPORTS\n{}\n", exports.join("\n"))).unwrap();
+    let def = write_fixture(t.path(&format!("{dll}.def")), format!("LIBRARY {dll}\nEXPORTS\n{}\n", exports.join("\n")));
     let lib = t.path(&format!("{dll}.lib"));
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&lib));
     lib

@@ -3,6 +3,7 @@
 //! description of non-allocated inputs leaves it non-allocated.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn data_commands_do_not_allocate_a_section_of_nonalloc_inputs() {
@@ -12,9 +13,10 @@ fn data_commands_do_not_allocate_a_section_of_nonalloc_inputs() {
         ".globl _start\n.text\n_start: ret\n.section .nonalloc,\"\",@progbits\n.byte 1\n.section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let script = t.path("t.lds");
-    std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text) } .nonalloc : { *(.nonalloc) BYTE(0x5a) } }")
-        .unwrap();
+    let script = write_fixture(
+        t.path("t.lds"),
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .nonalloc : { *(.nonalloc) BYTE(0x5a) } }",
+    );
     let exe = t.link_ok(&["-flavor", "ld.lld", "-T", script.to_str().unwrap()]);
     let sections = readelf_stdout(&["-SW"], &exe);
     let line = sections.lines().find(|line| line.contains(" .nonalloc ")).unwrap_or_else(|| panic!("{sections}"));

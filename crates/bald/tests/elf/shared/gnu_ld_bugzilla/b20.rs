@@ -1,6 +1,7 @@
 //! Batch b20: GNU ld PRs 18379-19254.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// The value of `field` (a hexadecimal number) in `objdump -p` output.
 fn b20_pe_field(private: &str, field: &str) -> u64 {
@@ -82,12 +83,10 @@ fn pr_18646_arm_bsymbolic_functions_binds_function_pointer_values() {
          int main(void) { callinterpos(); printf(\"pointer %d\\n\", getintfunc()()); return 0; }\n",
     );
     let lib = t.path("libdep.so");
-    let out = driver(&t, "arm-linux-gnueabihf-gcc")
+    driver(&t, "arm-linux-gnueabihf-gcc")
         .args(["-fPIC", "-shared", "-Wl,-Bsymbolic-functions", "dep.c", "-o"])
         .arg(&lib)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let exe = t.path("m");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     let out = driver(&t, "arm-linux-gnueabihf-gcc").args(["main.c", "-L.", "-ldep", &rpath, "-o"]).arg(&exe).output();
@@ -182,8 +181,7 @@ fn pr_18801_x86_64_pie_ifunc_with_text_relocation_runs() {
          \tcall *%rax\n\tret\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
     let exe = t.path("x");
-    let out = driver(&t, "gcc").args(["-pie", "-Wl,-z,notext", "x.S", "-o"]).arg(&exe).output().unwrap();
-    assert_success(&out);
+    driver(&t, "gcc").args(["-pie", "-Wl,-z,notext", "x.S", "-o"]).arg(&exe).checked_output();
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(relocs.contains("R_X86_64_IRELATIVE"), "{relocs}");
     let ran = run(&exe);
@@ -467,8 +465,7 @@ fn pr_19188_aarch64_tls_relaxation_without_tls_segment() {
         for pie in ["-no-pie", "-pie"] {
             let exe = t.path("m");
             let args = ["-fPIC", dialect, pie, "m.c", "-L.", "-ltlsx", &rpath, "-o"];
-            let out = driver(&t, "aarch64-linux-gnu-gcc").args(args).arg(&exe).output().unwrap();
-            assert_success(&out);
+            driver(&t, "aarch64-linux-gnu-gcc").args(args).arg(&exe).checked_output();
             let ran = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
             assert_eq!(String::from_utf8_lossy(&ran.stdout), "5\n", "{dialect} {pie}: {ran:?}");
         }

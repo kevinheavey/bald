@@ -1,9 +1,11 @@
 // Mach-O patches are Unix-only (bald-macho-patch-proof).
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{c_str, chained_imports, load_commands};
-use bald_test_support_macho::macho::{Md, assert_success, objdump};
+use bald_test_support_macho::macho::{Md, objdump};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -58,14 +60,12 @@ fn new_imports_preserve_namespace_and_definition_strength() {
     let Some(t) = Md::with_tools_quiet() else { return };
     // Classic call stubs need dyld's binder. Give both linkers the same
     // provider without changing the value libraries' lookup positions.
-    let binder = t.path("binder.tbd");
-    std::fs::write(
-        &binder,
+    let binder = write_fixture(
+        t.path("binder.tbd"),
         "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n\
          install-name: '/usr/lib/libBinder.dylib'\nexports:\n  - targets: [ arm64-macos ]\n\
          \x20   symbols: [ dyld_stub_binder ]\n...\n",
-    )
-    .unwrap();
+    );
     for chained in [false, true] {
         for flat in [false, true] {
             for weak_first in [false, true] {
@@ -128,9 +128,7 @@ fn new_imports_preserve_namespace_and_definition_strength() {
                                     "BALD_CACHE",
                                     if cached { t.path(&format!("cache-{key}")) } else { PathBuf::from("0") },
                                 )
-                                .output()
-                                .unwrap();
-                            assert_success(&result, "import relink");
+                                .checked_output();
                             (out, String::from_utf8_lossy(&result.stderr).into_owned())
                         };
                         let source = t.cc_with(
@@ -158,13 +156,7 @@ fn new_imports_preserve_namespace_and_definition_strength() {
                         if flat {
                             command.arg("-flat_namespace");
                         }
-                        let result = command
-                            .args([&source, &first, &second, &binder])
-                            .arg("-o")
-                            .arg(&reference)
-                            .output()
-                            .unwrap();
-                        assert_success(&result, "reference import lookup");
+                        command.args([&source, &first, &second, &binder]).arg("-o").arg(&reference).checked_output();
                         let expected = ordinal(&reference, "_value");
                         if flat {
                             assert_eq!(expected, 254, "flat namespace remains dynamic lookup");
@@ -219,9 +211,7 @@ fn existing_flat_import_pointer_edits_keep_the_selected_definition_strength() {
                         "BALD_CACHE",
                         if cached { t.path(&format!("pointer-cache-{key}")) } else { PathBuf::from("0") },
                     )
-                    .output()
-                    .unwrap();
-                assert_success(&result, "existing flat import relink");
+                    .checked_output();
                 (out, String::from_utf8_lossy(&result.stderr).into_owned())
             };
             let body = |target| {
@@ -234,14 +224,12 @@ fn existing_flat_import_pointer_edits_keep_the_selected_definition_strength() {
             let (fresh, _) = link(&object, false);
             let reference = t.path(&format!("pointer-reference-{key}.dylib"));
             let version = if chained { "13" } else { "11" };
-            let result = Command::new(reference_lld_path(Flavor::Ld64Lld))
+            Command::new(reference_lld_path(Flavor::Ld64Lld))
                 .args(["-arch", "arm64", "-dylib", "-flat_namespace", "-platform_version", "macos", version, version])
                 .args([&object, &first, &second])
                 .arg("-o")
                 .arg(&reference)
-                .output()
-                .unwrap();
-            assert_success(&result, "existing flat import reference");
+                .checked_output();
             assert_eq!(weak_metadata(&reference), (0, Vec::new()));
             assert_eq!(weak_metadata(&fresh), weak_metadata(&reference));
             assert_eq!(weak_metadata(&cached), weak_metadata(&fresh), "{key}: {stats}");
@@ -287,9 +275,7 @@ fn new_strong_import_requires_previously_optional_library() {
                             "BALD_CACHE",
                             if cached { t.path(&format!("optional-cache-{key}")) } else { PathBuf::from("0") },
                         )
-                        .output()
-                        .unwrap();
-                    assert_success(&result, "optional import relink");
+                        .checked_output();
                     let bytes = std::fs::read(&out).unwrap();
                     let load =
                         load_commands(&bytes).into_iter().find(|c| [0xc, 0x8000_0018].contains(&c.cmd)).unwrap().cmd;
@@ -363,9 +349,7 @@ fn new_import_strength_merges_all_declarations() {
                         "BALD_CACHE",
                         if cached { t.path(&format!("strength-cache-{key}")) } else { PathBuf::from("0") },
                     )
-                    .output()
-                    .unwrap();
-                assert_success(&result, "new import strength");
+                    .checked_output();
                 (out, String::from_utf8_lossy(&result.stderr).into_owned())
             };
             link(true);
@@ -419,9 +403,7 @@ fn imported_weak_definitions_keep_coalescing_metadata_across_patches() {
                     .arg("-o")
                     .arg(&output)
                     .env("BALD_CACHE", if cached { t.path(&format!("cache-{key}")) } else { PathBuf::from("0") })
-                    .output()
-                    .unwrap();
-                assert_success(&result, "weak definition relink");
+                    .checked_output();
                 (output, String::from_utf8_lossy(&result.stderr).into_owned())
             };
             let name = format!("{key}.c");

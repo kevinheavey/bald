@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{objdump_mnemonics, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,7 +66,10 @@ fn main(t: &mut TestDir, source: &str, cet: Cet, deps: &[&Path], static_link: bo
 }
 
 fn run(image: &Path, tunable: &str) -> Vec<u8> {
-    output_ok(Command::new(image).env_remove("LD_LIBRARY_PATH").env("GLIBC_TUNABLES", tunable), "run glibc CET fixture")
+    Command::new(image)
+        .env_remove("LD_LIBRARY_PATH")
+        .env("GLIBC_TUNABLES", tunable)
+        .checked_as("run glibc CET fixture")
         .stdout
 }
 
@@ -98,11 +102,12 @@ int main(void) {
             .lines()
             .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
             .unwrap();
-        output_ok(
-            Command::new(loader).arg("--library-path").arg(t.dir.path()).arg(exe),
-            "run CET executable with an explicit loader",
-        )
-        .stdout
+        Command::new(loader)
+            .arg("--library-path")
+            .arg(t.dir.path())
+            .arg(exe)
+            .checked_as("run CET executable with an explicit loader")
+            .stdout
     } else {
         run(&exe, "")
     };
@@ -495,10 +500,11 @@ int main(int argc, char **argv) {
     let image = link(&t, "cet", &[&object], cet, flags);
     let notes = readelf_stdout(&["-Wn"], &image);
     assert_eq!(notes.contains("IBT") && notes.contains("SHSTK"), matches!(cet, Cet::Full), "{notes}");
-    output_ok(
-        Command::new(image).arg(library).env_remove("LD_LIBRARY_PATH").env("GLIBC_TUNABLES", tunable),
-        "call an unmarked shared-library target with CET inactive",
-    );
+    Command::new(image)
+        .arg(library)
+        .env_remove("LD_LIBRARY_PATH")
+        .env("GLIBC_TUNABLES", tunable)
+        .checked_as("call an unmarked shared-library target with CET inactive");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::fs;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -158,9 +158,7 @@ pub fn object(machine: u16, sections: &[Section<'_>], symbols: &[Symbol<'_>]) ->
 }
 
 pub fn write(t: &P, name: &str, machine: u16, sections: &[Section<'_>], symbols: &[Symbol<'_>]) -> PathBuf {
-    let path = t.path(name);
-    fs::write(&path, object(machine, sections, symbols)).unwrap();
-    path
+    write_fixture(t.path(name), object(machine, sections, symbols))
 }
 
 pub fn entry(t: &P) -> PathBuf {
@@ -250,9 +248,7 @@ pub fn archive(t: &P, name: &str, members: &[(&str, &[u8], &[&str])], second_ind
     for (name, data, _) in members {
         member(&mut bytes, &format!("{name}/"), data);
     }
-    let path = t.path(name);
-    fs::write(&path, bytes).unwrap();
-    path
+    write_fixture(t.path(name), bytes)
 }
 
 pub fn link_image(t: &P, out: &str, options: &[&str], inputs: &[&Path]) -> PathBuf {

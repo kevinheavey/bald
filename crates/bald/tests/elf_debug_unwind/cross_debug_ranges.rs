@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -95,7 +96,7 @@ fn riscv_kept_comdat_twin_for_debug_needs_the_relaxed_size_to_match() {
     let reference = Path::new("/opt/bald-test/binutils-2.44-riscv64-linux-gnu/bin/riscv64-linux-gnu-ld");
     if reference.is_file() {
         let out = dir.path().join("reference.so");
-        output_ok(Command::new(reference).args(["-shared", first, second, "-o"]).arg(&out), "GNU ld 2.44");
+        Command::new(reference).args(["-shared", first, second, "-o"]).arg(&out).checked_as("GNU ld 2.44");
         assert_eq!(overhanging_ranges(objdump, nm, &out), Vec::<String>::new(), "GNU ld reference");
     }
 
@@ -127,17 +128,15 @@ fn riscv_fixed_executable_got_load_of_ifunc_uses_its_canonical_entry() {
     let obj = compile(dir.path(), gcc, "table.c", source, &["-O2", "-fPIC"]);
     bald_as(dir.path(), "ld");
     let program = dir.path().join("table");
-    let link = Command::new(gcc)
+    Command::new(gcc)
         .env("BALD_CACHE", "0")
         .arg(format!("-B{}/", dir.path().display()))
         .arg("-static")
         .arg(&obj)
         .arg("-o")
         .arg(&program)
-        .output()
-        .expect("run gcc");
-    assert!(link.status.success(), "bald link: {}", String::from_utf8_lossy(&link.stderr));
-    let run = output_ok(Command::new(qemu).arg(&program), "qemu");
+        .checked_output();
+    let run = Command::new(qemu).arg(&program).checked_as("qemu");
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
         "1 2\n",
@@ -241,8 +240,8 @@ fn ppc64_lazy_glink_resolver_has_an_unwind_fde() {
     };
     if available("powerpc64le-linux-gnu-ld") {
         let reference = dir.path().join("reference.so");
-        output_ok(Command::new("powerpc64le-linux-gnu-ld").args(["-shared", obj, "-o"]).arg(&reference), "GNU ld");
-        let nm = output_ok(Command::new("powerpc64le-linux-gnu-nm").arg(&reference), "nm");
+        Command::new("powerpc64le-linux-gnu-ld").args(["-shared", obj, "-o"]).arg(&reference).checked_as("GNU ld");
+        let nm = Command::new("powerpc64le-linux-gnu-nm").arg(&reference).checked_output();
         let resolver = String::from_utf8_lossy(&nm.stdout)
             .lines()
             .find(|line| line.ends_with(" __glink_PLTresolve"))

@@ -1,6 +1,7 @@
 //! Batch b12: GNU ld PRs 12455-12760.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// `<driver> <args...> -o <out>` run inside the test directory.
@@ -10,8 +11,7 @@ fn b12_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
 
 /// Does `gcc -m32` link a program (32-bit C library present)?
 fn b12_have_m32(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     if !link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success() {
         eprintln!("skipping: no i386 C library");
         return false;

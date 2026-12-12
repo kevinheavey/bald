@@ -1,6 +1,7 @@
 #![cfg(not(windows))]
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{assert_success, touch_future, write_file};
 use bald_test_support_verdict::Verdict;
@@ -215,12 +216,10 @@ sort_a: ret
 "#,
         &[],
     );
-    let profile = t.path("scripted.profile");
-    std::fs::write(
-        &profile,
+    let profile = write_fixture(
+        t.path("scripted.profile"),
         ":ir\n:temporal_prof_traces\n1\n1\n1\nb_hot,b_cold,a_hot,a_cold,sort_b,sort_a\n\nb_hot\n0\n1\n1\nb_cold\n0\n1\n1\na_hot\n0\n1\n1\na_cold\n0\n1\n1\nsort_b\n0\n1\n1\nsort_a\n0\n1\n1\n",
-    )
-    .unwrap();
+    );
     let body = r"
 .optimized : {
     begin = .;

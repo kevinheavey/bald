@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::{symbol_value, system_ld};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,8 +9,7 @@ use std::process::Command;
 const OBJECT: &str = ".globl _start\n_start: ret\n.data\n.quad 1\n";
 
 fn link(linker: &Path, t: &TestDir, name: &str, script: &str, args: &[&str]) -> PathBuf {
-    let script_path = t.path(&format!("{name}.t"));
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path(&format!("{name}.t")), script);
     let out = t.path(name);
     let output = Command::new(linker)
         .env("BALD_CACHE", "0")
@@ -70,7 +70,7 @@ fn early_division_checks_read_command_line_segment_starts() {
     }
     assert_eq!(symbol_value(&image, "_start"), Some(0x400000));
     // Without the option the script's own zero still fails, as in GNU ld.
-    std::fs::write(t.path("default.t"), script).unwrap();
+    write_fixture(t.path("default.t"), script);
     let output = Command::new(&bald)
         .env("BALD_CACHE", "0")
         .arg("-T")

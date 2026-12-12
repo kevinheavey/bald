@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -402,13 +403,11 @@ fn loongarch_align_with_a_maximum_skip() {
         let object = source.with_extension("o");
         let body = " nop\n".repeat(nops);
         std::fs::write(&source, format!(".globl _start\n_start:\n{body} .p2align 4,,8\n li.w $a0, 5\n ret\n")).unwrap();
-        output_ok(
-            Command::new("llvm-mc")
-                .args(["-triple=loongarch64", "-mattr=+relax", "-filetype=obj", "-o"])
-                .arg(&object)
-                .arg(&source),
-            "llvm-mc",
-        );
+        Command::new("llvm-mc")
+            .args(["-triple=loongarch64", "-mattr=+relax", "-filetype=obj", "-o"])
+            .arg(&object)
+            .arg(&source)
+            .checked_output();
         let exe = t.ok(&format!("align{nops}"), &["-static"], &[&object]);
         let start = sym_addr(&exe, "_start");
         // `li.w $a0, 5` is `ori $a0, $zero, 5`.

@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -89,16 +90,14 @@ fn partial_link_writes_dependency_info() {
     let object = assemble(&t, "arm64-apple-macos13", "part.s", "\t.globl _f\n_f:\n\tret\n");
     let dependency_info = t.path("dep.info");
     let output = t.path("partial.o");
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .env("BALD_CACHE", "0")
         .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-r", "-dependency_info"])
         .arg(&dependency_info)
         .arg(&object)
         .arg("-o")
         .arg(&output)
-        .output()
-        .unwrap();
-    assert_success(&out, "bald -r");
+        .checked_output();
     assert!(output.exists(), "bald -r wrote no object");
     let bytes = std::fs::read(&dependency_info).unwrap_or_else(|error| {
         panic!("bald -r did not write -dependency_info {}: {error}", dependency_info.display())

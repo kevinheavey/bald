@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -371,8 +372,7 @@ fn lld_exclude_libs_preserves_merged_input_visibility() {
             } else {
                 Command::new(case.dir.join(flavor))
             };
-            let out = command.current_dir(&case.dir).env("BALD_CACHE", "0").args(&args).arg(&image).output().unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            command.current_dir(&case.dir).env("BALD_CACHE", "0").args(&args).arg(&image).checked_output();
             for (name, visibility) in
                 [("hidden_ref", "HIDDEN"), ("protected_ref", "PROTECTED"), ("default_ref", "DEFAULT")]
             {

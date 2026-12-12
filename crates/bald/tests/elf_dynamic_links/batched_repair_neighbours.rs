@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -76,9 +77,7 @@ fn gnu_riscv64_ignores_nodynamic_undefined_weak() {
         .arg(&sysroot)
         .args(["-E", &format!("LD_PRELOAD={}", dir.join("libp.so").display())])
         .arg(dir.join("m.out"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "qemu-riscv64-static: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(
         stdout,

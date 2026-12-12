@@ -5,6 +5,7 @@ use bald_elf_types::PT_LOAD;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -42,15 +43,13 @@ fn argv0test() {
         &["-fPIE"],
     );
     let exe = link(&t, "argv0test", &[&main], &["-pie"]);
-    let out = output_ok(
-        Command::new(interpreter(&exe))
-            .env_remove("LD_LIBRARY_PATH")
-            .arg("--library-path")
-            .arg(t.dir.path())
-            .args(["--argv0", "test-argv0"])
-            .arg(&exe),
-        "invoke the interpreter with an overridden argv[0]",
-    );
+    let out = Command::new(interpreter(&exe))
+        .env_remove("LD_LIBRARY_PATH")
+        .arg("--library-path")
+        .arg(t.dir.path())
+        .args(["--argv0", "test-argv0"])
+        .arg(&exe)
+        .checked_as("invoke the interpreter with an overridden argv[0]");
     assert_eq!(out.stdout, b"test-argv0\n");
 }
 
@@ -126,7 +125,7 @@ int main(int argc, char **argv) {
         &["-fPIE"],
     );
     let exe = link(&t, "open-pie", &[&object], &["-pie", "-ldl"]);
-    let out = output_ok(Command::new(exe).arg(&target), "reject dlopen of a separate PIE");
+    let out = Command::new(exe).arg(&target).checked_as("reject dlopen of a separate PIE");
     let expected = format!("{}: cannot dynamically load position-independent executable\n", target.display());
     assert_eq!(out.stdout, expected.repeat(2).as_bytes());
 }

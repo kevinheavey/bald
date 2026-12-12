@@ -8,6 +8,7 @@
 //!   statements alone (the ctor lists in `.rdata`) do not give.
 
 use crate::lld_link_fixture::{Image, u32_at};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::{P, has, tools};
 use std::process::Command;
 
@@ -50,8 +51,7 @@ fn gnu_ld(t: &P, args: &[&str]) {
     let bald = bald_test_support_base::bald_executable();
     let mut all = vec!["-flavor", "ld.bfd", "--no-fork", "-m", "i386pep"];
     all.extend_from_slice(args);
-    let output = Command::new(bald).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(&all).output().unwrap();
-    assert!(output.status.success(), "bald: {}", String::from_utf8_lossy(&output.stderr));
+    Command::new(bald).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(&all).checked_output();
 }
 
 /// SizeOfInitializedData.

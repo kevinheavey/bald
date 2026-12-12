@@ -1,4 +1,6 @@
 use crate::support::{archive, setup_with, wasm_compile_o1, wasm_linker};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_reader::export_names;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -52,10 +54,8 @@ fn link_both(dir: &Path, inputs: &[&std::ffi::OsStr]) -> (PathBuf, PathBuf) {
 
 /// What the module prints when `_start` runs in node.
 fn run(dir: &Path, module: &Path) -> String {
-    let runner = dir.join("run.js");
-    std::fs::write(&runner, RUNNER).unwrap();
-    let output = Command::new("node").arg(&runner).arg(module).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let runner = write_fixture(dir.join("run.js"), RUNNER);
+    let output = Command::new("node").arg(&runner).arg(module).checked_output();
     String::from_utf8_lossy(&output.stdout).trim().replace('\n', " ")
 }
 

@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -17,8 +19,7 @@ fn bald_ok(t: &TestDir, personality: &str, args: &[&str]) {
 
 /// Write `source` as `name` and compile it with `compiler` and `flags`.
 fn compile(t: &TestDir, compiler: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let obj = src.with_extension("o");
     output_ok(Command::new(compiler).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj), compiler);
     obj
@@ -26,7 +27,7 @@ fn compile(t: &TestDir, compiler: &str, name: &str, source: &str, flags: &[&str]
 
 /// `readelf <args> <file>` stdout.
 fn readelf(t: &TestDir, args: &[&str], file: &str) -> String {
-    let output = output_ok(Command::new("readelf").args(args).arg(t.path(file)), "readelf");
+    let output = Command::new("readelf").args(args).arg(t.path(file)).checked_output();
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
@@ -61,7 +62,7 @@ fn force_group_allocation_places_members_by_script() {
          int use(int x) { return twice(x) + 1; }\n",
         &["-O1"],
     );
-    std::fs::write(t.path("fg.lds"), "FORCE_GROUP_ALLOCATION\nSECTIONS { .text : { *(.text .text.*) } }\n").unwrap();
+    write_fixture(t.path("fg.lds"), "FORCE_GROUP_ALLOCATION\nSECTIONS { .text : { *(.text .text.*) } }\n");
     bald_ok(&t, "ld", &["-r", "-T", "fg.lds", "fg.o", "-o", "out.o"]);
     let names = section_names(&t, "out.o");
     assert!(
@@ -89,7 +90,7 @@ fn lld_relocatable_overwrite_sections_gathers_inputs() {
         "static int dead(void) { return 4; }\nint (*keep)(void) = dead;\nint fx(void) { return keep() + 1; }\n",
         &["-O1", "-ffunction-sections", "-fdata-sections"],
     );
-    std::fs::write(t.path("o.lds"), "OVERWRITE_SECTIONS { .text : { *(.text .text.*) } }\n").unwrap();
+    write_fixture(t.path("o.lds"), "OVERWRITE_SECTIONS { .text : { *(.text .text.*) } }\n");
     bald_ok(&t, "ld.lld", &["-r", "-T", "o.lds", "y.o", "-o", "out.o"]);
     let names = section_names(&t, "out.o");
     assert!(

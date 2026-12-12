@@ -1,6 +1,7 @@
 //! Warm relinks of a shared library whose definitions flip between weak and
 //! strong binding run like wasm-ld's and a fresh link's output.
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_objects::{Linker, Scratch};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,8 +19,7 @@ e.__wasm_apply_data_relocs?.();
 console.log(JSON.stringify([e.direct(2),e.indirect(2),e.global_read(),e.alias(2)]));";
 
 fn run(module: &Path, host: &Path) -> String {
-    let output = Command::new("node").arg("-e").arg(LOADER).arg(module).arg(host).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = Command::new("node").arg("-e").arg(LOADER).arg(module).arg(host).checked_output();
     String::from_utf8(output.stdout).unwrap()
 }
 
@@ -51,8 +51,7 @@ fn shared_binding_strength_edits_match_fresh_runtime() {
         for _ in 0..2 {
             let mut command = Linker::Bald.command();
             command.env("BALD_CACHE", t.path("f249-cache")).args(["--incremental", "--stats"]);
-            let result = command.args(flags).arg(&obj).arg("-o").arg(&warm).output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            command.args(flags).arg(&obj).arg("-o").arg(&warm).checked_output();
             assert_eq!(run(&warm, &host), expected, "{weak} {bias}");
         }
         let fresh = t.link(std::slice::from_ref(&obj), &flags, "f249-fresh.wasm");

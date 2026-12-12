@@ -4,7 +4,8 @@
 //! file the command line named, before any search path. Loaded as a
 //! dependency, it binds the weak references, with no DT_NEEDED of its own.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -12,15 +13,13 @@ fn a_set_aside_as_needed_library_needed_by_a_kept_one_binds_weak_references() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("hidden")).unwrap();
     let shared = |t: &TestDir, name: &str, object: &std::path::Path, needed: &[&str]| {
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .current_dir(t.dir.path())
-                .args(["-flavor", "ld.bfd", "-shared", "-soname", name, "-o"])
-                .arg(t.path(&format!("hidden/{name}")))
-                .arg(object)
-                .args(needed),
-            "bald -shared",
-        );
+        Command::new(bald_bfd_executable())
+            .current_dir(t.dir.path())
+            .args(["-flavor", "ld.bfd", "-shared", "-soname", name, "-o"])
+            .arg(t.path(&format!("hidden/{name}")))
+            .arg(object)
+            .args(needed)
+            .checked_output();
     };
     let one = t.obj("one.c", "int an1(void) { return 1; }\n", &["-fPIC"]);
     shared(&t, "liban1.so", &one, &[]);
@@ -33,17 +32,15 @@ fn a_set_aside_as_needed_library_needed_by_a_kept_one_binds_weak_references() {
          test %ecx, %ecx\n  jz 1f\n  call *%rcx\n  add %eax, %ebx\n1:\n  mov %ebx, %edi\n  mov $60, %eax\n  syscall\n",
         &[],
     );
-    let output = output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
-            .args(["-flavor", "ld.bfd", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o", "out"])
-            .arg(&main)
-            .args(["--as-needed", "hidden/liban2.so", "hidden/liban1.so"]),
-        "bald",
-    );
+    let output = Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .current_dir(t.dir.path())
+        .args(["-flavor", "ld.bfd", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o", "out"])
+        .arg(&main)
+        .args(["--as-needed", "hidden/liban2.so", "hidden/liban1.so"])
+        .checked_output();
     assert!(output.status.success());
-    let dynamic = output_ok(Command::new("readelf").args(["-dW"]).arg(t.path("out")), "readelf");
+    let dynamic = Command::new("readelf").args(["-dW"]).arg(t.path("out")).checked_output();
     let dynamic = String::from_utf8_lossy(&dynamic.stdout);
     assert!(dynamic.contains("[liban2.so]") && !dynamic.contains("[liban1.so]"), "{dynamic}");
     let status = Command::new(t.path("out")).env("LD_LIBRARY_PATH", t.path("hidden")).status().unwrap();

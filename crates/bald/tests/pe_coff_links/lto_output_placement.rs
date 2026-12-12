@@ -1,6 +1,7 @@
 use crate::support::gnu_ld;
 use crate::support::mingw_cc;
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::constructors::constructor_order;
 use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run};
@@ -24,8 +25,7 @@ void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*
 
 /// Compile MSVC-target C `source` as `name` into `<stem>.obj` with `flags`.
 fn msvc_cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     run(Command::new("clang")
         .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c", "-fno-stack-protector"])

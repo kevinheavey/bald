@@ -1,22 +1,24 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 
 /// `bald -r -o <output> <inputs>`, asserting success.
 fn bald_relocatable(output: &Path, inputs: &[PathBuf]) {
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable()).arg("-r").arg("-o").arg(output).args(inputs),
-        "bald -r",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .arg("-r")
+        .arg("-o")
+        .arg(output)
+        .args(inputs)
+        .checked_output();
 }
 
 #[test]
 fn relocatable_link_merges_objects() {
     // A bald -r merge keeps relocations and undefined symbols for the system
     // linker's final link.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let mut t = TestDir::new();
     t.compile(
         "a.c",
@@ -48,14 +50,12 @@ int addend(void) { return local_state + 5; }
     assert!(text.contains("UND from_final_link"), "undefined symbol lost:\n{text}");
 
     // Final link with gcc and run.
-    let mainsrc = t.path("main.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("main.c"),
         "extern void report(void);\nint from_final_link(void) { return 2; }\nint main(void) { report(); return 0; }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("m.out");
-    output_ok(Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).arg(&merged), "final link");
+    Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).arg(&merged).checked_as("final link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "combined=42\n");
 
@@ -82,10 +82,11 @@ void _start(void) { exit(two() + 20); }
     bald_relocatable(&merged, &t.objects);
 
     let exe = t.path("out");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&exe).arg(&merged),
-        "final bald link",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .arg("-o")
+        .arg(&exe)
+        .arg(&merged)
+        .checked_as("final bald link");
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -123,19 +124,15 @@ int main(void) { printf("static pie %d\n", answer()); return answer(); }
 fn relocatable_link_preserves_comdat_groups() {
     // bald -r deduplicates an inline function and keeps the survivor in a
     // SHT_GROUP, so a later link with another copy still deduplicates.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let header = r"
 inline int shared_inline(int x) { return x * 2 + 1; }
 ";
     let mk = |name: &str, body: &str| -> PathBuf {
-        let src = t.path(name);
-        std::fs::write(&src, format!("{header}{body}")).unwrap();
+        let src = write_fixture(t.path(name), format!("{header}{body}"));
         let obj = src.with_extension("o");
-        output_ok(Command::new("g++").args(["-c", "-O0", "-fpie", "-o"]).arg(&obj).arg(&src), "g++");
+        Command::new("g++").args(["-c", "-O0", "-fpie", "-o"]).arg(&obj).arg(&src).checked_output();
         obj
     };
     let a = mk("ga.cpp", "int use_a(void) { return shared_inline(4); }\n");
@@ -157,12 +154,12 @@ int main(void) { return shared_inline(1) + use_a() + use_b() - 33; }  /* 3+9+21-
 ",
     );
     let exe = t.path("m.out");
-    output_ok(Command::new("g++").arg("-o").arg(&exe).arg(&c).arg(&merged), "final link");
+    Command::new("g++").arg("-o").arg(&exe).arg(&c).arg(&merged).checked_as("final link");
     assert_eq!(run(&exe).status.code(), Some(0));
 
     // Bald consumes its own -r output, including the R_X86_64_NONE entries
     // left in .rela.eh_frame for discarded COMDAT FDEs.
     let bald_exe = t.path("bald-final.out");
-    output_ok(with_bald("g++", &t).arg("-o").arg(&bald_exe).arg(&c).arg(&merged), "final Bald link");
+    with_bald("g++", &t).arg("-o").arg(&bald_exe).arg(&c).arg(&merged).checked_as("final Bald link");
     assert_eq!(run(&bald_exe).status.code(), Some(0));
 }

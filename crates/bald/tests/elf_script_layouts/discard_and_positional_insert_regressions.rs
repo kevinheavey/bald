@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -33,12 +34,10 @@ impl Case {
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
         self.write(&format!("{name}.s"), source);
         let obj = format!("{name}.o");
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 

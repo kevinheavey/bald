@@ -1,6 +1,7 @@
 //! Linker-script issues.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 const START: &str = ".globl _start\n_start: nop\n";
 
@@ -169,7 +170,7 @@ fn lld_45109_leading_exclude_file_before_file_pattern() {
     let main = f.asm("main", ".globl _start\n_start: ret\n");
     let foo = f.asm("foo", ".globl foo\nfoo: nop\nnop\n");
     let archive = f.path("libfoo.a");
-    output_ok(Command::new("llvm-ar").arg("rc").arg(&archive).arg(&foo), "llvm-ar");
+    Command::new("llvm-ar").arg("rc").arg(&archive).arg(&foo).checked_output();
     let script = f.write(
         "e.ld",
         "SECTIONS {\n  .text : { EXCLUDE_FILE(*libfoo.a:*) *(.text) }\n  .foo_text : { *libfoo.a:*(.text) }\n}\n",

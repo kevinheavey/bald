@@ -1,7 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, section, segments};
-use bald_test_support_macho::macho::{Md, assert_success, sym_addr};
+use bald_test_support_macho::macho::{Md, sym_addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,9 +30,7 @@ fn link(t: &Md, object: &Path, cache: bool) -> (PathBuf, String) {
         .arg(&image)
         .arg(object)
         .env("BALD_CACHE", if cache { t.path("cache") } else { "0".into() })
-        .output()
-        .unwrap();
-    assert_success(&out, "dead-strip displaced literal");
+        .checked_output();
     (image, String::from_utf8_lossy(&out.stderr).into_owned())
 }
 

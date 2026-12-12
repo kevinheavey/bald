@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -13,16 +15,13 @@ fn flags_at(image: &[u8]) -> (usize, bool) {
 /// An object for `triple` defining `sym` (with `insn` as its body), its
 /// `e_flags` set to `flags`.
 fn object(dir: &Path, triple: &str, name: &str, insn: &str, flags: u32) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!(".text\n.globl {name}\n{name}: {insn}\n")).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), format!(".text\n.globl {name}\n{name}: {insn}\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", &format!("-triple={triple}"), "-o"])
         .arg(&obj)
         .arg(&src)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let mut image = std::fs::read(&obj).unwrap();
     let (at, big) = flags_at(&image);
     image[at..at + 4].copy_from_slice(&if big { flags.to_be_bytes() } else { flags.to_le_bytes() });

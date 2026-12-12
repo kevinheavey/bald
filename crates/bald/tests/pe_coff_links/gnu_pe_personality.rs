@@ -1,4 +1,6 @@
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, has, tools};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,22 +21,18 @@ fn x64(arch: &str) -> bool {
 
 /// Assemble `source` with `<arch>-w64-mingw32-as` into `<name>.o`.
 fn gas(t: &P, arch: &str, name: &str, source: &str) -> PathBuf {
-    let path = t.path(&format!("{name}.s"));
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}.s")), source);
     let object = t.path(&format!("{name}.o"));
-    let output = Command::new(format!("{arch}-w64-mingw32-as")).arg(&path).arg("-o").arg(&object).output().unwrap();
-    assert!(output.status.success(), "as: {}", String::from_utf8_lossy(&output.stderr));
+    Command::new(format!("{arch}-w64-mingw32-as")).arg(&path).arg("-o").arg(&object).checked_output();
     object
 }
 
 /// A GNU-style (dlltool) import library `lib<name>.a` for `<name>.dll`.
 fn dlltool(t: &P, arch: &str, name: &str, exports: &[&str]) -> PathBuf {
-    let def = t.path(&format!("{name}.def"));
-    std::fs::write(&def, format!("LIBRARY {name}.dll\nEXPORTS\n{}\n", exports.join("\n"))).unwrap();
+    let def =
+        write_fixture(t.path(&format!("{name}.def")), format!("LIBRARY {name}.dll\nEXPORTS\n{}\n", exports.join("\n")));
     let lib = t.path(&format!("lib{name}.a"));
-    let output =
-        Command::new(format!("{arch}-w64-mingw32-dlltool")).arg("-d").arg(&def).arg("-l").arg(&lib).output().unwrap();
-    assert!(output.status.success(), "dlltool: {}", String::from_utf8_lossy(&output.stderr));
+    Command::new(format!("{arch}-w64-mingw32-dlltool")).arg("-d").arg(&def).arg("-l").arg(&lib).checked_output();
     lib
 }
 
@@ -55,14 +53,12 @@ fn gnu_link(t: &P, arch: &str, args: &[&str]) {
 
 fn ld_lld(t: &P, args: &[&str]) {
     let link = bald_as(t.dir.path(), "ld.lld");
-    let output = Command::new(&link)
+    Command::new(&link)
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["--no-fork", "-m", "i386pep"])
         .args(args)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "bald (ld.lld) failed: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
 }
 
 #[derive(Debug)]
@@ -308,8 +304,7 @@ impl Image {
 
 /// The external symbols an archive's members define, per `nm`.
 fn archive_symbols(arch: &str, archive: &Path) -> Vec<String> {
-    let output = Command::new(format!("{arch}-w64-mingw32-nm")).arg(archive).output().unwrap();
-    assert!(output.status.success());
+    let output = Command::new(format!("{arch}-w64-mingw32-nm")).arg(archive).checked_output();
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
@@ -531,8 +526,7 @@ fn gnu_output_def_matches_gnu_text() {
         "e",
         ".text\n.globl f1,f2\n.def f1; .scl 2; .type 32; .endef\nf1: ret\n.def f2; .scl 2; .type 32; .endef\nf2: ret\n",
     );
-    std::fs::write(t.path("e.def"), "LIBRARY e.dll\nEXPORTS\nf1 @5 NONAME PRIVATE\nf2 @3\nfwd = kernel32.Sleep\n")
-        .unwrap();
+    write_fixture(t.path("e.def"), "LIBRARY e.dll\nEXPORTS\nf1 @5 NONAME PRIVATE\nf2 @3\nfwd = kernel32.Sleep\n");
     gnu_link(&t, "x86_64", &["-shared", "e.o", "e.def", "-e", "f1", "-o", "e.dll", "--output-def", "e.out"]);
     assert_eq!(
         std::fs::read_to_string(t.path("e.out")).unwrap(),
@@ -556,9 +550,7 @@ fn gnu_auto_export_library_filter_is_gnus() {
     for (index, library) in ["libwinpthread", "libc++", "libstdc++.dll"].iter().enumerate() {
         gas(&t, "x86_64", &format!("l{index}"), &format!(".text\n.globl lib{index}\nlib{index}: ret\n"));
         let archive = format!("{library}.a");
-        let output =
-            Command::new("ar").arg("rc").arg(t.path(&archive)).arg(t.path(&format!("l{index}.o"))).output().unwrap();
-        assert!(output.status.success());
+        Command::new("ar").arg("rc").arg(t.path(&archive)).arg(t.path(&format!("l{index}.o"))).checked_output();
         args.push(archive);
     }
     args.push("--no-whole-archive".into());
@@ -685,13 +677,11 @@ fn gnu_pe_xdata_keeps_input_order() {
 #[test]
 fn gnu_pe_auto_import_references_the_runtime_relocator() {
     let Some(t) = mingw() else { return };
-    std::fs::write(t.path("v.def"), "LIBRARY v.dll\nEXPORTS\nvar DATA\n").unwrap();
-    let output = Command::new("x86_64-w64-mingw32-dlltool")
+    write_fixture(t.path("v.def"), "LIBRARY v.dll\nEXPORTS\nvar DATA\n");
+    Command::new("x86_64-w64-mingw32-dlltool")
         .current_dir(t.dir.path())
         .args(["-d", "v.def", "-l", "libv.a"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
+        .checked_output();
     gas(
         &t,
         "x86_64",

@@ -2,6 +2,7 @@
 //! undefined-symbol policies and memory limits, against wasm-ld.
 
 use crate::harness::{IMPORT_DYNAMIC, W, argv, dylink_import_flags, dylink_memory_info, memory_limits, node, os};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -189,8 +190,7 @@ fn pic_links_report_undefined_symbols() {
          int result(void){return (callback?callback(16):0)+(&external?external:0);}",
         &["-fPIC"],
     );
-    let listed = t.path("pic-undefined.txt");
-    std::fs::write(&listed, "callback\nexternal\n").unwrap();
+    let listed = write_fixture(t.path("pic-undefined.txt"), "callback\nexternal\n");
     let allow_file = format!("--allow-undefined-file={}", listed.display());
     let cases: [(&PathBuf, Vec<&str>, bool, bool); 15] = [
         (&function, vec![], false, false),
@@ -212,8 +212,7 @@ fn pic_links_report_undefined_symbols() {
     for mode in ["--shared", "--pie"] {
         for linker in LINKERS {
             for (obj, flags, success, warning) in &cases {
-                let out = t.path("pic-undefined.wasm");
-                std::fs::write(&out, b"previous").unwrap();
+                let out = write_fixture(t.path("pic-undefined.wasm"), b"previous");
                 let mut args = os(&["--no-entry", mode, "--export=result"]);
                 args.extend(os(flags));
                 args.extend(argv(&[obj, &"-o", &out]));
@@ -246,8 +245,7 @@ fn pic_links_report_undefined_symbols() {
 fn shared_rejects_non_pic_and_preserves_output() {
     let Some(t) = W::new() else { return };
     let obj = t.obj("nonpic", "int value=42; int result(void){return value;}", &[]);
-    let out = t.path("shared.wasm");
-    std::fs::write(&out, b"previous").unwrap();
+    let out = write_fixture(t.path("shared.wasm"), b"previous");
     let result =
         t.run(BALD, &argv(&[&"--shared", &"--export=__wasm_call_ctors", &"--export=result", &obj, &"-o", &out]));
     assert!(!result.ok());

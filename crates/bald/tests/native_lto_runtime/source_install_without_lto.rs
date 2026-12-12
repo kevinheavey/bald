@@ -1,4 +1,5 @@
 #![cfg(all(not(feature = "lto"), target_os = "linux"))]
+use bald_test_support_drivers::write_fixture;
 use std::{path::Path, process::Command};
 
 fn success(command: &mut Command) {
@@ -21,8 +22,7 @@ fn rejected(command: &mut Command, output: &Path) {
 #[test]
 fn ordinary_objects_link_and_bitcode_is_rejected_for_every_format() {
     let root = tempfile::tempdir().unwrap();
-    let source = root.path().join("answer.c");
-    std::fs::write(&source, "int answer(void){return 42;}\n").unwrap();
+    let source = write_fixture(root.path().join("answer.c"), "int answer(void){return 42;}\n");
     let clang = std::env::var_os("BALD_TEST_CLANG").unwrap_or_else(|| "clang".into());
     for (target, flags, magic) in [
         ("x86_64-unknown-linux-gnu", &["-shared"][..], &b"\x7fELF"[..]),

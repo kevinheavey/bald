@@ -1,5 +1,6 @@
 use crate::support::exit_code;
 use crate::support::lto_link_both;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, run, tools};
 use std::path::PathBuf;
@@ -51,8 +52,7 @@ fn super_tools() -> bool {
 /// Compile `source` (C, or C++17 when `name` ends in `.cpp`) for
 /// `x86_64-pc-windows-msvc` into `<stem>.obj` with `flags`.
 fn msvc_cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     let (compiler, language) =
         if name.ends_with(".cpp") { ("clang++", "-std=c++17") } else { ("clang", "-fms-extensions") };

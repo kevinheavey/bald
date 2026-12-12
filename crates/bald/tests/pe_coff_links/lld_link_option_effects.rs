@@ -2,6 +2,8 @@ use crate::lld_link_fixture::Image;
 use crate::support::bald_lld_link_ok;
 use crate::support::x64;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, pe_data_directory, pe_has_section, pe_section, read_at_rva};
 use std::path::{Path, PathBuf};
@@ -174,8 +176,7 @@ fn res_file(entries: &[(u16, u16, &[u8])]) -> Vec<u8> {
 fn a34_lldlinkopts_06_resource_directories_are_breadth_first() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = x64(&t, "a", MAIN);
-    let res = t.path("r.res");
-    std::fs::write(&res, res_file(&[(10, 1, b"hello"), (10, 2, b"w"), (24, 5, b"<assembly/>")])).unwrap();
+    let res = write_fixture(t.path("r.res"), res_file(&[(10, 1, b"hello"), (10, 2, b"w"), (24, 5, b"<assembly/>")]));
     let image = link(&t, "r.exe", &[&object, &res], &[]);
     let (_, rsrc) = pe_section(&image, b".rsrc");
     assert_eq!(Le::get_at::<u32>(&rsrc, 16 + 4), 0x8000_0020, "RCDATA's table follows the root");
@@ -189,8 +190,7 @@ fn a34_lldlinkopts_06_resource_directories_are_breadth_first() {
 fn a34_lldlinkopts_07_resource_data_is_16_aligned_and_8_padded() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = x64(&t, "a", MAIN);
-    let res = t.path("r.res");
-    std::fs::write(&res, res_file(&[(10, 1, b"hello")])).unwrap();
+    let res = write_fixture(t.path("r.res"), res_file(&[(10, 1, b"hello")]));
     let image = link(&t, "r.exe", &[&object, &res], &[]);
     let (rva, rsrc) = pe_section(&image, b".rsrc");
     assert_eq!(u64::from(Le::get_at::<u32>(&rsrc, 0x48)), rva + 0x60, "data entry RVA");
@@ -218,7 +218,7 @@ fn a34_lldlinkopts_08_export_dll_name_follows_the_directory() {
 #[test]
 fn a34_lldlinkopts_11_import_thunks_take_lld_alignment() {
     let Some(t) = P::with_tools_quiet() else { return };
-    std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n").unwrap();
+    write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let cases = [
         ("x64", "x86_64-pc-windows-msvc", "mainCRTStartup", "call kf1\ncall kf2\nret", 0x26),
         ("arm64", "aarch64-pc-windows-msvc", "mainCRTStartup", "bl kf1\nbl kf2\nret", 0x24),
@@ -280,7 +280,7 @@ fn a34_lldlinkopts_13_directive_entry_is_a_root_even_when_overridden() {
 #[test]
 fn a34_lldlinkopts_14_delay_load_code_is_lld_tail_merge() {
     let Some(t) = P::with_tools_quiet() else { return };
-    std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n").unwrap();
+    write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let lib = t.path("k.lib");
     let status = std::process::Command::new("llvm-lib")
         .arg(format!("/def:{}", t.path("k.def").display()))
@@ -308,8 +308,7 @@ fn a34_lldlinkopts_14_delay_load_code_is_lld_tail_merge() {
 
 /// An import library for `k.dll` exporting kf1 and kf2, for `machine`.
 fn k_lib(t: &P, machine: &str) -> PathBuf {
-    let def = t.path("k.def");
-    std::fs::write(&def, "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n").unwrap();
+    let def = write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let lib = t.path(&format!("k_{machine}.lib"));
     let status = std::process::Command::new("llvm-lib")
         .arg(format!("/def:{}", def.display()))
@@ -362,12 +361,10 @@ fn a34_lldlinkopts_16_arm64_delay_helper_has_precise_unwind() {
         include_str!("../../../bald-pe-import/tests/fixtures/arm64_delay_unwind.s"),
     );
     let expected_path = t.path("expected.xdata");
-    let dump = std::process::Command::new("llvm-objcopy")
+    std::process::Command::new("llvm-objcopy")
         .arg(format!("--dump-section=.xdata={}", expected_path.display()))
         .arg(annotated)
-        .output()
-        .unwrap();
-    assert!(dump.status.success(), "{dump:?}");
+        .checked_output();
     let expected = std::fs::read(expected_path).unwrap();
     assert_eq!(expected.len(), 16);
     for input_unwind in [false, true] {
@@ -385,14 +382,12 @@ fn a34_lldlinkopts_16_arm64_delay_helper_has_precise_unwind() {
             let flags: &[&str] = if delay { &["/delayload:k.dll"] } else { &[] };
             let reference = t.path("reference.exe");
             let mut command = reference_lld(Flavor::LldLink);
-            let output = command
+            command
                 .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
                 .arg(format!("/out:{}", reference.display()))
                 .args([&object, &lib])
                 .args(flags)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{output:?}");
+                .checked_output();
             // Retain the actual LLD23 observation separately from Bald's
             // stronger, documented frame-unwind guarantee.
             assert_eq!(pe_data_directory(&reference, 3).1, u32::from(input_unwind) * 8);
@@ -403,13 +398,11 @@ fn a34_lldlinkopts_16_arm64_delay_helper_has_precise_unwind() {
             for msvc in [false, true] {
                 let image = if msvc {
                     let image = t.path("msvc.exe");
-                    let output = bald_test_support_pe::pe::bald_msvc("mainCRTStartup", &image)
+                    bald_test_support_pe::pe::bald_msvc("mainCRTStartup", &image)
                         .args([&object, &lib])
                         .args(flags)
                         .env("BALD_CACHE", "0")
-                        .output()
-                        .unwrap();
-                    assert!(output.status.success(), "{output:?}");
+                        .checked_output();
                     image
                 } else {
                     link(&t, "lld.exe", &[&object, &lib], flags)

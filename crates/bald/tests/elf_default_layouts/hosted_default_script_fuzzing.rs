@@ -3,6 +3,7 @@ use crate::support::x86_64_tools;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::driver_dir;
 use std::path::PathBuf;
 use std::process::Command;
@@ -122,13 +123,11 @@ fn gnu_provided_start_stop_markers_keep_default_visibility() {
     );
     gcc_ok(&t, false, &["-O2", "-fPIC", "-c", "set.c", "-o", "set.o"]);
     let ld = driver_dir(&t, &["ld"]).join("ld");
-    let out = Command::new(&ld)
+    Command::new(&ld)
         .env("BALD_CACHE", "0")
         .current_dir(t.path(""))
         .args(["-shared", "set.o", "-T", "set.ld", "-o", "libset.so"])
-        .output()
-        .expect("run bald");
-    assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let dynsym = Command::new("readelf").args(["-W", "--dyn-syms"]).arg(t.path("libset.so")).output().unwrap();
     let dynsym = String::from_utf8_lossy(&dynsym.stdout);
     let markers: Vec<&str> = dynsym.lines().filter(|l| l.contains("_foo_set")).collect();
@@ -178,8 +177,7 @@ fn lld_data_segment_relro_end_with_64k_pages_keeps_relro_inside_the_load() {
     link.env("BALD_CACHE", "0").current_dir(t.path(""));
     link.arg(format!("-B{}/", lld_driver_dir(&t).display())).arg("-fuse-ld=lld");
     link.args(["-pie", "hello.o", "-Wl,-T,pie.ld", "-Wl,-z,now", "-Wl,-z,max-page-size=0x10000", "-o", "hello"]);
-    let out = link.output().expect("run gcc");
-    assert!(out.status.success(), "link: {}", String::from_utf8_lossy(&out.stderr));
+    link.checked_output();
     let run = Command::new(t.path("hello")).output().expect("run hello");
     assert!(
         run.status.success() && String::from_utf8_lossy(&run.stdout) == "b 6\n",
@@ -222,15 +220,12 @@ fn gnu_orphan_data_beside_insert_after_data_stays_before_edata() {
          .section .mytab,\"aw\"\n.quad 3\n.bss\n.zero 8\n",
     );
     write(&t, "f.ld", "SECTIONS { .mytab : { *(.mytab) } } INSERT AFTER .data;\n");
-    let out = Command::new("as").current_dir(t.path("")).args(["o.s", "-o", "o.o"]).output().expect("run as");
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
-    let out = Command::new(bald_bfd_executable())
+    Command::new("as").current_dir(t.path("")).args(["o.s", "-o", "o.o"]).checked_output();
+    Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .current_dir(t.path(""))
         .args(["o.o", "-T", "f.ld", "-o", "image"])
-        .output()
-        .expect("run bald");
-    assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let image = t.path("image");
     let (edata, bss_start, hook_end) =
         (symbol(&image, "_edata"), symbol(&image, "__bss_start"), symbol(&image, "hook_end"));

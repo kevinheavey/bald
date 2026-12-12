@@ -3,6 +3,7 @@
 //! providers, compared with wasm-ld.
 
 use crate::harness::{W, execute, files, p, run_ok, tool, trace_events, wide_flag, widths};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -99,8 +100,7 @@ fn lto_preserves_simd_vectorization() {
         // A backend feature override can enable SIMD even when bitcode has no
         // function target settings. Do not infer a scalar target.
         let ir = without_target_attributes(&tool("llvm-dis", &[p(&obj), "-o", "-"]).stdout);
-        let plain = t.path(&format!("lto_plain_{name}.ll"));
-        std::fs::write(&plain, ir).unwrap();
+        let plain = write_fixture(t.path(&format!("lto_plain_{name}.ll")), ir);
         let plain_obj = plain.with_extension("o");
         tool("llvm-as", &[p(&plain), "-o", p(&plain_obj)]);
         let out = t.link(
@@ -295,12 +295,7 @@ fn lto_archive_members_with_duplicate_names() {
                 .map(|(function, value)| {
                     let folder = t.path(function);
                     std::fs::create_dir_all(&folder).unwrap();
-                    let source = folder.join("same.c");
-                    std::fs::write(
-                        &source,
-                        format!("int {function}(void) {{ return {value}; }} __attribute__((weak)) int pick(void) {{ return {value}; }}"),
-                    )
-                    .unwrap();
+                    let source = write_fixture(folder.join("same.c"), format!("int {function}(void) {{ return {value}; }} __attribute__((weak)) int pick(void) {{ return {value}; }}"));
                     let obj = folder.join("same.o");
                     run_ok(Command::new("clang").args(&flags).args(["-O1", "-c"]).arg(&source).arg("-o").arg(&obj));
                     obj

@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -47,8 +48,7 @@ fn gnu_early_headers_preserve_ordered_provide_readiness() {
         ("literal_head", SCRIPT.replace("PROVIDE_HIDDEN(s2 = s1);", "PROVIDE_HIDDEN(s2 = 0x2000);"), true, ""),
     ];
     for (name, script, success, diagnostic) in variants {
-        let script_path = t.path(&format!("{name}.ld"));
-        std::fs::write(&script_path, script).unwrap();
+        let script_path = write_fixture(t.path(&format!("{name}.ld")), script);
         for linker in
             if have_reference { vec![Path::new(&reference), candidate.as_path()] } else { vec![candidate.as_path()] }
         {

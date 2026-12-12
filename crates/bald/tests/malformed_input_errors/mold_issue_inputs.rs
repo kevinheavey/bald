@@ -3,6 +3,7 @@
 //! reject them cleanly.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -39,9 +40,7 @@ fn absolute_section_symbol_object(dir: &Path, referenced: bool) -> std::path::Pa
         let symbol = u64::try_from(start).unwrap();
         object[info..info + 8].copy_from_slice(&(symbol << 32 | kind).to_le_bytes());
     }
-    let path = dir.join(if referenced { "absref.o" } else { "abs.o" });
-    std::fs::write(&path, object).unwrap();
-    path
+    write_fixture(dir.join(if referenced { "absref.o" } else { "abs.o" }), object)
 }
 
 /// Bald run as `flavor` (`ld.bfd` or `ld.lld`).
@@ -81,8 +80,7 @@ const PERSONALITIES: [&str; 2] = ["ld.bfd", "ld.lld"];
 /// Assemble `source` with `clang --target=<target>`; `None` (after saying
 /// so) when clang is missing or cannot target it.
 fn assemble_for(dir: &Path, target: &str, source: &str) -> Option<Vec<u8>> {
-    let src = dir.join("control.s");
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join("control.s"), source);
     let object = dir.join("control.o");
     let assembled = Command::new("clang")
         .arg(format!("--target={target}"))
@@ -124,8 +122,7 @@ fn section_contents(data: &[u8], name: &str) -> usize {
 
 /// Link `data` as `<name>.o` with Bald under `personality`.
 fn link(dir: &Path, personality: &str, name: &str, data: &[u8], args: &[&str]) -> Output {
-    let object = dir.join(format!("{name}.o"));
-    std::fs::write(&object, data).unwrap();
+    let object = write_fixture(dir.join(format!("{name}.o")), data);
     Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["-flavor", personality, "--no-fork"])
         .args(args)

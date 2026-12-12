@@ -1,7 +1,8 @@
 use crate::support::macho_tools;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::lld_pairs::LldPairs;
-use bald_test_support_macho::macho::{assert_success, ld64};
+use bald_test_support_macho::macho::ld64;
 use std::process::Command;
 
 const REFERENCE: &str = ".data\n.globl _ref\n_ref: .quad _foo\n";
@@ -25,14 +26,12 @@ fn stub_dylib_filetype_links_like_a_dylib() {
     let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", ".text\n.globl _foo\n_foo: ret\n");
     let library = t.path("stub.dylib");
-    let built = Command::new(ld64())
+    Command::new(ld64())
         .args(["-arch", "arm64", "-platform_version", "macos", "13", "13", "-dylib"])
         .arg(&obj)
         .arg("-o")
         .arg(&library)
-        .output()
-        .unwrap();
-    assert_success(&built, "ld64.lld -dylib");
+        .checked_output();
     let mut data = std::fs::read(&library).unwrap();
     data[12..16].copy_from_slice(&9u32.to_le_bytes());
     std::fs::write(&library, data).unwrap();
@@ -48,8 +47,7 @@ fn archives_skip_unselected_members_that_are_not_objects() {
     let text = t.write("lib.rmeta", "metadata, not an object\n");
     let foreign = t.cc("i386", "int foreign;", &[], "c");
     let archive = t.path("mixed.a");
-    let built = Command::new("llvm-ar").arg("rcs").arg(&archive).args([&text, &foreign, &obj]).output().unwrap();
-    assert_success(&built, "llvm-ar");
+    Command::new("llvm-ar").arg("rcs").arg(&archive).args([&text, &foreign, &obj]).checked_output();
     let user = t.asm("arm64", REFERENCE);
     let force = archive.to_str().unwrap();
     for flags in [&["-dylib"][..], &["-dylib", "-all_load"], &["-dylib", "-force_load", force]] {

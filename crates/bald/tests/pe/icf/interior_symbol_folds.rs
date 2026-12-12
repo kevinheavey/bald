@@ -1,6 +1,7 @@
 //! ICF of COMDAT functions addressed through interior symbols, with
 //! alignment, association and member edits, fresh and warm, against lld-link.
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_pe::coff_object::{
@@ -15,9 +16,7 @@ use std::process::Command;
 
 /// An AMD64 COFF object of `sections` and `symbols`.
 fn object(t: &P, name: &str, sections: &[RawSection], symbols: &[RawSymbol]) -> PathBuf {
-    let path = t.path(&format!("{name}.obj"));
-    std::fs::write(&path, coff_object(sections, symbols, 0x8664)).unwrap();
-    path
+    write_fixture(t.path(&format!("{name}.obj")), coff_object(sections, symbols, 0x8664))
 }
 
 /// COMDAT code characteristics aligned to `alignment`.
@@ -52,15 +51,13 @@ fn link(t: &P, inputs: &[&PathBuf], flags: &[&str], reference: bool, cache: bool
     let mut command =
         if reference { Command::new(reference_lld_path(Flavor::LldLink)) } else { bald_as_lld_link(t.dir.path()) };
     let cache = if cache { PathBuf::from(format!("{}.cache", output.display())) } else { PathBuf::from("0") };
-    let result = command
+    command
         .env("BALD_CACHE", &cache)
         .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/safeseh:no", "/opt:noref"])
         .arg(format!("/out:{}", output.display()))
         .args(flags)
         .args(inputs)
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        .checked_output();
     let bytes = std::fs::read(&output).unwrap();
     let optional = u32::from_le_bytes(bytes[60..64].try_into().unwrap()) as usize + 24;
     let base = u64::from_le_bytes(bytes[optional + 24..optional + 32].try_into().unwrap());

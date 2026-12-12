@@ -4,6 +4,7 @@
 //! and staged writers a stream uses.
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
 use std::collections::BTreeSet;
@@ -88,8 +89,7 @@ fn streamed_modules_match_wasm_ld_through_every_destination() {
                 if label == "reference" && destination == "/dev/stdout" && root {
                     continue;
                 }
-                let sink = t.path("redirected");
-                std::fs::write(&sink, b"old contents").unwrap();
+                let sink = write_fixture(t.path("redirected"), b"old contents");
                 let identity = std::fs::metadata(&sink).unwrap().ino();
                 let output = std::fs::File::options().read(true).write(true).open(&sink).unwrap();
                 let child = Command::new(linker)
@@ -160,9 +160,7 @@ fn streamed_modules_match_wasm_ld_through_every_destination() {
                     .args(["-f", "-o", &trace, "-e", "trace=openat,read,write,copy_file_range"])
                     .arg(linker)
                     .args(args(&["-o", "-"]))
-                    .output()
-                    .unwrap();
-                assert!(traced.status.success(), "{}", String::from_utf8_lossy(&traced.stderr));
+                    .checked_output();
                 assert!(traced.stdout == expected, "{}", why("traced"));
                 let text = std::fs::read_to_string(t.path(&trace)).unwrap();
                 let (created, reopened) = staged_files(&text);

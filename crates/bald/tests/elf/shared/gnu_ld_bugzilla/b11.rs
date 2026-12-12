@@ -1,6 +1,7 @@
 //! Batch b11: GNU ld PRs 12001-12451.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// The address and contents of section `name` in the ELF file `path` (any
 /// class and byte order).
@@ -68,8 +69,7 @@ fn b11_gcc(t: &TestDir, args: &[&str], inputs: &[&Path], out: &Path) -> Output {
 
 /// Does `gcc -m32` link a program (32-bit C library present)?
 fn b11_have_m32(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     if !b11_gcc(t, &["-m32"], &[&probe], &t.path("probe32")).status.success() {
         eprintln!("skipping: no i386 C library");
         return false;
@@ -217,8 +217,7 @@ fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
     write(&t, "textplug.so", "not a shared library\n");
     let mut plugins = vec![t.path("textplug.so")];
     let lib32 = t.path("plug32.so");
-    let source = t.path("e.c");
-    std::fs::write(&source, "int x;\n").unwrap();
+    let source = write_fixture(t.path("e.c"), "int x;\n");
     let built = Command::new("gcc").args(["-m32", "-shared"]).arg(&source).arg("-o").arg(&lib32).output().unwrap();
     if built.status.success() {
         plugins.push(lib32);

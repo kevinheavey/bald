@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -184,9 +185,8 @@ fn local_no_strip_retention_policy() {
             b"\0\x02\x02",
             &name("dead"),
         ]);
-        let obj = t.path("retain.o");
-        std::fs::write(
-            &obj,
+        let obj = write_fixture(
+            t.path("retain.o"),
             cat(&[
                 MAGIC,
                 &section(1, b"\x01\x60\0\x01\x7f"),
@@ -197,8 +197,7 @@ fn local_no_strip_retention_policy() {
                 ),
                 &section(0, &cat(&[&name("linking"), b"\x02", &section(8, &symbols)])),
             ]),
-        )
-        .unwrap();
+        );
         for inputs in [vec![obj.clone()], vec![t.partial(std::slice::from_ref(&obj), &[], Linker::Bald)]] {
             for strip in [&[][..], &["--strip-all"]] {
                 let out = t.link(&inputs, &[&["--export=result"], strip].concat(), Linker::Bald);

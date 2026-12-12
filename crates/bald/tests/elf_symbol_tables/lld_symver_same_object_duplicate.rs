@@ -3,6 +3,7 @@
 //! LLD, as in GNU ld, whether one object or two holds them.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -14,8 +15,7 @@ fn a_default_and_a_hidden_version_with_two_bodies_are_duplicates() {
          int bar_b(void) { return 3; } __asm__(\".symver bar_b,bar@V3\");\n",
         &["-fPIC"],
     );
-    let map = t.path("v.map");
-    std::fs::write(&map, "V3 { };\n").unwrap();
+    let map = write_fixture(t.path("v.map"), "V3 { };\n");
     for personality in ["lld", "gnu"] {
         let output = Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")

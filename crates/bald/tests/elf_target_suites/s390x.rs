@@ -1,4 +1,5 @@
 use bald_test_support_base::cross::{Cross, Ld};
+use bald_test_support_drivers::CheckedCommand;
 
 fn setup() -> Option<Cross> {
     Cross::glibc::<true>(
@@ -325,14 +326,12 @@ fn relaxed_tls_calls_need_no_tls_get_offset() {
         compiled.is_ok_and(|out| out.status.success()),
         "skipping: clang's s390x target unavailable"
     );
-    let linked = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+    std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-static", "-o"])
         .arg(path("free"))
         .arg(path("free.o"))
-        .output()
-        .unwrap();
-    assert!(linked.status.success(), "{linked:?}");
+        .checked_output();
     let ran = std::process::Command::new(qemu).arg(path("free")).output().unwrap();
     // v and w fill the block's last eight bytes, below the thread pointer.
     assert_eq!(ran.status.code(), Some(24), "{ran:?}");

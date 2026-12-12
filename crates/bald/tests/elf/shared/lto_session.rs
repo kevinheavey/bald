@@ -1,16 +1,19 @@
 use super::*;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let source = t.path("session.c");
-    std::fs::write(&source, include_str!("lto_session.c")).unwrap();
+    let source = write_fixture(t.path("session.c"), include_str!("lto_session.c"));
     let plugin = t.path("session.so");
-    output_ok(
-        Command::new("cc").args(["-shared", "-fPIC", "-Wall", "-Werror"]).arg(source).arg("-o").arg(&plugin),
-        "plugin",
-    );
+    Command::new("cc")
+        .args(["-shared", "-fPIC", "-Wall", "-Werror"])
+        .arg(source)
+        .arg("-o")
+        .arg(&plugin)
+        .checked_as("plugin");
     let native = compile_with(
         &t,
         "cc",
@@ -28,8 +31,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
     #[cfg(not(unix))]
     let generated = t.path("generated.o");
     std::fs::copy(&native, &generated).unwrap();
-    let ir = t.path("input.bc");
-    std::fs::write(&ir, b"BC\xc0\xde").unwrap();
+    let ir = write_fixture(t.path("input.bc"), b"BC\xc0\xde");
     let exe = t.path("out");
     let child = Command::new(bald_bfd_executable())
         .args(["--no-fork", "--entry=_start", "--plugin"])
@@ -113,9 +115,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
         .arg("-o")
         .arg(&exe)
         .env("BALD_TEST_PLUGIN_NATIVE", &generated)
-        .output()
-        .unwrap();
-    assert_success(&output);
+        .checked_output();
     let stdout = String::from_utf8(output.stdout).unwrap();
     let loads: Vec<_> = stdout.lines().filter_map(|line| line.strip_prefix("load ")).collect();
     assert_eq!(loads.len(), 2, "{stdout}");

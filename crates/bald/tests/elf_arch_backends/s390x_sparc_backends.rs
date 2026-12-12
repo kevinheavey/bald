@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -26,8 +28,7 @@ impl Fixture {
             return None;
         }
         let t = Self(tempfile::tempdir().unwrap(), target, emulation);
-        let probe = t.path("probe.s");
-        std::fs::write(&probe, ".text\n").unwrap();
+        let probe = write_fixture(t.path("probe.s"), ".text\n");
         let out = Command::new("clang")
             .arg(format!("--target={target}"))
             .arg("-c")
@@ -49,18 +50,18 @@ impl Fixture {
     }
 
     fn assemble(&self, name: &str, source: &str) -> PathBuf {
-        let src = self.path(&format!("{name}.s"));
-        std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+        let src = write_fixture(
+            self.path(&format!("{name}.s")),
+            format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"),
+        );
         let obj = self.path(&format!("{name}.o"));
-        let out = Command::new("clang")
+        Command::new("clang")
             .arg(format!("--target={}", self.1))
             .arg("-c")
             .arg(&src)
             .arg("-o")
             .arg(&obj)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 

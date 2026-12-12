@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -20,7 +20,7 @@ fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
 
 /// The bytes of section `name` of an ELF file, located through readelf.
 fn section_bytes(file: &Path, name: &str) -> Vec<u8> {
-    let out = output_ok(Command::new("readelf").arg("-SW").arg(file), "readelf -S");
+    let out = Command::new("readelf").arg("-SW").arg(file).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).replace("[ ", "[");
     let line = text
         .lines()
@@ -34,7 +34,7 @@ fn section_bytes(file: &Path, name: &str) -> Vec<u8> {
 
 /// The value of symbol `name` in `.symtab`.
 fn symbol_value(file: &Path, name: &str) -> u64 {
-    let out = output_ok(Command::new("nm").arg(file), "nm");
+    let out = Command::new("nm").arg(file).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let line = text
         .lines()
@@ -81,24 +81,17 @@ fn aarch64_hwasan_tagged_global_got_load_is_not_relaxed_out_of_range() {
         "m.o",
     ]));
     skip_unless!(compiled.status.success(), "skipping: clang cannot build aarch64 hwasan objects");
-    output_ok(
-        Command::new("clang").current_dir(dir).args([
-            "--target=aarch64-linux-gnu",
-            "-O1",
-            "-fno-pic",
-            "-c",
-            "stub.c",
-            "-o",
-            "stub.o",
-        ]),
-        "clang stub",
-    );
+    Command::new("clang")
+        .current_dir(dir)
+        .args(["--target=aarch64-linux-gnu", "-O1", "-fno-pic", "-c", "stub.c", "-o", "stub.o"])
+        .checked_as("clang stub");
 
     let reference = dir.join("ref.out");
-    output_ok(
-        Command::new(reference_lld_path(Flavor::LdLld)).current_dir(dir).args(["m.o", "stub.o", "-o"]).arg(&reference),
-        "reference ld.lld",
-    );
+    Command::new(reference_lld_path(Flavor::LdLld))
+        .current_dir(dir)
+        .args(["m.o", "stub.o", "-o"])
+        .arg(&reference)
+        .checked_as("reference ld.lld");
     let tagged = symbol_value(&reference, "g");
     assert_ne!(tagged >> 56, 0, "clang tags the global");
     assert!(

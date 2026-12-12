@@ -1,15 +1,16 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn gas(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("as").arg(&src).arg("-o").arg(&obj).output().unwrap();
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -20,8 +21,7 @@ fn linked(dir: &Path, personality: &str, args: &[&str]) {
 }
 
 fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("readelf").args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "readelf: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("readelf").args(args).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 

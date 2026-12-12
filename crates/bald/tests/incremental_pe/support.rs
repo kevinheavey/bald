@@ -5,6 +5,7 @@ use bald_pe_incr_provider_facts::codec::Owner;
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_state::state::name_key;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::P;
 use bald_test_support_pe::pe::read_at_rva;
 use bald_test_support_pe::pe::run;
@@ -196,8 +197,7 @@ pub(crate) fn provider_link(t: &P, prefix: &str, machine: &str, inputs: &[&str])
 }
 
 pub(crate) fn link_common_provider(t: &P, prefix: &str, bindings: &[(&[u8], &[u8], u64)]) -> String {
-    let output = provider_link(t, prefix, "x64", &["consumer.obj", "one.obj", "two.obj"]).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = provider_link(t, prefix, "x64", &["consumer.obj", "one.obj", "two.obj"]).checked_output();
     let log = String::from_utf8(output.stderr).unwrap();
     let bytes = std::fs::read(t.path(&format!("{prefix}.cache.pe-incr"))).unwrap();
     let state = State::decode(&bytes).unwrap();
@@ -231,8 +231,6 @@ pub(crate) fn link_incremental(t: &P, inputs: &[&str]) -> String {
         .arg(format!("/out:{}", t.path("app.exe").display()))
         .args(inputs.iter().map(|input| t.path(input)))
         .env("BALD_CACHE", t.path("app.cache"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8(output.stderr).unwrap()
 }

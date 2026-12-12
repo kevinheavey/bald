@@ -2,21 +2,21 @@ use crate::lld_link_fixture::{Image, u32_at};
 use crate::support::section_names;
 use crate::support::x64;
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald, bald_as_lld_link, readobj};
 use std::path::{Path, PathBuf};
 
 fn link(t: &P, out: &str, inputs: &[&Path], extra: &[&str]) -> PathBuf {
     let image = t.path(out);
-    let output = bald_as_lld_link(t.dir.path())
+    bald_as_lld_link(t.dir.path())
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
         .arg(format!("/out:{}", image.display()))
         .args(inputs)
         .args(extra)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "bald lld-link failed: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     image
 }
 
@@ -95,9 +95,7 @@ fn gnu_pe_builtin_layout_follows_the_default_script() {
          .long 0\n.bss\n.long 0\n.section .rsrc,\"dr\"\n.long 0\n",
     );
     let image = t.path("g.exe");
-    let output =
-        bald("mainCRTStartup", &image).env("BALD_CACHE", "0").args(["-m", "i386pep"]).arg(&object).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    bald("mainCRTStartup", &image).env("BALD_CACHE", "0").args(["-m", "i386pep"]).arg(&object).checked_output();
     // GNU ld also emits an (empty) `.idata`; only the relative order of the
     // sections both linkers create is checked here.
     let names: Vec<String> = section_names(&image).into_iter().filter(|name| name != ".idata").collect();
@@ -124,29 +122,25 @@ fn lld_personalities_stamp_source_date_epoch() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = x64(&t, "a", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n");
     let image = t.path("a.exe");
-    let output = bald_as_lld_link(t.dir.path())
+    bald_as_lld_link(t.dir.path())
         .env("BALD_CACHE", "0")
         .env("SOURCE_DATE_EPOCH", "1700000000")
         .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
         .arg(format!("/out:{}", image.display()))
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     assert_eq!(time_date_stamp(&image), 0x6553_f100, "lld-link: SOURCE_DATE_EPOCH");
 
     let mingw = t.assemble("m", "x86_64-w64-windows-gnu", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n");
     let link = bald_as(t.dir.path(), "ld.lld");
     let image = t.path("m.exe");
-    let output = std::process::Command::new(&link)
+    std::process::Command::new(&link)
         .env("BALD_CACHE", "0")
         .env("SOURCE_DATE_EPOCH", "1700000000")
         .args(["--no-fork", "-m", "i386pep", "-o"])
         .arg(&image)
         .arg(&mingw)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     assert_eq!(time_date_stamp(&image), 0x6553_f100, "ld.lld -m i386pep: SOURCE_DATE_EPOCH");
 }
 
@@ -176,8 +170,7 @@ fn lld_link_header_size_skips_sections_removed_as_empty() {
 #[test]
 fn lld_link_delay_import_hints_are_zero() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let def = t.path("d.def");
-    std::fs::write(&def, "LIBRARY d.dll\nEXPORTS\n f @7\n").unwrap();
+    let def = write_fixture(t.path("d.def"), "LIBRARY d.dll\nEXPORTS\n f @7\n");
     let lib = t.path("d.lib");
     let status = std::process::Command::new("llvm-lib")
         .arg("/machine:x64")

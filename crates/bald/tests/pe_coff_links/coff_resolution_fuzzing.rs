@@ -1,6 +1,7 @@
 use crate::support::kernel32_import;
 use crate::support::{exit_code, gnu_ld, have, link_both, mingw_cc};
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, readobj, run, stderr};
 use std::path::{Path, PathBuf};
@@ -11,8 +12,7 @@ const TARGET: &str = "x86_64-pc-windows-msvc";
 /// Write `source` as `name` and compile it with clang for x86-64 MSVC
 /// (`flags` may add `-flto`/`-flto=thin`).
 fn cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     let driver = if name.ends_with(".cpp") { "clang++" } else { "clang" };
     run(Command::new(driver)

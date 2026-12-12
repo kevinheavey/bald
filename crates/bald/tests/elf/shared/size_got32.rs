@@ -3,6 +3,7 @@
 //! and lld, which the loader fills.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::fuse_ld_lld;
 
 /// The library: `dsovar` for the program to size, and `libobj`, which the
@@ -113,10 +114,11 @@ fn size_and_got32_relocations_run_against_a_library() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib_object = t.obj("lib.s", LIB, &[]);
     let lib = t.path("libsz.so");
-    output_ok(
-        Command::new(bald_bfd_executable()).args(["-shared", "-soname", "libsz.so", "-o"]).arg(&lib).arg(&lib_object),
-        "bald -shared",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["-shared", "-soname", "libsz.so", "-o"])
+        .arg(&lib)
+        .arg(&lib_object)
+        .checked_output();
     let main = t.obj("main.s", MAIN, &["-Wa,--defsym,DSO=1"]);
     let other = t.obj("other.s", OTHER, &[]);
     std::fs::write(t.path("check.c"), CHECK).unwrap();
@@ -179,7 +181,7 @@ fn unknown_sizes_become_dynamic_size_relocations() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib_object = t.obj("lib.s", LIB, &[]);
     let lib = t.path("libsz.so");
-    output_ok(Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&lib).arg(&lib_object), "bald -shared");
+    Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&lib).arg(&lib_object).checked_output();
     // The library's own references to its preemptible export.
     let records = readelf_ok(&["-rW"], &lib);
     let lines = |records: &str, kind: &str| -> Vec<String> {

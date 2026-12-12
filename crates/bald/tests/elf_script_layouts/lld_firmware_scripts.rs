@@ -2,15 +2,16 @@
 use crate::support::bald_lld;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Compiles freestanding C `source` for `target` with clang into `dir/name.o`.
 fn clang(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.c")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={target}"))
         // The orphan-ranking fixture needs small-data sections regardless of
         // the compiler release's default threshold.
@@ -19,18 +20,15 @@ fn clang(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
 /// Links `obj` with bald as `ld.lld -T script`.
 fn link(dir: &Path, script: &str, obj: &Path, out: &str) -> PathBuf {
-    let script_path = dir.join(format!("{out}.ld"));
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(dir.join(format!("{out}.ld")), script);
     let exe = dir.join(out);
-    let result = Command::new(bald_lld(dir))
+    Command::new(bald_lld(dir))
         .current_dir(dir)
         .env("BALD_CACHE", "0")
         .arg("-T")
@@ -38,9 +36,7 @@ fn link(dir: &Path, script: &str, obj: &Path, out: &str) -> PathBuf {
         .arg(obj)
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "bald ld.lld: {}", String::from_utf8_lossy(&result.stderr));
+        .checked_output();
     exe
 }
 

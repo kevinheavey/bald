@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -62,14 +63,12 @@ fn memory_seal_without_input_properties_covers_elf_classes_and_endianness() {
 fn lld_warns_and_ignores_memory_sealing_like_the_pinned_reference() {
     let t = TestDir::new();
     std::fs::write(t.path("data.s"), ".data\n.long 7\n").unwrap();
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
         .arg(t.path("data.s"))
         .arg("-o")
         .arg(t.path("data.o"))
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+        .checked_output();
     for reference in [true, false] {
         let mut linker = if reference {
             bald_test_support_lld::reference_lld(bald_test_support_lld::Flavor::LdLld)
@@ -84,9 +83,7 @@ fn lld_warns_and_ignores_memory_sealing_like_the_pinned_reference() {
             .arg("-o")
             .arg(t.path("ignored.so"))
             .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         let warnings = String::from_utf8_lossy(&out.stderr);
         // bald run as ld.lld words it as ld.lld does.
         assert!(warnings.contains("unknown -z value: memory-seal"), "{reference}: {warnings}");

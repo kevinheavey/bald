@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,7 +12,7 @@ fn clang_object(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(Command::new("clang").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj), "clang");
+    Command::new("clang").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -57,7 +57,7 @@ fn gnu_triple_default_emulation_yields_to_script_output_format() {
 
     let reference = Path::new("/opt/bald-test/binutils-2.44-riscv64-linux-gnu/bin/riscv64-linux-gnu-ld");
     if reference.is_file() {
-        output_ok(Command::new(reference).current_dir(dir.path()).args(["-T", "rv32.ld", obj, "-o", "ref"]), "GNU ld");
+        Command::new(reference).current_dir(dir.path()).args(["-T", "rv32.ld", obj, "-o", "ref"]).checked_as("GNU ld");
         assert_eq!(elf_class(&dir.path().join("ref")), 1, "GNU ld writes an ELF32 image");
     }
 

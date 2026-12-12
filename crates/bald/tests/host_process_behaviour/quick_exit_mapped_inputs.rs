@@ -1,7 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -14,15 +15,13 @@ fn large_inputs_produce_the_same_image_across_exit_paths() {
     for threads in ["--threads=1", "--threads=8"] {
         for exit in ["--quick-exit", "--no-quick-exit"] {
             let image = t.path("image");
-            output_ok(
-                Command::new(bald_executable())
-                    .env("BALD_CACHE", "0")
-                    .args(["--no-fork", "--strip-debug", "--build-id=none", threads, exit, "-o"])
-                    .arg(&image)
-                    .arg(&first)
-                    .arg(&second),
-                "link large inputs",
-            );
+            Command::new(bald_executable())
+                .env("BALD_CACHE", "0")
+                .args(["--no-fork", "--strip-debug", "--build-id=none", threads, exit, "-o"])
+                .arg(&image)
+                .arg(&first)
+                .arg(&second)
+                .checked_as("link large inputs");
             let bytes = std::fs::read(&image).unwrap();
             if let Some(expected) = &expected {
                 assert_eq!(&bytes, expected, "{threads}, {exit}");

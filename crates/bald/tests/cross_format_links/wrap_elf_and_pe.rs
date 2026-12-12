@@ -2,6 +2,7 @@
 
 use crate::support::{bald_as, exports};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
@@ -36,12 +37,11 @@ fn lld_mingw_lto_wrapped_definitions_are_auto_exported() {
     let reference = reference_lld_path(Flavor::LdLld);
     skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
-    std::fs::write(
+    write_fixture(
         t.path("a.c"),
         "int f(void) { return 1; }\nint __real_f(void);\n\
          int __wrap_f(void) { return 100 + __real_f(); }\nint other(void) { return 3; }\n",
-    )
-    .unwrap();
+    );
     mingw_clang(&t, &reference, &["-O2", "-flto", "-c", "a.c", "-o", "a.o"]);
     let link = |linker: &Path, out: &str| {
         mingw_clang(&t, linker, &["-shared", "-o", out, "a.o", "-Wl,--wrap=f"]);
@@ -85,7 +85,7 @@ fn lld_mingw_wrap_extracts_the_real_member_before_the_wrapper_member() {
         ),
     ];
     for (name, source) in sources {
-        std::fs::write(t.path(name), source).unwrap();
+        write_fixture(t.path(name), source);
         run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.path("")).args(["-O0", "-c", name]));
     }
     run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.path("")).args(["rc", "libmock.a", "w.o"]));
@@ -142,7 +142,7 @@ fn gnu_lto_wrapped_ir_reference_keeps_the_as_needed_wrapper_library() {
         ),
     ];
     for (name, source) in sources {
-        std::fs::write(t.path(name), source).unwrap();
+        write_fixture(t.path(name), source);
     }
     let gcc = |args: &[&str]| run(Command::new("gcc").current_dir(t.path("")).args(args).env("BALD_CACHE", "0"));
     gcc(&["-O2", "-flto", "-c", "m.c", "a.c"]);

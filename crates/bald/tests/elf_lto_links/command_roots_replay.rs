@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -14,17 +15,15 @@ fn gnu_deferred_versioned_library_keeps_its_as_needed_provider_for_a_later_ir_ob
     let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     case.write("s.map", "S_1 { global: *; };\n");
     case.compile(&["-fPIC"], "s.c", "const char *f(void);\nconst char *g(void) { return f(); }\n");
-    ok(
-        Command::new("gcc")
-            .args(["-shared", "s.o", "-Wl,--version-script=s.map", "-Wl,-soname,libS.so", "-o", "libS.so"])
-            .current_dir(&case.dir),
-        "libS.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "s.o", "-Wl,--version-script=s.map", "-Wl,-soname,libS.so", "-o", "libS.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(&["-fPIC"], "p.c", "const char *f(void) { return \"P\"; }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "p.o", "-Wl,-soname,libP.so", "-o", "libP.so"]).current_dir(&case.dir),
-        "libP.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "p.o", "-Wl,-soname,libP.so", "-o", "libP.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(
         &["-flto"],
         "m.c",
@@ -33,7 +32,7 @@ fn gnu_deferred_versioned_library_keeps_its_as_needed_provider_for_a_later_ir_ob
     case.compile(&["-flto"], "n.c", "const char *f(void);\nconst char *h(void) { return f(); }\n");
     let args = ["-flto", "m.o", "-L.", "-Wl,--as-needed", "-lS", "-lP", "n.o", "-Wl,--no-as-needed"];
     let needed = |out: &str| {
-        let dynamic = ok(Command::new("readelf").args(["-dW", out]).current_dir(&case.dir), "readelf -d");
+        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&case.dir).checked_output();
         let text = String::from_utf8_lossy(&dynamic.stdout).into_owned();
         ["libS.so", "libP.so"].into_iter().filter(|lib| text.contains(lib)).collect::<Vec<_>>()
     };
@@ -125,7 +124,7 @@ fn gnu_ir_default_version_reference_binds_the_first_library_like_a_native_one() 
     );
     let args = ["-flto", "mf.o", "-L.", "-Wl,--as-needed", "-lL2", "-Wl,--no-as-needed", "-lL0"];
     let imports = |out: &str| {
-        let symbols = ok(Command::new("readelf").args(["--dyn-syms", "-W", out]).current_dir(&case.dir), "readelf");
+        let symbols = Command::new("readelf").args(["--dyn-syms", "-W", out]).current_dir(&case.dir).checked_output();
         String::from_utf8_lossy(&symbols.stdout)
             .lines()
             .filter_map(|line| line.split_whitespace().nth(7))
@@ -199,16 +198,14 @@ fn gnu_undefined_root_beside_ir_reference_needs_the_first_versioned_library() {
         "#include <stdio.h>\nconst char *f(void) { return \"L1\"; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor L1\"); }\n",
     );
-    ok(
-        Command::new("gcc")
-            .args(["-shared", "l0.o", "-Wl,--version-script=L0.map", "-Wl,-soname,libL0.so", "-o", "libL0.so"])
-            .current_dir(&case.dir),
-        "libL0.so",
-    );
-    ok(
-        Command::new("gcc").args(["-shared", "l1.o", "-Wl,-soname,libL1.so", "-o", "libL1.so"]).current_dir(&case.dir),
-        "libL1.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "l0.o", "-Wl,--version-script=L0.map", "-Wl,-soname,libL0.so", "-o", "libL0.so"])
+        .current_dir(&case.dir)
+        .checked_output();
+    Command::new("gcc")
+        .args(["-shared", "l1.o", "-Wl,-soname,libL1.so", "-o", "libL1.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(
         &["-flto"],
         "m.c",
@@ -216,7 +213,7 @@ fn gnu_undefined_root_beside_ir_reference_needs_the_first_versioned_library() {
     );
     let args = ["-flto", "-Wl,-u,f", "m.o", "-L.", "-Wl,--as-needed", "-lL0", "-lL1", "-Wl,--no-as-needed"];
     let needed = |out: &str| {
-        let dynamic = ok(Command::new("readelf").args(["-dW", out]).current_dir(&case.dir), "readelf -d");
+        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&case.dir).checked_output();
         let text = String::from_utf8_lossy(&dynamic.stdout).into_owned();
         ["libL0.so", "libL1.so"].into_iter().filter(|lib| text.contains(lib)).collect::<Vec<_>>()
     };
@@ -249,17 +246,15 @@ fn gnu_ir_reference_to_a_versioned_library_keeps_it_before_an_archive_member() {
         "#include <stdio.h>\nconst char *f(void) { return \"V\"; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor V\"); }\n",
     );
-    ok(
-        Command::new("gcc")
-            .args(["-shared", "v.o", "-Wl,--version-script=V.map", "-Wl,-soname,libV.so", "-o", "libV.so"])
-            .current_dir(&case.dir),
-        "libV.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "v.o", "-Wl,--version-script=V.map", "-Wl,-soname,libV.so", "-o", "libV.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(&["-fPIC"], "d.c", "const char *f(void);\nconst char *d(void) { return f(); }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "d.o", "-Wl,-soname,libD.so", "-o", "libD.so"]).current_dir(&case.dir),
-        "libD.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "d.o", "-Wl,-soname,libD.so", "-o", "libD.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(&["-fPIC"], "a.c", "const char *f(void) { return \"A\"; }\n");
     case.ar("libA.a", &["a.o"]);
     case.compile(
@@ -270,7 +265,7 @@ fn gnu_ir_reference_to_a_versioned_library_keeps_it_before_an_archive_member() {
     );
     let args = ["-flto", "m.o", "-L.", "-Wl,--as-needed", "-lV", "-lD", "-lA", "-Wl,--no-as-needed"];
     let needed = |out: &str| {
-        let dynamic = ok(Command::new("readelf").args(["-dW", out]).current_dir(&case.dir), "readelf -d");
+        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&case.dir).checked_output();
         let text = String::from_utf8_lossy(&dynamic.stdout).into_owned();
         ["libV.so", "libD.so"].into_iter().filter(|lib| text.contains(lib)).collect::<Vec<_>>()
     };
@@ -296,10 +291,10 @@ fn gnu_ir_reference_to_a_versioned_library_keeps_it_before_an_archive_member() {
 fn gnu_post_plugin_rescan_extracts_an_archive_member_for_a_later_shared_definition() {
     let Some(case) = Case::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(&["-fPIC"], "lf.c", "const char *q(void) { return \"L\"; }\nint g(void) { return 1; }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "lf.o", "-Wl,-soname,libLF.so", "-o", "libLF.so"]).current_dir(&case.dir),
-        "libLF.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "lf.o", "-Wl,-soname,libLF.so", "-o", "libLF.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(
         &["-fPIC"],
         "af.c",
@@ -337,10 +332,10 @@ fn gnu_post_plugin_rescan_extracts_an_archive_member_for_a_later_shared_definiti
 fn gnu_forced_weak_ir_hook_is_not_left_unresolved_after_dropping_its_as_needed_library() {
     let Some(case) = Case::with_lto(&["gcc"], &[]) else { return };
     case.compile(&["-fPIC"], "lf.c", "const char *f(void) { return \"L0\"; }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "lf.o", "-Wl,-soname,libF.so", "-o", "libF.so"]).current_dir(&case.dir),
-        "libF.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "lf.o", "-Wl,-soname,libF.so", "-o", "libF.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(
         &["-flto"],
         "mf.c",
@@ -394,10 +389,10 @@ fn gnu_script_extern_root_defined_before_the_archive_extracts_no_member() {
         "#include <stdio.h>\nconst char *f1(void) { return \"main\"; }\nint main(void) { puts(f1()); return 0; }\n",
     );
     case.compile(&["-fPIC"], "l.c", "const char *f1(void) { return \"L\"; }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]).current_dir(&case.dir),
-        "libL.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "l.o", "-Wl,-soname,libL.so", "-o", "libL.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(&[], "u.c", "#include <stdio.h>\nconst char *f1(void);\nint main(void) { puts(f1()); return 0; }\n");
     let defined = ["ext.ld", "m.o", "-L.", "-lA"];
     let shared = ["ext.ld", "u.o", "-L.", "-lL", "-lA"];

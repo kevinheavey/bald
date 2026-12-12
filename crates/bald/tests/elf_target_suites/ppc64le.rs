@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -47,15 +48,12 @@ fn setup() -> Option<Ppc> {
 
 impl Ppc {
     fn write(&self, name: &str, source: &str) -> PathBuf {
-        let path = self.t.path(name);
-        std::fs::write(&path, source).unwrap();
-        path
+        write_fixture(self.t.path(name), source)
     }
 
     fn object(&self, src: &Path, flags: &[&str]) -> PathBuf {
         let obj = src.with_extension("o");
-        let output = Command::new(GCC).args(["-O2", "-c", "-o"]).arg(&obj).arg(src).args(flags).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        Command::new(GCC).args(["-O2", "-c", "-o"]).arg(&obj).arg(src).args(flags).checked_output();
         obj
     }
     fn bald(&self, args: &[&str], output: &Path, inputs: &[&Path]) -> std::process::Output {

@@ -2,9 +2,10 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use std::path::{Path, PathBuf};
@@ -52,8 +53,8 @@ int main(void) {
 "#,
     );
     let exe = t.path("test-partitions");
-    output_ok(with_bald("gcc", &t).args(flags).args([consumer, provider]).arg("-o").arg(&exe), "GCC WHOPR link");
-    output_ok(&mut Command::new(exe), "run GCC WHOPR result");
+    with_bald("gcc", &t).args(flags).args([consumer, provider]).arg("-o").arg(&exe).checked_as("GCC WHOPR link");
+    Command::new(exe).checked_as("run GCC WHOPR result");
 }
 
 #[test]
@@ -71,22 +72,20 @@ fn gcc_lto_relocatable_link_merges_complete_and_incomplete_array_types() {
         "extern const int values[]; int read_value(void) { return values[0]; }",
     );
     let combined = t.path("combined.o");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(flags)
-            .args(["-r", "-nostdlib", "-flinker-output=nolto-rel"])
-            .args([provider, consumer])
-            .arg("-o")
-            .arg(&combined),
-        "GCC native relocatable LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(flags)
+        .args(["-r", "-nostdlib", "-flinker-output=nolto-rel"])
+        .args([provider, consumer])
+        .arg("-o")
+        .arg(&combined)
+        .checked_as("GCC native relocatable LTO link");
     let listing = readelf_stdout(&["-hSW"], &combined);
     assert!(listing.contains("REL (Relocatable file)") && !listing.contains(".gnu.lto_"), "{listing}");
     let main =
         compile_with(&t, "gcc", &[], "main.c", "int read_value(void); int main(void) { return read_value() != 42; }");
     let exe = t.path("test-partial");
-    output_ok(with_bald("gcc", &t).args([main, combined]).arg("-o").arg(&exe), "final link of native LTO result");
-    output_ok(&mut Command::new(exe), "run final link");
+    with_bald("gcc", &t).args([main, combined]).arg("-o").arg(&exe).checked_as("final link of native LTO result");
+    Command::new(exe).checked_as("run final link");
 }
 
 fn llvmgold() -> Option<PathBuf> {
@@ -104,22 +103,20 @@ fn lto_object(t: &TestDir, name: &str, ir: &str) -> PathBuf {
 
 fn emit_llvm(t: &TestDir, plugin: &Path, inputs: &[&Path], options: &[&str]) -> String {
     let bitcode = t.path("linked.bc");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .arg("-plugin")
-            .arg(plugin)
-            .args(["--plugin-opt=emit-llvm", "-shared", "-o"])
-            .arg(&bitcode)
-            .args(options)
-            .args(inputs),
-        "LLVMgold emit-llvm link",
-    );
+    Command::new(bald_bfd_executable())
+        .arg("-plugin")
+        .arg(plugin)
+        .args(["--plugin-opt=emit-llvm", "-shared", "-o"])
+        .arg(&bitcode)
+        .args(options)
+        .args(inputs)
+        .checked_as("LLVMgold emit-llvm link");
     ir_text(&bitcode)
 }
 
 fn ir_text(bitcode: &Path) -> String {
     String::from_utf8(
-        output_ok(Command::new("llvm-dis").arg(bitcode).args(["-o", "-"]), "disassemble plugin output").stdout,
+        Command::new("llvm-dis").arg(bitcode).args(["-o", "-"]).checked_as("disassemble plugin output").stdout,
     )
     .unwrap()
 }
@@ -209,15 +206,13 @@ define i32 @invoke() {
 "#,
     );
     let library = t.path("libcallbacks.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .arg("-plugin")
-            .arg(plugin)
-            .args(["--plugin-opt=thinlto", "-shared", "-soname", "libcallbacks.so", "-o"])
-            .arg(&library)
-            .args([provider, caller]),
-        "LLVMgold ThinLTO shared link",
-    );
+    Command::new(bald_bfd_executable())
+        .arg("-plugin")
+        .arg(plugin)
+        .args(["--plugin-opt=thinlto", "-shared", "-soname", "libcallbacks.so", "-o"])
+        .arg(&library)
+        .args([provider, caller])
+        .checked_as("LLVMgold ThinLTO shared link");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
     for name in ["callback", "implementation"] {
         assert!(
@@ -240,8 +235,8 @@ int main(void) { install(); return invoke() != 42; }
 "#,
     );
     let exe = t.path("run-thin");
-    output_ok(with_bald("cc", &t).arg(main).arg(library).arg("-o").arg(&exe), "link ThinLTO consumer");
-    output_ok(Command::new(exe).env("LD_LIBRARY_PATH", t.dir.path()), "run ThinLTO consumer");
+    with_bald("cc", &t).arg(main).arg(library).arg("-o").arg(&exe).checked_as("link ThinLTO consumer");
+    Command::new(exe).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run ThinLTO consumer");
 }
 
 #[test]
@@ -314,12 +309,14 @@ void submit(char value) {
 "#,
     );
     let exe = t.path("dead-call");
-    output_ok(
-        with_bald("gcc", &t).args(["-flto", "-O2"]).args([ir, native]).arg("-o").arg(&exe),
-        "link LTO with an eliminated hidden reference",
-    );
+    with_bald("gcc", &t)
+        .args(["-flto", "-O2"])
+        .args([ir, native])
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link LTO with an eliminated hidden reference");
     assert!(!readelf_stdout(&["-Ws"], &exe).contains("unavailable"));
-    output_ok(&mut Command::new(exe), "run mixed native and LTO result");
+    Command::new(exe).checked_as("run mixed native and LTO result");
 }
 
 #[test]
@@ -340,10 +337,10 @@ int main(void) { return plus() != 17 || multiply() != 25; }
     let plus = compile_with(&t, "gcc", &flags, "plus.c", "int plus(void) { return 17; }");
     let multiply = compile_with(&t, "gcc", &flags, "multiply.c", "int multiply(void) { return 25; }");
     let archive = t.path("libentry.a");
-    output_ok(Command::new("gcc-ar").arg("rcs").arg(&archive).args([plus, multiply, entry]), "index an IR archive");
+    Command::new("gcc-ar").arg("rcs").arg(&archive).args([plus, multiply, entry]).checked_as("index an IR archive");
     let exe = t.path("from-archive");
-    output_ok(with_bald("gcc", &t).args(flags).arg(archive).arg("-o").arg(&exe), "link from an IR archive");
-    output_ok(&mut Command::new(exe), "run the archived entry point");
+    with_bald("gcc", &t).args(flags).arg(archive).arg("-o").arg(&exe).checked_as("link from an IR archive");
+    Command::new(exe).checked_as("run the archived entry point");
 }
 
 #[test]
@@ -365,11 +362,13 @@ int main(void) { return native_answer() != 17 || ir_answer() != 25; }
     let native = t.obj("native.c", "int native_answer(void) { return 17; }", &["-O2"]);
     let archive = t.archive("libnative.a", &[&native], "crs");
     let exe = t.path("interleaved");
-    output_ok(
-        with_bald("gcc", &t).args(flags).args([entry, archive, ir]).arg("-o").arg(&exe),
-        "link LTO with an interleaved native archive",
-    );
-    output_ok(&mut Command::new(exe), "run mixed archive and LTO result");
+    with_bald("gcc", &t)
+        .args(flags)
+        .args([entry, archive, ir])
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link LTO with an interleaved native archive");
+    Command::new(exe).checked_as("run mixed archive and LTO result");
 }
 
 #[test]
@@ -401,21 +400,19 @@ void set_result(void) { result = provider(); }
     );
     let provider = compile_with(&t, "gcc", &flags, "provider.c", "int result; int provider(void) { return 42; }");
     let archive = t.path("libprovider.a");
-    output_ok(Command::new("gcc-ar").arg("rcs").arg(&archive).arg(provider), "index whole-archive LTO fixture");
+    Command::new("gcc-ar").arg("rcs").arg(&archive).arg(provider).checked_as("index whole-archive LTO fixture");
     let exe = t.path("whole");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(flags)
-            .arg(entry)
-            .arg("-Wl,--whole-archive")
-            .arg(archive)
-            .arg("-Wl,--no-whole-archive")
-            .arg(late)
-            .arg("-o")
-            .arg(&exe),
-        "link LTO with a whole archive before its consumer",
-    );
-    output_ok(&mut Command::new(exe), "run result of whole-archive LTO");
+    with_bald("gcc", &t)
+        .args(flags)
+        .arg(entry)
+        .arg("-Wl,--whole-archive")
+        .arg(archive)
+        .arg("-Wl,--no-whole-archive")
+        .arg(late)
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link LTO with a whole archive before its consumer");
+    Command::new(exe).checked_as("run result of whole-archive LTO");
 }
 
 #[test]
@@ -460,11 +457,13 @@ int main(void) { first(); second(); return seen != 12; }
 "#,
     );
     let exe = t.path("weakrefs");
-    output_ok(
-        with_bald("gcc", &t).args(flags).args([first, second, main]).arg("-o").arg(&exe),
-        "link private weakrefs",
-    );
-    output_ok(&mut Command::new(exe), "run private weakrefs");
+    with_bald("gcc", &t)
+        .args(flags)
+        .args([first, second, main])
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link private weakrefs");
+    Command::new(exe).checked_as("run private weakrefs");
 }
 
 #[test]
@@ -494,8 +493,8 @@ __attribute__((weak)) int other(void) { return 31; }
     );
     for inputs in [[&ir, &native, &main], [&native, &ir, &main]] {
         let exe = t.path("strong-native");
-        output_ok(with_bald("gcc", &t).args(flags).args(inputs).arg("-o").arg(&exe), "link native override");
-        output_ok(&mut Command::new(exe), "run native override");
+        with_bald("gcc", &t).args(flags).args(inputs).arg("-o").arg(&exe).checked_as("link native override");
+        Command::new(exe).checked_as("run native override");
     }
 }
 
@@ -516,8 +515,8 @@ __attribute__((noreturn)) int terminate(int status) { exit(status); }
     );
     let main = compile_with(&t, "gcc", &flags, "main.c", "int terminate(int); int main(void) { return terminate(0); }");
     let exe = t.path("partitioned-exit");
-    output_ok(with_bald("gcc", &t).args(flags).args([main, provider]).arg("-o").arg(&exe), "link noreturn definition");
-    output_ok(&mut Command::new(exe), "run noreturn definition");
+    with_bald("gcc", &t).args(flags).args([main, provider]).arg("-o").arg(&exe).checked_as("link noreturn definition");
+    Command::new(exe).checked_as("run noreturn definition");
 }
 
 #[test]
@@ -583,18 +582,16 @@ fn llvmgold_keeps_the_common_definition_when_a_lazy_module_is_unselected() {
     let eager = lto_object(&t, "eager.ll", "@shared_value = common global i32 0, align 4");
     let lazy = lto_object(&t, "lazy.ll", "@shared_value = common global i64 0, align 8\n@lazy_only = global i32 1");
     let bitcode = t.path("common.bc");
-    output_ok(
-        Command::new(bald_as(t.dir.path(), "ld.gold"))
-            .arg("-plugin")
-            .arg(plugin)
-            .args(["-m", "elf_x86_64", "--plugin-opt=emit-llvm", "-shared", "-o"])
-            .arg(&bitcode)
-            .arg(eager)
-            .arg("--start-lib")
-            .arg(lazy)
-            .arg("--end-lib"),
-        "link eager and unselected LLVMgold bitcode",
-    );
+    Command::new(bald_as(t.dir.path(), "ld.gold"))
+        .arg("-plugin")
+        .arg(plugin)
+        .args(["-m", "elf_x86_64", "--plugin-opt=emit-llvm", "-shared", "-o"])
+        .arg(&bitcode)
+        .arg(eager)
+        .arg("--start-lib")
+        .arg(lazy)
+        .arg("--end-lib")
+        .checked_as("link eager and unselected LLVMgold bitcode");
     let ir = ir_text(&bitcode);
     assert!(ir.contains("@shared_value = common global i32 0, align 4"), "{ir}");
     assert!(!ir.contains("@lazy_only"), "{ir}");
@@ -618,10 +615,13 @@ define void @invoke() {
 "#,
     );
     let shared = t.path("weak.so");
-    output_ok(
-        Command::new(bald_bfd_executable()).arg("-plugin").arg(plugin).args(["-shared", "-o"]).arg(&shared).arg(object),
-        "link module-level weak assembly directive",
-    );
+    Command::new(bald_bfd_executable())
+        .arg("-plugin")
+        .arg(plugin)
+        .args(["-shared", "-o"])
+        .arg(&shared)
+        .arg(object)
+        .checked_as("link module-level weak assembly directive");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &shared);
     assert!(
         symbols.lines().any(|line| {

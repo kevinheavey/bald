@@ -2,6 +2,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -20,8 +21,7 @@ fn cc_link(
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
     let mut objects = Vec::new();
     for (name, text) in sources {
-        let src = dir.join(name);
-        std::fs::write(&src, text).unwrap();
+        let src = write_fixture(dir.join(name), text);
         let obj = dir.join(format!("{name}.o"));
         let result = Command::new(cc)
             .current_dir(dir)

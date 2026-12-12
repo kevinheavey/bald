@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,7 +11,7 @@ fn clang(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&str]) -> 
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    let out = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={triple}"))
         .args(["-O2", "-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-asynchronous-unwind-tables"])
         .args(flags)
@@ -18,9 +19,7 @@ fn clang(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&str]) -> 
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .expect("run clang");
-    assert!(out.status.success(), "clang failed: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
@@ -42,9 +41,7 @@ fn disassemble(path: &Path, triple: &str, section: &str) -> Vec<String> {
         .arg(format!("--triple={triple}"))
         .args(["-d", "--no-show-raw-insn", "-j", section])
         .arg(path)
-        .output()
-        .expect("run llvm-objdump");
-    assert!(out.status.success(), "llvm-objdump failed: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter(|line| line.trim_start().split(':').next().is_some_and(|a| u64::from_str_radix(a, 16).is_ok()))

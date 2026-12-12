@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::loader_probe::{Lookup, check};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -242,8 +243,7 @@ fn explicit_version_keeps_its_body_when_a_plain_definition_came_first() {
 fn multiple_version_dependencies_emit_complete_reversed_auxiliary_chains() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("versions.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
-    let script = t.path("versions.map");
-    std::fs::write(&script, "V1 {}; V2 {}; V3 { foo; } V2 V1;").unwrap();
+    let script = write_fixture(t.path("versions.map"), "V1 {}; V2 {}; V3 { foo; } V2 V1;");
     let flag = format!("--version-script={}", script.display());
     let out = link(&t, &[&object], &["-shared", &flag]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

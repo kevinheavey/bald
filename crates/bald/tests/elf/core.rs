@@ -2,6 +2,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PIC, PLAIN};
 use bald_test_support_elf::elf_harness::{plain_with, readelf_ok, write_file};
 use bald_test_support_host_tools::skip_unless;
@@ -21,7 +22,7 @@ fn got_size(exe: &Path) -> u64 {
 
 /// Archive `member` alone into `archive`, off the link line.
 fn ar_rcs(archive: &Path, member: &Path) {
-    output_ok(Command::new("ar").arg("rcs").arg(archive).arg(member), "ar");
+    Command::new("ar").arg("rcs").arg(archive).arg(member).checked_output();
 }
 
 #[test]
@@ -273,24 +274,24 @@ fn gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address() {
     ] {
         let src = write_file(&t, name, source);
         let obj = src.with_extension("o");
-        output_ok(
-            Command::new("clang").args(["-target", "x86_64-linux-gnu", "-c"]).arg(&src).arg("-o").arg(&obj),
-            "clang",
-        );
+        Command::new("clang")
+            .args(["-target", "x86_64-linux-gnu", "-c"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_output();
         objects.push(obj);
     }
     // 48 8b 05 is the GOT load; 48 c7 c0 the relaxed `mov $imm32`.
     for (flags, opcode) in [(&["-static"][..], 0xc7), (&["-pie"][..], 0x8b), (&["-shared"][..], 0x8b)] {
         let image = t.path("out");
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["--no-fork", "-e", "_start"])
-                .args(flags)
-                .arg("-o")
-                .arg(&image)
-                .args(&objects),
-            "bald",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["--no-fork", "-e", "_start"])
+            .args(flags)
+            .arg("-o")
+            .arg(&image)
+            .args(&objects)
+            .checked_output();
         let start = sym_addr(&image, "_start");
         assert_eq!(read_at_va(&image, start + 1, 1)[0], opcode, "{flags:?}");
     }
@@ -937,10 +938,12 @@ fn narrow_absolute_fields_take_signed_or_unsigned_values() {
     let assemble = |name: &str, source: &str| {
         let src = write_file(&t, name, source);
         let obj = src.with_extension("o");
-        output_ok(
-            Command::new("clang").args(["-target", "x86_64-linux-gnu", "-c"]).arg(&src).arg("-o").arg(&obj),
-            "clang",
-        );
+        Command::new("clang")
+            .args(["-target", "x86_64-linux-gnu", "-c"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_output();
         obj
     };
     let user = assemble(

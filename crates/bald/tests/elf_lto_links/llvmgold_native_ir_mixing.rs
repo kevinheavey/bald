@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::PathBuf;
 use std::process::Command;
@@ -45,10 +46,12 @@ impl Case {
     /// Write `file` and compile it with `clang++ -O1 -fPIC <flags> -c`.
     fn compile(&self, flags: &[&str], file: &str, text: &str) {
         self.write(file, text);
-        ok(
-            Command::new("clang++").args(["-O1", "-fPIC"]).args(flags).args(["-c", file]).current_dir(&self.dir),
-            "clang++ -c",
-        );
+        Command::new("clang++")
+            .args(["-O1", "-fPIC"])
+            .args(flags)
+            .args(["-c", file])
+            .current_dir(&self.dir)
+            .checked_output();
     }
 
     /// `clang++ -fuse-ld=bfd -B<linker>/ <args>` (LLVMgold when `args` asks
@@ -153,7 +156,7 @@ impl Case {
 
     /// The `foo` entries of `file`'s `.dynsym`, with their versions.
     fn dynamic_foo(&self, file: &str) -> Vec<String> {
-        let out = ok(Command::new("readelf").args(["-W", "--dyn-syms", file]).current_dir(&self.dir), "readelf");
+        let out = Command::new("readelf").args(["-W", "--dyn-syms", file]).current_dir(&self.dir).checked_output();
         let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
             .lines()
             .filter_map(|line| line.split_whitespace().nth(7).map(str::to_owned))

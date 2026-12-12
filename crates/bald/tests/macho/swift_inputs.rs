@@ -3,6 +3,7 @@
 //! relocations, and put metadata address points inside their records as
 //! alternate entries.
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::macho::{Md, exit_code, make_archive};
 
 const WEAK_WITH_DWARF_FRAME: &str = "    .section __TEXT,__text,regular,pure_instructions
@@ -30,8 +31,7 @@ fn filelist_inputs_are_linked_in_place() {
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
     t.cc("main.c", "int helper(void); int main(void){ return helper(); }");
     t.cc("helper.c", "int helper(void){ return 23; }");
-    let list = t.path("inputs.LinkFileList");
-    std::fs::write(&list, "main.o\nhelper.o\n").unwrap();
+    let list = write_fixture(t.path("inputs.LinkFileList"), "main.o\nhelper.o\n");
     let spec = format!("{},{}", list.display(), t.path("").display());
     let exe = t.link_ok(&[], &sdk.with(&["-filelist", &spec]));
     assert_eq!(exit_code(&exe), Some(23));

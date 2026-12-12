@@ -5,6 +5,8 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -292,8 +294,7 @@ fn gnu_symbolic_tls_binding_follows_backend() {
             .output()
             .unwrap();
         assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
-        let list = t.path("list");
-        std::fs::write(&list, "{ get; };").unwrap();
+        let list = write_fixture(t.path("list"), "{ get; };");
         for flag in [
             "-Bsymbolic-functions".to_owned(),
             format!("--dynamic-list={}", list.display()),
@@ -310,7 +311,7 @@ fn gnu_symbolic_tls_binding_follows_backend() {
 }
 
 fn compile_target(t: &TestDir, target: &str, source: &str) -> PathBuf {
-    std::fs::write(t.path("case.c"), source).unwrap();
+    write_fixture(t.path("case.c"), source);
     let out = Command::new("clang")
         .args(["-target", target, "-fPIC", "-O1", "-c"])
         .arg(t.path("case.c"))
@@ -350,8 +351,7 @@ fn exported_weak_tls_is_loader_bound_on_x86() {
     for target in ["x86_64-linux-gnu", "i386-linux-gnu"] {
         let obj =
             compile_target(&t, target, "extern __thread int tv __attribute__((weak)); int *get(void){return &tv;}");
-        let list = t.path("tls.list");
-        std::fs::write(&list, "{ tv; };").unwrap();
+        let list = write_fixture(t.path("tls.list"), "{ tv; };");
         let dynamic_list = format!("--dynamic-list={}", list.display());
         for flag in ["", "-E", "--export-dynamic-symbol=tv", &dynamic_list] {
             let mut args = vec!["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so"];
@@ -419,8 +419,7 @@ fn dso_referenced_weak_tls_binds_to_preload_at_runtime() {
             &[output, "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"],
             &[&main, &library],
         ));
-        let ran = Command::new(t.path("runtime")).env("LD_PRELOAD", &preload).output().unwrap();
-        assert!(ran.status.success(), "{ran:?}");
+        Command::new(t.path("runtime")).env("LD_PRELOAD", &preload).checked_output();
     }
 }
 

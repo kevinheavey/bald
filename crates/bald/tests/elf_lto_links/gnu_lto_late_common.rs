@@ -1,23 +1,22 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::driver;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn compile(t: &TestDir, name: &str, source: &str, flags: &[&str]) {
     std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
-    output_ok(
-        Command::new("gcc")
-            .args(["-fcommon", "-O1", "-c"])
-            .args(flags)
-            .arg(t.path(&format!("{name}.c")))
-            .arg("-o")
-            .arg(t.path(&format!("{name}.o"))),
-        "compile",
-    );
+    Command::new("gcc")
+        .args(["-fcommon", "-O1", "-c"])
+        .args(flags)
+        .arg(t.path(&format!("{name}.c")))
+        .arg("-o")
+        .arg(t.path(&format!("{name}.o")))
+        .checked_as("compile");
 }
 fn archive(t: &TestDir, name: &str, object: &str) {
-    output_ok(Command::new("ar").arg("rcs").arg(t.path(name)).arg(t.path(object)), "archive");
+    Command::new("ar").arg("rcs").arg(t.path(name)).arg(t.path(object)).checked_as("archive");
 }
 /// Bald's output must match GNU's, or `fixed` where GNU's is wrong.
 fn run(t: &TestDir, inputs: &[&str], allowed: &[&str], fixed: Option<&str>) {
@@ -39,17 +38,14 @@ fn run(t: &TestDir, inputs: &[&str], allowed: &[&str], fixed: Option<&str>) {
             command
         };
         let image = t.path(if reference { "reference-out" } else { "out" });
-        let output = command
+        command
             .arg("-flto")
             .args(inputs.iter().map(|name| t.path(name)))
             .arg("-o")
             .arg(&image)
             .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        let output = Command::new(image).output().unwrap();
-        assert!(output.status.success());
+            .checked_output();
+        let output = Command::new(image).checked_output();
         assert!(output.stderr.is_empty(), "{}", String::from_utf8_lossy(&output.stderr));
         let actual = String::from_utf8(output.stdout).unwrap();
         if reference {

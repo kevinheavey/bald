@@ -4,6 +4,7 @@
 //! `msr CPSR_, #0` to a pre-v6K core.
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -23,13 +24,11 @@ fn gnu_arm_tls_call_relaxes_to_mov() {
         .status()
         .unwrap();
     assert!(mc.success());
-    let out = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .current_dir(&dir)
         .env("BALD_CACHE", "0")
         .args(["-flavor", "ld.bfd", "t.o", "-o", "out"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let image = std::fs::read(dir.join("out")).unwrap();
     // The call is the second instruction of _start, the entry point.
     let entry = u32::from_le_bytes(image[0x18..0x1c].try_into().unwrap());

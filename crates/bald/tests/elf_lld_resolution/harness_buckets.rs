@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -24,25 +25,23 @@ fn compile(dir: &Path, stem: &str, source: &str) {
 }
 
 fn archive(dir: &Path, name: &str, members: &[&str]) {
-    output_ok(Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members), "llvm-ar");
+    Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members).checked_output();
 }
 
 /// `lib<stem>.so` built from `source` by the reference LLD.
 fn shared(dir: &Path, stem: &str, source: &str) {
     compile(dir, stem, source);
     let reference = reference_lld_path(Flavor::LdLld);
-    output_ok(
-        Command::new("clang")
-            .current_dir(dir)
-            .arg("-shared")
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", reference.display()))
-            .arg(format!("{stem}.o"))
-            .arg(format!("-Wl,-soname,lib{stem}.so"))
-            .arg("-o")
-            .arg(format!("lib{stem}.so")),
-        "shared library",
-    );
+    Command::new("clang")
+        .current_dir(dir)
+        .arg("-shared")
+        .arg("-fuse-ld=lld")
+        .arg(format!("--ld-path={}", reference.display()))
+        .arg(format!("{stem}.o"))
+        .arg(format!("-Wl,-soname,lib{stem}.so"))
+        .arg("-o")
+        .arg(format!("lib{stem}.so"))
+        .checked_as("shared library");
 }
 
 /// Link `args` into a PIE with `linker` (through clang) and run it; the

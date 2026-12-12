@@ -1,8 +1,10 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -41,10 +43,12 @@ fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
         ("gnu-consumer", "ld".into(), vec![partial.clone()]),
     ] {
         let exe = t.path(name);
-        output_ok(
-            Command::new(linker).args(["--gc-sections", "-u", "other"]).args(inputs).arg("-o").arg(&exe),
-            "group link",
-        );
+        Command::new(linker)
+            .args(["--gc-sections", "-u", "other"])
+            .args(inputs)
+            .arg("-o")
+            .arg(&exe)
+            .checked_as("group link");
         let symbols = readelf_stdout(&["-sW"], &exe);
         for symbol in ["data__start", "data_other"] {
             assert!(symbols.lines().any(|line| line.ends_with(symbol)), "{name}: {symbols}");
@@ -59,10 +63,12 @@ fn partial_links_preserve_section_symbol_signatures() {
     let partial = t.link_ok(&["-r"]);
     let groups = readelf_stdout(&["-gW"], &partial);
     assert!(groups.contains("COMDAT") && groups.contains(".text.f"), "{groups}");
-    output_ok(
-        Command::new("ld").arg("-r").arg(partial).arg("-o").arg(t.path("second.o")),
-        "GNU consumes section-signature group",
-    );
+    Command::new("ld")
+        .arg("-r")
+        .arg(partial)
+        .arg("-o")
+        .arg(t.path("second.o"))
+        .checked_as("GNU consumes section-signature group");
 }
 
 /// A `-r` script that gathers `.text.*` into `.text`: GNU ld leaves a COMDAT
@@ -77,21 +83,18 @@ fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
          .section .text.inl,\"axG\",@progbits,inl,comdat\n.weak inl\ninl: ret\n",
         &[],
     );
-    let script = t.path("r.ld");
-    std::fs::write(&script, "SECTIONS { .text : { *(.text .text.*) } }\n").unwrap();
+    let script = write_fixture(t.path("r.ld"), "SECTIONS { .text : { *(.text .text.*) } }\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (linker, kept) in [(bald_bfd_executable(), true), (lld, false), ("ld".into(), true)] {
         let partial = t.path("partial.o");
-        output_ok(
-            Command::new(&linker)
-                .env("BALD_CACHE", "0")
-                .args(["-r", "-T"])
-                .arg(&script)
-                .args(&t.objects)
-                .arg("-o")
-                .arg(&partial),
-            "scripted partial link",
-        );
+        Command::new(&linker)
+            .env("BALD_CACHE", "0")
+            .args(["-r", "-T"])
+            .arg(&script)
+            .args(&t.objects)
+            .arg("-o")
+            .arg(&partial)
+            .checked_as("scripted partial link");
         let sections = readelf_stdout(&["-SW"], &partial);
         let flags = |name: &str| {
             sections.lines().find_map(|line| {
@@ -141,10 +144,13 @@ fn linkonce_sections_dedupe_against_single_member_comdat_groups() {
         // The first copy wins, either way round, as in GNU ld and ld.lld.
         for (inputs, code) in [([&group, &linkonce], 1), ([&linkonce, &group], 2)] {
             let exe = t.path("thunk");
-            output_ok(
-                Command::new(&linker).env("BALD_CACHE", "0").args(["-m", "elf_i386"]).args(inputs).arg("-o").arg(&exe),
-                "linkonce against a group",
-            );
+            Command::new(&linker)
+                .env("BALD_CACHE", "0")
+                .args(["-m", "elf_i386"])
+                .args(inputs)
+                .arg("-o")
+                .arg(&exe)
+                .checked_as("linkonce against a group");
             let status = match Command::new(&exe).status() {
                 Ok(status) => status,
                 Err(error) if error.raw_os_error() == Some(8) => {

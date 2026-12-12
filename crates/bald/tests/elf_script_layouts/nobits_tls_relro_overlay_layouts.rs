@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -16,7 +17,7 @@ fn check(source: &str, script: &str, flags: &[&str]) -> Vec<u8> {
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &exe).unwrap();
         exe
     };
-    let output = Command::new(exe)
+    Command::new(exe)
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-T"])
         .arg(t.path("script.ld"))
@@ -24,9 +25,7 @@ fn check(source: &str, script: &str, flags: &[&str]) -> Vec<u8> {
         .arg(object)
         .arg("-o")
         .arg(t.path("image"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     std::fs::read(t.path("image")).unwrap()
 }
 fn u64_at(b: &[u8], n: usize) -> u64 {
@@ -131,15 +130,13 @@ fn generated_relocations_follow_script_prefix() {
         for lld in [false, true] {
             let exe = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
             std::fs::write(t.path("rela.ld"),format!("SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} .data : {{ *(.data) }} .rela.dyn {address} : {{ {prefix} *(.rela.*) }} .dynsym ALIGN(16) : {{ . = ALIGN(16); *(.dynsym) }} }}")).unwrap();
-            let out = Command::new(exe)
+            Command::new(exe)
                 .args(["--no-fork", "-pie", "-T"])
                 .arg(t.path("rela.ld"))
                 .arg(&obj)
                 .arg("-o")
                 .arg(t.path("image"))
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             let out = Command::new("readelf").arg("-dW").arg(t.path("image")).output().unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
             let image = std::fs::read(t.path("image")).unwrap();

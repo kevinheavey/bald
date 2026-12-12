@@ -3,6 +3,7 @@
 //! section it then strips leaves `.` there.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn a_stripped_section_after_a_removed_one_keeps_its_address() {
@@ -13,13 +14,11 @@ fn a_stripped_section_after_a_removed_one_keeps_its_address() {
          .section .mydata,\"aw\"\n.quad 1\n.section .e1,\"aw\"\n.section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let script = t.path("link.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("link.t"),
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) }\n  .vec 0x400100 : { *(.vec) }\n  .e : { *(.e1) }\n\
          \x20 . = ALIGN(16);\n  .mydata : { *(.mydata) }\n  .junk : { *(.data) *(.bss) *(.rela*) *(.got*) *(.iplt) *(.igot*) }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-static", "-T", script.to_str().unwrap()]);
     let sections = readelf_stdout(&["-SW"], &exe);
     let line = sections.lines().find(|line| line.contains(" .mydata ")).unwrap_or_else(|| panic!("{sections}"));

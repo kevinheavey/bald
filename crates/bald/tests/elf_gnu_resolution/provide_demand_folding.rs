@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::ProvideCase;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -87,12 +88,10 @@ fn lld_shared_library_weak_reference_activates_a_provide() {
         "#include <stdio.h>\nextern int hook(void) __attribute__((weak));\n\
          __attribute__((constructor)) static void c(void) { printf(\"hook %d\\n\", hook ? hook() : -1); }\n",
     );
-    ok(
-        Command::new("clang")
-            .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
-            .current_dir(&case.dir),
-        "libs0.so",
-    );
+    Command::new("clang")
+        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(
         "clang",
         &[],
@@ -134,16 +133,16 @@ fn gnu_provide_defined_before_an_as_needed_library_leaves_it_unneeded() {
     );
     case.compile("gcc", &[], "a00.c", "a00.o", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@a00\"); }\n");
     case.compile("gcc", &["-fPIC"], "s0.c", "s0.o", "#include <stdio.h>\nvoid p2(void) { puts(\"p2@s0\"); }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).current_dir(&case.dir),
-        "libs0.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.write("defaults.ld", "PROVIDE(p2 = t3);\n");
     let args = ["main.o", "a00.o", "defaults.ld", "-L.", "-Wl,--as-needed", "-ls0", "-Wl,--no-as-needed"];
     let needed = |linker: &str| {
         let run = case.link_and_run("gcc", linker, false, &args);
         let dynamic =
-            ok(Command::new("readelf").args(["-dW", &format!("{linker}.out")]).current_dir(&case.dir), "readelf");
+            Command::new("readelf").args(["-dW", &format!("{linker}.out")]).current_dir(&case.dir).checked_output();
         (run, String::from_utf8_lossy(&dynamic.stdout).contains("[libs0.so]"))
     };
     if case.reference_gnu() {

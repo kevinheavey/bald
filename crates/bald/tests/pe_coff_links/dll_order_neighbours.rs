@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, readobj, run};
 use std::path::{Path, PathBuf};
@@ -14,8 +15,7 @@ fn tools() -> bool {
 
 fn umbrella(t: &P, dlls: [&str; 2], reverse: bool) -> PathBuf {
     for (stem, dll) in ["first", "second"].into_iter().zip(dlls) {
-        let definition = t.path(&format!("{stem}.def"));
-        std::fs::write(&definition, format!("LIBRARY {dll}\nEXPORTS\n{stem}_v\n")).unwrap();
+        let definition = write_fixture(t.path(&format!("{stem}.def")), format!("LIBRARY {dll}\nEXPORTS\n{stem}_v\n"));
         run(Command::new("llvm-dlltool")
             .args(["-m", "i386:x86-64", "-d"])
             .arg(&definition)

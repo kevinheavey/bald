@@ -2,8 +2,9 @@
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, section, segments, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use std::process::Command;
 
 struct Project {
@@ -50,9 +51,7 @@ impl Project {
             .arg(&out)
             .args([self.t.path("helper.o"), self.t.path("anchor.o"), self.t.path("caller.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { self.t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&result, "self-address relink");
+            .checked_output();
         (std::fs::read(out).unwrap(), String::from_utf8(result.stderr).unwrap())
     }
     fn verify(&self, image: &[u8], adr: bool) {

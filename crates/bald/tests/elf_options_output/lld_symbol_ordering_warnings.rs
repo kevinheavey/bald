@@ -4,6 +4,7 @@
 //! a discarded section discarded.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -15,8 +16,7 @@ fn symbol_ordering_names_are_read_once_and_classified() {
          .section .text.f2,\"ax\"\nf2: ret\n.section .text.local,\"ax\"\nlocfn: ret\n",
         &[],
     );
-    let order = t.path("ord");
-    std::fs::write(&order, "f2\nf1\nf2\nlocfn\n").unwrap();
+    let order = write_fixture(t.path("ord"), "f2\nf1\nf2\nlocfn\n");
     let link = |extra: &[&str]| {
         let output = Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")

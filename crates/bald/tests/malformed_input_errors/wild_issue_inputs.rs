@@ -3,6 +3,7 @@
 //! (or link them) cleanly.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::Path;
 use std::process::Command;
 
@@ -34,17 +35,14 @@ pub(crate) fn sections(data: &[u8]) -> Vec<(String, u32, usize, usize, usize)> {
 }
 
 pub(crate) fn assemble(dir: &Path, source: &str) -> Vec<u8> {
-    let src = dir.join("control.s");
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join("control.s"), source);
     let object = dir.join("control.o");
-    let out = Command::new("cc").arg("-c").arg(&src).arg("-o").arg(&object).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new("cc").arg("-c").arg(&src).arg("-o").arg(&object).checked_output();
     std::fs::read(object).unwrap()
 }
 
 fn link(dir: &Path, name: &str, data: &[u8]) -> std::process::Output {
-    let object = dir.join(format!("{name}.o"));
-    std::fs::write(&object, data).unwrap();
+    let object = write_fixture(dir.join(format!("{name}.o")), data);
     Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["-flavor", "gnu", "--no-fork", "-static", "-e", "_start", "-o"])
         .arg(dir.join(name))

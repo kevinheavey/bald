@@ -2,6 +2,7 @@
 //! the first input's diagnostic stay those of a serial link.
 
 use crate::harness::{W, argv, execute_flags, execute_with, os};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::Linker;
 use serde_json::json;
 use std::ffi::OsString;
@@ -73,12 +74,9 @@ fn archive_provider_ids_preserve_order_and_errors() {
     let originals: Vec<Vec<u8>> = members.iter().map(|m| std::fs::read(m).unwrap()).collect();
     let output = t.path("metadata-output.wasm");
     let missing = t.path("missing.o");
-    let bad_archive = t.path("broken.a");
-    std::fs::write(&bad_archive, b"!<arch>\ninvalid").unwrap();
-    let bad_stub = t.path("broken.stub");
-    std::fs::write(&bad_stub, b"#STUB\n\xff\n").unwrap();
-    let bad_object = t.path("broken.o");
-    std::fs::write(&bad_object, b"\0asm\x02\0\0\0").unwrap();
+    let bad_archive = write_fixture(t.path("broken.a"), b"!<arch>\ninvalid");
+    let bad_stub = write_fixture(t.path("broken.stub"), b"#STUB\n\xff\n");
+    let bad_object = write_fixture(t.path("broken.o"), b"\0asm\x02\0\0\0");
     for thin in [false, true] {
         let archives: Vec<PathBuf> = (0..8)
             .map(|i| {
@@ -167,14 +165,10 @@ fn eager_parse_batch_order_and_errors() {
     }
     // Fail late enough in parsing for the first input to race a later bad
     // input. A following open/kind error must not displace its diagnostic.
-    let bad = t.path("batch_bad.o");
-    std::fs::write(&bad, [std::fs::read(&a).unwrap(), b"\x00\x80".to_vec()].concat()).unwrap();
-    let later = t.path("later_bad.o");
-    std::fs::write(&later, [std::fs::read(&b).unwrap(), b"\x00\x80".to_vec()].concat()).unwrap();
-    let stub = t.path("bad.stub");
-    std::fs::write(&stub, b"#STUB\n\xff\n").unwrap();
-    let archive = t.path("bad.a");
-    std::fs::write(&archive, b"!<arch>\nbad header").unwrap();
+    let bad = write_fixture(t.path("batch_bad.o"), [std::fs::read(&a).unwrap(), b"\x00\x80".to_vec()].concat());
+    let later = write_fixture(t.path("later_bad.o"), [std::fs::read(&b).unwrap(), b"\x00\x80".to_vec()].concat());
+    let stub = write_fixture(t.path("bad.stub"), b"#STUB\n\xff\n");
+    let archive = write_fixture(t.path("bad.a"), b"!<arch>\nbad header");
     let native_archive = t.ar("rcS", "batch_native.a", std::slice::from_ref(&a));
     // Exercise both transitions: eager -> archive metadata and archive
     // metadata -> eager. Scheduling must preserve bytes and trace order.
@@ -236,8 +230,7 @@ fn parallel_lazy_archive_scan_order_and_errors() {
     let b = t.obj("scan_b", &format!("{padding}int b(void){{return 22;}}"), &[]);
     let other = t.obj("scan_other", "int a(void){return 999;}", &[]);
     let main = t.obj("scan_main", "extern int a(void),b(void); int result(void){return a()+b();}", &[]);
-    let rmeta = t.path("ignored.rmeta");
-    std::fs::write(&rmeta, b"not a WebAssembly object").unwrap();
+    let rmeta = write_fixture(t.path("ignored.rmeta"), b"not a WebAssembly object");
     for thin in [false, true] {
         let archive = t.ar(
             if thin { "rcsT" } else { "rcs" },

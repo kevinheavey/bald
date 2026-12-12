@@ -1,8 +1,10 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available;
 use bald_test_support_elf::elf_cache::{
     DRIFT_F_BASE, DRIFT_F_EDIT, DRIFT_MAIN, FAST_A_ASM, FAST_START_ASM, assert_verdict,
@@ -95,8 +97,7 @@ fn same_size_edits_that_keep_the_mtime_still_relink() {
         let mut bytes = std::fs::read(&object).unwrap();
         let imm = bytes.windows(5).position(|w| w == [0xb8, 0x2a, 0, 0, 0]).expect("movl $0x2a, %eax");
         bytes[imm + 1] = 0x2b;
-        let written = if rename { t.path("a.o.new") } else { object.clone() };
-        std::fs::write(&written, &bytes).unwrap();
+        let written = write_fixture(if rename { t.path("a.o.new") } else { object.clone() }, &bytes);
         std::fs::File::options().write(true).open(&written).unwrap().set_modified(mtime).unwrap();
         if rename {
             std::fs::rename(&written, &object).unwrap();
@@ -140,12 +141,10 @@ fn an_input_rewritten_while_the_cache_is_written_still_relinks() {
         file.write_all_at(&[value], marker as u64).unwrap();
     };
     let link = || {
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .current_dir(t.path(""))
             .args(["start.o", "big.o", "-o", "out"])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     };
     link();
     set_marker(2);
@@ -1275,10 +1274,7 @@ fn more_than_64k_sections_links_and_runs() {
 fn executable_auto_exports_definitions_a_dso_touches() {
     // Without --export-dynamic, executable definitions a linked (bald-built)
     // DSO references, function and data alike, must still reach .dynsym.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
     let t = TestDir::new();
     let dir = t.dir.path().to_str().unwrap().to_string();
 
@@ -1289,7 +1285,7 @@ fn executable_auto_exports_definitions_a_dso_touches() {
          int lib_go(int x) { exe_state += 7; return exe_hook(x) + exe_state; }\n",
     );
     let so = t.path("libback.so");
-    output_ok(driver(&t, "gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "gcc -shared");
+    driver(&t, "gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
     let mainsrc = write_file(
         &t,
@@ -1298,7 +1294,7 @@ fn executable_auto_exports_definitions_a_dso_touches() {
          int lib_go(int);\nint main(void) { return lib_go(5); }\n",
     );
     let exe = t.path("main.out");
-    output_ok(driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&mainsrc).args(["-L", &dir, "-lback"]), "gcc");
+    driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&mainsrc).args(["-L", &dir, "-lback"]).checked_output();
     // lib_go: exe_state 3+7=10, exe_hook(5)=10, return 20. A miss on the
     // export gives a load-time unresolved error or a wrong sum.
     let res = Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap();
@@ -1391,13 +1387,15 @@ fn unchanged_full_lto_reuses_output_and_changed_ir_links_in_full() {
     let t = TestDir::new();
     let src = write_file(&t, "m.c", "static int inner(int x) { return x * 6; }\nint main(void) { return inner(7); }\n");
     let obj = t.path("m.o");
-    output_ok(Command::new("clang").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj), "clang -flto");
+    Command::new("clang").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj).checked_output();
     let exe = t.path("m.out");
     let link = || {
-        output_ok(
-            driver(&t, "clang").args(["-flto", "-no-pie", "-o"]).arg(&exe).arg(&obj).arg("-Wl,--stats"),
-            "clang -flto link",
-        )
+        driver(&t, "clang")
+            .args(["-flto", "-no-pie", "-o"])
+            .arg(&exe)
+            .arg(&obj)
+            .arg("-Wl,--stats")
+            .checked_as("clang -flto link")
     };
     link();
     assert_eq!(run(&exe).status.code(), Some(42));
@@ -1408,7 +1406,7 @@ fn unchanged_full_lto_reuses_output_and_changed_ir_links_in_full() {
     assert_eq!(run(&exe).status.code(), Some(42));
 
     std::fs::write(&src, "static int inner(int x) { return x * 7; }\nint main(void) { return inner(7); }\n").unwrap();
-    output_ok(Command::new("clang").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj), "clang -flto edit");
+    Command::new("clang").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj).checked_as("clang -flto edit");
     let changed = link();
     let err = String::from_utf8_lossy(&changed.stderr);
     assert!(err.contains("bald:"), "bald did not link:\n{err}");
@@ -1439,16 +1437,14 @@ fn aarch64_relink_with(
     let compile = |t: &TestDir, name: &str, source: &str, flags: &[&str]| {
         let src = write_file(t, name, source);
         let obj = src.with_extension("o");
-        output_ok(
-            Command::new("clang")
-                .args(["-target", "aarch64-linux-gnu"])
-                .args(flags)
-                .arg("-c")
-                .arg(&src)
-                .arg("-o")
-                .arg(&obj),
-            "clang",
-        );
+        Command::new("clang")
+            .args(["-target", "aarch64-linux-gnu"])
+            .args(flags)
+            .arg("-c")
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_output();
         obj
     };
     let mut t = TestDir::new();
@@ -1533,7 +1529,7 @@ fn arm_erratum_sites_relink_in_full() {
     let assemble = |t: &TestDir, source: &str| {
         let src = write_file(t, "a8.s", source);
         let obj = src.with_extension("o");
-        output_ok(Command::new("arm-linux-gnueabihf-as").arg(&src).arg("-o").arg(&obj), "arm-linux-gnueabihf-as");
+        Command::new("arm-linux-gnueabihf-as").arg(&src).arg("-o").arg(&obj).checked_output();
         obj
     };
     let (wide, narrow) = ("mov.w r1, #1", "nop\n\tnop");
@@ -1561,14 +1557,12 @@ fn a_library_loaded_for_dt_needed_is_an_input_of_the_relink_cache() {
     fn shared(t: &mut TestDir, path: &str, source: &str, extra: &[&str]) {
         let object = t.obj("lib.s", source, &[]);
         let soname = format!("-soname={}", path.rsplit('/').next().unwrap());
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["-shared", &soname, "-o"])
-                .arg(t.path(path))
-                .arg(object)
-                .args(extra),
-            "bald -shared",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["-shared", &soname, "-o"])
+            .arg(t.path(path))
+            .arg(object)
+            .args(extra)
+            .checked_output();
     }
     let libl = |callback: &str| format!(".text\n.globl lfun\n.type lfun,@function\nlfun:\n jmp {callback}@PLT\n");
     shared(&mut t, "dep/libl.so", &libl("cb1"), &[]);
@@ -1668,8 +1662,7 @@ fn an_ld_so_conf_include_glob_is_an_input_of_the_relink_cache() {
         t.write("sr/etc/ld.so.conf", &format!("include {pattern}\n"));
         check(false, pattern);
         let times = std::fs::metadata(&parent).unwrap();
-        let conf = parent.join("a.conf");
-        std::fs::write(&conf, "/opt/x\n").unwrap();
+        let conf = write_fixture(parent.join("a.conf"), "/opt/x\n");
         let restored =
             std::fs::FileTimes::new().set_accessed(times.accessed().unwrap()).set_modified(times.modified().unwrap());
         std::fs::File::open(&parent).unwrap().set_times(restored).unwrap();
@@ -1689,7 +1682,7 @@ fn an_ld_so_conf_include_glob_is_an_input_of_the_relink_cache() {
     let conf_dir = t.path("sr/etc").join(std::ffi::OsStr::from_bytes(b"conf-\xff"));
     std::fs::create_dir_all(&conf_dir).unwrap();
     std::fs::write(conf_dir.join("a.conf"), "/opt/x\n").unwrap();
-    std::fs::write(t.path("sr/etc/ld.so.conf"), b"include conf-\xff/*.conf\n").unwrap();
+    write_fixture(t.path("sr/etc/ld.so.conf"), b"include conf-\xff/*.conf\n");
     settle();
     for _ in 0..2 {
         let log = t.incremental_pair(&t.bald("ld.bfd"), &args, true);
@@ -1719,7 +1712,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             );
         };
         update(&mut t, 40);
-        std::fs::write(t.path("lib.rmeta"), b"metadata before").unwrap();
+        write_fixture(t.path("lib.rmeta"), b"metadata before");
         let archive = t.path("lib.a");
         let pack = |reversed: bool| {
             let _ = std::fs::remove_file(&archive);
@@ -1728,14 +1721,12 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             } else {
                 ["f.o", "g.o", "unused.o", "lib.rmeta"]
             };
-            let out = Command::new("llvm-ar")
+            Command::new("llvm-ar")
                 .arg(format!("--format={format}"))
                 .arg("rcs")
                 .arg(&archive)
                 .args(names.map(|name| t.path(name)))
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
         };
         let link = |scratch: bool| {
             let folder = t.path(if scratch { "scratch" } else { "cached" });
@@ -1752,8 +1743,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             } else {
                 command.env("BALD_CACHE", t.path("cache"));
             }
-            let result = command.output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            let result = command.checked_output();
             (output, result)
         };
         pack(false);
@@ -1761,14 +1751,12 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
         assert_verdict(&link(false).1, Verdict::Null);
         // Recompile at the same source and object paths on each edit.
         for value in [41, 42, 40, 41] {
-            std::fs::write(t.path("lib.rmeta"), format!("metadata {value}")).unwrap();
-            let source = t.path("f.s");
-            std::fs::write(
-                &source,
+            write_fixture(t.path("lib.rmeta"), format!("metadata {value}"));
+            let source = write_fixture(
+                t.path("f.s"),
                 format!(".global f\n.section .text.f,\"ax\"\nf: mov ${value},%eax; ret\n.size f,.-f\n"),
-            )
-            .unwrap();
-            output_ok(Command::new("cc").arg("-c").arg(&source).arg("-o").arg(t.path("f.o")), "compile archive member");
+            );
+            Command::new("cc").arg("-c").arg(&source).arg("-o").arg(t.path("f.o")).checked_as("compile archive member");
             pack(false);
             let (output, result) = link(false);
             assert_verdict(&result, Verdict::Patch);
@@ -1782,15 +1770,13 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
         let repeated_archive = t.path("repeat.a");
         let repack = || {
             let _ = std::fs::remove_file(&repeated_archive);
-            output_ok(
-                Command::new("llvm-ar")
-                    .arg(format!("--format={format}"))
-                    .arg("rcs")
-                    .arg(&repeated_archive)
-                    .arg(t.path("f.o"))
-                    .arg(t.path("g.o")),
-                "pack repeated archive",
-            );
+            Command::new("llvm-ar")
+                .arg(format!("--format={format}"))
+                .arg("rcs")
+                .arg(&repeated_archive)
+                .arg(t.path("f.o"))
+                .arg(t.path("g.o"))
+                .checked_as("pack repeated archive");
         };
         repack();
         let repeated = |scratch: bool| {
@@ -1808,17 +1794,17 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             } else {
                 command.env("BALD_CACHE", t.path("repeat.cache"));
             }
-            let result = command.output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            let result = command.checked_output();
             (out, result)
         };
         assert_verdict(&repeated(false).1, Verdict::Full);
-        std::fs::write(t.path("f.s"), ".global f\n.section .text.f,\"ax\"\nf: mov $42,%eax; ret\n.size f,.-f\n")
-            .unwrap();
-        output_ok(
-            Command::new("cc").arg("-c").arg(t.path("f.s")).arg("-o").arg(t.path("f.o")),
-            "compile repeated member",
-        );
+        write_fixture(t.path("f.s"), ".global f\n.section .text.f,\"ax\"\nf: mov $42,%eax; ret\n.size f,.-f\n");
+        Command::new("cc")
+            .arg("-c")
+            .arg(t.path("f.s"))
+            .arg("-o")
+            .arg(t.path("f.o"))
+            .checked_as("compile repeated member");
         repack();
         let (out, result) = repeated(false);
         assert_verdict(&result, Verdict::Full);
@@ -1835,11 +1821,13 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             (".global unused\n.text\nunused: nop; ret\n", Verdict::Patch),
             (".global unused\n.global extra\n.text\nunused: nop; ret\nextra: ret\n", Verdict::Null),
         ] {
-            std::fs::write(t.path("unused.s"), source).unwrap();
-            output_ok(
-                Command::new("cc").arg("-c").arg(t.path("unused.s")).arg("-o").arg(t.path("unused.o")),
-                "compile unselected member",
-            );
+            write_fixture(t.path("unused.s"), source);
+            Command::new("cc")
+                .arg("-c")
+                .arg(t.path("unused.s"))
+                .arg("-o")
+                .arg(t.path("unused.o"))
+                .checked_as("compile unselected member");
             pack(true);
             let (output, result) = link(false);
             assert_verdict(&result, verdict);
@@ -1913,18 +1901,16 @@ fn rebuilt_rlibs_patch_renamed_units() {
         let mut members = Vec::new();
         for (unit, source) in units {
             let object = t.path(&format!("rw-0123456789abcdef.{unit}.{session}.rcgu.o"));
-            let assembly = t.path(&format!("{unit}.s"));
-            std::fs::write(&assembly, source).unwrap();
-            output_ok(Command::new("cc").arg("-c").arg(&assembly).arg("-o").arg(&object), "compile codegen unit");
+            let assembly = write_fixture(t.path(&format!("{unit}.s")), source);
+            Command::new("cc").arg("-c").arg(&assembly).arg("-o").arg(&object).checked_as("compile codegen unit");
             members.push(object);
         }
         let metadata = t.path("lib.rmeta");
-        let assembly = t.path("rmeta.s");
-        std::fs::write(&assembly, format!(".section .rmeta,\"\"\n.ascii \"metadata {value}\"\n")).unwrap();
-        output_ok(Command::new("cc").arg("-c").arg(&assembly).arg("-o").arg(&metadata), "compile metadata");
+        let assembly = write_fixture(t.path("rmeta.s"), format!(".section .rmeta,\"\"\n.ascii \"metadata {value}\"\n"));
+        Command::new("cc").arg("-c").arg(&assembly).arg("-o").arg(&metadata).checked_as("compile metadata");
         members.push(metadata);
         let _ = std::fs::remove_file(&rlib);
-        output_ok(Command::new("llvm-ar").arg("rcs").arg(&rlib).args(&members), "pack rlib");
+        Command::new("llvm-ar").arg("rcs").arg(&rlib).args(&members).checked_as("pack rlib");
         for member in members {
             std::fs::remove_file(member).unwrap();
         }
@@ -1938,8 +1924,7 @@ fn rebuilt_rlibs_patch_renamed_units() {
             .arg(t.path("start.o"))
             .arg(&rlib)
             .env("BALD_CACHE", if scratch { "0".into() } else { t.path("cache") });
-        let result = command.output().unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let result = command.checked_output();
         (output, result)
     };
     build(&t, "abc1234", 40);

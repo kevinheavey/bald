@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -26,9 +27,7 @@ fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
             .args(["--no-fork", "--threads=1", "--stats", "--build-id=none", "-e", "entry", "entry.o"])
             .args(&inputs)
             .args(["-o", "out"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     stage("base");

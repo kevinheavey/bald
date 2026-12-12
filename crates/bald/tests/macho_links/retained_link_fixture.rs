@@ -5,6 +5,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::asm_links::warm_and_fresh;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{Md, ld64};
@@ -63,9 +64,7 @@ impl RetainedLinks {
     }
 
     pub(crate) fn write(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
-        let path = self.path(name);
-        std::fs::write(&path, bytes).unwrap();
-        path
+        write_fixture(self.path(name), bytes)
     }
 
     /// Assemble `source` for `<arch>-apple-macos11`.

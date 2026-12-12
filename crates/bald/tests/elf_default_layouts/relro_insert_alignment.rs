@@ -2,6 +2,7 @@
 use crate::support::run;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald_bin;
 use std::path::Path;
 use std::process::Command;
@@ -171,8 +172,7 @@ fn gnu_defined_of_a_symbol_only_an_unneeded_as_needed_library_defines_is_false_f
     std::fs::write(dir.join("mirror.ld"), "x = DEFINED(board_init) ? generic_init : 0;\n").unwrap();
     compile(&dir, &["-fPIC", "-shared", "plat.c", "-o", "libplat.so"]);
     compile(&dir, &["-c", "generic.c"]);
-    let ar = Command::new("ar").current_dir(&dir).args(["rcs", "libgeneric.a", "generic.o"]).output().unwrap();
-    assert!(ar.status.success());
+    Command::new("ar").current_dir(&dir).args(["rcs", "libgeneric.a", "generic.o"]).checked_output();
     let mut failures = Vec::new();
     match cc_link(
         &dir,

@@ -6,6 +6,7 @@
 //! not the Darwin loader ABI.
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::segments;
 use bald_test_support_macho::lld_pairs::Image;
 use std::ffi::OsString;
@@ -93,8 +94,7 @@ pub(crate) fn run_carrier(image: &Path, entry: &str, arch: &str, dir: &Path) {
     let Some(prefix) = runner(arch) else {
         return;
     };
-    let path = dir.join(format!("carrier-{arch}"));
-    std::fs::write(&path, carrier(image, entry, arch)).unwrap();
+    let path = write_fixture(dir.join(format!("carrier-{arch}")), carrier(image, entry, arch));
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = match prefix.split_first() {
         Some((program, arguments)) => {

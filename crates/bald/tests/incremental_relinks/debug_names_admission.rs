@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::{checked, compile_asm};
 use std::process::Command;
 
@@ -60,9 +61,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
                 .current_dir(dir)
                 .arg(format!("--find={name}"))
                 .arg("out")
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             String::from_utf8(out.stdout).unwrap()
         };
         for (step, name, value, old) in
@@ -80,9 +79,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
             }
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(value + 2));
             checked(Command::new("llvm-dwarfdump").current_dir(dir).args(["--verify", "out"]));
-            let names =
-                Command::new("llvm-dwarfdump").current_dir(dir).args(["--debug-names", "out"]).output().unwrap();
-            assert!(names.status.success());
+            let names = Command::new("llvm-dwarfdump").current_dir(dir).args(["--debug-names", "out"]).checked_output();
             let names = String::from_utf8(names.stdout).unwrap();
             assert_eq!(names.matches("Name Index @").count(), 1, "{names}");
             assert!(names.contains("CU count: 2"), "{names}");

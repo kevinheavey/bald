@@ -1,6 +1,7 @@
 #![cfg(unix)]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, llvm_tool};
+use bald_test_support_macho::macho::{Md, have_tools, llvm_tool};
 
 #[test]
 fn identical_archive_reordering_preserves_selected_input_identity() {
@@ -24,8 +25,7 @@ fn exercise(policy_change: bool, incremental: bool) {
             "value.s",
             &format!(".text\n.globl _value\n_value: mov w0,#{value}\nret\n.subsections_via_symbols\n"),
         );
-        let output = llvm_tool("llvm-ar").arg("rcs").arg(t.path(name)).arg(t.path("value.o")).output().unwrap();
-        assert_success(&output, "archive");
+        llvm_tool("llvm-ar").arg("rcs").arg(t.path(name)).arg(t.path("value.o")).checked_output();
     };
     let link = |reversed: bool, fresh: bool| {
         let mut command = bald_test_support_macho::macho::link_command();
@@ -57,9 +57,7 @@ fn exercise(policy_change: bool, incremental: bool) {
             .arg(t.path("entry.o"))
             .args(archives.map(|name| t.path(name)))
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&output, "input identity link");
+            .checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     let verify = |value: u32, log: &str| {

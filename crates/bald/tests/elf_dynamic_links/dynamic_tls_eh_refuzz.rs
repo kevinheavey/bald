@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -166,8 +167,7 @@ fn lld_static_i386_lto_does_not_reextract_defined_libc_chk_members() {
         }
         None => Command::new(dir.path().join("h")),
     };
-    let run = command.output().expect("run program");
-    assert!(run.status.success(), "i386 program failed: {}", String::from_utf8_lossy(&run.stderr));
+    let run = command.checked_output();
     assert_eq!(String::from_utf8_lossy(&run.stdout), "hi\n");
 }
 

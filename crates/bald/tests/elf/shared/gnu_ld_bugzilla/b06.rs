@@ -1,6 +1,7 @@
 //! Batch b06: GNU ld PRs 4437-5652.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// `(type, address, size)` of section `name` in `image`, from `readelf -SW`.
 fn b06_section(image: &Path, name: &str) -> (String, u64, u64) {
@@ -138,7 +139,7 @@ fn pr_4701_bss_only_segment_is_loadable() {
          int main(void) { printf(\"foo: %d\\n\", foo); return 0; }\n",
     );
     let exe = t.path("x");
-    assert_success(&driver(&t, "gcc").arg("-pie").arg(&main).arg(&lib).arg("-o").arg(&exe).output().unwrap());
+    driver(&t, "gcc").arg("-pie").arg(&main).arg(&lib).arg("-o").arg(&exe).checked_output();
     let out = run(&exe);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "foo: 0\n", "{out:?}");
 }

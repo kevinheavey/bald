@@ -1,5 +1,6 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
@@ -57,8 +58,7 @@ fn original_strong_ir_reference_promotes_native_weak_import_after_optimization()
                 let loads: Vec<_> = commands.iter().filter(|command| command.name == "/usr/lib/libnew.dylib").collect();
                 assert_eq!(loads.len(), 1, "{who} {tag}: exactly one libnew dependency");
                 assert_eq!(loads[0].cmd, if strong_history { 0xc } else { 0x8000_0018 }, "{who} {tag}");
-                let symbols = Command::new("llvm-nm").arg("-m").arg(&image).output().unwrap();
-                assert_success(&symbols, "llvm-nm");
+                let symbols = Command::new("llvm-nm").arg("-m").arg(&image).checked_output();
                 let text = String::from_utf8(symbols.stdout).unwrap();
                 assert!(text.lines().any(|line| line.contains("_newapi")), "{who} {tag}");
                 let weak_symbol = text.lines().any(|line| line.contains("_newapi") && line.contains("weak"));

@@ -3,6 +3,7 @@
 //! untouched.
 
 use crate::harness::{W, execute, p, run_ok, trace_events, wide_flag, wide_target, widths};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{Linker, validates};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -76,8 +77,7 @@ fn check_code_name_staging(names: &[String], stem: &str, nops: usize, name_flags
             )
         }))
         .collect();
-    let source = t.path(&format!("{stem}.s"));
-    std::fs::write(&source, assembly).unwrap();
+    let source = write_fixture(t.path(&format!("{stem}.s")), assembly);
     for wide in widths() {
         let obj = t.path(&format!("{stem}.o"));
         let target = format!("--target={}-unknown-unknown", if wide { "wasm64" } else { "wasm32" });

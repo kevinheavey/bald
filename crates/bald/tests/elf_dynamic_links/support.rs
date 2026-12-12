@@ -11,23 +11,17 @@ use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
 
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -69,16 +63,13 @@ pub(crate) fn linked(dir: &Path, flavor: &str, args: &[&str]) {
 }
 
 pub(crate) fn mc(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.s")), source);
     let obj = t.path(&format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-triple=x86_64-linux-gnu", "-filetype=obj", "-o"])
         .arg(&obj)
         .arg(&src)
-        .output()
-        .expect("run llvm-mc");
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
@@ -102,7 +93,7 @@ pub(crate) fn s(path: &Path) -> &str {
 }
 
 pub(crate) fn script(t: &TestDir, name: &str, text: &str) -> String {
-    std::fs::write(t.path(name), text).unwrap();
+    write_fixture(t.path(name), text);
     format!("--version-script={}", t.path(name).display())
 }
 
@@ -135,7 +126,7 @@ impl Case {
     }
 
     pub(crate) fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.path(name), text).unwrap();
+        write_fixture(self.path(name), text);
     }
 
     pub(crate) fn tool(&self, tool: &str, args: &[&str]) -> String {
@@ -151,14 +142,12 @@ impl Case {
     pub(crate) fn asm_with(&self, triple: &str, attrs: &[&str], name: &str, source: &str) -> String {
         self.write(&format!("{name}.s"), source);
         let obj = format!("{name}.o");
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", triple])
             .args(attrs)
             .args([&format!("{name}.s"), "-o", &obj])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 
@@ -171,15 +160,13 @@ impl Case {
     pub(crate) fn cc(&self, target: &str, flags: &[&str], name: &str, source: &str) -> String {
         self.write(&format!("{name}.c"), source);
         let obj = format!("{name}.o");
-        let out = Command::new("clang")
+        Command::new("clang")
             .arg(format!("--target={target}"))
             .args(["-O1", "-fno-asynchronous-unwind-tables"])
             .args(flags)
             .args(["-c", &format!("{name}.c"), "-o", &obj])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 
@@ -217,14 +204,11 @@ impl Case {
     }
 
     pub(crate) fn readelf(&self, args: &[&str]) -> String {
-        let out = Command::new("llvm-readelf").args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "llvm-readelf: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        Command::new("llvm-readelf").args(args).current_dir(&self.dir).checked_stdout()
     }
 
     pub(crate) fn dynamic_relocations(&self, image: &str) -> String {
-        let out = Command::new("llvm-readelf").arg("-rW").arg(self.path(image)).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("llvm-readelf").arg("-rW").arg(self.path(image)).checked_output();
         String::from_utf8(out.stdout).unwrap()
     }
 }
@@ -243,8 +227,7 @@ impl ClangDir {
     }
 
     pub(crate) fn asm(&self, triple: &str, name: &str, source: &str) -> PathBuf {
-        let src = self.path(&format!("{name}.s"));
-        std::fs::write(&src, source).unwrap();
+        let src = write_fixture(self.path(&format!("{name}.s")), source);
         let obj = self.path(&format!("{name}.o"));
         let out = Command::new("clang")
             .arg(format!("--target={triple}"))
@@ -259,8 +242,7 @@ impl ClangDir {
     }
 
     pub(crate) fn cc(&self, triple: &str, name: &str, source: &str) -> PathBuf {
-        let src = self.path(&format!("{name}.c"));
-        std::fs::write(&src, source).unwrap();
+        let src = write_fixture(self.path(&format!("{name}.c")), source);
         let obj = self.path(&format!("{name}.o"));
         let out = Command::new("clang")
             .arg(format!("--target={triple}"))
@@ -313,8 +295,7 @@ pub(crate) fn run(cmd: &mut Command, what: &str) -> Output {
 }
 
 pub(crate) fn llvm_mc(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
     run(
         Command::new("llvm-mc").arg(format!("--triple={triple}")).arg("--filetype=obj").arg(&src).arg("-o").arg(&obj),

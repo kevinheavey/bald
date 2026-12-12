@@ -2,8 +2,9 @@
 //! orphans beside NOLOAD/INFO descriptions, PHDRS inheritance, address
 //! alignment and load addresses of empty backend sections.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, SHF_ALLOC, Section};
 use bald_test_support_host_tools::gnu_ld;
@@ -58,7 +59,7 @@ fn named(image: &Image, name: &str) -> Vec<Section> {
 
 /// `objdump -h` size, VMA and LMA by section name.
 fn lmas(t: &AsmLinks) -> HashMap<String, (u64, u64, u64)> {
-    let output = output_ok(Command::new("objdump").arg("-h").arg(t.path("out")), "objdump -h");
+    let output = Command::new("objdump").arg("-h").arg(t.path("out")).checked_output();
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
@@ -73,7 +74,7 @@ fn lmas(t: &AsmLinks) -> HashMap<String, (u64, u64, u64)> {
 }
 
 fn raw_binary(t: &AsmLinks) -> Vec<u8> {
-    output_ok(Command::new("objcopy").args(["-O", "binary"]).arg(t.path("out")).arg(t.path("out.bin")), "objcopy");
+    Command::new("objcopy").args(["-O", "binary"]).arg(t.path("out")).arg(t.path("out.bin")).checked_output();
     std::fs::read(t.path("out.bin")).unwrap()
 }
 

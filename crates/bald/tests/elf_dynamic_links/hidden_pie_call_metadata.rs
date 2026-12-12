@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 use crate::support::Case;
@@ -214,9 +215,7 @@ fn hidden_pie_call_transitions_match_fresh_links_and_keep_ordinary_edits_fast() 
             .args(["-o", "warm"])
             .current_dir(&case.dir)
             .env("BALD_CACHE", case.dir.join("cache"))
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     for (step, (one, two, variant)) in [
@@ -385,9 +384,7 @@ fn visible_calls_and_wrapped_hidden_calls_keep_exact_source_provenance() {
                 .args(["-o", "warm"])
                 .current_dir(&case.dir)
                 .env("BALD_CACHE", case.dir.join("cache"))
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                .checked_output();
             String::from_utf8(output.stderr).unwrap()
         };
         for (step, (calls, edit)) in
@@ -485,9 +482,7 @@ fn partial_gc_admission_preserves_hidden_call_owner_counts() {
             .args(["-o", "warm"])
             .current_dir(&case.dir)
             .env("BALD_CACHE", case.dir.join("cache"))
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     let reference = bald_test_support_elf::elf_script::system_ld();

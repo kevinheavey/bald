@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use std::os::unix::fs::FileExt as _;
 
@@ -48,9 +49,7 @@ fn resized_full_links_reuse_pages_and_reject_a_mutated_predecessor() {
                 .arg("-o")
                 .arg(t.path("out"))
                 .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            assert_success(&result, "Mach-O signature reuse");
+                .checked_output();
             String::from_utf8_lossy(&result.stderr).into_owned()
         };
         stage(0);

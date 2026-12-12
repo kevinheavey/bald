@@ -5,23 +5,17 @@
 
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
 
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -193,14 +187,12 @@ impl Case {
 
     /// Assemble `source` for `triple` with LLVM MC into `name`.o.
     pub(crate) fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
+        write_fixture(self.path(&format!("{name}.s")), source);
         let obj = format!("{name}.o");
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 
@@ -219,8 +211,7 @@ impl Case {
     }
 
     pub(crate) fn readelf(&self, args: &[&str], image: &str) -> String {
-        let out = Command::new("llvm-readelf").args(args).arg(self.path(image)).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("llvm-readelf").args(args).arg(self.path(image)).checked_output();
         String::from_utf8(out.stdout).unwrap()
     }
 }
@@ -256,14 +247,6 @@ pub(crate) fn clang_assemble(dir: &Path, triple: &str, name: &str, source: &str)
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    let out = Command::new("clang")
-        .arg(format!("--target={triple}"))
-        .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .expect("run clang");
-    assert!(out.status.success(), "clang failed: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("clang").arg(format!("--target={triple}")).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }

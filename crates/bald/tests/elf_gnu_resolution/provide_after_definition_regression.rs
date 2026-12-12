@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,8 +20,7 @@ fn linker_dir(root: &Path, name: &str, target: &Path) -> PathBuf {
 }
 
 fn compile(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(dir.join(name), source);
     let object = path.with_extension("o");
     let out = Command::new("gcc").args(["-O1", "-fno-pie", "-c"]).arg(&path).arg("-o").arg(&object).output().unwrap();
     assert!(out.status.success(), "gcc {name}: {}", String::from_utf8_lossy(&out.stderr));

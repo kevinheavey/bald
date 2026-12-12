@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -26,8 +27,7 @@ fn unresolved_symbol_policies() {
     let failed = t.try_link(Linker::Bald, &inputs, &with("--import-undefined"), &t.path("bad.wasm"));
     assert!(!failed.ok());
     assert!(failed.stderr.contains("undefined symbol: absent"));
-    let allowed = t.path("allowed.txt");
-    std::fs::write(&allowed, "missing\nabsent\n").unwrap();
+    let allowed = write_fixture(t.path("allowed.txt"), "missing\nabsent\n");
     let file = format!("--allow-undefined-file={}", allowed.display());
     t.compare_with(&inputs, &[&flags[..], &[&file]].concat(), "[e.address(),e.call()]", json!([0, 42]), host);
 }
@@ -335,8 +335,7 @@ fn warning_liveness_and_allow_lists() {
          extern int host(void); int result(void){return host()+(weak?weak():0);}",
         &[],
     );
-    let allowed = t.path("allowed.txt");
-    std::fs::write(&allowed, "host\n").unwrap();
+    let allowed = write_fixture(t.path("allowed.txt"), "host\n");
     let file = format!("--allow-undefined-file={}", allowed.display());
     for linker in LINKERS {
         let out = t.path("allowed.wasm");

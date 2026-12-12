@@ -1,4 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, assert_ok, bald, has, hex, read_at_rva};
 use std::{fs, path::Path, process::Command};
@@ -130,14 +132,12 @@ fn lld_link_map_defaults_beside_the_output() {
     fs::copy(bald_test_support_base::bald_executable(), &driver).unwrap();
     for (option, output) in [("/map", "plain.exe"), ("/LldMap", "upper.exe")] {
         let output = t.path(output);
-        let status = Command::new(&driver)
+        Command::new(&driver)
             .args(["/nologo", "/entry:main", "/subsystem:console", "--no-fork"])
             .arg(format!("/out:{}", output.display()))
             .arg(&object)
             .arg(option)
-            .output()
-            .unwrap();
-        assert_ok(&status);
+            .checked_output();
         let map = fs::read_to_string(output.with_extension("map")).unwrap();
         if option == "/map" {
             assert!(map.contains(" .text                   CODE\n"), "{map}");
@@ -163,15 +163,13 @@ fn lld_link_noentry_and_demangle_no() {
     fs::copy(bald_test_support_base::bald_executable(), &driver).unwrap();
     for (demangle, shown) in [(&["/demangle:no"][..], " _Z5twicei"), (&[][..], " twice(int)")] {
         let image = t.path("lib.dll");
-        let status = Command::new(&driver)
+        Command::new(&driver)
             .args(["/nologo", "/dll", "/noentry", "/export:_Z5twicei", "--no-fork"])
             .args(demangle)
             .arg(format!("/out:{}", image.display()))
             .arg(format!("/lldmap:{}", t.path("lib.map").display()))
             .arg(&object)
-            .output()
-            .unwrap();
-        assert_ok(&status);
+            .checked_output();
         let headers = Command::new("llvm-readobj").arg("--file-headers").arg(&image).output().unwrap();
         assert!(
             String::from_utf8_lossy(&headers.stdout).contains("AddressOfEntryPoint: 0x0"),
@@ -271,17 +269,15 @@ fn gnu_style_sections_without_an_alignment_take_bfds_default() {
             eprintln!("skipping: {arch} mingw binutils unavailable");
             continue;
         }
-        let source = t.path(&format!("gnu_align_{arch}.s"));
-        fs::write(
-            &source,
+        let source = write_fixture(
+            t.path(&format!("gnu_align_{arch}.s")),
             ".section .rdata$a,\"dr\"\n.byte 1\n\
              .section .rdata$b,\"dr\"\n.globl blob\nblob: .long 0x11223344\n\
              .text\n.globl mainCRTStartup, _mainCRTStartup\n\
              mainCRTStartup:\n_mainCRTStartup:\nret\n",
-        )
-        .unwrap();
+        );
         let object = t.path(&format!("gnu_align_{arch}.o"));
-        assert_ok(&Command::new(&as_).arg("-o").arg(&object).arg(&source).output().unwrap());
+        Command::new(&as_).arg("-o").arg(&object).arg(&source).checked_output();
         let mut bytes = fs::read(&object).unwrap();
         for (index, (name, ..)) in coff_sections(&bytes).into_iter().enumerate() {
             if name.starts_with(".rdata") {
@@ -300,16 +296,13 @@ fn gnu_style_sections_without_an_alignment_take_bfds_default() {
                 .unwrap_or_else(|| panic!("no blob in {}", image.display()))
         };
         let gnu = t.path(&format!("gnu_align_{arch}_ld.exe"));
-        assert_ok(&Command::new(&ld).arg("-o").arg(&gnu).arg(&object).output().unwrap());
+        Command::new(&ld).arg("-o").arg(&gnu).arg(&object).checked_output();
         let ours = t.path(&format!("gnu_align_{arch}_bald.exe"));
-        assert_ok(
-            &Command::new(bald_test_support_base::bald_executable())
-                .args(["--no-fork", "-m", emulation, "-o"])
-                .arg(&ours)
-                .arg(&object)
-                .output()
-                .unwrap(),
-        );
+        Command::new(bald_test_support_base::bald_executable())
+            .args(["--no-fork", "-m", emulation, "-o"])
+            .arg(&ours)
+            .arg(&object)
+            .checked_output();
         assert_eq!(blob(&ours), blob(&gnu), "{arch}");
     }
 }
@@ -334,8 +327,7 @@ fn map_writes_link_exe_format_as_lld_link() {
            return scaled(counter) + limit + GetLastError();\n\
          }\n",
     );
-    let def = t.path("k.def");
-    fs::write(&def, "LIBRARY kernel32.dll\nEXPORTS\n GetLastError\n").unwrap();
+    let def = write_fixture(t.path("k.def"), "LIBRARY kernel32.dll\nEXPORTS\n GetLastError\n");
     let library = t.path("k.lib");
     let mut dlltool = Command::new("llvm-dlltool");
     dlltool.args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library);

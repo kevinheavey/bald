@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
@@ -28,8 +29,7 @@ fn gnu_dlltool_available() -> bool {
 /// A GNU (traditional, non-short-import) kernel32 import library exporting
 /// ExitProcess, built by mingw dlltool.
 fn gnu_kernel32_import_lib(t: &P, stem: &str) -> PathBuf {
-    let definition = t.path(&format!("{stem}.def"));
-    std::fs::write(&definition, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
+    let definition = write_fixture(t.path(&format!("{stem}.def")), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n");
     let library = t.path(&format!("{stem}.a"));
     run(Command::new(gnu_dlltool().unwrap()).arg("-d").arg(&definition).arg("-l").arg(&library));
     library
@@ -163,8 +163,7 @@ fn locally_defined_imports_become_pointers_like_lld() {
                     void mainCRTStartup(void){ ExitProcess(foo() + dat); }\n";
     let definer = "int foo(void){ return 40; }\nint dat = 2;\n";
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
-    let definition = t.path("kernel32_i386.def");
-    std::fs::write(&definition, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n").unwrap();
+    let definition = write_fixture(t.path("kernel32_i386.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n");
     let kernel32_i386 = t.path("kernel32_i386.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386", "-k", "-d"]).arg(&definition).arg("-l").arg(&kernel32_i386));
     let kernel32_arm64 = t.path("kernel32_arm64.lib");
@@ -247,8 +246,10 @@ fn local_imports_through_aliases_and_commons_match_lld() {
         ("weak", "  .globl y\ny: ret\n  .weak x\n  .set x, y\n", Ok("y (defined in")),
         ("common", "  .comm x,8,3\n", Ok("x (defined in")),
     ] {
-        let source = t.path(&format!("local_{name}.s"));
-        std::fs::write(&source, format!("  .text\n  .globl f\nf: movq __imp_x(%rip), %rax\n{body}")).unwrap();
+        let source = write_fixture(
+            t.path(&format!("local_{name}.s")),
+            format!("  .text\n  .globl f\nf: movq __imp_x(%rip), %rax\n{body}"),
+        );
         let object = t.path(&format!("local_{name}.obj"));
         run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
         for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
@@ -328,8 +329,7 @@ retq
     }
 
     let rejects = |name: &str, malformed: Vec<u8>, expected: &str| {
-        let input = t.path(&format!("{name}.obj"));
-        std::fs::write(&input, malformed).unwrap();
+        let input = write_fixture(t.path(&format!("{name}.obj")), malformed);
         let error = run_err(bald("mainCRTStartup", &t.path(&format!("{name}.exe"))).arg(input));
         assert!(error.contains(expected), "{error}");
     };
@@ -351,8 +351,8 @@ retq
 #[test]
 fn ignore_4217_silences_local_import_warnings() {
     let Some(t) = P::with_tools() else { return };
-    let source = t.path("ignored.s");
-    std::fs::write(&source, "  .text\n  .globl f, x\nf: movq __imp_x(%rip), %rax\n  ret\nx: ret\n").unwrap();
+    let source =
+        write_fixture(t.path("ignored.s"), "  .text\n  .globl f, x\nf: movq __imp_x(%rip), %rax\n  ret\nx: ret\n");
     let object = t.path("ignored.obj");
     run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
     for (ignore, option) in [
@@ -385,8 +385,7 @@ fn ignore_4217_silences_local_import_warnings() {
 fn collected_imp_definitions_are_not_local_imports() {
     let Some(t) = P::with_tools() else { return };
     let assemble = |stem: &str, text: &str| {
-        let source = t.path(&format!("{stem}.s"));
-        std::fs::write(&source, text).unwrap();
+        let source = write_fixture(t.path(&format!("{stem}.s")), text);
         let object = t.path(&format!("{stem}.obj"));
         run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
         object

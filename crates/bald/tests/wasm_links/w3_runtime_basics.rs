@@ -2,6 +2,7 @@
 //! segment forms that run the same after bald and wasm-ld.
 
 use crate::harness::{W, execute, p, run_ok, sorted_function_names, wide_flag, wide_target, widths};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker, parts, read_u, u, write};
 use serde_json::json;
 use std::process::Command;
@@ -61,12 +62,10 @@ fn cpp_comdat_groups_fold_directly_and_from_archives() {
     ]
     .iter()
     .map(|(name, code)| {
-        let source = t.path(&format!("{name}.cc"));
-        std::fs::write(
-            &source,
+        let source = write_fixture(
+            t.path(&format!("{name}.cc")),
             format!("template<class T> __attribute__((noinline)) T twice(T x) {{ return x*2; }} {code}"),
-        )
-        .unwrap();
+        );
         let obj = source.with_extension("o");
         run_ok(
             Command::new("clang")
@@ -90,16 +89,14 @@ fn cpp_comdat_groups_fold_directly_and_from_archives() {
 #[test]
 fn defined_and_imported_globals() {
     let Some(t) = W::new() else { return };
-    let source = t.path("globals.s");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("globals.s"),
         "\n.globl result\n.globl counter\n.globaltype counter, i32\n.globaltype external, i32, immutable\n\
          .globaltype __stack_pointer, i32\nresult:\n  .functype result (i32) -> (i32)\n  local.get 0\n\
          \x20 global.set counter\n  global.get __stack_pointer\n  drop\n  global.get counter\n  global.get external\n\
          \x20 i32.add\n  end_function\ncounter:\n.section .custom_section.target_features,\"\",@\n.int8 1\n.int8 43\n\
          .int8 15\n.ascii \"mutable-globals\"\n",
-    )
-    .unwrap();
+    );
     let obj = source.with_extension("o");
     run_ok(
         Command::new("clang")

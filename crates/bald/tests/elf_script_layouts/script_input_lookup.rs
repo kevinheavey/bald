@@ -1,8 +1,9 @@
 //! INPUT lookup happens during lexical replay for LLD and remains dialect-specific.
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -10,7 +11,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn symbol_value(output: &Path) -> u64 {
-    let symbols = output_ok(Command::new("nm").arg("-P").arg(output), "read selected input symbol");
+    let symbols = Command::new("nm").arg("-P").arg(output).checked_as("read selected input symbol");
     String::from_utf8_lossy(&symbols.stdout)
         .lines()
         .find_map(|line| {
@@ -39,17 +40,16 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
     for name in [b"unique-f330.o".as_slice(), b"unicode\xc3\xa9.o", b"native\xff.o", b"native\xc3.o"] {
         let name = OsStr::from_bytes(name);
         for (directory, value) in [(&sub, 1), (&lib, 2), (&wrong, 3)] {
-            let source = directory.join("input.s");
-            std::fs::write(&source, format!(".text\n.globl _start, chosen\n_start: ret\n.equ chosen, {value}\n"))
-                .unwrap();
-            output_ok(
-                Command::new("llvm-mc")
-                    .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
-                    .arg(&source)
-                    .arg("-o")
-                    .arg(directory.join(name)),
-                "assemble dialect input lookup fixture",
+            let source = write_fixture(
+                directory.join("input.s"),
+                format!(".text\n.globl _start, chosen\n_start: ret\n.equ chosen, {value}\n"),
             );
+            Command::new("llvm-mc")
+                .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
+                .arg(&source)
+                .arg("-o")
+                .arg(directory.join(name))
+                .checked_as("assemble dialect input lookup fixture");
         }
         let body = [b"INPUT(\"".as_slice(), name.as_bytes(), b"\") SECTIONS { .text : { *(.text) } }"].concat();
         let top = sub.join("layout.ld");
@@ -60,19 +60,17 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
             for program in ["ld", "ld.lld"] {
                 for cwd in [t.path(), wrong.as_path()] {
                     let output = t.path().join("out");
-                    output_ok(
-                        Command::new(t.path().join(program))
-                            .args(["--no-fork", "-m", "elf_x86_64", "-L"])
-                            .arg(&lib)
-                            .arg("-L")
-                            .arg(&sub)
-                            .args(["-T", "layout.ld"])
-                            .arg("-o")
-                            .arg(&output)
-                            .env("BALD_CACHE", "0")
-                            .current_dir(cwd),
-                        "link dialect-specific explicit INPUT",
-                    );
+                    Command::new(t.path().join(program))
+                        .args(["--no-fork", "-m", "elf_x86_64", "-L"])
+                        .arg(&lib)
+                        .arg("-L")
+                        .arg(&sub)
+                        .args(["-T", "layout.ld"])
+                        .arg("-o")
+                        .arg(&output)
+                        .env("BALD_CACHE", "0")
+                        .current_dir(cwd)
+                        .checked_as("link dialect-specific explicit INPUT");
                     assert_eq!(
                         symbol_value(&output),
                         if program == "ld" {
@@ -86,17 +84,15 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
                     );
                     if program == "ld.lld" {
                         let reference = t.path().join("reference");
-                        output_ok(
-                            reference_lld(Flavor::LdLld)
-                                .args(["-m", "elf_x86_64", "-L"])
-                                .arg(&lib)
-                                .arg("-L")
-                                .arg(&sub)
-                                .args(["-T", "layout.ld", "-o"])
-                                .arg(&reference)
-                                .current_dir(cwd),
-                            "reference LLD explicit INPUT lookup",
-                        );
+                        reference_lld(Flavor::LdLld)
+                            .args(["-m", "elf_x86_64", "-L"])
+                            .arg(&lib)
+                            .arg("-L")
+                            .arg(&sub)
+                            .args(["-T", "layout.ld", "-o"])
+                            .arg(&reference)
+                            .current_dir(cwd)
+                            .checked_as("reference LLD explicit INPUT lookup");
                         assert_eq!(symbol_value(&output), symbol_value(&reference));
                     }
                 }

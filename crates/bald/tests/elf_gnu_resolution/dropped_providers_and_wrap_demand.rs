@@ -1,8 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{bald_ok, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -13,16 +15,14 @@ fn tbss_only_insert_does_not_plan_empty_relro() {
     for direction in ["AFTER", "BEFORE"] {
         std::fs::write(&script, format!("SECTIONS {{ .xx : {{ *(.xx) }} }} INSERT {direction} .text;")).unwrap();
         let image = t.path("tls");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .arg("--no-fork")
-                .arg(&object)
-                .arg("-T")
-                .arg(&script)
-                .arg("-o")
-                .arg(&image),
-            "TLS-only INSERT",
-        );
+        Command::new(bald_bfd_executable())
+            .arg("--no-fork")
+            .arg(&object)
+            .arg("-T")
+            .arg(&script)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("TLS-only INSERT");
         let headers = readelf_stdout(&["-Wl"], &image);
         assert!(headers.contains("TLS"));
         assert!(!headers.contains("GNU_RELRO"));
@@ -61,19 +61,16 @@ fn dropped_provider_respects_unresolved_action() {
 fn weak_versioned_dropped_provider_is_zero_only_in_gnu_executable() {
     let mut t = TestDir::new();
     let libobj = t.obj("lib.s", ".data\n.globl s0\n.type s0,@object\n.size s0,8\ns0: .quad 7\n", &[]);
-    let script = t.path("version.ld");
-    std::fs::write(&script, "V1 { global: s0; };").unwrap();
+    let script = write_fixture(t.path("version.ld"), "V1 { global: s0; };");
     let lib = t.path("lib.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .arg("-shared")
-            .arg(&libobj)
-            .arg("--version-script")
-            .arg(&script)
-            .arg("-o")
-            .arg(&lib),
-        "versioned library",
-    );
+    Command::new(bald_bfd_executable())
+        .arg("-shared")
+        .arg(&libobj)
+        .arg("--version-script")
+        .arg(&script)
+        .arg("-o")
+        .arg(&lib)
+        .checked_as("versioned library");
     let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov p(%rip),%rdi; syscall\n.data\np: .quad s0_v\n.weak s0_v\n.symver s0_v,s0@V1\n", &[]);
     for lld in [false, true] {
         let driver = t.path(if lld { "ld.lld" } else { "ld.bfd" });
@@ -116,20 +113,18 @@ fn wrapped_demand_does_not_extract_dropped_library_dependencies() {
         &[],
     );
     let archive = t.path("lib.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&member), "archive");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_as("archive");
     let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov $s0,%rdi; mov (%rdi),%rdi; syscall\n.data\n.globl __wrap_s0,s3\n__wrap_s0: .quad 9\ns3: .quad 3\n", &[]);
     let image = t.path("image");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", "--wrap=s0"])
-            .arg(&object)
-            .arg("--as-needed")
-            .arg(&lib)
-            .arg(&archive)
-            .arg("-o")
-            .arg(&image),
-        "wrapped demand",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["--no-fork", "--wrap=s0"])
+        .arg(&object)
+        .arg("--as-needed")
+        .arg(&lib)
+        .arg(&archive)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("wrapped demand");
     assert!(!readelf_stdout(&["-Ws"], &image).lines().any(|line| line.split_whitespace().last() == Some("s1")));
     assert_eq!(Command::new(&image).status().unwrap().code(), Some(9));
 }
@@ -142,21 +137,19 @@ fn real_wrap_demand_keeps_provider_and_extracts_its_dependencies() {
     bald_ok(&lib, &["-shared"], &[&libobj]);
     let member = t.obj("member.s", ".data\n.globl s1\ns1: .quad 1\n", &[]);
     let archive = t.path("lib.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&member), "archive");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_as("archive");
     let object =
         t.obj("main.s", ".globl _start\n_start: mov __real_s0@GOTPCREL(%rip),%rdi; mov $60,%eax; syscall\n", &[]);
     let image = t.path("image");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", "--wrap=s0"])
-            .arg(&object)
-            .arg("--as-needed")
-            .arg(&lib)
-            .arg(&archive)
-            .arg("-o")
-            .arg(&image),
-        "real wrapped demand",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["--no-fork", "--wrap=s0"])
+        .arg(&object)
+        .arg("--as-needed")
+        .arg(&lib)
+        .arg(&archive)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("real wrapped demand");
     assert!(readelf_stdout(&["-Wd"], &image).contains("NEEDED"));
     assert!(readelf_stdout(&["-Ws"], &image).lines().any(|line| line.split_whitespace().last() == Some("s1")));
 }
@@ -170,16 +163,14 @@ fn dropped_provider_warns_in_pie_and_no_undefined_shared_output() {
     let object = t.obj("main.s", ".globl _start\n_start: mov $60,%eax; mov s0@GOTPCREL(%rip),%rdi; syscall\n", &[]);
     for flags in [vec!["-pie"], vec!["-shared", "--no-undefined"]] {
         let image = t.path("image");
-        let result = output_ok(
-            Command::new(bald_bfd_executable())
-                .args(["--no-fork", "--as-needed", "--warn-unresolved-symbols"])
-                .arg(&lib)
-                .arg(&object)
-                .args(&flags)
-                .arg("-o")
-                .arg(&image),
-            "warn about dropped provider",
-        );
+        let result = Command::new(bald_bfd_executable())
+            .args(["--no-fork", "--as-needed", "--warn-unresolved-symbols"])
+            .arg(&lib)
+            .arg(&object)
+            .args(&flags)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("warn about dropped provider");
         assert!(String::from_utf8_lossy(&result.stderr).contains("warning"));
         assert!(!readelf_stdout(&["-Wd"], &image).contains("NEEDED"));
         // The ignored reference stays a dynamic import, which the loader

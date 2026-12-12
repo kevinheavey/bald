@@ -2,8 +2,11 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
-use bald_test_support_base::elf_libc::{bald_as_ld, build_id_of, glibc_static_available, link_via_gcc};
+use bald_test_support_base::elf_libc::{bald_as_ld, build_id_of, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_fixtures::{PLAIN, START_EXIT_STATIC_VALUE, TLS_SETUP};
 use bald_test_support_elf::elf_harness::{driver, plain_with, readelf_ok, write_file, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
@@ -26,10 +29,7 @@ fn addr2line(exe: &Path, name: &str) -> String {
 
 #[test]
 fn build_id_note() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     // Requested: present, 20 bytes (40 hex), deterministic, content-sensitive.
     let mut t = TestDir::new();
     let a = link_via_gcc(&t, "a.c", "int main(void){return 1;}", &["-Wl,--build-id"]);
@@ -56,10 +56,7 @@ fn build_id_note() {
 #[test]
 fn build_id_styles_control_length_and_value() {
     // sha1 => 20 bytes, md5/uuid => 16 bytes, 0x<hex> => that exact value.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let src = "int main(void){return 0;}";
     let t = TestDir::new();
     let sha1 = link_via_gcc(&t, "s.c", src, &["-Wl,--build-id=sha1"]);
@@ -96,8 +93,7 @@ fn build_id_fast_tree_sha256_and_unknown_styles() {
             let (at, len) = build_id_descriptor(&exe);
             let mut zeroed = std::fs::read(&exe).unwrap();
             zeroed[at..at + len].fill(0);
-            let copy = t.path("zeroed");
-            std::fs::write(&copy, &zeroed).unwrap();
+            let copy = write_fixture(t.path("zeroed"), &zeroed);
             let sum = Command::new("sha256sum").arg(&copy).output().unwrap();
             let sum = String::from_utf8_lossy(&sum.stdout);
             assert_eq!(sum.split_whitespace().next(), Some(id.as_str()));
@@ -128,10 +124,7 @@ fn build_id_fast_tree_sha256_and_unknown_styles() {
 
 #[test]
 fn relro_segment_and_bind_now() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let src = "#include <stdio.h>\nint g=5;\nint main(void){printf(\"%d\\n\",g);return g;}";
     let has_relro = |exe: &Path| readelf_stdout(&["-l", "-W"], exe).contains("GNU_RELRO");
     let has_bind_now = |exe: &Path| {
@@ -178,10 +171,7 @@ fn relro_segment_and_bind_now() {
 fn gnu_hash_present_and_lookups_work() {
     // libc resolves environ/__environ (copy-relocated, aliased) in the
     // executable through .gnu.hash.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -197,7 +187,7 @@ int main(void) {
 "#,
     );
     let exe = t.path("gh.out");
-    output_ok(driver(&t, "gcc").arg("-o").arg(&exe).arg(&src), "gcc/bald");
+    driver(&t, "gcc").arg("-o").arg(&exe).arg(&src).checked_as("gcc/bald");
 
     let text = readelf_stdout(&["-d", "-S"], &exe);
     assert!(text.contains("GNU_HASH"), "no .gnu.hash / DT_GNU_HASH:\n{text}");
@@ -226,10 +216,7 @@ fn hash_style_controls_sections_tags_and_loader_lookup() {
 fn shared_library_built_by_bald() {
     // Exports, base-relative data, a PLT call into libc and an address-taken
     // import (a symbolic R_X86_64_64), used by a system-linked executable.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -247,10 +234,12 @@ char *dup3(const char *s) { return strdup(s); } /* PLT call into libc */
 ",
     );
     let so = t.path("libmath.so");
-    output_ok(
-        driver(&t, "gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).args(["-Wl,--soname=libmath.so"]),
-        "bald -shared",
-    );
+    driver(&t, "gcc")
+        .args(["-shared", "-fpic", "-o"])
+        .arg(&so)
+        .arg(&libsrc)
+        .args(["-Wl,--soname=libmath.so"])
+        .checked_output();
 
     let ret = readelf_stdout(&["-dh", "-W"], &so);
     assert!(ret.contains("DYN"), "not ET_DYN:\n{ret}");
@@ -284,15 +273,12 @@ int main(void) {
     );
     let exe = t.path("usemath.out");
     let dir = t.dir.path().to_str().unwrap().to_string();
-    output_ok(
-        Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).args([
-            "-L",
-            &dir,
-            "-lmath",
-            &format!("-Wl,-rpath,{dir}"),
-        ]),
-        "link against bald .so",
-    );
+    Command::new("gcc")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&mainsrc)
+        .args(["-L", &dir, "-lmath", &format!("-Wl,-rpath,{dir}")])
+        .checked_as("link against bald .so");
     let res = Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&res.stdout), "shared ok\n");
     assert_eq!(res.status.code(), Some(0));
@@ -302,10 +288,7 @@ int main(void) {
 fn shared_library_cxx_exceptions_built_by_bald() {
     // Virtual dispatch and exceptions across the boundary of a bald-built
     // C++ library.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -326,7 +309,7 @@ extern "C" int throws_on_negative(double r) {
 "#,
     );
     let so = t.path("libshape.so");
-    output_ok(driver(&t, "g++").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "bald C++ -shared");
+    driver(&t, "g++").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_as("bald C++ -shared");
 
     let mainsrc = write_file(
         &t,
@@ -349,15 +332,12 @@ int main() {
     );
     let exe = t.path("useshape.out");
     let dir = t.dir.path().to_str().unwrap().to_string();
-    output_ok(
-        Command::new("g++").arg("-o").arg(&exe).arg(&mainsrc).args([
-            "-L",
-            &dir,
-            "-lshape",
-            &format!("-Wl,-rpath,{dir}"),
-        ]),
-        "link against C++ .so",
-    );
+    Command::new("g++")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&mainsrc)
+        .args(["-L", &dir, "-lshape", &format!("-Wl,-rpath,{dir}")])
+        .checked_as("link against C++ .so");
     let res = Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&res.stdout), "cxx shared ok\n");
     assert_eq!(res.status.code(), Some(0));
@@ -366,10 +346,7 @@ int main() {
 #[test]
 fn shared_library_dlopened() {
     // A bald-built .so loaded with dlopen and resolved with dlsym.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -377,7 +354,7 @@ fn shared_library_dlopened() {
         "int plugin_answer(void) { return 42; }\nint plugin_double(int x) { return x * 2; }\n",
     );
     let so = t.path("libplug.so");
-    output_ok(driver(&t, "gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "gcc/bald");
+    driver(&t, "gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_as("gcc/bald");
 
     let mainsrc = write_file(
         &t,
@@ -399,7 +376,7 @@ int main(void) {
 "#,
     );
     let exe = t.path("host.out");
-    output_ok(Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).arg("-ldl"), "gcc");
+    Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).arg("-ldl").checked_output();
     let res = Command::new(&exe).current_dir(t.dir.path()).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&res.stdout), "dlopen ok\n");
     assert_eq!(res.status.code(), Some(0));
@@ -526,7 +503,7 @@ fn lazy_lto_archive_members_follow_symbol_reachability() {
     };
     let archive = |name: &str, members: &[&Path]| {
         let path = t.path(name);
-        output_ok(Command::new("ar").arg("crs").arg(&path).args(members), "ar");
+        Command::new("ar").arg("crs").arg(&path).args(members).checked_output();
         path
     };
     let link = |name: &str, inputs: &[&Path], extra: &[&str]| {
@@ -693,7 +670,7 @@ fn fat_lto_objects_stay_native_without_a_plugin() {
         return;
     };
     let out = t.path("fat-r.o");
-    output_ok(Command::new(bald_bfd_executable()).arg("-r").arg(&fat).arg("-o").arg(&out), "bald -r");
+    Command::new(bald_bfd_executable()).arg("-r").arg(&fat).arg("-o").arg(&out).checked_output();
     let symbols = readelf_stdout(&["-sW"], &out);
     assert!(
         symbols.lines().any(|line| line.contains("FUNC") && line.ends_with(" fat"))
@@ -728,14 +705,12 @@ fn declining_auto_loaded_lto_plugin_leaves_the_machine_code() {
     let main = t.path("main.c");
     std::fs::write(&main, "int main(void) { return 42; }\n").unwrap();
     let exe = t.path("no-linker-plugin.out");
-    output_ok(
-        Command::new("cc")
-            .arg(format!("-B{}", bald_as_ld(&t).display()))
-            .args(["-flto", "-ffat-lto-objects", "-fno-use-linker-plugin", "-o"])
-            .arg(&exe)
-            .arg(&main),
-        "cc -fno-use-linker-plugin",
-    );
+    Command::new("cc")
+        .arg(format!("-B{}", bald_as_ld(&t).display()))
+        .args(["-flto", "-ffat-lto-objects", "-fno-use-linker-plugin", "-o"])
+        .arg(&exe)
+        .arg(&main)
+        .checked_output();
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -866,10 +841,7 @@ fn debug_info_in_pie_binaries() {
     // Debug relocations (R_X86_64_32 between .debug_* sections) must not
     // trip the PIE absolute-relocation diagnostic or grow .rela.dyn — the
     // sections aren't loaded.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let exe = link_via_gcc(
         &t,
@@ -1050,14 +1022,11 @@ void bump_tls(int d) { desc_var += d; }
 fn tlsdesc_import_relaxed_to_initial_exec() {
     // TLSDESC against a __thread variable from a shared library must relax
     // to initial-exec: a GOT slot the loader fills via TPOFF64.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(&t, "tlslib.c", "__thread int lib_tls = 40;\n");
     let so = t.path("libtls.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
     let mainsrc = write_file(
         &t,
@@ -1072,10 +1041,12 @@ int main(void) {
     );
     let dir = t.dir.path().to_str().unwrap().to_string();
     let exe = t.path("m.out");
-    output_ok(
-        driver(&t, "gcc").args(["-mtls-dialect=gnu2", "-o"]).arg(&exe).arg(&mainsrc).args(["-L", &dir, "-ltls"]),
-        "gcc/bald",
-    );
+    driver(&t, "gcc")
+        .args(["-mtls-dialect=gnu2", "-o"])
+        .arg(&exe)
+        .arg(&mainsrc)
+        .args(["-L", &dir, "-ltls"])
+        .checked_as("gcc/bald");
     let res = Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap();
     assert_eq!(res.status.code(), Some(42), "stderr: {}", String::from_utf8_lossy(&res.stderr));
 }
@@ -1117,9 +1088,7 @@ fn large_streamed_build_id_hashes_every_output_byte() {
             let n = stamp.len().min(chunk.len());
             chunk[..n].copy_from_slice(&stamp[..n]);
         }
-        let path = t.path(name);
-        std::fs::write(&path, bytes).unwrap();
-        path
+        write_fixture(t.path(name), bytes)
     };
     let rodata = stamped("rodata.bin", (260 << 20) + 12345, 1);
     let note = stamped("note.bin", (9 << 20) + 777, 2);
@@ -1137,16 +1106,14 @@ fn large_streamed_build_id_hashes_every_output_byte() {
     );
     let tiny = t.compile("tiny.s", ".data\n.byte 1\n", &[]);
     let link = |style: &str, out: &Path| {
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["--no-fork", &format!("--build-id={style}")])
-                .args(std::iter::repeat_n(&tiny, 199))
-                .arg(&big)
-                .arg("-o")
-                .arg(out),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["--no-fork", &format!("--build-id={style}")])
+            .args(std::iter::repeat_n(&tiny, 199))
+            .arg(&big)
+            .arg("-o")
+            .arg(out)
+            .checked_output();
         std::fs::read(out).unwrap()
     };
     for (style, len) in [("sha1", 20), ("md5", 16)] {
@@ -1197,32 +1164,28 @@ fn build_id_covers_script_data_and_emitted_relocations() {
     let outputs: Vec<_> = [1u8, 2]
         .iter()
         .map(|value| {
-            let script = t.path(&format!("s{value}.ld"));
-            std::fs::write(
-                &script,
+            let script = write_fixture(
+                t.path(&format!("s{value}.ld")),
                 format!(
                     "SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS;\n\
                      .note.gnu.build-id : {{ *(.note.gnu.build-id) }}\n\
                      .mydata : {{ LONG({value}) QUAD(0x1122334455667788) . = ALIGN(64); }} =0x{value}{value}\n\
                      .text : {{ *(.text*) }}\n.data : {{ *(.data*) }} }}\n"
                 ),
-            )
-            .unwrap();
+            );
             let mut per_threads = Vec::new();
             for threads in ["1", "16"] {
                 let out = t.path(&format!("out{value}-{threads}"));
-                output_ok(
-                    Command::new(bald_bfd_executable())
-                        .env("BALD_CACHE", "0")
-                        .args(["--no-fork", "--build-id", "--emit-relocs", "-static"])
-                        .arg(format!("--threads={threads}"))
-                        .arg("-T")
-                        .arg(&script)
-                        .arg(&big)
-                        .arg("-o")
-                        .arg(&out),
-                    "bald",
-                );
+                Command::new(bald_bfd_executable())
+                    .env("BALD_CACHE", "0")
+                    .args(["--no-fork", "--build-id", "--emit-relocs", "-static"])
+                    .arg(format!("--threads={threads}"))
+                    .arg("-T")
+                    .arg(&script)
+                    .arg(&big)
+                    .arg("-o")
+                    .arg(&out)
+                    .checked_output();
                 assert_build_id_covers(&out, &format!("LONG({value}), {threads} threads"));
                 per_threads.push(std::fs::read(&out).unwrap());
             }
@@ -1245,8 +1208,7 @@ fn streamed_build_id_waits_for_merged_strings_between_copy_jobs() {
     };
     let qa = t.compile("qa.s", &sections("qa", 16), &[]);
     let qc = t.compile("qc.s", &sections("qc", 40), &[]);
-    let huge_bin = t.path("huge.bin");
-    std::fs::write(&huge_bin, vec![0x33u8; 300 << 20]).unwrap();
+    let huge_bin = write_fixture(t.path("huge.bin"), vec![0x33u8; 300 << 20]);
     let main = t.compile(
         "m.s",
         &format!(
@@ -1257,32 +1219,28 @@ fn streamed_build_id_waits_for_merged_strings_between_copy_jobs() {
         &[],
     );
     std::fs::remove_file(&huge_bin).unwrap();
-    let script = t.path("midq.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("midq.ld"),
         "SECTIONS { . = 0x400000 + SIZEOF_HEADERS;\n\
          .note.gnu.build-id : { *(.note.gnu.build-id) }\n.text : { *(.text*) }\n\
          .rodata : { KEEP(*(.rodata.qa*)) KEEP(*(.rodata.str*)) KEEP(*(.rodata.qc*)) }\n\
          .data : { KEEP(*(.data*)) } }\n",
-    )
-    .unwrap();
+    );
     for tag in ["x", "y"] {
         let strings: String =
             (0..40_000).map(|i| format!(".asciz \"string-number-{i:08}-{}\"\n", tag.repeat(16))).collect();
         let strings =
             t.compile(&format!("p{tag}.s"), &format!(".section .rodata.str1.1,\"aMS\",@progbits,1\n{strings}"), &[]);
         let out = t.path(&format!("out-{tag}"));
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["--no-fork", "--build-id", "-static", "--gc-sections"])
-                .args(["--threads=16", "-T"])
-                .arg(&script)
-                .args([&main, &qa, &strings, &qc])
-                .arg("-o")
-                .arg(&out),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["--no-fork", "--build-id", "-static", "--gc-sections"])
+            .args(["--threads=16", "-T"])
+            .arg(&script)
+            .args([&main, &qa, &strings, &qc])
+            .arg("-o")
+            .arg(&out)
+            .checked_output();
         assert_build_id_covers(&out, tag);
         std::fs::remove_file(&out).unwrap();
     }

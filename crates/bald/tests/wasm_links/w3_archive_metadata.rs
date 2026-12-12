@@ -2,6 +2,7 @@
 //! stub-library dependencies, compared with wasm-ld.
 
 use crate::harness::{W, execute, execute_with, p, run_ok, wide_flag, widths};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::path::PathBuf;
@@ -104,8 +105,7 @@ fn conditional_exports_extract_archive_definitions() {
             let unused =
                 t.obj("conditional_unused", "extern int missing(void); int poison(void){return missing();}", &compile);
             let archive = t.archive("conditional.a", &[&unused, &weak, &leaf, &provider]);
-            let stub = t.path("absent.so");
-            std::fs::write(&stub, "#STUB\nabsent: poison\n").unwrap();
+            let stub = write_fixture(t.path("absent.so"), "#STUB\nabsent: poison\n");
             let flags = [
                 wide_flag(wide),
                 &[
@@ -247,10 +247,8 @@ fn bitcode_archive_metadata_order_and_fallback() {
             // Wasm object exercises ordered native decoding. A later bitcode
             // decoding error must not overtake the earlier native-member
             // diagnostic from the ordered consumption loop.
-            let bad_native = t.path("bad-native.o");
-            std::fs::write(&bad_native, b"\0asm\x01\0\0\0").unwrap();
-            let bad_bitcode = t.path("bad-bitcode.o");
-            std::fs::write(&bad_bitcode, b"BC\xc0\xdeinvalid").unwrap();
+            let bad_native = write_fixture(t.path("bad-native.o"), b"\0asm\x01\0\0\0");
+            let bad_bitcode = write_fixture(t.path("bad-bitcode.o"), b"BC\xc0\xdeinvalid");
             let bad_archive = t.path("parallel-bad.a");
             let _ = std::fs::remove_file(&bad_archive);
             run_ok(
@@ -264,8 +262,7 @@ fn bitcode_archive_metadata_order_and_fallback() {
             );
             let mut errors = Vec::new();
             for threads in [1, 4] {
-                let protected = t.path("protected.wasm");
-                std::fs::write(&protected, b"preserve").unwrap();
+                let protected = write_fixture(t.path("protected.wasm"), b"preserve");
                 let threads = format!("--threads={threads}");
                 let result = t.run(BALD, &["--no-entry", p(&main), p(&bad_archive), &threads, "-o", p(&protected)]);
                 assert!(!result.ok());

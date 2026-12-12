@@ -1,8 +1,9 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, section, segments};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, ld64, sym_addr};
+use bald_test_support_macho::macho::{Md, have_tools, ld64, sym_addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -66,16 +67,14 @@ fn pruned_frames_keep_their_cies_and_function_pointers() {
 
 fn link(t: &Md, arch: &str, objects: &[&Path], options: &[&str], threads: usize) -> PathBuf {
     let image = t.path("app");
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .args(["--no-fork", "-arch", arch, "-static", "-platform_version", "macos", "11", "11", "-e", "_main", "-o"])
         .arg(&image)
         .args(options)
         .args(objects)
         .arg(format!("--threads={threads}"))
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert_success(&out, "cold coalescing link");
+        .checked_output();
     image
 }
 
@@ -161,13 +160,11 @@ fn literal_folding_canonicalizes_cstrings_but_keeps_objc_names_distinct() {
         // LLD also keeps the Objective-C name section distinct. Its policy
         // canonicalizes __cstring's segment, so only compare section names.
         let reference = t.path("reference");
-        let out = Command::new(ld64())
+        Command::new(ld64())
             .args(["-arch", arch, "-platform_version", "macos", "11", "11", "-e", "_main", "-o"])
             .arg(&reference)
             .arg(&object)
-            .output()
-            .unwrap();
-        assert_success(&out, "reference literal namespaces");
+            .checked_output();
         assert_ne!(sym_addr(&reference, "_one"), sym_addr(&reference, "_two"));
         assert_eq!(sym_addr(&reference, "_one"), sym_addr(&reference, "_three"));
     }

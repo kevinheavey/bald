@@ -2,6 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -122,8 +123,7 @@ fn partial_entry_uses_the_driver_section_address_and_a_defined_global() {
             assert_eq!(entry_point(&dir.join("out.o")), address, "{driver} {flags:?}");
             assert_eq!(stderr.contains("cannot find entry symbol"), warn, "{driver} {flags:?}: {stderr}");
             if flags.contains(&"--retain-symbols-file=keep") {
-                let symbols = Command::new("readelf").args(["-Ws"]).arg(dir.join("out.o")).output().unwrap();
-                assert!(symbols.status.success());
+                let symbols = Command::new("readelf").args(["-Ws"]).arg(dir.join("out.o")).checked_output();
                 let table = String::from_utf8(symbols.stdout).unwrap();
                 assert!(table.lines().any(|line| line.split_whitespace().last() == Some("start")));
                 assert!(!table.lines().any(|line| line.split_whitespace().last() == Some("f")));
@@ -214,14 +214,12 @@ fn gnu_partial_lto_link_lets_llvm_localize_an_omittable_inline_copy() {
         .is_ok_and(|status| status.success());
     bald_test_support_host_tools::skip_unless!(compiled, "skipping: clang -flto / LLVMgold unavailable");
     let ld = bald_as(&dir, "ld");
-    let out = Command::new("clang++")
+    Command::new("clang++")
         .args(["-flto", "-r", "-nostdlib", "t.o", "-o", "tr.o"])
         .arg(format!("--ld-path={}", ld.display()))
         .env("BALD_CACHE", "0")
         .current_dir(&dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "bald -r: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let nm = Command::new("nm").arg("tr.o").current_dir(&dir).output().unwrap();
     let nm = String::from_utf8_lossy(&nm.stdout).into_owned();
     let binding =

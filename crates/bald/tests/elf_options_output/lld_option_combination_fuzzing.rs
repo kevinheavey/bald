@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::reference_lld_dir;
 use std::path::{Path, PathBuf};
@@ -21,9 +23,7 @@ impl Case {
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.dir.join(name);
-        std::fs::write(&path, text).unwrap();
-        path
+        write_fixture(self.dir.join(name), text)
     }
 
     /// `<compiler> -c <flags> <src> -o <obj>` in the case directory.
@@ -189,8 +189,7 @@ fn lld_undefined_glob_extracts_members_in_option_order() {
     for name in ["alpha", "beta", "main"] {
         t.compile("gcc", &format!("{name}.c"), &format!("{name}.o"), &["-O1"]);
     }
-    let ar = Command::new("ar").args(["rcs", "libreg.a", "alpha.o", "beta.o"]).current_dir(&t.dir).output().unwrap();
-    assert!(ar.status.success(), "ar");
+    Command::new("ar").args(["rcs", "libreg.a", "alpha.o", "beta.o"]).current_dir(&t.dir).checked_output();
     let args = ["main.o", "libreg.a", "-Wl,--undefined-glob=beta_*", "-Wl,--undefined-glob=plugin_*"];
     let run = |image: &str| {
         let out = Command::new(t.path(image)).output().unwrap();

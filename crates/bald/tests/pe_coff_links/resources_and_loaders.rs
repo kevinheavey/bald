@@ -1,6 +1,7 @@
 use crate::support::GNU_LD;
 use crate::support::bald_command;
 use crate::support::mc_tools;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, readobj, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,8 +51,7 @@ fn gnu_resource_section_is_the_last_mapped_section() {
          \t.bss\n\t.globl counter\n\t.p2align 2\ncounter:\n\t.zero 4\n\
          \t.data\n\t.globl initialized\n\t.p2align 2\ninitialized:\n\t.long 1\n",
     );
-    let rc = t.path("app.rc");
-    std::fs::write(&rc, "1 RCDATA { \"abc\" }\n").unwrap();
+    let rc = write_fixture(t.path("app.rc"), "1 RCDATA { \"abc\" }\n");
     let resource = t.path("app.o");
     run(bald_test_support_base::cross::mingw_windres().arg(&rc).arg("-o").arg(&resource));
     let mut linkers: Vec<(&str, Command)> = vec![("bald", bald_command(&t, "x86_64-w64-mingw32-ld"))];

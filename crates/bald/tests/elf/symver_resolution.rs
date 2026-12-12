@@ -1,8 +1,10 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -145,8 +147,7 @@ fn hidden_version_alias_stays_local_under_interposition() {
             ),
             &[],
         );
-        let map = t.path("versions.map");
-        std::fs::write(&map, "V1 {};\n").unwrap();
+        let map = write_fixture(t.path("versions.map"), "V1 {};\n");
         let library = linked(&t, &[&version, &reference], &["-shared", "--version-script", map.to_str().unwrap()]);
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
         assert!(!symbols.contains("foo"), "hidden alias escaped into .dynsym:\n{symbols}");
@@ -154,7 +155,7 @@ fn hidden_version_alias_stays_local_under_interposition() {
         std::fs::write(&main, "extern int probe(void); int foo(void) {return 99;} int main(void) {return probe();}\n")
             .unwrap();
         let exe = t.path("main");
-        output_ok(Command::new("cc").arg("-Wl,-E").arg(&main).arg(&library).arg("-o").arg(&exe), "cc");
+        Command::new("cc").arg("-Wl,-E").arg(&main).arg(&library).arg("-o").arg(&exe).checked_output();
         assert_eq!(run(&exe).status.code(), Some(42));
     }
 }
@@ -185,8 +186,7 @@ fn competing_version_definitions_preserve_both_tls_constraints() {
             ),
             &[],
         );
-        let map = t.path("versions.map");
-        std::fs::write(&map, "V1 {};\n").unwrap();
+        let map = write_fixture(t.path("versions.map"), "V1 {};\n");
         for objects in [[normal.as_path(), tls.as_path()], [tls.as_path(), normal.as_path()]] {
             let (_, result) = link(&t, &objects, &["-shared", "--version-script", map.to_str().unwrap()]);
             assert!(!result.status.success(), "accepted incompatible versioned TLS definitions");
@@ -231,8 +231,7 @@ fn explicit_and_default_definitions_of_one_version_obey_gnu_precedence() {
         }
         // The winning body must also be exported under its default version,
         // including when it came from the single-@ spelling.
-        let map = t.path("versions.map");
-        std::fs::write(&map, "V1 {};\n").unwrap();
+        let map = write_fixture(t.path("versions.map"), "V1 {};\n");
         let objects = if reverse { [&explicit, &default] } else { [&default, &explicit] };
         let library =
             linked(&t, &objects.map(PathBuf::as_path), &["-shared", "--version-script", map.to_str().unwrap()]);
@@ -242,7 +241,7 @@ fn explicit_and_default_definitions_of_one_version_obey_gnu_precedence() {
         let main = t.path("main.c");
         std::fs::write(&main, "extern int foo(void); int main(void) {return foo();}\n").unwrap();
         let exe = t.path("main");
-        output_ok(Command::new("cc").arg(&main).arg(&library).arg("-o").arg(&exe), "cc");
+        Command::new("cc").arg(&main).arg(&library).arg("-o").arg(&exe).checked_output();
         assert_eq!(run(&exe).status.code(), Some(if independent { 42 } else { expected }));
     }
 }

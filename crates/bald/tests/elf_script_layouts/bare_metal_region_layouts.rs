@@ -9,6 +9,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -233,14 +234,12 @@ fn riscv_code_padding_is_zeros() {
     )
     .unwrap();
     let object = t.path("rv.o");
-    let out = Command::new("riscv64-linux-gnu-as")
+    Command::new("riscv64-linux-gnu-as")
         .args(["-march=rv64i", "-mabi=lp64"])
         .arg(t.path("rv.s"))
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     // Gaps between inputs and `ALIGN` gaps in code: GNU ld and ld.lld both
     // write zeros, not `nop`/`c.nop`.
     let script = "SECTIONS { . = 0x10000; .text : { *(.text) . = ALIGN(16); *(.text.b) \

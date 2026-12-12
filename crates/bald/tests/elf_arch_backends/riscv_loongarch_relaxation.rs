@@ -2,29 +2,27 @@
 use crate::support::linked;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn assemble(dir: &Path, triple: &str, attrs: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple, &format!("-mattr={attrs}")])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
 /// `name`'s value in `image`'s symbol table.
 fn symbol(image: &Path, name: &str) -> u64 {
-    let out = Command::new("llvm-nm").arg(image).output().unwrap();
-    assert!(out.status.success(), "llvm-nm: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-nm").arg(image).checked_output();
     String::from_utf8(out.stdout)
         .unwrap()
         .lines()
@@ -99,8 +97,7 @@ fn a34_relax_01_align_padding_under_subalign() {
 }
 
 fn disassemble(image: &Path) -> String {
-    let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).output().unwrap();
-    assert!(out.status.success(), "llvm-objdump: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 

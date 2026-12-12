@@ -1,5 +1,6 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::Md;
 
 /// A same-size edit to a small object takes the plain-byte patch, as one
 /// to a large object does: it is cheaper than the general placer, and the
@@ -38,9 +39,7 @@ fn small_same_size_edits_take_the_plain_patch_and_keep_taking_it() {
             .arg("-o")
             .arg(t.path(if cold { "fresh/out" } else { "out" }))
             .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&result, "incremental link");
+            .checked_output();
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
     link(false, &object(1));

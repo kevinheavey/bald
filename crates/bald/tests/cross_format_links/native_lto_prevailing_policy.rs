@@ -1,6 +1,8 @@
 use crate::support::wasm_setup;
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
@@ -64,18 +66,15 @@ fn ld64_lto_weak_ir_definition_prevails_over_a_native_common() {
 
 /// Compiles C `source` for wasm32 at -O1 (plus `flags`) into `dir/name.o`.
 fn wasm_compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c"])
         .args(flags)
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 

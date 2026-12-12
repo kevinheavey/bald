@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -44,8 +45,7 @@ fn bulk_link_restores_initial_heap_advice_unless_explicitly_disabled() {
         ("tiny", ".section .debug_blob,\"\",@progbits\n.byte 0\n"),
         ("big", ".section .debug_blob,\"\",@progbits\n.zero 16777216\n"),
     ] {
-        let assembly = t.path(&format!("{name}.s"));
-        std::fs::write(&assembly, source).unwrap();
+        let assembly = write_fixture(t.path(&format!("{name}.s")), source);
         assert!(
             Command::new("as").arg(&assembly).arg("-o").arg(t.path(&format!("{name}.o"))).status().unwrap().success()
         );
@@ -55,10 +55,10 @@ fn bulk_link_restores_initial_heap_advice_unless_explicitly_disabled() {
         use std::fmt::Write as _;
         writeln!(dense, ".section .dense_{section},\"\",@progbits\n.byte 0").unwrap();
     }
-    std::fs::write(t.path("dense.s"), dense).unwrap();
+    write_fixture(t.path("dense.s"), dense);
     assert!(Command::new("as").arg(t.path("dense.s")).arg("-o").arg(t.path("dense.o")).status().unwrap().success());
     assert!(Command::new("ar").arg("rcs").arg(t.path("libbulk.a")).arg(t.path("big.o")).status().unwrap().success());
-    std::fs::write(t.path("input.ld"), format!("INPUT({})\n", t.path("big.o").display())).unwrap();
+    write_fixture(t.path("input.ld"), format!("INPUT({})\n", t.path("big.o").display()));
     for kind in [
         "fan-in",
         "dense",

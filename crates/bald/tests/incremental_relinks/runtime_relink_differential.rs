@@ -1,5 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use crate::support::bald_bin;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,8 +18,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     std::fs::write(&src, source).unwrap();
     let obj = dir.join(format!("{name}.o"));
     let _ = std::fs::remove_file(&obj);
-    let out = Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).output().unwrap();
-    assert!(out.status.success(), "gcc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -268,8 +269,7 @@ fn library_name_edit(
     let mut wrong = Vec::new();
     for (flag, cflag) in [("-pie", "-fPIE"), ("-no-pie", "-fno-pie")] {
         let dir = scratch(&format!("{name}{flag}"));
-        let lib_src = dir.join("l.c");
-        std::fs::write(&lib_src, library).unwrap();
+        let lib_src = write_fixture(dir.join("l.c"), library);
         let built = Command::new("gcc")
             .args(["-shared", "-fPIC", "-O1", "-o"])
             .arg(dir.join("libl.so"))

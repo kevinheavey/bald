@@ -1,4 +1,5 @@
 use crate::harness::{BALD, LLD, W, execute, memory_limits, p, read, width};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{blob, name, node_runs_wasm64, section, u, validates};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -326,9 +327,7 @@ fn object_with_features(w: &W, label: &str, entries: &[(&str, &str)]) -> PathBuf
     let module =
         [&b"\0asm\x01\0\0\0"[..], &section(0, &[&name("linking")[..], b"\x02"].concat()), &section(0, &custom)]
             .concat();
-    let path = w.path(&format!("{label}.o"));
-    std::fs::write(&path, module).unwrap();
-    path
+    write_fixture(w.path(&format!("{label}.o")), module)
 }
 
 #[test]

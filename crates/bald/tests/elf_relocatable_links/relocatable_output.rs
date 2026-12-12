@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -23,12 +24,10 @@ impl Case {
     /// Assemble `source` with `llvm-mc -triple triple` into `name.o`.
     fn assemble(&self, triple: &str, name: &str, source: &str) {
         std::fs::write(self.dir.join(format!("{name}.s")), source).unwrap();
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &format!("{name}.o")])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     fn link(&self, linker: &str, args: &[&str]) {
@@ -44,8 +43,7 @@ impl Case {
 
     /// `llvm-readelf` output for `file` with `flag`.
     fn readelf(&self, flag: &str, file: &str) -> String {
-        let out = Command::new("llvm-readelf").args([flag, file]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "llvm-readelf: {}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new("llvm-readelf").args([flag, file]).current_dir(&self.dir).checked_output();
         String::from_utf8(out.stdout).unwrap()
     }
 
@@ -274,12 +272,10 @@ fn partial_link_fills_trailing_script_gaps_in_code_sections() {
     let gnu: &[u8] = &[0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0, 0x0f, 0x1f, 0x40, 0];
     for (linker, fill) in [("ld", gnu.to_vec()), ("ld.lld", vec![0xcc; 14])] {
         case.link(linker, &["-r", "-T", "v.ld", "c.o", "-o", "x.o"]);
-        let out = Command::new("llvm-objcopy")
+        Command::new("llvm-objcopy")
             .args(["-O", "binary", "--only-section=.text", "x.o", "text.bin"])
             .current_dir(&case.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         let text = std::fs::read(case.dir.join("text.bin")).unwrap();
         assert_eq!(text.len(), 16, "{linker}");
         assert_eq!(&text[..2], &[0x90, 0xc3], "{linker}");

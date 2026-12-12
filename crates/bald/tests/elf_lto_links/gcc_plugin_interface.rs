@@ -1,13 +1,14 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::Path;
 use std::process::Command;
 
 fn have_gcc_lto(dir: &Path) -> bool {
-    let probe = dir.join("probe.c");
-    std::fs::write(&probe, "int main(void){return 0;}\n").unwrap();
+    let probe = write_fixture(dir.join("probe.c"), "int main(void){return 0;}\n");
     let out = Command::new("gcc").args(["-flto", "-c"]).arg(&probe).arg("-o").arg(dir.join("probe.o")).output();
     if !out.is_ok_and(|out| out.status.success()) {
         eprintln!("skipping: gcc -flto unavailable");
@@ -90,7 +91,7 @@ int main(int argc, char **argv) {
 /// defined `.dynsym` names.
 fn link_dynsyms(dir: &Path, linker: &Path, tag: &str, flags: &[&str], sources: &[&str]) -> Vec<String> {
     link_and_run(dir, linker, tag, flags, sources);
-    let out = ok(Command::new("readelf").args(["-W", "--dyn-syms"]).arg(dir.join(format!("{tag}.out"))), "readelf");
+    let out = Command::new("readelf").args(["-W", "--dyn-syms"]).arg(dir.join(format!("{tag}.out"))).checked_output();
     let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {

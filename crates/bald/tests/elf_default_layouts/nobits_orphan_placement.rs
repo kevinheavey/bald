@@ -4,20 +4,25 @@
 //! orphan class, and only falls back to the last allocated output when no
 //! statement has a matching type.
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, script: &str, object: &Path) -> PathBuf {
     let driver = bald_as(t.dir.path(), "ld");
-    let script_path = t.path("layout.ld");
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path("layout.ld"), script);
     let image = t.path("image");
-    output_ok(
-        Command::new(driver).env("BALD_CACHE", "0").arg("-T").arg(script_path).arg(object).arg("-o").arg(&image),
-        "ld",
-    );
+    Command::new(driver)
+        .env("BALD_CACHE", "0")
+        .arg("-T")
+        .arg(script_path)
+        .arg(object)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("ld");
     image
 }
 

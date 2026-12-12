@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::os::unix::ffi::OsStrExt as _;
@@ -181,14 +182,12 @@ fn non_utf8_binary_input_names_link() {
     let Some(t) = AsmLinks::ready(&[], false) else { return };
     let name = std::ffi::OsStr::from_bytes(b"\xff");
     std::fs::write(t.path("").join(name), "raw filename payload").unwrap();
-    let output = Command::new(t.bald("ld.bfd"))
+    Command::new(t.bald("ld.bfd"))
         .current_dir(t.path(""))
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-m", "elf_x86_64", "-r", "-b", "binary"])
         .arg(name)
         .args(["-o", "raw.o"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     assert!(std::fs::read(t.path("raw.o")).unwrap().starts_with(b"\x7fELF"));
 }

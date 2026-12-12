@@ -1,11 +1,12 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::section_size;
-use bald_test_support_macho::macho::{Md, Sdk, assert_success, have_clangxx};
+use bald_test_support_macho::macho::{Md, Sdk, have_clangxx};
 
 /// Compile C++ `src` for x86_64 macOS 13 at `-O2`.
 fn cxx_x86_64(t: &Md, name: &str, src: &str) -> PathBuf {
@@ -14,14 +15,12 @@ fn cxx_x86_64(t: &Md, name: &str, src: &str) -> PathBuf {
 
 /// Link `inputs` into an x86_64 executable with the reference ld64.lld 23.
 fn reference_link(sdk: &Sdk, out: &Path, inputs: &[&Path]) {
-    let output = Command::new(reference_lld_path(Flavor::Ld64Lld))
+    Command::new(reference_lld_path(Flavor::Ld64Lld))
         .args(["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", &sdk.path])
         .args(["-lSystem", "-o"])
         .arg(out)
         .args(inputs)
-        .output()
-        .unwrap();
-    assert_success(&output, "reference ld64.lld");
+        .checked_output();
 }
 
 #[test]
@@ -48,15 +47,13 @@ fn x86_64_relocatable_link_drops_losing_weak_copies_with_unwind_tables() {
     );
 
     let relocatable = t.path("prelink.o");
-    let output = Command::new(bald_executable())
+    Command::new(bald_executable())
         .env("BALD_CACHE", "0")
         .args(["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-r", "-o"])
         .arg(&relocatable)
         .arg(&a)
         .arg(&b)
-        .output()
-        .unwrap();
-    assert_success(&output, "bald -r");
+        .checked_output();
 
     let sdk = Sdk::stand_in();
     let direct = t.path("direct");

@@ -1,8 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,24 +56,24 @@ fn undefined_type_precedence_matches_each_native_frontend() {
         {
             let inputs: Vec<_> = order.iter().map(|&index| &objects[index]).collect();
             let expected = t.path("reference.so");
-            output_ok(
-                Command::new(&reference).arg("-shared").args(&inputs).arg("-o").arg(&expected),
-                "reference declaration order",
-            );
+            Command::new(&reference)
+                .arg("-shared")
+                .args(&inputs)
+                .arg("-o")
+                .arg(&expected)
+                .checked_as("reference declaration order");
             let expected = metadata(&expected);
             for workers in [1, 4] {
                 let image = t.path("candidate.so");
-                output_ok(
-                    Command::new(&candidate)
-                        .env("BALD_CACHE", "0")
-                        .arg("--no-fork")
-                        .arg(format!("--threads={workers}"))
-                        .arg("-shared")
-                        .args(&inputs)
-                        .arg("-o")
-                        .arg(&image),
-                    "candidate declaration order",
-                );
+                Command::new(&candidate)
+                    .env("BALD_CACHE", "0")
+                    .arg("--no-fork")
+                    .arg(format!("--threads={workers}"))
+                    .arg("-shared")
+                    .args(&inputs)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("candidate declaration order");
                 let actual = metadata(&image);
                 eprintln!("lld={lld} case={case} workers={workers}: reference={expected:?}, candidate={actual:?}");
                 if actual != expected {

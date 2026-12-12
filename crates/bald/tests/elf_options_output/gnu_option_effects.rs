@@ -2,12 +2,14 @@
 use crate::support::tool;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn assemble_for(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
     // Older LLVM assemblers emit legacy GOT32 for calls and ALU forms;
     // GNU as emits the GOT32X contract these GNU-relaxation tests exercise.
@@ -20,8 +22,7 @@ fn assemble_for(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
         command.args(["-filetype=obj", "-triple", triple]);
         command
     };
-    let out = command.arg(&src).arg("-o").arg(&obj).output().unwrap();
-    assert!(out.status.success(), "assembler: {}", String::from_utf8_lossy(&out.stderr));
+    command.arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -255,8 +256,7 @@ fn a34_gnuopts_12_just_symbols_archive_is_read_as_an_archive() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
     assemble(&dir, "b", ".text\n.globl bf\n.type bf,@function\nbf: ret\n");
-    let ar = Command::new("llvm-ar").current_dir(&dir).args(["rcs", "libb.a", "b.o"]).output().unwrap();
-    assert!(ar.status.success());
+    Command::new("llvm-ar").current_dir(&dir).args(["rcs", "libb.a", "b.o"]).checked_output();
     assemble(&dir, "u", ".globl _start\n_start: call bf\n ret\n");
     let out = link(&dir, &["u.o", "-R", "libb.a", "-o", "out"]);
     assert!(out.status.success(), "-R archive refused: {}", String::from_utf8_lossy(&out.stderr));
@@ -273,15 +273,15 @@ fn a34_gnuopts_12_just_symbols_archive_is_read_as_an_archive() {
 fn a34_gnuopts_14_loongarch_relaxation_survives_an_empty_bss() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
-    let src = dir.join("a.s");
-    std::fs::write(&src, ".text\n.globl _start\n_start:\n la.local $a0, d\n ret\n.data\nd: .word 1\n.bss\n").unwrap();
-    let out = Command::new("llvm-mc")
+    let src = write_fixture(
+        dir.join("a.s"),
+        ".text\n.globl _start\n_start:\n la.local $a0, d\n ret\n.data\nd: .word 1\n.bss\n",
+    );
+    Command::new("llvm-mc")
         .args(["-triple=loongarch64", "-mattr=+relax", "-filetype=obj", "-o"])
         .arg(dir.join("a.o"))
         .arg(&src)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     linked(&dir, &["-m", "elf64loongarch", "a.o", "-o", "out"]);
     let insns = instruction_bytes(&dir.join("out"));
     // pcaddi $a0, N is 0x18000004 | N << 5: its top byte is 0x18 (little endian last).

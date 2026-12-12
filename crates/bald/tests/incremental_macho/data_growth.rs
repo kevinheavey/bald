@@ -1,6 +1,7 @@
 #![cfg(unix)]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 
 #[test]
 fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
@@ -47,9 +48,7 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
                     .arg("-o")
                     .arg(t.path(if cold { "fresh/out" } else { "out" }))
                     .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                    .output()
-                    .unwrap();
-                assert_success(&result, "data growth link");
+                    .checked_output();
                 String::from_utf8_lossy(&result.stderr).into_owned()
             };
             let address = |bytes: &[u8]| symbol_table(bytes).iter().find(|s| s.name == "_payload").unwrap().n_value;

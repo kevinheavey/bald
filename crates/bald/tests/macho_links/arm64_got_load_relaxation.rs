@@ -5,6 +5,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -23,7 +24,7 @@ fn macho_arm64_got_load_of_local_definition_needs_no_slot() {
         .status()
         .unwrap();
     assert!(mc.success());
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .current_dir(dir)
         .env("BALD_CACHE", "0")
         .args([
@@ -40,9 +41,7 @@ fn macho_arm64_got_load_of_local_definition_needs_no_slot() {
             "_main",
         ])
         .args(["m.o", "-o", "out"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let run = |args: &[&str]| {
         String::from_utf8(Command::new("llvm-objdump").current_dir(dir).args(args).output().unwrap().stdout).unwrap()
     };

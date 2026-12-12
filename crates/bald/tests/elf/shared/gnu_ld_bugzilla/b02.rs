@@ -1,6 +1,7 @@
 //! Batch b02: GNU ld PRs 360-850.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// `(address, file offset, size)` of section `name` in `readelf -SW` output.
 fn b02_section(sections: &str, name: &str) -> (u64, u64, u64) {
@@ -300,13 +301,11 @@ fn pr_594_non_alloc_section_in_pt_note_segment() {
         "notedata.s",
         "\t.section notedata\n\t.byte 0\n\t.byte 1\n\t.byte 42\n\t.text\n\t.globl _start\n_start:\tret\n",
     );
-    let script = t.path("test.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("test.ld"),
         "PHDRS\n{\n  note PT_NOTE ;\n  prog PT_LOAD ;\n}\nSECTIONS\n{\n  notedata : { *(notedata) } :note\n\
          .text 0x10000 : { *(.data .text .bss) } :prog\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("test2");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &exe));
     let (_, offset, size) = b02_section(&readelf_stdout(&["-SW"], &exe), "notedata");
@@ -440,8 +439,7 @@ fn pr_753_malformed_def_base_is_a_clean_error() {
 fn pr_754_image_base_options_apply_with_def_file() {
     let t = TestDir::new();
     let Some(object) = b02_pe_object(&t) else { return };
-    let def = t.path("foo.def");
-    std::fs::write(&def, "LIBRARY foo.dll\nEXPORTS\n g\n").unwrap();
+    let def = write_fixture(t.path("foo.def"), "LIBRARY foo.dll\nEXPORTS\n g\n");
     let link = |name: &str, options: &[&str], inputs: &[&Path]| {
         let dll = t.path(name);
         let args = [&["-m", "i386pep", "--shared", "-e", "g"][..], options].concat();
@@ -509,9 +507,8 @@ fn pr_579_map_file_with_etherboot_style_script() {
          \t.section .rodata\n\t.long main_loop\n\t.data\n\t.long 1\n\t.bss\n\t.zero 16\n\t.comm heap, 64, 32\n\
          \t.section .stack,\"aw\",@nobits\n\t.zero 256\n\t.section .comment\n\t.string \"x\"\n",
     );
-    let script = t.path("etherboot.lds");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("etherboot.lds"),
         "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-i386\")\nOUTPUT_ARCH(i386)\nENTRY(_in_call)\n\
          SECTIONS {\n\
          \t.prefix : {\n\t\t_prefix_start = . ;\n\t\t*(.prefix)\n\t\t. = ALIGN(16);\n\t\t_prefix_end = . ;\n\
@@ -524,8 +521,7 @@ fn pr_579_map_file_with_etherboot_style_script() {
          \t_binary_end = decompress ? _compressed_binary_end : _edata ;\n\t. = ALIGN(16);\n\
          \t.bss : { *(.bss) *(.bss.*) }\n\t_ebss = .;\n\t.stack : { *(.stack) }\n\t_end = . ;\n\
          \t_runtime_size = _end - _runtime_start ;\n\t/DISCARD/ : { *(.comment) *(.note) }\n}\n",
-    )
-    .unwrap();
+    );
     let map = t.path("etherboot.map");
     let exe = t.path("3c509.rom.rt");
     let args = ["-m", "elf_i386", "-Map", map.to_str().unwrap(), "-N", "-T", script.to_str().unwrap()];

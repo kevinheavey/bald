@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -171,7 +172,7 @@ fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
 
 fn run(exe: &Path) -> String {
     let output =
-        output_ok(Command::new(exe).env_remove("LD_BIND_NOW").env_remove("LD_LIBRARY_PATH"), "run IFUNC fixture");
+        Command::new(exe).env_remove("LD_BIND_NOW").env_remove("LD_LIBRARY_PATH").checked_as("run IFUNC fixture");
     String::from_utf8(output.stdout).unwrap()
 }
 
@@ -359,11 +360,12 @@ int main(void) {return 1;}
         .lines()
         .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
         .unwrap();
-    output_ok(Command::new(ld).env_clear().arg("--verify").arg(&exe), "verify executable with an IFUNC");
-    let trace = output_ok(
-        Command::new(ld).env_clear().env("LD_TRACE_LOADED_OBJECTS", "1").arg(&exe),
-        "trace dependencies without running IFUNC resolution",
-    );
+    Command::new(ld).env_clear().arg("--verify").arg(&exe).checked_as("verify executable with an IFUNC");
+    let trace = Command::new(ld)
+        .env_clear()
+        .env("LD_TRACE_LOADED_OBJECTS", "1")
+        .arg(&exe)
+        .checked_as("trace dependencies without running IFUNC resolution");
     let listing = String::from_utf8(trace.stdout).unwrap();
     assert!(listing.contains("libc.so.6"), "{listing}");
 }

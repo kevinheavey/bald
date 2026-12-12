@@ -4,8 +4,9 @@ use crate::support::archive;
 use crate::support::have_gcc_lto;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_host_tools::{have, ok};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,33 +22,27 @@ fn scratch(name: &str) -> PathBuf {
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    ok(
-        Command::new("gcc")
-            .args(["-O1", "-fPIC"])
-            .args(flags)
-            .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(dir),
-        "gcc -c",
-    );
+    Command::new("gcc")
+        .args(["-O1", "-fPIC"])
+        .args(flags)
+        .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
+        .current_dir(dir)
+        .checked_output();
 }
 
 /// Link `args` with `gcc -flto` driving bald's GNU personality and run the
 /// program.
 fn link_and_run(dir: &Path, args: &[&str]) -> String {
     let bin = format!("-B{}", dir.join("bin").display());
-    let link = Command::new("gcc")
+    Command::new("gcc")
         .arg(&bin)
         .arg("-flto")
         .args(args)
         .args(["-o", "prog"])
         .env("BALD_CACHE", "0")
         .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "bald link failed: {}", String::from_utf8_lossy(&link.stderr));
-    let run = Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).output().unwrap();
-    assert!(run.status.success(), "program failed: {}", String::from_utf8_lossy(&run.stderr));
-    String::from_utf8_lossy(&run.stdout).into_owned()
+        .checked_output();
+    Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).checked_stdout()
 }
 
 /// GNU ld extracts an archive member for a name a `--defsym` (or script
@@ -71,15 +66,13 @@ fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
     cc(&dir, "m", &[], "const char *hook(void) { return \"member\"; }\n");
     archive(&dir, "libm.a", &["m"]);
     let bin = format!("-B{}", dir.join("bin").display());
-    let link = Command::new("gcc")
+    Command::new("gcc")
         .arg(&bin)
         .args(["-Wl,--defsym=alias_hook=hook", "main.o", "d.o", "libm.a", "-o", "prog"])
         .env("BALD_CACHE", "0")
         .current_dir(&dir)
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "bald link failed: {}", String::from_utf8_lossy(&link.stderr));
-    let run = ok(&mut Command::new(dir.join("prog")), "program");
+        .checked_output();
+    let run = Command::new(dir.join("prog")).checked_as("program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "default\n", "GNU ld 2.44 keeps the earlier weak definition and extracts nothing");
@@ -190,15 +183,13 @@ fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
     cc(&dir, "user", &[], "int f2(void);\nint use_f2(void) { return f2(); }\n");
     archive(&dir, "libf.a", &["a01"]);
     let bin = format!("-B{}", dir.join("bin").display());
-    ok(
-        Command::new("gcc")
-            .arg(&bin)
-            .args(["-flto", "-shared", "lib.o", "libf.a", "user.o", "-o", "libu.so"])
-            .env("BALD_CACHE", "0")
-            .current_dir(&dir),
-        "bald -shared link",
-    );
-    let nm = ok(Command::new("nm").args(["-D", "--defined-only", "libu.so"]).current_dir(&dir), "nm");
+    Command::new("gcc")
+        .arg(&bin)
+        .args(["-flto", "-shared", "lib.o", "libf.a", "user.o", "-o", "libu.so"])
+        .env("BALD_CACHE", "0")
+        .current_dir(&dir)
+        .checked_as("bald -shared link");
+    let nm = Command::new("nm").args(["-D", "--defined-only", "libu.so"]).current_dir(&dir).checked_output();
     let defines_f2 = String::from_utf8_lossy(&nm.stdout).lines().any(|line| line.ends_with(" f2"));
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "ctor a01\n1\n", "GNU ld 2.44 extracts a01.o for the --defsym read");
@@ -283,14 +274,12 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
     let dir = scratch("bitcode-common");
     let clang = |stem: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-        ok(
-            Command::new("clang")
-                .arg("-O1")
-                .args(flags)
-                .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-                .current_dir(&dir),
-            "clang -c",
-        );
+        Command::new("clang")
+            .arg("-O1")
+            .args(flags)
+            .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
+            .current_dir(&dir)
+            .checked_output();
     };
     clang(
         "main",
@@ -304,16 +293,14 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
         "#include <stdio.h>\n__attribute__((weak)) int v1 = 193;\n\
          __attribute__((constructor)) static void k(void) { puts(\"ctor a00\"); }\n",
     );
-    ok(Command::new(compiler_archiver("clang")).args(["rcs", "lib.a", "a.o"]).current_dir(&dir), "LLVM archive");
+    Command::new(compiler_archiver("clang")).args(["rcs", "lib.a", "a.o"]).current_dir(&dir).checked_as("LLVM archive");
     let bin = format!("-B{}", dir.join("bin").display());
-    let link = Command::new("clang")
+    Command::new("clang")
         .args(["-fuse-ld=bfd", &bin, "-flto", "main.o", "lib.a", "-o", "prog"])
         .env("BALD_CACHE", "0")
         .current_dir(&dir)
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "bald link failed: {}", String::from_utf8_lossy(&link.stderr));
-    let run = ok(&mut Command::new(dir.join("prog")), "program");
+        .checked_output();
+    let run = Command::new(dir.join("prog")).checked_as("program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "0\n", "the bitcode member is not linked, as a native one is not");

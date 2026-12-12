@@ -1,8 +1,10 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn check_combined_sections(first: &str, second: &str, executable: bool) {
@@ -78,13 +80,15 @@ fn version_indices_cannot_use_the_hidden_bit() {
     versions.truncate(valid_len);
     std::fs::write(&script, &versions).unwrap();
     let provider = t.obj("provider.s", ".data\n.globl imported\nimported: .quad 1\n", &[]);
-    let provider_map = t.path("provider.map");
-    std::fs::write(&provider_map, "IMPORT { global: imported; };\n").unwrap();
+    let provider_map = write_fixture(t.path("provider.map"), "IMPORT { global: imported; };\n");
     let dso = t.path("provider.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "--version-script"]).arg(provider_map).arg(provider).arg("-o").arg(&dso),
-        "version provider",
-    );
+    Command::new("ld")
+        .args(["-shared", "--version-script"])
+        .arg(provider_map)
+        .arg(provider)
+        .arg("-o")
+        .arg(&dso)
+        .checked_as("version provider");
     t.compile("reference.s", ".data\n.quad imported\n", &[]);
     t.objects.push(dso);
     let (_, out) = t.link(&["-shared", &option]);
@@ -115,7 +119,7 @@ fn defsym_can_alias_an_import_with_a_copy_relocation() {
     let lib =
         t.obj("lib.s", ".data\n.globl original\n.type original,@object\n.size original,4\noriginal: .long 42\n", &[]);
     let dso = t.path("libalias.so");
-    output_ok(Command::new("ld").arg("-shared").arg(lib).arg("-o").arg(&dso), "shared input");
+    Command::new("ld").arg("-shared").arg(lib).arg("-o").arg(&dso).checked_as("shared input");
     t.compile(
         "start.s",
         ".text\n.globl _start\n_start:\n\
@@ -159,7 +163,7 @@ fn a_later_tls_contributor_still_gets_a_tls_template() {
     for personality in ["gnu", "lld"] {
         let mode = bald_test_support_drivers::elf_flavor(personality);
         let lib = t.link_ok(&["-flavor", mode, "-shared"]);
-        output_ok(Command::new("cc").arg(&client).arg(lib).arg("-o").arg(&exe), "TLS client");
+        Command::new("cc").arg(&client).arg(lib).arg("-o").arg(&exe).checked_as("TLS client");
         assert_eq!(run(&exe).status.code(), Some(0), "{mode}: later TLS contributor");
     }
 }
@@ -170,7 +174,7 @@ fn defsym_import_aliases_need_a_copy_or_plt_address() {
     let lib =
         t.obj("function.s", ".text\n.globl original\n.type original,@function\noriginal: mov $42,%eax\nret\n", &[]);
     let dso = t.path("function.so");
-    output_ok(Command::new("ld").arg("-shared").arg(lib).arg("-o").arg(&dso), "function provider");
+    Command::new("ld").arg("-shared").arg(lib).arg("-o").arg(&dso).checked_as("function provider");
     let source = |reference: &str| {
         format!(
             ".text\n.globl _start\n_start:\n{reference}\ncall alias\nsub $42,%eax\nmov %eax,%edi\nmov $60,%eax\nsyscall\n"
@@ -234,8 +238,7 @@ fn elf32_nobits_cannot_extend_past_the_address_space() {
 fn script_alignment_past_the_address_space_wraps_like_gnu_ld() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("start.s", ".text\n.globl _start\n_start: ret\n", &[]);
-    let script = t.path("wrap.ld");
-    std::fs::write(&script, "SECTIONS { .text 0xffffffffffffffff : ALIGN(16) { *(.text) } }").unwrap();
+    let script = write_fixture(t.path("wrap.ld"), "SECTIONS { .text 0xffffffffffffffff : ALIGN(16) { *(.text) } }");
     // GNU ld moves the start to 0 with a warning (lld rejects the script).
     let script = script.to_str().unwrap();
     let exe = t.link_ok(&["-T", script]);

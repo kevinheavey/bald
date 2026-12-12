@@ -1,5 +1,6 @@
 //! Executable PC-relative imports need addresses supplied by the loader.
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -18,8 +19,7 @@ fn imported_address(image: &Path, name: &str) -> u64 {
 impl Fixture {
     fn new(arch: &'static str) -> Option<Self> {
         let fixture = Self { dir: tempfile::tempdir().unwrap(), arch };
-        let source = fixture.dir.path().join("probe.s");
-        std::fs::write(&source, ".text\nret\n").unwrap();
+        let source = write_fixture(fixture.dir.path().join("probe.s"), ".text\nret\n");
         let ok = Command::new("clang")
             .args(["-target", &format!("{arch}-linux-gnu"), "-c"])
             .arg(source)
@@ -53,7 +53,7 @@ impl Fixture {
             ),
         );
         let library = self.dir.path().join("libprovider.so");
-        let output = reference_lld(Flavor::LdLld)
+        reference_lld(Flavor::LdLld)
             .args([
                 "-m",
                 if self.arch == "riscv32" { "elf32lriscv" } else { "elf64lriscv" },
@@ -64,9 +64,7 @@ impl Fixture {
             ])
             .arg(&library)
             .arg(object)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
+            .checked_output();
         library
     }
 

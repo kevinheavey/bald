@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
 use bald_test_support_host_tools::gcc_links::GccLinks;
 use bald_test_support_host_tools::skip_unless;
@@ -12,14 +13,12 @@ use std::process::Command;
 fn library(t: &TestDir, name: &str, source: &str, dependencies: &[&str]) {
     let input = format!("{name}.c");
     std::fs::write(t.path(&input), source).unwrap();
-    output_ok(
-        Command::new("cc")
-            .current_dir(t.dir.path())
-            .args(["-shared", "-fPIC", &input, "-L."])
-            .args(dependencies)
-            .args(["-o", &format!("lib{name}.so")]),
-        "build alias provider",
-    );
+    Command::new("cc")
+        .current_dir(t.dir.path())
+        .args(["-shared", "-fPIC", &input, "-L."])
+        .args(dependencies)
+        .args(["-o", &format!("lib{name}.so")])
+        .checked_as("build alias provider");
 }
 
 /// Check both the executable's own references and the loader's binding of

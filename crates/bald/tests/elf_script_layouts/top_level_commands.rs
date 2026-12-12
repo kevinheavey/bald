@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::BinCase;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 impl BinCase {
@@ -133,8 +134,7 @@ fn lld_input_library_before_search_dir_is_not_found() {
     let case = BinCase::new();
     case.assemble("m.o", ".globl _start\n.text\n_start: call f\n");
     case.assemble("B/f.o", ".globl f\n.text\nf: ret\n");
-    let out = Command::new("ar").args(["rcs", "B/libf.a", "B/f.o"]).current_dir(&case.dir).output().unwrap();
-    assert!(out.status.success());
+    Command::new("ar").args(["rcs", "B/libf.a", "B/f.o"]).current_dir(&case.dir).checked_output();
     for script in [&["s.ld"][..], &["-T", "s.ld"], &["-dT", "s.ld"]] {
         case.write("s.ld", "INPUT(-lf)\nSEARCH_DIR(B)\n");
         let args = [&["m.o"][..], script, &["-o", "out"]].concat();

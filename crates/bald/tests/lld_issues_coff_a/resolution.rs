@@ -1,4 +1,5 @@
 use crate::{asm, console, first_rip_load_value, ready, stderr_of, wine_exit};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{assert_runs_42, bald_as_lld_link, has, readobj, run};
 use std::process::Command;
 
@@ -118,9 +119,8 @@ fn lld_36679_undefined_weak_function_is_null_on_x64() {
 #[test]
 fn lld_38324_unresolved_extern_weak_is_null_in_dll() {
     let Some(t) = ready() else { return };
-    let ir = t.path("t.ll");
-    std::fs::write(
-        &ir,
+    let ir = write_fixture(
+        t.path("t.ll"),
         "target triple = \"x86_64-pc-windows-msvc\"\n\
          declare extern_weak i8 @__elements_dll_main(ptr, i32, ptr)\n\
          define i8 @_DllMainCRTStartup(ptr %0, i32 %1, ptr %2) {\n\
@@ -128,8 +128,7 @@ fn lld_38324_unresolved_extern_weak_is_null_in_dll() {
            %a = load ptr, ptr %slot\n  %b = icmp eq ptr %a, null\n  br i1 %b, label %null, label %call\n\
          null:\n  ret i8 1\n\
          call:\n  %c = call i8 %a(ptr null, i32 0, ptr null)\n  ret i8 %c\n}\n",
-    )
-    .unwrap();
+    );
     let object = t.path("t.obj");
     run(Command::new("clang").args(["--target=x86_64-pc-windows-msvc", "-O0", "-c"]).arg(&ir).arg("-o").arg(&object));
     let dll = t.path("t.dll");

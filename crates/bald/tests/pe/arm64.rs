@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{
     P, arm64_veneer_target, bald, bald_msvc, coff_relocation_offset, first_pointer_in, has, header_field, hex,
     lld_link, pe_data_directory, pe_section, pe_section_bytes, read_at_rva, readobj, run, run_arm64_pe_payload,
@@ -609,8 +610,7 @@ fn arm64_imports_from_a_dll() {
     let Some(t) = P::with_tools() else { return };
     bald_test_support_host_tools::skip_unless!(has("llvm-dlltool"), "skipping: llvm-dlltool unavailable");
     // `P::import_lib` targets x86-64, so build the arm64 import library here.
-    let def = t.path("k.def");
-    std::fs::write(&def, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
+    let def = write_fixture(t.path("k.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n");
     let alib = t.path("kernel32_arm64.lib");
     run(Command::new("llvm-dlltool").args(["-m", "arm64", "-d"]).arg(&def).arg("-l").arg(&alib));
     let o = t.cc_arm64(
@@ -644,8 +644,7 @@ fn arm64_import_tables_after_an_odd_descriptor_count_are_aligned() {
     };
     let mut libraries = Vec::new();
     for (dll, export) in [("kernel32", "ExitProcess"), ("answer", "Answer")] {
-        let def = t.path(&format!("{dll}.def"));
-        std::fs::write(&def, format!("LIBRARY {dll}.dll\nEXPORTS\n{export}\n")).unwrap();
+        let def = write_fixture(t.path(&format!("{dll}.def")), format!("LIBRARY {dll}.dll\nEXPORTS\n{export}\n"));
         let library = t.path(&format!("{dll}_arm64.lib"));
         run(Command::new("llvm-dlltool").args(["-m", "arm64", "-d"]).arg(&def).arg("-l").arg(&library));
         libraries.push(library);
@@ -699,8 +698,7 @@ fn ordinal_only_import_sets_the_pe32plus_ordinal_flag() {
     let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
     };
-    let definition = t.path("ordinal.def");
-    std::fs::write(&definition, "LIBRARY ordinal.dll\nEXPORTS\nOrdinalOnly @37 NONAME\n").unwrap();
+    let definition = write_fixture(t.path("ordinal.def"), "LIBRARY ordinal.dll\nEXPORTS\nOrdinalOnly @37 NONAME\n");
     let library = t.path("ordinal.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&definition).arg("-l").arg(&library));
     let object = t.cc(

@@ -1,4 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{
     LC_LOAD_DYLIB, LC_RPATH, dylib_commands, load_commands, read_at_vmaddr, segments,
@@ -494,14 +496,7 @@ fn icf_safe_folds_what_no_addrsig_table_observes() {
     }
     // ld64.lld folds the same pairs.
     let reference = t.path("reference.dylib");
-    let out = Command::new(ld64())
-        .args(base)
-        .args(["--icf=safe", "-o"])
-        .arg(&reference)
-        .args([&with, &taker])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new(ld64()).args(base).args(["--icf=safe", "-o"]).arg(&reference).args([&with, &taker]).checked_output();
     for (pair, fold) in expected {
         assert_eq!(folded(&reference, pair), fold, "ld64.lld --icf=safe, _{pair}");
     }
@@ -622,9 +617,8 @@ fn thread_locals_with_mixed_alignment_link_and_run() {
 #[test]
 fn objc_framework_and_reexported_classes_link_and_run() {
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
-    let src = t.path("g.m");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("g.m"),
         r#"
 #import <Foundation/Foundation.h>
 int main(void) {
@@ -640,8 +634,7 @@ int main(void) {
     return 42;
 }
 "#,
-    )
-    .unwrap();
+    );
     let obj = t.path("g.o");
     // Xcode's compiler: a newer standalone LLVM can emit objc_msgSend stubs
     // this Xcode cannot consume.

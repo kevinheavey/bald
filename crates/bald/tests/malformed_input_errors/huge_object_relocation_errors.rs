@@ -1,7 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -78,7 +79,7 @@ fn refusal_with(t: &TestDir, object: &[u8], threads: &str, extra: &[&str]) -> St
 fn first_broken_table_is_reported() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]), "gcc -c");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     let object = std::fs::read(t.path("big.o")).unwrap();
     let symbol = "relocation references symbol 16777215";
     let unlinked = "does not link to the object's symbol table";
@@ -112,7 +113,7 @@ fn first_broken_table_is_reported() {
 fn gc_links_refuse_broken_tables() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]), "gcc -c");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     let object = std::fs::read(t.path("big.o")).unwrap();
     let mut broken = object.clone();
     break_symbol(&mut broken, 700);

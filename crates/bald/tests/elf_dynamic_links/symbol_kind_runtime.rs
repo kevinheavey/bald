@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -56,8 +57,7 @@ _start:
 ";
 
 fn dynamic_relocations(image: &Path) -> String {
-    let out = Command::new("llvm-readelf").args(["-rW"]).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-readelf").args(["-rW"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 

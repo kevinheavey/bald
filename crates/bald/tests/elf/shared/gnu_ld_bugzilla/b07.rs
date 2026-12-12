@@ -1,6 +1,7 @@
 //! Batch b07: GNU ld PRs 5670-6931.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// `gcc <args> <inputs> -o <out>` (or another compiler driver) linking
 /// through Bald.
@@ -90,9 +91,10 @@ fn pr_5785_at_region_same_as_vma_region_is_honoured() {
 #[test]
 fn pr_6022_local_wildcard_node_keeps_rdynamic_exports() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let source = t.path("test.c");
-    std::fs::write(&source, "void sym_ver1 (void) {}\nvoid sym_ver2 (void) {}\nint main (void) { return 0; }\n")
-        .unwrap();
+    let source = write_fixture(
+        t.path("test.c"),
+        "void sym_ver1 (void) {}\nvoid sym_ver2 (void) {}\nint main (void) { return 0; }\n",
+    );
     write(
         &t,
         "local.ver",
@@ -137,8 +139,7 @@ fn pr_6443_pie_with_all_tls_models_on_powerpc() {
             continue;
         }
         let t = TestDir::new();
-        let src = t.path("tls.c");
-        std::fs::write(&src, source).unwrap();
+        let src = write_fixture(t.path("tls.c"), source);
         let exe = t.path("tls");
         assert_success(&b07_driver(&t, &compiler, &["-O2", "-fpie", "-pie"], &[&src], &exe));
         let dynamic = readelf_stdout(&["-d"], &exe);
@@ -193,8 +194,7 @@ fn pr_6502_pe_image_base_above_4gib() {
 #[test]
 fn pr_6590_ppc64_emit_relocs_toc16_offsets_name_the_field() {
     let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
-    let src = t.path("hello.c");
-    std::fs::write(&src, "#include <stdio.h>\nint main (void) { puts (\"hi\"); return 0; }\n").unwrap();
+    let src = write_fixture(t.path("hello.c"), "#include <stdio.h>\nint main (void) { puts (\"hi\"); return 0; }\n");
     let exe = t.path("hello");
     assert_success(&b07_driver(&t, "powerpc64-linux-gnu-gcc", &["-Wl,--emit-relocs"], &[&src], &exe));
     let relocs = readelf_stdout(&["-rW"], &exe);
@@ -416,12 +416,10 @@ fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
 #[test]
 fn pie_with_huge_pages_has_no_max_page_file_padding() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let src = t.path("prog.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("prog.c"),
         "#include <stdio.h>\nint counter = 41;\nint main (void) { printf (\"%d\\n\", ++counter); return 0; }\n",
-    )
-    .unwrap();
+    );
     for relro in ["-Wl,-z,relro", "-Wl,-z,norelro"] {
         let exe = t.path("prog");
         let args = ["-pie", "-fPIE", "-Wl,-z,max-page-size=0x200000", "-Wl,-z,noseparate-code", relro];

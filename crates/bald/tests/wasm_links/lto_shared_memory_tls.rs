@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -79,7 +80,7 @@ fn lld_partitioned_lto_accepts_an_unused_non_tls_declaration_of_a_tls_variable()
     }
     if available("node") {
         for image in images {
-            let output = Command::new("node")
+            Command::new("node")
                 .args([
                     "-e",
                     r#"
@@ -92,9 +93,7 @@ assert.equal(instance.exports.bump(),8); assert.equal(instance.exports.bump(),9)
 "#,
                 ])
                 .arg(image)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                .checked_output();
         }
     } else {
         eprintln!("runtime verification unavailable: node missing; all link controls checked");

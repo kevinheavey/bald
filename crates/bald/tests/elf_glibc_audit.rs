@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -109,7 +110,7 @@ fn audited_pwd(math_dependency: bool) {
     let audit = module(&mut t, "audit.so", LOG_NAMES, &[], &[]);
     let flags = if math_dependency { &["-lm"][..] } else { &[][..] };
     let exe = program(&mut t, PWD, &[], flags);
-    let out = output_ok(Command::new(exe).current_dir(t.dir.path()).env("LD_AUDIT", audit), "run audited pwd fixture");
+    let out = Command::new(exe).current_dir(t.dir.path()).env("LD_AUDIT", audit).checked_as("run audited pwd fixture");
     assert_eq!(out.stdout, format!("{}\n", t.dir.path().display()).as_bytes());
     let log = String::from_utf8(out.stderr).unwrap();
     assert_eq!(log.lines().next(), Some("version"));
@@ -679,10 +680,10 @@ unsigned int la_objclose(uintptr_t *cookie) {{
         .collect::<Vec<_>>();
     let exe = program(&mut t, "int main(void) {return 0;}", &[], &[]);
     let auditors = std::env::join_paths(&paths).unwrap();
-    let out = output_ok(
-        Command::new(exe).env("LD_AUDIT", auditors).env("GLIBC_TUNABLES", "glibc.rtld.nns=4"),
-        "run with nine auditing namespaces",
-    );
+    let out = Command::new(exe)
+        .env("LD_AUDIT", auditors)
+        .env("GLIBC_TUNABLES", "glibc.rtld.nns=4")
+        .checked_as("run with nine auditing namespaces");
     let log = String::from_utf8(out.stderr).unwrap();
     for id in 1..=9 {
         assert_eq!(log.lines().filter(|line| *line == format!("version {id}")).count(), 1, "{log}");

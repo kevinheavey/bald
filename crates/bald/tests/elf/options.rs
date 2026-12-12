@@ -2,6 +2,8 @@
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_elf::elf_metadata::{link_order_table, static_symbol_names};
 use bald_test_support_elf::elf_script::{load_segments, section_table, symbol_value, system_ld};
@@ -21,13 +23,11 @@ fn section_names(image: &Path) -> Vec<String> {
 
 /// `bald --no-fork -r -o <output> <inputs>`, asserting success.
 fn bald_relocatable(output: &Path, inputs: &[PathBuf]) {
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-r", "-o"])
-            .arg(output)
-            .args(inputs),
-        "bald -r",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "-r", "-o"])
+        .arg(output)
+        .args(inputs)
+        .checked_output();
 }
 
 #[test]
@@ -51,8 +51,7 @@ fn cli_errors_expose_stable_categories() {
     let missing_version = t.path("missing.version");
     category(&run(&[OsStr::new("--version-script"), missing_version.as_os_str()]), "environment");
 
-    let script = t.path("script.ld");
-    std::fs::write(&script, "INCLUDE missing.inc\n").unwrap();
+    let script = write_fixture(t.path("script.ld"), "INCLUDE missing.inc\n");
     category(&run(&[OsStr::new("-T"), script.as_os_str()]), "environment");
 
     category(
@@ -61,12 +60,10 @@ fn cli_errors_expose_stable_categories() {
     );
 
     // TARGET(binary) is supported; with no INPUT it is an empty link.
-    let target = t.path("target.ld");
-    std::fs::write(&target, "TARGET(binary)\n").unwrap();
+    let target = write_fixture(t.path("target.ld"), "TARGET(binary)\n");
     category(&run(&[OsStr::new("-T"), target.as_os_str()]), "invalid-invocation");
 
-    let malformed = t.path("malformed.o");
-    std::fs::write(&malformed, b"not an object").unwrap();
+    let malformed = write_fixture(t.path("malformed.o"), b"not an object");
     let invalid_workers = Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("--no-fork")
         .arg(&malformed)
@@ -80,8 +77,7 @@ fn cli_errors_expose_stable_categories() {
 
     category(&run(&[malformed.as_os_str(), OsStr::new("-o"), output.as_os_str()]), "invalid-input");
 
-    let malformed_script = t.path("malformed-script.ld");
-    std::fs::write(&malformed_script, "GROUP(a.o AS_NEEDED(libx.so)").unwrap();
+    let malformed_script = write_fixture(t.path("malformed-script.ld"), "GROUP(a.o AS_NEEDED(libx.so)");
     let malformed_script_error = run(&[malformed_script.as_os_str(), OsStr::new("-o"), output.as_os_str()]);
     category(&malformed_script_error, "invalid-input");
     let stderr = String::from_utf8_lossy(&malformed_script_error.stderr);
@@ -92,13 +88,11 @@ fn cli_errors_expose_stable_categories() {
 
     // An input script's INCLUDE is read as a -T script's is, so a missing
     // file is an environment error there too.
-    let including_script = t.path("including-script.ld");
-    std::fs::write(&including_script, "INCLUDE child.ld").unwrap();
+    let including_script = write_fixture(t.path("including-script.ld"), "INCLUDE child.ld");
     let including_script_error = run(&[including_script.as_os_str(), OsStr::new("-o"), output.as_os_str()]);
     category(&including_script_error, "environment");
 
-    let malformed_version = t.path("malformed.version");
-    std::fs::write(&malformed_version, "VERSION { global:").unwrap();
+    let malformed_version = write_fixture(t.path("malformed.version"), "VERSION { global:");
     category(&run(&[OsStr::new("--version-script"), malformed_version.as_os_str()]), "invalid-input");
 }
 
@@ -107,18 +101,19 @@ fn cli_errors_expose_stable_categories() {
 #[test]
 fn audit_and_filter_names_reach_the_dynamic_section() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = t.path("a.c");
-    std::fs::write(&src, "int afn(void){return 1;}\n").unwrap();
+    let src = write_fixture(t.path("a.c"), "int afn(void){return 1;}\n");
     let so = t.path("a.so");
-    output_ok(
-        with_bald("gcc", &t).args(["-shared", "-fPIC", "-o"]).arg(&so).arg(&src).args([
+    with_bald("gcc", &t)
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&so)
+        .arg(&src)
+        .args([
             "-Wl,--audit=libaudit.so",
             "-Wl,--depaudit=libdepaudit.so",
             "-Wl,--filter=libreal.so",
             "-Wl,--auxiliary=libaux.so",
-        ]),
-        "gcc",
-    );
+        ])
+        .checked_output();
     let text = readelf_stdout(&["-dW"], &so);
     for (tag, name) in
         [("AUDIT", "libaudit.so"), ("DEPAUDIT", "libdepaudit.so"), ("FILTER", "libreal.so"), ("AUXILIARY", "libaux.so")]
@@ -147,8 +142,7 @@ fn executable_stack_and_rwx_segments_are_reported() {
     // An RWX LOAD segment: a script that packs code and data into one page.
     let mut t2 = TestDir::new();
     t2.compile("rwx.c", "int d = 5;\nvoid _start(void){}\n", &["-fno-pic", "-fno-asynchronous-unwind-tables"]);
-    let script = t2.path("rwx.ld");
-    std::fs::write(&script, "SECTIONS {\n  . = 0x400000;\n  .all : { *(.text*) *(.data*) }\n}\n").unwrap();
+    let script = write_fixture(t2.path("rwx.ld"), "SECTIONS {\n  . = 0x400000;\n  .all : { *(.text*) *(.data*) }\n}\n");
     let sc = script.to_str().unwrap().to_string();
     let (_, out) = t2.link(&["-T", &sc]);
     let stderr = assert_success(&out);
@@ -261,20 +255,17 @@ fn end_of_options_and_group_flag() {
     let dashed = t.dir.path().join("-weird.o");
     std::fs::copy(&obj, &dashed).unwrap();
     let exe = t.path("eo.out");
-    output_ok(
-        Command::new(bald_test_support_base::bald_executable())
-            .current_dir(t.dir.path())
-            .args(["--no-fork", "-e", "_start", "-o"])
-            .arg(&exe)
-            .args(["--", "-weird.o"]),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-e", "_start", "-o"])
+        .arg(&exe)
+        .args(["--", "-weird.o"])
+        .checked_output();
 
     let t2 = TestDir::new();
-    let src = t2.path("g.c");
-    std::fs::write(&src, "int gfn(void){return 1;}\n").unwrap();
+    let src = write_fixture(t2.path("g.c"), "int gfn(void){return 1;}\n");
     let so = t2.path("g.so");
-    output_ok(with_bald("gcc", &t2).args(["-shared", "-fPIC", "-o"]).arg(&so).arg(&src).arg("-Wl,-Bgroup"), "gcc");
+    with_bald("gcc", &t2).args(["-shared", "-fPIC", "-o"]).arg(&so).arg(&src).arg("-Wl,-Bgroup").checked_output();
     let d = readelf_stdout(&["-dW"], &so);
     assert!(d.contains("GROUP"), "-Bgroup did not reach DT_FLAGS_1:\n{d}");
 }
@@ -311,7 +302,7 @@ fn icf_reporting_keep_unique_and_segment_shaping() {
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
     let shape = |flags: &[&str]| {
         let image = t.path("shaping.out");
-        output_ok(Command::new(&driver).arg("-o").arg(&image).args(flags).args(&t.objects), "ld.lld segment shaping");
+        Command::new(&driver).arg("-o").arg(&image).args(flags).args(&t.objects).checked_as("ld.lld segment shaping");
         load_segments(&image)
     };
     let plain = shape(&[]);
@@ -364,14 +355,12 @@ fn link_order_sections_follow_what_they_describe() {
 
     // A script that sorts the functions by name — the case where the natural
     // input order and the output order of the text disagree.
-    let script = t.path("sort.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("sort.ld"),
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) *(SORT_BY_NAME(.text.*)) }\n\
          \x20 __patchable_function_entries : { KEEP(*(__patchable_function_entries)) }\n\
          \x20 .data : { *(.data*) }\n}\n",
-    )
-    .unwrap();
+    );
     for args in [vec![], vec!["-T", script.to_str().unwrap()]] {
         let exe = t.link_ok(&args);
         let table = link_order_table(&exe);
@@ -458,18 +447,16 @@ fn gnu_linkonce_sections_deduplicate_by_name() {
 #[test]
 fn legacy_ctors_entries_run() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = t.path("c.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("c.c"),
         "#include <stdio.h>\n\
          static void legacy_ctor(void){ printf(\"legacy ran\\n\"); }\n\
          static void (*const p)(void) __attribute__((section(\".ctors\"), used, aligned(8)))\n\
            = legacy_ctor;\n\
          int main(void){ printf(\"main\\n\"); return 0; }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("c.out");
-    output_ok(with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src), "gcc");
+    with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).checked_output();
     let r = run(&exe);
     assert_eq!(String::from_utf8_lossy(&r.stdout), "legacy ran\nmain\n", "the .ctors entry did not run");
     let text = readelf_stdout(&["-SW"], &exe);
@@ -518,7 +505,7 @@ fn legacy_constructor_and_destructor_contributions_reverse_their_entries() {
                 output_ok(reference_link.arg("-o").arg(&reference), "GNU reference link");
                 assert_eq!(String::from_utf8_lossy(&run(&reference).stdout), expected);
                 let exe = t.path("legacy");
-                output_ok(with_bald("gcc", &t).arg(input).args(&flags).arg("-o").arg(&exe), "Bald legacy link");
+                with_bald("gcc", &t).arg(input).args(&flags).arg("-o").arg(&exe).checked_as("Bald legacy link");
                 let output = run(&exe);
                 assert!(output.status.success(), "{section} {flags:?}: {output:?}");
                 assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{section} {flags:?}");
@@ -564,7 +551,7 @@ fn legacy_arrays_in_shared_libraries_reverse_symbolic_relocation_sites() {
         &[],
     );
     let loader = t.path("loader");
-    output_ok(Command::new("gcc").arg(&client).arg("-ldl").arg("-o").arg(&loader), "loader link");
+    Command::new("gcc").arg(&client).arg("-ldl").arg("-o").arg(&loader).checked_as("loader link");
     for section in [".ctors", ".dtors"] {
         let object = t.compile("shared_legacy.c", &format!(
             "#include <stdio.h>\n\
@@ -575,17 +562,19 @@ fn legacy_arrays_in_shared_libraries_reverse_symbolic_relocation_sites() {
         let expected = if section == ".ctors" { "second\nfirst\nmain\n" } else { "main\nfirst\nsecond\n" };
         for flags in [vec![], vec!["-Wl,--no-apply-dynamic-relocs"], vec!["-Wl,--emit-relocs"]] {
             let library = t.path("libshared_legacy.so");
-            output_ok(
-                with_bald("gcc", &t).arg("-shared").arg(&object).args(&flags).arg("-o").arg(&library),
-                "shared legacy link",
-            );
+            with_bald("gcc", &t)
+                .arg("-shared")
+                .arg(&object)
+                .args(&flags)
+                .arg("-o")
+                .arg(&library)
+                .checked_as("shared legacy link");
             let relocations = readelf_stdout(&["-rW"], &library);
             assert!(
                 relocations.contains("R_X86_64_64"),
                 "test must exercise symbolic dynamic relocations: {relocations}"
             );
-            let output = Command::new(&loader).arg(&library).output().unwrap();
-            assert!(output.status.success(), "{output:?}");
+            let output = Command::new(&loader).arg(&library).checked_output();
             assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{section} {flags:?}");
         }
     }
@@ -608,8 +597,7 @@ fn symbol_ordering_file_places_the_named_sections_first() {
     let addr = |exe: &Path, name: &str| symbol_value(exe, name).unwrap();
     assert!(addr(&plain, "fn_a") < addr(&plain, "fn_b"), "expected input order");
 
-    let list = t.path("order.txt");
-    std::fs::write(&list, "# hot first\nfn_c\nfn_a\nfn_b\n").unwrap();
+    let list = write_fixture(t.path("order.txt"), "# hot first\nfn_c\nfn_a\nfn_b\n");
     let ordered = t.link_ok(&[&format!("--symbol-ordering-file={}", list.display())]);
     assert_eq!(run(&ordered).status.code(), Some(0));
     let (a, b, c) = (addr(&ordered, "fn_a"), addr(&ordered, "fn_b"), addr(&ordered, "fn_c"));
@@ -671,23 +659,20 @@ fn start_lib_objects_are_taken_only_when_needed() {
 
     // A linker script's objects there stay lazy too, as in lld: bald
     // linked them all.
-    let script = t.path("lazy.ld");
-    std::fs::write(&script, format!("INPUT({} {})\n", used.display(), unused.display())).unwrap();
+    let script = write_fixture(t.path("lazy.ld"), format!("INPUT({} {})\n", used.display(), unused.display()));
     let exe = t.link_ok(&["--start-lib", script.to_str().unwrap(), "--end-lib"]);
     assert_eq!(run(&exe).status.code(), Some(5));
     let names = static_symbol_names(&exe);
     assert!(!names.iter().any(|n| n == "never_called"), "{names:?}");
     // So do a `-T` script's, with or without a SECTIONS command, as in lld.
-    let sections = t.path("lazy-sections.ld");
-    std::fs::write(
-        &sections,
+    let sections = write_fixture(
+        t.path("lazy-sections.ld"),
         format!(
             "ENTRY(_start)\nINPUT({} {})\nSECTIONS {{ . = 0x400000; .text : {{ *(.text*) }} }}\n",
             used.display(),
             unused.display()
         ),
-    )
-    .unwrap();
+    );
     for script in [&script, &sections] {
         let exe =
             t.link_ok(&["--start-lib", "-T", script.to_str().unwrap(), "--end-lib", "-Ttext=0x401000", "-e", "_start"]);
@@ -720,13 +705,11 @@ fn start_lib_objects_are_taken_only_when_needed() {
     }
     let pic = t.obj("pic.c", "int helper(void){ return 5; }\n", &["-fPIC"]);
     let library = t.path("libhelper.so");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-shared", "-soname", "libhelper.so", "-o"])
-            .arg(&library)
-            .arg(&pic),
-        "bald -shared",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["-shared", "-soname", "libhelper.so", "-o"])
+        .arg(&library)
+        .arg(&pic)
+        .checked_output();
     let exe = t.link_ok(&["--start-lib", library.to_str().unwrap(), "--end-lib"]);
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(dynamic.contains("[libhelper.so]"), "{dynamic}");
@@ -810,9 +793,10 @@ fn orphan_handling_discard_drops_what_the_script_did_not_name() {
          void _start(void){ __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }\n",
         &["-g", "-fno-pic", "-fno-asynchronous-unwind-tables"],
     );
-    let script = t.path("d.ld");
-    std::fs::write(&script, "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text*) }\n  .data : { *(.data*) }\n}\n")
-        .unwrap();
+    let script = write_fixture(
+        t.path("d.ld"),
+        "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text*) }\n  .data : { *(.data*) }\n}\n",
+    );
     let sc = script.to_str().unwrap().to_string();
 
     let kept = section_names(&t.link_ok(&["-T", &sc]));
@@ -971,9 +955,8 @@ fn script_body_can_move_the_location_counter() {
     }
     let mut t = TestDir::new();
     t.compile("m.c", "int d = 5;\nvoid _start(void){}\n", &["-fno-pic", "-fno-asynchronous-unwind-tables"]);
-    let script = t.path("dot.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("dot.ld"),
         "SECTIONS {\n\
          \x20 . = 0x400000;\n\
          \x20 .text : { _stext = .; *(.text*) _etext = .; }\n\
@@ -981,8 +964,7 @@ fn script_body_can_move_the_location_counter() {
          \x20 .data : { stack_start = .; *(.data*) . = stack_start + 0x1000; stack_end = .; }\n\
          \x20 .lookup : { lookup = .; . += ((text_size / 8) + 1) * 4; lookup_end = .; }\n\
          }\n",
-    )
-    .unwrap();
+    );
     let sc = script.to_str().unwrap().to_string();
     let exe = t.link_ok(&["-T", &sc, "-e", "_start"]);
 
@@ -998,7 +980,7 @@ fn script_body_can_move_the_location_counter() {
 
     // ld agrees, symbol for symbol.
     let gnu = t.path("dot.gnu");
-    output_ok(Command::new("ld").args(["-T", &sc, "-e", "_start", "-o"]).arg(&gnu).args(&t.objects), "ld");
+    Command::new("ld").args(["-T", &sc, "-e", "_start", "-o"]).arg(&gnu).args(&t.objects).checked_output();
     for name in ["stack_start", "stack_end", "lookup", "lookup_end", "text_size"] {
         assert_eq!(symbol_value(&exe, name), symbol_value(&gnu, name), "{name} differs from ld's");
     }
@@ -1019,9 +1001,8 @@ fn linker_defined_symbols_belong_to_their_section() {
         "int d = 5;\nvoid _start(void){}\n",
         &["-fno-pic", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"],
     );
-    let script = t.path("sym.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("sym.ld"),
         "SECTIONS {\n\
          \x20 . = 0x400000;\n\
          \x20 before_text = .;\n\
@@ -1032,12 +1013,11 @@ fn linker_defined_symbols_belong_to_their_section() {
          \x20 after_data = .;\n\
          \x20 abs_sym = ABSOLUTE(0x1234);\n\
          }\n",
-    )
-    .unwrap();
+    );
     let sc = script.to_str().unwrap().to_string();
     let exe = t.link_ok(&["-T", &sc, "-e", "_start"]);
     let gnu = t.path("sym.gnu");
-    output_ok(Command::new("ld").args(["-T", &sc, "-e", "_start", "-o"]).arg(&gnu).args(&t.objects), "ld");
+    Command::new("ld").args(["-T", &sc, "-e", "_start", "-o"]).arg(&gnu).args(&t.objects).checked_output();
 
     // `nm`'s letter is the section class: T text, D data, A absolute.
     let classes = |exe: &Path| -> Vec<String> {
@@ -1209,24 +1189,22 @@ fn map_files_open_with_archive_members_like_gnu_ld() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = t.path("main.o");
     let member = t.path("fn.o");
-    std::fs::write(t.path("main.c"), "int f(void);\nint g(void) { return f(); }\n").unwrap();
-    std::fs::write(t.path("fn.c"), "int f(void) { return 0; }\n").unwrap();
+    write_fixture(t.path("main.c"), "int f(void);\nint g(void) { return f(); }\n");
+    write_fixture(t.path("fn.c"), "int f(void) { return 0; }\n");
     for (source, object) in [("main.c", &main), ("fn.c", &member)] {
-        output_ok(Command::new("cc").arg("-c").arg(t.path(source)).arg("-o").arg(object), "cc");
+        Command::new("cc").arg("-c").arg(t.path(source)).arg("-o").arg(object).checked_output();
     }
     let archive = t.path("libfn.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&member), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();
     let map = t.path("out.map");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .arg("-r")
-            .arg("-o")
-            .arg(t.path("out.o"))
-            .arg(&main)
-            .arg(&archive)
-            .arg(format!("-Map={}", map.display())),
-        "bald -r -Map",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .arg("-r")
+        .arg("-o")
+        .arg(t.path("out.o"))
+        .arg(&main)
+        .arg(&archive)
+        .arg(format!("-Map={}", map.display()))
+        .checked_output();
     let text = std::fs::read_to_string(&map).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "Archive member included to satisfy reference by file (symbol)");
@@ -1249,14 +1227,11 @@ fn omagic_links_no_relro_and_searches_only_archives() {
     let mut t = TestDir::new();
     let lib = t.obj("v.s", ".text\n.globl val\nval: mov $7, %eax\nret\n", &[]);
     let so = t.path("libv.so");
-    assert_success(
-        &Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-shared", "-o"])
-            .arg(&so)
-            .arg(&lib)
-            .output()
-            .unwrap(),
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["-shared", "-o"])
+        .arg(&so)
+        .arg(&lib)
+        .checked_output();
     t.compile("m.s", ".globl _start\n.text\n_start: call val@PLT\nmov %eax, %edi\nmov $60, %eax\nsyscall\n", &[]);
     let dir = t.path("");
     let lib_dir = format!("-L{}", dir.display());
@@ -1375,15 +1350,12 @@ fn replacing_script_leaves_standard_bounds_undefined() {
     let names = ["__bss_start", "_edata", "edata", "etext", "_etext", "__etext", "_end", "end"];
     let refs: String = names.iter().map(|n| format!(".weak {n}\n.quad {n}\n")).collect();
     t.compile("n.s", &format!(".text\n.globl _start\n_start: ret\n.data\n{refs}.bss\n.zero 8\n"), &[]);
-    let replacing = t.path("nl.ld");
-    std::fs::write(
-        &replacing,
+    let replacing = write_fixture(
+        t.path("nl.ld"),
         "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x20000; \
          .data : { *(.data) } .bss : { *(.bss) } }\n",
-    )
-    .unwrap();
-    let insert = t.path("ins.ld");
-    std::fs::write(&insert, "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .data;\n").unwrap();
+    );
+    let insert = write_fixture(t.path("ins.ld"), "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .data;\n");
     let exe = t.link_ok(&["-T", replacing.to_str().unwrap()]);
     for name in names {
         assert_eq!(symbol_value(&exe, name), None, "{name} defined under a replacing script");
@@ -1410,8 +1382,7 @@ fn replacing_script_without_entry_starts_at_start() {
     ] {
         let mut t = TestDir::new();
         t.compile("s.s", &format!(".text\n{source}"), &[]);
-        let script = t.path("e.ld");
-        std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text) } }\n").unwrap();
+        let script = write_fixture(t.path("e.ld"), "SECTIONS { . = 0x10000; .text : { *(.text) } }\n");
         let exe = t.link_ok(&["-T", script.to_str().unwrap()]);
         assert_eq!(entry(&exe), want, "{source}");
     }
@@ -1430,7 +1401,7 @@ fn backlog_entry_and_debug_output_personalities() {
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
     let link = |flags: &[&str]| {
         let out = t.path("lld.out");
-        output_ok(Command::new(&driver).arg("-o").arg(&out).args(flags).arg(t.path("s.o")), "lld link");
+        Command::new(&driver).arg("-o").arg(&out).args(flags).arg(t.path("s.o")).checked_as("lld link");
         std::fs::read(out).unwrap()
     };
     for format in [vec!["-z", "nosectionheader"], vec!["--oformat", "binary"]] {
@@ -1503,8 +1474,7 @@ fn lld_input_errors_keep_their_order_and_limit_under_quiet() {
     t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
-    let out = t.path("prior");
-    std::fs::write(&out, b"prior output").unwrap();
+    let out = write_fixture(t.path("prior"), b"prior output");
     for (limit, truncated) in [("1", true), ("2", false), ("0", false)] {
         let result = Command::new(&driver)
             .current_dir(out.parent().unwrap())
@@ -1530,8 +1500,7 @@ fn lld_reads_inputs_between_format_and_mode_diagnostics() {
     let t = TestDir::new();
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
-    let out = t.path("prior");
-    std::fs::write(&out, b"prior output").unwrap();
+    let out = write_fixture(t.path("prior"), b"prior output");
     for (format, expected) in [
         ("binary", ["cannot open donor.o", "cannot open missing.o"]),
         ("absent", ["unknown --oformat value: absent", "cannot open donor.o"]),

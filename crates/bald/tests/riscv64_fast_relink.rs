@@ -4,6 +4,7 @@
 //! same-size edits patch through relaxed calls, gp/tp accesses and ALIGN
 //! padding. Where qemu is available, the patched program also runs.
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -57,18 +58,15 @@ impl Relink {
     }
 
     fn compile(&self, name: &str, source: &str, cflags: &[&str]) -> PathBuf {
-        let path = self.dir.path().join(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(self.dir.path().join(name), source);
         let object = path.with_extension("o");
-        let out = Command::new("clang")
+        Command::new("clang")
             .args(["-target", "riscv64-linux-gnu", "-c"])
             .args(cflags)
             .arg(&path)
             .arg("-o")
             .arg(&object)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         object
     }
 

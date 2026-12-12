@@ -1,7 +1,8 @@
+use bald_test_support_drivers::CheckedCommand;
 use std::{fs, path::Path};
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_pe::pe::{P, assert_ok, pe_has_section, pe_section, pe_section_bytes, run_err};
+use bald_test_support_pe::pe::{P, pe_has_section, pe_section, pe_section_bytes, run_err};
 
 use super::coff::{
     ADDR32NB, ADDR64, CODE, COMDAT, DATA, READ_ONLY, REL32, Section, Symbol, X64, archive, console, entry, link_image,
@@ -483,9 +484,7 @@ fn autortfm_prefix_changes_force_comdat_reselection() {
             .env("BALD_CACHE", t.path("cache"))
             .args(["/incremental", "/opt:noref,noicf", "--stats"])
             .args([&a, &b])
-            .output()
-            .unwrap();
-        assert_ok(&output);
+            .checked_output();
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     for (prefix, winner, distance) in [(0u64, 1, None), (AUTORTFM_TAG, 2, Some(8)), (0u64, 1, None)] {

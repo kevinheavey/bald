@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -34,8 +35,7 @@ fn lld_link_version_probe_with_logo_prints_the_version() {
 fn lld_reproduce_environment_variable_writes_the_tarball() {
     skip_unless!(runs("cc", "--version"), "skipping: cc is missing");
     let dir = tempfile::tempdir().unwrap();
-    let src = dir.path().join("m.c");
-    std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+    let src = write_fixture(dir.path().join("m.c"), "int main(void) { return 0; }\n");
     let obj = dir.path().join("m.o");
     let cc = Command::new("cc").arg("-c").arg(&src).arg("-o").arg(&obj).output().unwrap();
     assert!(cc.status.success(), "cc: {}", show(&cc));
@@ -183,8 +183,7 @@ fn lld_time_trace_default_file_has_the_json_suffix() {
     skip_unless!(runs("cc", "--version") && runs("clang", "--version"), "skipping: cc or clang is missing");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let src = root.join("m.c");
-    std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+    let src = write_fixture(root.join("m.c"), "int main(void) { return 0; }\n");
     let cc = Command::new("cc").arg("-c").arg(&src).arg("-o").arg(root.join("m.o")).output().unwrap();
     assert!(cc.status.success(), "cc: {}", show(&cc));
     let clang = Command::new("clang")
@@ -243,9 +242,10 @@ fn macho_reproduce_rewrites_syslibroot_and_framework_paths() {
     let fw = root.join("fw");
     std::fs::create_dir_all(fw.join("Foo.framework")).unwrap();
     std::fs::write(fw.join("Foo.framework/Foo.tbd"), FOO_TBD).unwrap();
-    let src = root.join("main.c");
-    std::fs::write(&src, "int foo(void);\nint puts(const char *);\nint main(void) { puts(\"x\"); return foo(); }\n")
-        .unwrap();
+    let src = write_fixture(
+        root.join("main.c"),
+        "int foo(void);\nint puts(const char *);\nint main(void) { puts(\"x\"); return foo(); }\n",
+    );
     let cc = Command::new("clang")
         .args(["--target=arm64-apple-macos13", "-O1", "-c"])
         .arg(&src)

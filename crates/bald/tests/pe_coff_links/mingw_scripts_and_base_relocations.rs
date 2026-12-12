@@ -2,6 +2,7 @@ use crate::support::bald_command;
 use crate::support::gnu_ld;
 use crate::support::mc_tools;
 use crate::support::text;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, pe_command, readobj, run};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -90,14 +91,12 @@ fn gnu_pe_script_buildid_section_receives_the_debug_directory() {
          \t.data\nptr:\n\t.quad start\n\
          \t.section .rdata,\"dr\"\n\t.long 1\n",
     );
-    let script = t.path("efi.lds");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("efi.lds"),
         "SECTIONS\n{\n  .text __image_base__ + 0x1000 : { *(.text) }\n  .rdata BLOCK(__section_alignment__) : { *(.rdata) }\n  \
          .buildid BLOCK(__section_alignment__) : { __note_gnu_build_id_start = .; *(.buildid) __note_gnu_build_id_end = .; }\n  \
          .data BLOCK(__section_alignment__) : { *(.data) }\n  .reloc BLOCK(__section_alignment__) : { *(.reloc) }\n}\n",
-    )
-    .unwrap();
+    );
     let mut linkers: Vec<(&str, Command)> = vec![("bald", bald_command(&t, "x86_64-w64-mingw32-ld"))];
     if gnu_ld().exists() {
         linkers.insert(0, ("gnu", Command::new(gnu_ld())));
@@ -135,13 +134,11 @@ fn gnu_pe_script_dot_symbols_outside_sections_stay_relocatable() {
         "\t.text\n\t.globl start\nstart:\n\tret\n\
          \t.data\n\t.quad sym_before\n\t.quad sym_between\n\t.quad sym_inside\n\t.quad sym_after\n",
     );
-    let script = t.path("r.lds");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("r.lds"),
         "SECTIONS\n{\n  . = __image_base__ + 0x1000;\n  sym_before = .;\n  .text : { *(.text) sym_inside = .; }\n  \
          . = ALIGN(0x1000);\n  sym_between = .;\n  .data : { *(.data) }\n  sym_after = .;\n  .reloc : { *(.reloc) }\n}\n",
-    )
-    .unwrap();
+    );
     let mut linkers: Vec<(&str, Command)> = vec![("bald", bald_command(&t, "x86_64-w64-mingw32-ld"))];
     if gnu_ld().exists() {
         linkers.insert(0, ("gnu", Command::new(gnu_ld())));
@@ -164,13 +161,11 @@ fn gnu_pe_script_dot_symbols_outside_sections_stay_relocatable() {
 fn gnu_pe_script_location_symbol_is_an_address_in_a_section() {
     let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let object = t.assemble("l", "x86_64-w64-mingw32", "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.quad r\n");
-    let script = t.path("l.lds");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("l.lds"),
         "SECTIONS\n{\n  . = __image_base__ + 0x1000;\n  .text : { *(.text) }\n  loc = ADDR(.text) + 0x10;\n  \
          . = ALIGN(0x1000);\n  .data : { *(.data) r = loc + 4; }\n  .reloc : { *(.reloc) }\n}\n",
-    )
-    .unwrap();
+    );
     let image = t.path("l.exe");
     let mut command = bald_command(&t, "x86_64-w64-mingw32-ld");
     run(command.args(["-e", "start", "-T"]).arg(&script).arg(&object).arg("-o").arg(&image));

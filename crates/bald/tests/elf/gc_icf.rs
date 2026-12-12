@@ -1,9 +1,11 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{available, readelf, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_cache::{GC_FODDER, sym_addrs, sym_addrs_opt};
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
 use bald_test_support_elf::elf_harness::link_lld_ok;
@@ -15,10 +17,12 @@ use std::process::Command;
 fn gxx_icf(t: &TestDir, name: &str, source: &str) -> PathBuf {
     let src = write_file(t, name, source);
     let exe = t.path("out");
-    output_ok(
-        driver(t, "g++").args(["-O1", "-ffunction-sections", "-no-pie", "-o"]).arg(&exe).arg(&src).arg("-Wl,--icf=all"),
-        "g++/bald",
-    );
+    driver(t, "g++")
+        .args(["-O1", "-ffunction-sections", "-no-pie", "-o"])
+        .arg(&exe)
+        .arg(&src)
+        .arg("-Wl,--icf=all")
+        .checked_as("g++/bald");
     exe
 }
 
@@ -323,10 +327,7 @@ fn gc_keeps_comdat_groups_whole() {
 fn shared_lib_keeps_local_dynamic_tls() {
     // A shared library keeps local-dynamic TLS: TLSLD resolves to the module's
     // tls_index GOT entry, each variable to its DTPOFF from there.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -337,10 +338,11 @@ int get(int x) { ta += x; return ta + tb; }
 ",
     );
     let so = t.path("libldtls.so");
-    output_ok(
-        driver(&t, "gcc").args(["-shared", "-fpic", "-O1", "-ftls-model=local-dynamic", "-o"]).arg(&so).arg(&libsrc),
-        "gcc/bald",
-    );
+    driver(&t, "gcc")
+        .args(["-shared", "-fpic", "-O1", "-ftls-model=local-dynamic", "-o"])
+        .arg(&so)
+        .arg(&libsrc)
+        .checked_as("gcc/bald");
 
     let mainsrc = write_file(
         &t,
@@ -360,7 +362,7 @@ int main(void) {{
         ),
     );
     let exe = t.path("main.out");
-    output_ok(Command::new("gcc").args(["-o"]).arg(&exe).arg(&mainsrc).arg("-ldl"), "gcc");
+    Command::new("gcc").args(["-o"]).arg(&exe).arg(&mainsrc).arg("-ldl").checked_output();
     assert_eq!(run(&exe).status.code(), Some(42), "local-dynamic TLS in bald-linked .so misresolved");
 }
 
@@ -368,28 +370,28 @@ int main(void) {{
 fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
     // TLSDESC against a DSO's variable relaxes to initial-exec: lea becomes
     // mov from a GOTTPOFF slot.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(&t, "impl.c", "__thread int tvar = 40;\n");
     let so = t.path("libdesctls.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
     let mainsrc = write_file(&t, "main.c", "extern __thread int tvar;\nint main(void) { tvar += 2; return tvar; }\n");
     let mobj = t.path("main.o");
-    output_ok(
-        Command::new("gcc").args(["-c", "-O1", "-fpic", "-mtls-dialect=gnu2", "-o"]).arg(&mobj).arg(&mainsrc),
-        "gcc",
-    );
+    Command::new("gcc")
+        .args(["-c", "-O1", "-fpic", "-mtls-dialect=gnu2", "-o"])
+        .arg(&mobj)
+        .arg(&mainsrc)
+        .checked_output();
 
     let exe = t.path("main.out");
     let dir = t.dir.path().to_str().unwrap().to_string();
-    output_ok(
-        driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&mobj).args(["-L", &dir, "-ldesctls"]),
-        "gcc/bald",
-    );
+    driver(&t, "gcc")
+        .args(["-no-pie", "-o"])
+        .arg(&exe)
+        .arg(&mobj)
+        .args(["-L", &dir, "-ldesctls"])
+        .checked_as("gcc/bald");
     let res = Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap();
     assert_eq!(res.status.code(), Some(42), "TLSDESC->IE relaxation misresolved");
 }
@@ -398,10 +400,7 @@ fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
 fn version_script_and_versioned_imports_share_the_index_space() {
     // Version definitions and versioned imports share one versym index
     // space, and a library's UND imports carry st_value 0.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -412,14 +411,12 @@ fn version_script_and_versioned_imports_share_the_index_space() {
     );
     let map = write_file(&t, "v.map", "VLIB_1.0 { global: api_alloc; api_probe; local: *; };\n");
     let so = t.path("libvboth.so");
-    output_ok(
-        driver(&t, "gcc")
-            .args(["-shared", "-fpic", "-O1", "-o"])
-            .arg(&so)
-            .arg(&libsrc)
-            .arg(format!("-Wl,--version-script={}", map.display())),
-        "gcc/bald",
-    );
+    driver(&t, "gcc")
+        .args(["-shared", "-fpic", "-O1", "-o"])
+        .arg(&so)
+        .arg(&libsrc)
+        .arg(format!("-Wl,--version-script={}", map.display()))
+        .checked_as("gcc/bald");
 
     // Structural: no UND import may resolve to the library's OWN version
     // node, and UND st_value must be 0.
@@ -451,7 +448,7 @@ int main(void) {{
         ),
     );
     let exe = t.path("main.out");
-    output_ok(Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).arg("-ldl"), "gcc");
+    Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).arg("-ldl").checked_output();
     assert_eq!(run(&exe).status.code(), Some(42), "loader rejected the versioned library");
 }
 
@@ -679,21 +676,17 @@ void _start(void){ exit(pa(1) + pb(2) + plain_a(0) + plain_b(1)); }
 ",
     );
     let obj = t.path("s.o");
-    output_ok(
-        Command::new("clang")
-            .args(["-c", "-O1", "-ffunction-sections", "-fno-pic", "-faddrsig", "-o"])
-            .arg(&obj)
-            .arg(&src),
-        "clang",
-    );
+    Command::new("clang")
+        .args(["-c", "-O1", "-ffunction-sections", "-fno-pic", "-faddrsig", "-o"])
+        .arg(&obj)
+        .arg(&src)
+        .checked_output();
     let exe = t.path("out");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "--icf=safe", "-o"])
-            .arg(&exe)
-            .arg(&obj),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "--icf=safe", "-o"])
+        .arg(&exe)
+        .arg(&obj)
+        .checked_output();
     // taken_a(1)=7, taken_b(2)=12, plain_a(0)=9, plain_b(1)=15 -> 43
     assert_eq!(run(&exe).status.code(), Some(43));
     let a = sym_addrs_opt(&exe, &["taken_a", "taken_b", "plain_a", "plain_b"]);
@@ -705,10 +698,7 @@ void _start(void){ exit(pa(1) + pb(2) + plain_a(0) + plain_b(1)); }
 fn icf_folds_exception_code_and_unwinding_survives() {
     // Folded functions keep exactly one FDE (the representative's); a
     // C++ exception thrown through a folded frame must still unwind.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let exe = gxx_icf(
         &t,
@@ -734,10 +724,7 @@ int main() {
 fn icf_never_folds_across_different_catch_types() {
     // Identical code catching different types differs only in the LSDA,
     // which is part of the fold identity.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let exe = gxx_icf(
         &t,
@@ -788,17 +775,19 @@ int small_user2() { S s; may_throw(); return 2; }
     for (name, source) in [("big.cc", big.as_str()), ("small.cc", small)] {
         let src = write_file(&t, name, source);
         let obj = t.path(&format!("{name}.o"));
-        output_ok(
-            Command::new("g++").args(["-O2", "-fPIC", "-ffunction-sections", "-c", "-o"]).arg(&obj).arg(&src),
-            "g++ -c",
-        );
+        Command::new("g++")
+            .args(["-O2", "-fPIC", "-ffunction-sections", "-c", "-o"])
+            .arg(&obj)
+            .arg(&src)
+            .checked_output();
         objects.push(obj);
     }
     let lib = t.path("out.so");
-    output_ok(
-        Command::new(bald_bfd_executable()).args(["-shared", "--icf=all", "-o"]).arg(&lib).args(&objects),
-        "bald -shared --icf=all",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["-shared", "--icf=all", "-o"])
+        .arg(&lib)
+        .args(&objects)
+        .checked_as("bald -shared --icf=all");
     let a = sym_addrs(&lib, &["_Z10small_userv", "_Z11small_user2v"]);
     assert_eq!(a[0], a[1], "identical EH functions did not fold");
 }
@@ -839,10 +828,7 @@ void _start(void) {{ exit(table_a[2] + table_b[3] + table_x[7] + 27); }}"
 fn icf_never_folds_across_different_cfi() {
     // Identical code with different CFI must not fold: the FDE and CIE
     // opcodes are part of the fold identity.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let asm = write_file(
         &t,
@@ -876,7 +862,7 @@ cfi_bad:
 "#,
     );
     let fobj = t.path("f.o");
-    output_ok(Command::new("gcc").arg("-c").arg(&asm).arg("-o").arg(&fobj), "gcc -c");
+    Command::new("gcc").arg("-c").arg(&asm).arg("-o").arg(&fobj).checked_output();
     let src = write_file(
         &t,
         "m.cpp",
@@ -889,10 +875,13 @@ int main() { try { cfi_good(); } catch (const E &e) { return e.v; } return 0; }
 "#,
     );
     let exe = t.path("out");
-    output_ok(
-        driver(&t, "g++").args(["-O1", "-no-pie", "-o"]).arg(&exe).arg(&src).arg(&fobj).arg("-Wl,--icf=all"),
-        "g++/bald",
-    );
+    driver(&t, "g++")
+        .args(["-O1", "-no-pie", "-o"])
+        .arg(&exe)
+        .arg(&src)
+        .arg(&fobj)
+        .arg("-Wl,--icf=all")
+        .checked_as("g++/bald");
     assert_eq!(run(&exe).status.code(), Some(42), "unwind through wrong-CFI fold broke");
     let a = sym_addrs(&exe, &["cfi_good", "cfi_bad"]);
     assert_ne!(a[0], a[1], "different-CFI functions must not fold");
@@ -1032,7 +1021,7 @@ fn icf_target_fields_keep_registers_and_implicit_addends() {
         source.push_str(".data\n.globl datum\ndatum: .quad 0\n");
         let src = write_file(&t, "fields.s", source);
         let obj = t.path("fields.o");
-        output_ok(Command::new("clang").args(["-target", target, "-c"]).arg(src).arg("-o").arg(&obj), "clang");
+        Command::new("clang").args(["-target", target, "-c"]).arg(src).arg("-o").arg(&obj).checked_output();
         t.objects.push(obj);
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.link_ok(&["--icf=all", "-e", "a", threads]);
@@ -1053,7 +1042,7 @@ fn gc_sections_keeps_definitions_shared_libraries_bind_to() {
     let t = TestDir::new();
     let lib = write_file(&t, "lib.c", "int hook(void); int call_hook(void) { return hook(); }");
     let so = t.path("libhook.so");
-    output_ok(driver(&t, "gcc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(&lib), "gcc/bald -shared");
+    driver(&t, "gcc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(&lib).checked_as("gcc/bald -shared");
     let main = write_file(
         &t,
         "main.c",
@@ -1073,15 +1062,13 @@ int main(void) { char *s = strdup("hi"); printf("%s %d\n", s, calls > 0); return
     );
     let exe = t.path("out");
     let dir = t.path("").display().to_string();
-    output_ok(
-        driver(&t, "gcc")
-            .args(["-O2", "-ffunction-sections", "-Wl,--gc-sections", "-o"])
-            .arg(&exe)
-            .arg(&main)
-            .args(["-L", &dir, "-lhook"])
-            .arg(format!("-Wl,-rpath,{dir}")),
-        "gcc/bald --gc-sections",
-    );
+    driver(&t, "gcc")
+        .args(["-O2", "-ffunction-sections", "-Wl,--gc-sections", "-o"])
+        .arg(&exe)
+        .arg(&main)
+        .args(["-L", &dir, "-lhook"])
+        .arg(format!("-Wl,-rpath,{dir}"))
+        .checked_as("gcc/bald --gc-sections");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "hi 1\n");
     assert_eq!(res.status.code(), Some(42));
@@ -1113,9 +1100,7 @@ fn stats_separates_enabled_icf_without_changing_the_image() {
             .args([mode, "--stats", "-o"])
             .arg(&image)
             .args(&t.objects)
-            .output()
-            .unwrap();
-        assert!(result.status.success());
+            .checked_output();
         assert_eq!(std::fs::read(&image).unwrap(), expected);
         assert_eq!(run(&image).status.code(), Some(42));
         let stderr = String::from_utf8_lossy(&result.stderr);

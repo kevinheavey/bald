@@ -1,13 +1,14 @@
 //! Batch b13: GNU ld PRs 12761-13201.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 const B13_BAD_MANGLED: &str = "_ZSt10_ConstructI10CellBorderIS0_EEvPT_DpOT0_";
 
 /// Can `gcc -m32` link a C program through Bald?
 fn b13_i386_ok(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
     if !ok {
         eprintln!("skipping: no i386 C library");
@@ -356,9 +357,8 @@ fn pr_13049_stub_named_data_sections_relocated() {
 #[test]
 fn pr_13066_lto_cxx_program_runs() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    let source = t.path("pr13066.cc");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("pr13066.cc"),
         "#include <stdio.h>\n\
          template <typename V> struct S\n{\n  V *f, *l;\n\
            __attribute__ ((noinline)) S (void) { f = 0, l = 0; }\n\
@@ -379,8 +379,7 @@ fn pr_13066_lto_cxx_program_runs() {
          __attribute__ ((noinline))\nH baz (void)\n{\n  return H (new A);\n}\n\
          H g;\nint\nmain (void)\n{\n  g = baz ();\n  if (g.a->k.f != &g)\n    __builtin_abort ();\n\
            printf (\"OK\\n\");\n  return 0;\n}\n",
-    )
-    .unwrap();
+    );
     let exe = b13_driver_link(&t, "g++", &["-O2", "-flto"], &[&source], "pr13066");
     let ran = run(&exe);
     assert!(ran.status.success(), "{ran:?}");
@@ -509,15 +508,13 @@ fn pr_13201_lto_as_needed_keeps_libm() {
            else\n    x = 3;\n  x = sin (x);\n  if (x > 0)\n    printf(\"OK\\n\");\n  return 0;\n}\n",
     );
     let exe = t.path("pr13201");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-O2", "-flto", "-Wl,--as-needed"])
         .arg(&object)
         .arg("-lm")
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     assert!(readelf_stdout(&["-d"], &exe).contains("libm.so"));
     let ran = run(&exe);
     assert!(ran.status.success(), "{ran:?}");

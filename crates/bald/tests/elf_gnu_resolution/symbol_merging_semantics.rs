@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::fuse_ld_lld;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -52,16 +53,14 @@ fn lld_direct_reference_to_shared_thread_local_is_refused() {
         "LLD 23 refuses a non-PIC reference to a shared thread-local; bald linked it:\n{relocs}"
     );
     let valid = t.obj("tls-main.c", "extern __thread int tv;\nint main(void) { return tv; }\n", &["-fPIC"]);
-    let reference = Command::new("cc")
+    Command::new("cc")
         .args(fuse_ld_lld())
         .arg("-no-pie")
         .arg(&valid)
         .arg(&lib)
         .arg("-o")
         .arg(t.path("valid-ref"))
-        .output()
-        .unwrap();
-    assert!(reference.status.success(), "LLD accepts a proper TLS access");
+        .checked_output();
     let valid_out = t.path("valid-out");
     let result = bald_lld_link(&t, &["-no-pie"], &[&valid, &lib], &valid_out);
     assert!(result.status.success(), "bald accepts TLS relocations: {}", String::from_utf8_lossy(&result.stderr));

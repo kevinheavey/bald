@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, run};
@@ -7,8 +8,7 @@ use std::process::{Command, Output};
 
 /// Compile `source` (written to `name`) with clang++ for `target`.
 fn cxx(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new("clang++")
         .arg(format!("--target={target}"))
@@ -135,8 +135,7 @@ fn lld_lto_bitcode_weak_definition_between_native_weak_defaults_is_no_duplicate(
     skip_unless!(reference.is_file(), "skipping: no reference lld-link");
     let t = P::new();
     let cc = |name: &str, source: &str, flags: &[&str]| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("obj");
         run(Command::new("clang")
             .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])

@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,8 +26,7 @@ fn setup(flavor: Flavor) -> Option<tempfile::TempDir> {
 }
 
 fn compile(dir: &Path, compiler: &str, target: &str, name: &str, ext: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = dir.join(format!("{name}.{ext}"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.{ext}")), source);
     let object = dir.join(format!("{name}.o"));
     let output = Command::new(compiler)
         .arg(format!("--target={target}"))
@@ -266,15 +266,13 @@ fn weak_data_reference_to_a_lazy_member_is_not_imported_dynamically() {
     let args = [OsStr::new("--unresolved-symbols=import-dynamic"), main.as_os_str(), archive.as_os_str()];
     let reference = run_program(&reference_lld_path(Flavor::WasmLd), &args, &dir.join("ref.wasm"));
     assert!(reference.status.success(), "wasm-ld: {}", String::from_utf8_lossy(&reference.stderr));
-    let runner = dir.join("run.js");
-    std::fs::write(
-        &runner,
+    let runner = write_fixture(
+        dir.join("run.js"),
         "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[2]));\n\
          const out = [];\n\
          const i = new WebAssembly.Instance(m, { env: { print: (x) => out.push(x) } });\n\
          i.exports._start();\nconsole.log(out.join(' '));\n",
-    )
-    .unwrap();
+    );
     let ran = Command::new("node").arg(&runner).arg(dir.join("ref.wasm")).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "-9", "reference program output");
     let mut command = Command::new(bald_executable());

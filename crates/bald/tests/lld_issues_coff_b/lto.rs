@@ -1,14 +1,14 @@
 //! LTO inputs: bitcode objects with PDBs, inline assembly, comdats and late archive members.
 
 use crate::{available, console, lld_link, ok, s, tool, with};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, contains_bytes, readobj, run};
 use std::path::PathBuf;
 use std::process::Command;
 
 /// `clang --target=x86_64-pc-windows-msvc -c <flags> <name>` of `source`.
 fn clang(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let input = t.path(name);
-    std::fs::write(&input, source).unwrap();
+    let input = write_fixture(t.path(name), source);
     let object = input.with_extension("o");
     run(Command::new("clang")
         .args(["--target=x86_64-pc-windows-msvc", "-c"])
@@ -61,8 +61,7 @@ const DATALAYOUT: &str = "target datalayout = \"e-m:w-p270:32:32-p271:32:32-p272
 fn lld_113974_lto_largest_comdat_keeps_largest() {
     let Some(t) = available(&["llvm-as"]).then(P::new) else { return };
     let module = |name: &str, body: &str| {
-        let ir = t.path(&format!("{name}.ll"));
-        std::fs::write(&ir, format!("{DATALAYOUT}$obj = comdat largest\n{body}")).unwrap();
+        let ir = write_fixture(t.path(&format!("{name}.ll")), format!("{DATALAYOUT}$obj = comdat largest\n{body}"));
         let bitcode = t.path(&format!("{name}.bc"));
         tool("llvm-as", &[s(&ir), "-o", s(&bitcode)]);
         bitcode

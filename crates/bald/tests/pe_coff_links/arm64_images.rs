@@ -1,6 +1,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -9,33 +11,27 @@ fn setup() -> Option<TestDir> {
 }
 
 fn assemble(dir: &Path, name: &str, source: &str) -> String {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = format!("{name}.obj");
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "aarch64-windows-msvc"])
         .arg(&src)
         .arg("-o")
         .arg(dir.join(&obj))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
 /// An ARM64 import library `<dll stem>.lib` for `dll` exporting `names`.
 fn import_lib(dir: &Path, dll: &str, names: &[&str]) -> String {
     let stem = dll.trim_end_matches(".dll");
-    let def = dir.join(format!("{stem}.def"));
-    std::fs::write(&def, format!("LIBRARY {dll}\nEXPORTS\n{}\n", names.join("\n"))).unwrap();
+    let def = write_fixture(dir.join(format!("{stem}.def")), format!("LIBRARY {dll}\nEXPORTS\n{}\n", names.join("\n")));
     let lib = format!("{stem}.lib");
-    let out = Command::new("llvm-lib")
+    Command::new("llvm-lib")
         .arg("/machine:arm64")
         .arg(format!("/def:{}", def.display()))
         .arg(format!("/out:{}", dir.join(&lib).display()))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-lib: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     lib
 }
 

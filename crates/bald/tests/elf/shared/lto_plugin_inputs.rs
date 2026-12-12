@@ -1,5 +1,7 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn gcc_lto_host() -> bool {
@@ -11,7 +13,7 @@ fn gcc_lto_host() -> bool {
 
 fn archive(t: &TestDir, name: &str, members: &[&Path]) -> PathBuf {
     let path = t.path(name);
-    output_ok(Command::new("ar").arg("rc").arg(&path).args(members), "ar");
+    Command::new("ar").arg("rc").arg(&path).args(members).checked_output();
     path
 }
 
@@ -44,10 +46,11 @@ int main(void) {
     );
     let lib = archive(&t, "libz.a", &[&file0]);
     let exe = t.path("weakened.out");
-    output_ok(
-        with_bald("gcc", &t).args(["-flto", "-Wl,--gc-sections", "-o"]).arg(&exe).args([&main, &file1, &lib]),
-        "LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(["-flto", "-Wl,--gc-sections", "-o"])
+        .arg(&exe)
+        .args([&main, &file1, &lib])
+        .checked_as("LTO link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "file1=2002\ns1=2 2\n");
 }
@@ -62,10 +65,10 @@ fn gcc_ir_members_with_several_symbol_tables_extract_for_each() {
     let main =
         ir("m.c", "#include <stdio.h>\nint second(void);\nint main(void) { printf(\"%d\\n\", second()); return 0; }\n");
     let combined = t.path("cat.o");
-    output_ok(Command::new("ld").arg("-r").arg(&a).arg(&b).arg("-o").arg(&combined), "ld -r");
+    Command::new("ld").arg("-r").arg(&a).arg(&b).arg("-o").arg(&combined).checked_as("ld -r");
     let lib = archive(&t, "l.a", &[&combined]);
     let exe = t.path("second.out");
-    output_ok(with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).args([&main, &lib]), "LTO link");
+    with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).args([&main, &lib]).checked_as("LTO link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "2\n");
 }
 
@@ -81,7 +84,7 @@ fn plugin_pass_through_libraries_add_no_unneeded_dt_needed() {
         "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n",
     );
     let exe = t.path("needed.out");
-    output_ok(with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).arg(&main), "LTO link");
+    with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).arg(&main).checked_as("LTO link");
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(!dynamic.contains("libgcc_s"), "{dynamic}");
     assert!(dynamic.contains("libc.so"), "{dynamic}");
@@ -102,19 +105,16 @@ fn exclude_libs_hides_symver_aliases_of_gcc_ir() {
          int impl_v1(void) { return 1; }\nint api(void) { return 2; }\n",
     );
     let lib = archive(&t, "l.a", &[&member]);
-    let map = t.path("v.map");
-    std::fs::write(&map, "VER_1 { global: *; };\nVER_2 { global: api; } VER_1;\n").unwrap();
+    let map = write_fixture(t.path("v.map"), "VER_1 { global: *; };\nVER_2 { global: api; } VER_1;\n");
     let so = t.path("o.so");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-shared", "-Wl,--whole-archive"])
-            .arg(&lib)
-            .args(["-Wl,--no-whole-archive", "-Wl,--exclude-libs,ALL"])
-            .arg(format!("-Wl,--version-script={}", map.display()))
-            .arg("-o")
-            .arg(&so),
-        "LTO shared link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-shared", "-Wl,--whole-archive"])
+        .arg(&lib)
+        .args(["-Wl,--no-whole-archive", "-Wl,--exclude-libs,ALL"])
+        .arg(format!("-Wl,--version-script={}", map.display()))
+        .arg("-o")
+        .arg(&so)
+        .checked_as("LTO shared link");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &so);
     for name in ["api", "impl_v1"] {
         assert!(
@@ -145,17 +145,15 @@ fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
          int main(void) { printf(\"%d %d\\n\", file1(), pick()); return 0; }\n",
     );
     let lib = t.path("l.a");
-    output_ok(Command::new(compiler_archiver("clang")).arg("rcs").arg(&lib).args([&f0, &f1]), "LLVM archive");
+    Command::new(compiler_archiver("clang")).arg("rcs").arg(&lib).args([&f0, &f1]).checked_as("LLVM archive");
     let exe = t.path("pick.out");
-    output_ok(
-        Command::new("clang")
-            .arg("-flto")
-            .arg(format!("--ld-path={}", bald_bfd_executable().display()))
-            .arg("-o")
-            .arg(&exe)
-            .args([&main, &lib]),
-        "clang LTO link",
-    );
+    Command::new("clang")
+        .arg("-flto")
+        .arg(format!("--ld-path={}", bald_bfd_executable().display()))
+        .arg("-o")
+        .arg(&exe)
+        .args([&main, &lib])
+        .checked_as("clang LTO link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "100 1\n");
 }
 
@@ -168,8 +166,7 @@ fn ld_lld_defsym_and_script_assignments_preempt_ir_definitions() {
     let main =
         ir("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
-    let script = t.path("s.lds");
-    std::fs::write(&script, "foo = bar;\n").unwrap();
+    let script = write_fixture(t.path("s.lds"), "foo = bar;\n");
     for (name, option) in
         [("defsym", "-Wl,--defsym,foo=bar".to_string()), ("script", format!("-Wl,{}", script.display()))]
     {
@@ -203,14 +200,12 @@ fn plugin_libraries_follow_a_positional_bstatic() {
          for (int i = 0; i < 4096; i++) buf[i] = c;\n  return buf[100] + 2;\n}\n",
     );
     let exe = t.path("bstatic.out");
-    let out = output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-no-pie", "-static-libgcc", "-o"])
-            .arg(&exe)
-            .arg(&main)
-            .args(["-Wl,-Bstatic", "-Wl,--trace"]),
-        "LTO link",
-    );
+    let out = with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-no-pie", "-static-libgcc", "-o"])
+        .arg(&exe)
+        .arg(&main)
+        .args(["-Wl,-Bstatic", "-Wl,--trace"])
+        .checked_as("LTO link");
     let trace = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
     assert!(trace.contains("libc.a"), "{trace}");
     assert!(!trace.contains(".so"), "{trace}");

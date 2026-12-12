@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,14 +9,12 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(
-        Command::new("llvm-mc")
-            .args(["-triple=loongarch64", "-mattr=+d", "-filetype=obj"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj),
-        "llvm-mc",
-    );
+    Command::new("llvm-mc")
+        .args(["-triple=loongarch64", "-mattr=+d", "-filetype=obj"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
@@ -68,17 +66,10 @@ fn lld_object_abi_check_skips_dsos_and_objects_without_code() {
     let library_user = assemble(dir, "library_user.s", LIBRARY_USER);
     let lib = assemble(dir, "lib.s", OLD_LIBRARY);
     std::fs::write(dir.join("blob.bin"), b"hello blob\n").expect("write blob");
-    output_ok(
-        Command::new("llvm-objcopy").current_dir(dir).args([
-            "-I",
-            "binary",
-            "-O",
-            "elf64-loongarch",
-            "blob.bin",
-            "blob.o",
-        ]),
-        "llvm-objcopy",
-    );
+    Command::new("llvm-objcopy")
+        .current_dir(dir)
+        .args(["-I", "binary", "-O", "elf64-loongarch", "blob.bin", "blob.o"])
+        .checked_output();
     let built = bald(dir, "ld.lld", &["-shared", "-soname", "libold.so", lib.to_str().unwrap(), "-o", "libold.so"]);
     assert!(built.status.success(), "building the library failed: {}", String::from_utf8_lossy(&built.stderr));
     // What binutils 2.38/2.39 wrote: LP64D, object ABI v0.

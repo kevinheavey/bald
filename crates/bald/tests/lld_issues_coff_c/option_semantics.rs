@@ -2,6 +2,7 @@
 //! from link.exe.
 
 use crate::{assert_no_crash, bald_link, coff_tools};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::coff_object::{COMDAT, TEXT, coff_object, section, section_aux, sym};
 use bald_test_support_pe::pe::{
     P, bald_as_lld_link, contains_bytes, file_has_u64, has, header_field, hex, pe_section, read_at_rva, readobj, stderr,
@@ -116,9 +117,7 @@ fn lld_211317_comdat_selection_zero_is_accepted() {
             &[sym(".text$f", 0, 1, 3).aux(section_aux(body.len() as u32, 1, 0)), sym("vendor_function", 0, 1, 2)],
             0x8664,
         );
-        let path = t.path(&format!("{name}.obj"));
-        std::fs::write(&path, bytes).unwrap();
-        path
+        write_fixture(t.path(&format!("{name}.obj")), bytes)
     };
     let (first, second) = (object("first"), object("second"));
     let dll = t.path("vendor.dll");
@@ -235,9 +234,10 @@ fn lld_247446_plain_export_keeps_the_def_forwarder() {
         TRIPLE,
         ".text\n.globl CoTaskMemFree\nCoTaskMemFree: ret\n.globl CoTaskMemAlloc\nCoTaskMemAlloc: ret\n",
     );
-    let def = t.path("fwd.def");
-    std::fs::write(&def, "EXPORTS\n    CoTaskMemAlloc=OLE32.CoTaskMemAlloc\n    CoTaskMemFree=OLE32.CoTaskMemFree\n")
-        .unwrap();
+    let def = write_fixture(
+        t.path("fwd.def"),
+        "EXPORTS\n    CoTaskMemAlloc=OLE32.CoTaskMemAlloc\n    CoTaskMemFree=OLE32.CoTaskMemFree\n",
+    );
     let def = format!("/def:{}", def.display());
     let stub = stub.display().to_string();
     for (name, order) in [

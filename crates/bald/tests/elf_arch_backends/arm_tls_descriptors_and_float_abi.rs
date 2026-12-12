@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::{Cross, Ld};
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 fn arm() -> Option<Cross> {
@@ -107,12 +108,10 @@ fn textrel_warning_overrides_match_gnu_for_inferred_x86_and_non_x86_targets() {
             continue;
         }
         let object = format!("{compiler}.o");
-        let output = Command::new(compiler)
+        Command::new(compiler)
             .current_dir(t.dir.path())
             .args(["-O2", "-fno-pic", "-c", "table.c", "-o", &object])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         for options in [vec![], vec!["--warn-textrel"], vec!["-z", "notext"], vec!["-z", "notext", "--warn-textrel"]] {
             let expect_warning = match options.last().copied() {
                 Some("--warn-textrel") => true,

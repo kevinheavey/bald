@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 
 use crate::support::{binds_of, ld64, sdk_with_stubs};
@@ -27,8 +28,7 @@ fn exported_symbol_literal_makes_a_weak_import_strong() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let source = "extern int opt_feature __attribute__((weak_import));\n\
                   int shim_has_feature(void) { return &opt_feature ? opt_feature : -1; }\n";
-    let list = t.path("exports.txt");
-    std::fs::write(&list, "_opt_feature\n_shim_has_feature\n").unwrap();
+    let list = write_fixture(t.path("exports.txt"), "_opt_feature\n_shim_has_feature\n");
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
         let target = format!("{arch}-apple-macos11");

@@ -1,4 +1,5 @@
 use crate::support::{bald_as, exports};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,7 +15,7 @@ fn gnu_i386_version_script_local_star_hides_stdcall_decorated_auto_exports() {
         "skipping: the i686 MinGW toolchain or llvm-readobj is unavailable"
     );
     let t = P::new();
-    std::fs::write(
+    write_fixture(
         t.path("api.c"),
         "int __stdcall DllMainCRTStartup(void *h, unsigned r, void *p) { return 1; }\n\
          int __stdcall api_open(const char *path) { return path != 0; }\n\
@@ -22,9 +23,8 @@ fn gnu_i386_version_script_local_star_hides_stdcall_decorated_auto_exports() {
          int __stdcall internal_callback(void *context) { return context != 0; }\n\
          int __fastcall internal_fast(int x) { return x + 1; }\n\
          int internal_helper(int x) { return x * 2; }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("api.map"), "LIBAPI_1 {\n  global: api_*;\n  local: *;\n};\n").unwrap();
+    );
+    write_fixture(t.path("api.map"), "LIBAPI_1 {\n  global: api_*;\n  local: *;\n};\n");
     run(Command::new("i686-w64-mingw32-gcc").current_dir(t.path("")).args(["-O2", "-c", "api.c"]));
     let reference = std::env::var_os("BALD_REFERENCE_MINGW_LD").map_or_else(
         || PathBuf::from("/opt/bald-test/binutils-2.44-x86_64-w64-mingw32/bin/x86_64-w64-mingw32-ld"),

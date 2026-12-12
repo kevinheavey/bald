@@ -1,6 +1,7 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{link_image, readelf_ok, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
@@ -11,7 +12,6 @@ const UNCACHED: &[(&str, &str)] = &[("BALD_CACHE", "0")];
 
 #[test]
 fn big_endian_pc_transplants_use_the_outputs_byte_order() {
-    use bald_test_support_base::elf_core::output_ok;
     use std::process::Command;
     let triple = "aarch64_be-linux-gnu";
     let flags = [FLAGS, &["-z", "max-page-size=4096"]].concat();
@@ -29,14 +29,12 @@ fn big_endian_pc_transplants_use_the_outputs_byte_order() {
                 ),
             )
             .unwrap();
-            output_ok(
-                Command::new("clang")
-                    .args(["-target", triple, "-c"])
-                    .arg(t.path("input.s"))
-                    .arg("-o")
-                    .arg(&t.objects[0]),
-                "assemble big-endian input",
-            );
+            Command::new("clang")
+                .args(["-target", triple, "-c"])
+                .arg(t.path("input.s"))
+                .arg("-o")
+                .arg(&t.objects[0])
+                .checked_as("assemble big-endian input");
             let (image, output) = t.link(&flags);
             assert!(output.status.success(), "{:?}", output);
             if step > 0 {

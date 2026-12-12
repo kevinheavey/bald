@@ -1,4 +1,5 @@
 use crate::support::{setup_with, wasm_linker};
+use bald_test_support_drivers::CheckedCommand;
 
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::ffi::OsStr;
@@ -112,15 +113,13 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
         if flags.contains(&"c++") { format!("extern \"C\" {{\n{HDR}{source}}}\n") } else { format!("{HDR}{source}") };
     std::fs::write(&c, text).unwrap();
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32", "-O1", "-fno-builtin", "-fvisibility=default", "-c"])
         .args(flags)
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -219,14 +218,12 @@ fn wasm_lto_weak_definition_does_not_replace_an_earlier_shared_library_definitio
         &["-fPIC"],
     );
     let lib = dir.join("liblib.so");
-    let output = Command::new(reference_lld_path(Flavor::WasmLd))
+    Command::new(reference_lld_path(Flavor::WasmLd))
         .args(["-shared", "--experimental-pic"])
         .arg(&lib_object)
         .arg("-o")
         .arg(&lib)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let main = compile(
         dir,
         "main",

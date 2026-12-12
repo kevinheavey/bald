@@ -12,6 +12,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -138,8 +139,7 @@ fn run(image: &Path, library_dir: &Path) -> Option<i32> {
 }
 
 fn script(t: &TestDir, name: &str, body: &str) -> String {
-    let path = t.path(name);
-    std::fs::write(&path, body).unwrap();
+    let path = write_fixture(t.path(name), body);
     path.to_str().unwrap().to_owned()
 }
 

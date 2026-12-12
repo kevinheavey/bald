@@ -5,6 +5,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::{gnu_ld, ok, works};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -409,7 +410,7 @@ impl ProvideCase {
     }
 
     pub(crate) fn ar(&self, archive: &str, members: &[&str]) {
-        ok(Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir), "ar");
+        Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir).checked_output();
     }
 
     /// Link with `driver` through `<linker>/ld` (GNU personality) or
@@ -465,7 +466,7 @@ impl ProvideCase {
 
 pub(crate) fn archive(dir: &Path, archive: &str, members: &[&str]) {
     let members: Vec<String> = members.iter().map(|member| format!("{member}.o")).collect();
-    ok(Command::new("ar").arg("rcs").arg(archive).args(&members).current_dir(dir), "ar");
+    Command::new("ar").arg("rcs").arg(archive).args(&members).current_dir(dir).checked_output();
 }
 
 pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
@@ -484,7 +485,7 @@ pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
 /// `statement` added at the top of its `SECTIONS` block: the usual way a
 /// hosted project ships a complete `-T` script of its own.
 pub(crate) fn full_script(statement: &str) -> String {
-    let out = ok(Command::new(gnu_ld()).args(["--verbose", "-pie"]), "ld --verbose");
+    let out = Command::new(gnu_ld()).args(["--verbose", "-pie"]).checked_as("ld --verbose");
     let text = String::from_utf8_lossy(&out.stdout);
     let body: Vec<&str> = text.split("==================================================").collect();
     assert!(body.len() >= 3, "ld --verbose prints its default script");

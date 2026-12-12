@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::{Command, Output};
 fn run(command: &mut Command) -> Output {
@@ -135,7 +136,10 @@ fn nocombreloc_scripts_keep_pic_pie_and_copy_records_contiguous() {
             SCRIPT.to_owned()
         };
         std::fs::write(dir.path("script.ld"), script).unwrap();
-        std::fs::write(dir.path("input.c"), "#include <stdio.h>\nstatic int ready; __attribute__((constructor)) static void init(void){ready=7;} int (*say)(const char *)=puts; int main(void){if(ready!=7)return 2;say(\"pointer\");fprintf(stdout,\"stdio\\n\");return 0;}\n").unwrap();
+        write_fixture(
+            dir.path("input.c"),
+            "#include <stdio.h>\nstatic int ready; __attribute__((constructor)) static void init(void){ready=7;} int (*say)(const char *)=puts; int main(void){if(ready!=7)return 2;say(\"pointer\");fprintf(stdout,\"stdio\\n\");return 0;}\n",
+        );
         run(Command::new("gcc").current_dir(dir.path("")).args(["-O1", compile, "-c", "input.c", "-o", "input.o"]));
         for threads in ["1", "4"] {
             run(Command::new("gcc")
@@ -162,8 +166,11 @@ fn script_note_type_uses_empty_inputs_and_preserves_discard() {
     for (first, discard, expected) in [(true, false, "PROGBITS"), (false, false, "NOTE"), (true, true, "NOTE")] {
         let dir = TestDir::new();
         let linker = ld(&dir);
-        std::fs::write(dir.path("empty.s"), ".section .note.GNU-stack,\"\",@progbits\n").unwrap();
-        std::fs::write(dir.path("note.s"),".section .note.version,\"a\",@note\n.balign 4\n.long 4,4,1\n.asciz \"PRJ\"\n.long 42\n.text\n.globl _start\n_start: ret\n").unwrap();
+        write_fixture(dir.path("empty.s"), ".section .note.GNU-stack,\"\",@progbits\n");
+        write_fixture(
+            dir.path("note.s"),
+            ".section .note.version,\"a\",@note\n.balign 4\n.long 4,4,1\n.asciz \"PRJ\"\n.long 42\n.text\n.globl _start\n_start: ret\n",
+        );
         for name in ["empty", "note"] {
             run(Command::new("gcc").current_dir(dir.path("")).args([
                 "-c",
@@ -173,11 +180,10 @@ fn script_note_type_uses_empty_inputs_and_preserves_discard() {
             ]));
         }
         let remove = if discard { "/DISCARD/ : { *(.note.GNU-stack) }" } else { "" };
-        std::fs::write(
+        write_fixture(
             dir.path("script.ld"),
             format!("SECTIONS {{ . = 0x400000; {remove} .notes : {{ *(.note.*) }} .text : {{ *(.text) }} }}"),
-        )
-        .unwrap();
+        );
         for threads in ["1", "4"] {
             let objects = if first { ["empty.o", "note.o"] } else { ["note.o", "empty.o"] };
             run(Command::new(&linker)
@@ -195,13 +201,15 @@ fn script_note_type_uses_empty_inputs_and_preserves_discard() {
 fn replacing_script_provided_array_bounds_remain_defined() {
     let dir = TestDir::new();
     let linker = ld(&dir);
-    std::fs::write(
+    write_fixture(
         dir.path("input.s"),
         ".globl _start\n.text\n_start: ret\n.section .init_array,\"aw\",@init_array\n.quad _start\n",
-    )
-    .unwrap();
+    );
     run(Command::new("gcc").current_dir(dir.path("")).args(["-c", "input.s", "-o", "input.o"]));
-    std::fs::write(dir.path("script.ld"),"SECTIONS { . = 0x400000; .text : { *(.text) } .init_array : { __init_array_start = .; *(.init_array) __init_array_end = .; } }").unwrap();
+    write_fixture(
+        dir.path("script.ld"),
+        "SECTIONS { . = 0x400000; .text : { *(.text) } .init_array : { __init_array_start = .; *(.init_array) __init_array_end = .; } }",
+    );
     run(Command::new(&linker).current_dir(dir.path("")).args(["-T", "script.ld", "input.o", "-o", "image"]));
     let output = run(Command::new("nm").arg(dir.path("image")));
     let symbols = String::from_utf8_lossy(&output.stdout);

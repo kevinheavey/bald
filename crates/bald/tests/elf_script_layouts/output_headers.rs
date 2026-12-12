@@ -2,6 +2,7 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 
 const START: &str = ".globl _start\n_start: nop\n.section .note.GNU-stack,\"\",@progbits\n";
 
@@ -102,9 +103,10 @@ fn ppc32_got2_orphan_shares_the_data_load() {
         &["--target=powerpc-linux-gnu"],
     );
     t.objects.push(obj);
-    let script = t.path("layout.ld");
-    std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x48000; .data : { *(.data) } }")
-        .unwrap();
+    let script = write_fixture(
+        t.path("layout.ld"),
+        "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x48000; .data : { *(.data) } }",
+    );
     let file = t.link_ok(&["-flavor", "ld.lld", "-static", "-T", script.to_str().unwrap()]);
     let headers = readelf_stdout(&["-lW"], &file);
     assert!(headers.contains(".data .got2"), "{headers}");

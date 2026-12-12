@@ -5,6 +5,7 @@
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use crate::elf_carrier::run_carrier;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::lld_pairs::Image;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,8 +23,7 @@ fn vector_probe(arch: &str) -> &'static str {
 fn reordered_atoms_keep_congruence_and_aligned_loads() {
     let Some(t) = DylibLinks::with_tools() else { return };
     let dir = t.md.dir.path();
-    let order = t.path("order");
-    std::fs::write(&order, "_tail\n_vector\n_odd\n_probe\n").unwrap();
+    let order = write_fixture(t.path("order"), "_tail\n_vector\n_odd\n_probe\n");
     let order = order.to_str().unwrap();
     for arch in ARCHES {
         let code = vector_probe(arch);
@@ -82,8 +82,7 @@ fn reordered_atoms_keep_congruence_and_aligned_loads() {
 #[test]
 fn order_file_keeps_first_occurrence_of_repeated_symbol() {
     let Some(t) = DylibLinks::with_tools() else { return };
-    let order = t.path("order.txt");
-    std::fs::write(&order, "_a\n_b\n_a\n").unwrap();
+    let order = write_fixture(t.path("order.txt"), "_a\n_b\n_a\n");
     for arch in ARCHES {
         let obj = t.cc(arch, ".text\n.globl _a, _b\n_a:ret\n_b:ret\n.subsections_via_symbols\n");
         for reference in [true, false] {
@@ -189,8 +188,7 @@ fn implicit_fde_follows_moved_function() {
          .cfi_endproc\n_g:\n.cfi_startproc\nnop\nret\n.cfi_endproc\n.section __TEXT,__gcc_except_tab\n\
          Llsda:.quad 0x42\n.subsections_via_symbols\n",
     );
-    let order = t.path("order");
-    std::fs::write(&order, "_g\n_f\n").unwrap();
+    let order = write_fixture(t.path("order"), "_g\n_f\n");
     let ordered = ["-order_file", order.to_str().unwrap()];
     let partial = t.partial(arch, &[&obj], "unwind-partial.o");
     let exported = [&["-dead_strip", "-exported_symbol", "_f", "-exported_symbol", "_g"][..], &ordered].concat();

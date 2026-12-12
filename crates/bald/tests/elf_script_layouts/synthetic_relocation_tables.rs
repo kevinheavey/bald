@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -30,7 +31,7 @@ fn link(script: &str, lld: bool, extra: &[&str]) -> Vec<u8> {
     } else {
         bald_bfd_executable()
     };
-    let out = Command::new(linker)
+    Command::new(linker)
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-shared", "-T"])
         .arg(t.path("s.ld"))
@@ -38,9 +39,7 @@ fn link(script: &str, lld: bool, extra: &[&str]) -> Vec<u8> {
         .arg(obj)
         .arg("-o")
         .arg(t.path("out"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     std::fs::read(t.path("out")).unwrap()
 }
 #[test]

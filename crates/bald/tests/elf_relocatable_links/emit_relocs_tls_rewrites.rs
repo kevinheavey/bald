@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 use crate::support::{ok, text_records};
@@ -27,8 +28,8 @@ fn ppc64_emit_relocs_records_follow_the_tls_rewrite() {
     };
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
-    std::fs::write(t.path("x.c"), "extern __thread int t1;\nint main(void) { return t1 == 7 ? 0 : 1; }\n").unwrap();
-    std::fs::write(t.path("y.c"), "__thread int t1 = 7;\n").unwrap();
+    write_fixture(t.path("x.c"), "extern __thread int t1;\nint main(void) { return t1 == 7 ? 0 : 1; }\n");
+    write_fixture(t.path("y.c"), "__thread int t1 = 7;\n");
     for model in ["global-dynamic", "initial-exec"] {
         for stem in ["x", "y"] {
             ok(

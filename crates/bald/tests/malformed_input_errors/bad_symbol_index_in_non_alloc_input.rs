@@ -2,6 +2,7 @@
 
 use crate::support::word;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -14,12 +15,10 @@ fn bad_symbol_index_in_non_alloc_input_is_reported() {
         ".text\n.globl f\nf: adrp x0, :got:v\nldr x0, [x0, :got_lo12:v]\nret\n.data\n.globl v\nv: .quad 1\n",
     )
     .unwrap();
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .current_dir(&dir)
         .args(["-triple=aarch64-linux-gnu", "-filetype=obj", "a.s", "-o", "a.o"])
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+        .checked_output();
     let mut bytes = std::fs::read(dir.join("a.o")).unwrap();
     let (shoff, shentsize, shnum) =
         (word(&bytes, 0x28, 8) as usize, word(&bytes, 0x3a, 2) as usize, word(&bytes, 0x3c, 2) as usize);

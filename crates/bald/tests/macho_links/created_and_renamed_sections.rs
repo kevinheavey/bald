@@ -1,8 +1,9 @@
 use crate::support::{Ld64Pairs, MACOS13, header_section, section_bytes};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::chained_imports;
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::{assert_success, llvm_tool};
+use bald_test_support_macho::macho::llvm_tool;
 
 #[test]
 fn created_pieces_append_to_one_output_section() {
@@ -49,10 +50,7 @@ fn created_pieces_append_to_one_output_section() {
             let section = header_section(&image, "__DATA", name).unwrap();
             assert_eq!((section.size, section.flags), (12, 1), "{name} reference={reference}");
             if name == "__bss" {
-                assert_success(
-                    &llvm_tool("llvm-readobj").arg("--file-headers").arg(&out).output().unwrap(),
-                    "llvm-readobj",
-                );
+                llvm_tool("llvm-readobj").arg("--file-headers").arg(&out).checked_output();
             }
         }
     }

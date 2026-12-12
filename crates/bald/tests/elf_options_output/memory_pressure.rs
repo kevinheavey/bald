@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 /// GNU ld (and ld.lld) link a trivial static program under any address-space
@@ -15,8 +16,10 @@ use std::process::Command;
 #[test]
 fn address_space_limit_does_not_crash_a_trivial_link() {
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("start.s");
-    std::fs::write(&source, ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n").unwrap();
+    let source = write_fixture(
+        dir.path().join("start.s"),
+        ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n",
+    );
     let object = dir.path().join("start.o");
     match Command::new("as").arg(&source).arg("-o").arg(&object).status() {
         Ok(status) if status.success() => {}

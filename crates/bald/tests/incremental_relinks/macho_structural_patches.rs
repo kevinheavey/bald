@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{header_flags, libp_weak, macho_edit};
-use bald_test_support_macho::macho::{assert_success, llvm_tool};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::llvm_tool;
 use std::path::Path;
 
 const SYSTEM: &str = "_puts, _printf, __tlv_bootstrap, dyld_stub_binder";
@@ -73,9 +74,7 @@ fn macho_patch_keeps_library_strength_only_lto_dropped_code_declares() {
 
 /// The image's `__text` disassembly with symbolic comments.
 fn disassembly(image: &Path) -> String {
-    let output = llvm_tool("llvm-objdump").args(["--macho", "-d", "--no-show-raw-insn"]).arg(image).output().unwrap();
-    assert_success(&output, "llvm-objdump");
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    llvm_tool("llvm-objdump").args(["--macho", "-d", "--no-show-raw-insn"]).arg(image).checked_stdout()
 }
 
 /// When the bitcode's weak copy prevailed in the earlier link, LTO inlined it

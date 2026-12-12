@@ -1,4 +1,5 @@
 use bald_test_support_base::elf_tools::{AARCH64_PIC, bald_ok, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::aarch64::{A, objdump};
 use bald_test_support_elf::elf_fixtures::IFUNC_DEF_SRC;
 use bald_test_support_lld::{Flavor, reference_lld};
@@ -297,8 +298,7 @@ fn ifunc_static_iplt_and_irelative() {
 
     // The .iplt stub at myfn: decode ADRP page + LDR offset, confirm it loads
     // from the .igot slot the IRELATIVE fills.
-    let output = std::process::Command::new("llvm-objdump").args(["-d", "-j", ".iplt"]).arg(&exe).output().unwrap();
-    assert!(output.status.success(), "{output:?}");
+    let output = std::process::Command::new("llvm-objdump").args(["-d", "-j", ".iplt"]).arg(&exe).checked_output();
     let dis = String::from_utf8_lossy(&output.stdout);
     let page = dis
         .lines()

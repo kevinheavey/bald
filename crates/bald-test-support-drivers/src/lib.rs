@@ -7,6 +7,35 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+/// Run test tools that must succeed, preserving their diagnostics at the call site.
+pub trait CheckedCommand {
+    #[track_caller]
+    fn checked_as(&mut self, what: &str) -> Output;
+
+    #[track_caller]
+    fn checked_output(&mut self) -> Output {
+        self.checked_as("command")
+    }
+
+    #[track_caller]
+    fn checked_stdout(&mut self) -> String {
+        String::from_utf8_lossy(&self.checked_output().stdout).into_owned()
+    }
+}
+
+impl CheckedCommand for Command {
+    fn checked_as(&mut self, what: &str) -> Output {
+        bald_test_support_base::elf_core::output_ok(self, what)
+    }
+}
+
+/// Write a test input and keep its path for later tool invocations.
+#[track_caller]
+pub fn write_fixture(path: PathBuf, contents: impl AsRef<[u8]>) -> PathBuf {
+    std::fs::write(&path, contents).unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
+    path
+}
+
 pub fn bald(dir: &Path, driver: &str, args: &[&str]) -> Output {
     Command::new(bald_as(dir, if driver == "ld" { "ld.bfd" } else { driver }))
         .env("BALD_CACHE", "0")

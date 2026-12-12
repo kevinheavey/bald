@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,12 +28,10 @@ impl Case {
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
         self.write(&format!("{name}.s"), source);
         let obj = format!("{name}.o");
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 
@@ -235,12 +234,7 @@ fn a34_script_03_provide_activated_by_an_earlier_provide_expression_skips_the_ar
     let start = case.asm("x86_64-linux-gnu", "start", X86_64_PROVIDE_CHAIN_START);
     case.asm("x86_64-linux-gnu", "generic", ".text\n.globl generic\ngeneric:\n  mov $0, %eax\n  ret\n");
     case.asm("x86_64-linux-gnu", "fallback", ".text\n.globl fallback\nfallback:\n  mov $1, %eax\n  ret\n");
-    let ar = Command::new("ar")
-        .args(["rcs", "libsupport.a", "generic.o", "fallback.o"])
-        .current_dir(&case.dir)
-        .output()
-        .unwrap();
-    assert!(ar.status.success(), "ar: {}", String::from_utf8_lossy(&ar.stderr));
+    Command::new("ar").args(["rcs", "libsupport.a", "generic.o", "fallback.o"]).current_dir(&case.dir).checked_output();
     case.write("defaults.ld", "PROVIDE(handler = fallback);\nPROVIDE(fallback = generic);\n");
     let reference = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     let linkers: &[Option<&Path>] = if reference.exists() { &[Some(reference), None] } else { &[None] };
@@ -270,8 +264,7 @@ fn a34_script_04_defined_is_true_for_a_shared_library_definition() {
     let case = Case::new();
     case.write("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     case.write("feature.ld", "have_puts = DEFINED(puts) ? 1 : 2;\n");
-    let cc = Command::new("gcc").args(["-O1", "-c", "main.c"]).current_dir(&case.dir).output().unwrap();
-    assert!(cc.status.success(), "gcc: {}", String::from_utf8_lossy(&cc.stderr));
+    Command::new("gcc").args(["-O1", "-c", "main.c"]).current_dir(&case.dir).checked_output();
     let reference = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
     let gnu = case.dir.join("gnu");
     let mut drivers = vec![("bald", case.dir.clone())];

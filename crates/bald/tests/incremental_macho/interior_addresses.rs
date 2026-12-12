@@ -2,9 +2,10 @@
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::segments;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, sym_addr};
+use bald_test_support_macho::macho::{Md, have_tools, sym_addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -83,9 +84,7 @@ impl Project {
             .arg(&out)
             .args([self.t.path("helper.o"), self.t.path("anchor.o"), self.t.path("caller.o")])
             .env("BALD_CACHE", if fresh { PathBuf::from("0") } else { self.t.path("cache") })
-            .output()
-            .unwrap();
-        assert_success(&result, "incremental interior-reference link");
+            .checked_output();
         (out, String::from_utf8_lossy(&result.stderr).into_owned())
     }
 

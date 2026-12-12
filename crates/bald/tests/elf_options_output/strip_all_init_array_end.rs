@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,8 +36,7 @@ fn lld_strip_all_with_an_init_array_end_reference_links_and_runs() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(dir.join("a.s"), INIT_ARRAY_END).unwrap();
-    let out = Command::new("as").current_dir(&dir).args(["a.s", "-o", "a.o"]).output().unwrap();
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("as").current_dir(&dir).args(["a.s", "-o", "a.o"]).checked_output();
     let lld = lld_driver(&dir);
     let mut failures = Vec::new();
     for mode in [&["-s"][..], &["-pie", "-s"], &["--strip-all", "-static"]] {

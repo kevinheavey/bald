@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 #[test]
 fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
@@ -12,27 +13,23 @@ fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
     // shared-library audit rather than the positional demand check.
     let needed_obj = t.obj("audit-needed.s", ".text\n.globl audit_unused\naudit_unused: ret\n", &[]);
     let needed = t.path("libaudit-needed.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", "-shared", "-soname", "libaudit-needed.so", "-o"])
-            .arg(&needed)
-            .arg(&needed_obj),
-        "bald",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["--no-fork", "-shared", "-soname", "libaudit-needed.so", "-o"])
+        .arg(&needed)
+        .arg(&needed_obj)
+        .checked_output();
     let mut importers = Vec::new();
     for index in 0..=16 {
         let name = format!("libaudit{index}.so");
         let path = t.path(&name);
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["--no-fork", "-shared", "-soname", &name, "-o"])
-                .arg(&path)
-                .arg(if index == 16 { &target } else { &importer })
-                .args(["--no-as-needed", "-rpath", "$ORIGIN"])
-                .arg(&needed),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["--no-fork", "-shared", "-soname", &name, "-o"])
+            .arg(&path)
+            .arg(if index == 16 { &target } else { &importer })
+            .args(["--no-as-needed", "-rpath", "$ORIGIN"])
+            .arg(&needed)
+            .checked_output();
         importers.push(path);
     }
     let provider = importers.pop().unwrap();
@@ -103,7 +100,7 @@ fn forced_undefined_name_is_not_a_library_undefined_reference() {
     let lib_obj = t.obj("u-lib.s", ".text\n.globl lf\nlf: call s1@PLT\n ret\n", &["-fPIC"]);
     let main = t.obj("u-main.s", ".globl _start\n_start: ret\n", &[]);
     let lib = t.path("libu.so");
-    output_ok(Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&lib).arg(&lib_obj), "bald");
+    Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&lib).arg(&lib_obj).checked_output();
     let link = |extra: &[&str]| {
         Command::new(bald_bfd_executable())
             .args(["--no-fork", "-o"])

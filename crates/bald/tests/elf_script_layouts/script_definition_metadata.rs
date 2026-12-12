@@ -5,14 +5,19 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(linker: &Path, output: &Path, inputs: &[PathBuf], flags: &[&str]) {
-    output_ok(
-        Command::new(linker).env("BALD_CACHE", "0").args(flags).arg("-o").arg(output).args(inputs),
-        "cold definition-metadata link",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .args(flags)
+        .arg("-o")
+        .arg(output)
+        .args(inputs)
+        .checked_as("cold definition-metadata link");
 }
 
 fn symbol_count(output: &Path, name: &str) -> usize {
@@ -79,19 +84,17 @@ fn tls_fixture(t: &mut TestDir) -> (PathBuf, PathBuf) {
          .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         "#include <dlfcn.h>\n#include <stdio.h>\n\
          int main(int argc, char **argv) {\n\
            void *h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);\n\
            if (!h) { puts(dlerror()); return 100; }\n\
            int *a = dlsym(h, \"alias\"), *v = dlsym(h, \"value\");\n\
            return !a || !v || a != v || *a != 7;\n}\n",
-    )
-    .unwrap();
+    );
     let loader = t.path("loader");
-    output_ok(Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&loader), "compile TLS alias loader");
+    Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&loader).checked_as("compile TLS alias loader");
     (object, loader)
 }
 
@@ -99,8 +102,7 @@ fn tls_fixture(t: &mut TestDir) -> (PathBuf, PathBuf) {
 fn command_line_aliases_of_script_tls_symbols_keep_their_type() {
     let Some(mut t) = host().then(TestDir::new) else { return };
     let (object, loader) = tls_fixture(&mut t);
-    let script = t.path("aliases.ld");
-    std::fs::write(&script, "typed = value;").unwrap();
+    let script = write_fixture(t.path("aliases.ld"), "typed = value;");
     let library = t.path("tls.so");
     let lld = t.path("ld.lld");
     make_file_link(bald_bfd_executable(), &lld).unwrap();
@@ -109,7 +111,7 @@ fn command_line_aliases_of_script_tls_symbols_keep_their_type() {
             let mut flags = vec!["-shared", "--gc-sections"];
             flags.extend(chain);
             link(&linker, &library, &[object.clone(), script.clone()], &flags);
-            output_ok(Command::new(&loader).arg(&library), "load typed alias chain");
+            Command::new(&loader).arg(&library).checked_as("load typed alias chain");
             assert_eq!(symbol_count(&library, "alias"), 1);
         }
     }
@@ -154,22 +156,19 @@ fn resolved_defsym_references_do_not_reenter_dynsym_as_naked_imports() {
          .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let version = t.path("private.ver");
-    std::fs::write(&version, "{ global: get; local: *; };").unwrap();
+    let version = write_fixture(t.path("private.ver"), "{ global: get; local: *; };");
     let version_option = format!("--version-script={}", version.display());
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         "#include <dlfcn.h>\n#include <stdlib.h>\n\
          int main(int argc, char **argv) {\n\
          void *h = dlopen(argv[1], RTLD_NOW); if (!h) return 100;\n\
          int (*get)(void) = dlsym(h, \"get\");\n\
          void *alias = dlsym(h, \"alias\");\n\
          return !get || get() != 0 || !!alias != atoi(argv[2]); }\n",
-    )
-    .unwrap();
+    );
     let loader = t.path("loader");
-    output_ok(Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&loader), "compile private alias loader");
+    Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&loader).checked_as("compile private alias loader");
     for private in [false, true] {
         for hash in ["--hash-style=sysv", "--hash-style=gnu", "--hash-style=both"] {
             let library = t.path("aliases.so");
@@ -179,10 +178,10 @@ fn resolved_defsym_references_do_not_reenter_dynsym_as_naked_imports() {
             }
             link(&bald_bfd_executable(), &library, std::slice::from_ref(&object), &flags);
             assert_eq!(symbol_count(&library, "alias"), usize::from(!private), "{hash}");
-            output_ok(
-                Command::new(&loader).arg(&library).arg(if private { "0" } else { "1" }),
-                "look up a public/private alias",
-            );
+            Command::new(&loader)
+                .arg(&library)
+                .arg(if private { "0" } else { "1" })
+                .checked_as("look up a public/private alias");
         }
     }
 }
@@ -200,18 +199,16 @@ fn command_line_aliases_of_script_ifuncs_call_the_implementation() {
         &[],
     );
     let script = t.path("aliases.ld");
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         "#include <dlfcn.h>\nint main(int argc, char **argv) {\n\
          void *h = dlopen(argv[1], RTLD_NOW); if (!h) return 100;\n\
          int (*get)(void) = dlsym(h, \"get\");\n\
          int (*alias)(void) = dlsym(h, \"alias\");\n\
          return !get || !alias || get() != 23 || alias() != 23; }\n",
-    )
-    .unwrap();
+    );
     let loader = t.path("loader");
-    output_ok(Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&loader), "compile IFUNC alias loader");
+    Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&loader).checked_as("compile IFUNC alias loader");
     for (assignments, options) in
         [("typed = value;", vec!["--defsym=alias=typed"]), ("flag = 1; alias = flag ? value : 0;", vec![])]
     {
@@ -221,7 +218,7 @@ fn command_line_aliases_of_script_ifuncs_call_the_implementation() {
             let mut flags = vec!["-shared", "-Bsymbolic", "--gc-sections"];
             flags.extend(&options);
             link(&linker, &library, &[object.clone(), script.clone()], &flags);
-            output_ok(Command::new(&loader).arg(&library), "call script IFUNC alias");
+            Command::new(&loader).arg(&library).checked_as("call script IFUNC alias");
         }
     }
 }

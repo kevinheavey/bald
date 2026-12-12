@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -11,22 +13,21 @@ fn inserted_cursor_replays_each_following_default_assignment() {
     for anchor in [".data", ".data1", ".bss", ".lbss"] {
         for side in ["BEFORE", "AFTER"] {
             for dot in ["", ". += 0x101;", ". = ALIGN(16);"] {
-                let script = t.path("insert.ld");
-                std::fs::write(&script, format!("SECTIONS {{ .ins : {{ *(.tag) }} {dot} }} INSERT {side} {anchor};"))
-                    .unwrap();
+                let script = write_fixture(
+                    t.path("insert.ld"),
+                    format!("SECTIONS {{ .ins : {{ *(.tag) }} {dot} }} INSERT {side} {anchor};"),
+                );
                 let image = t.path("bald");
                 let reference = t.path("gnu");
                 for (linker, path) in [(bald_bfd_executable(), &image), ("ld".into(), &reference)] {
-                    output_ok(
-                        Command::new(linker)
-                            .env("BALD_CACHE", "0")
-                            .arg(&object)
-                            .arg("-T")
-                            .arg(&script)
-                            .arg("-o")
-                            .arg(path),
-                        "insert bounds",
-                    );
+                    Command::new(linker)
+                        .env("BALD_CACHE", "0")
+                        .arg(&object)
+                        .arg("-T")
+                        .arg(&script)
+                        .arg("-o")
+                        .arg(path)
+                        .checked_as("insert bounds");
                 }
                 // Compare relative distances: builtin segment page offsets can differ.
                 for name in ["_edata", "__bss_start", "_end"] {
@@ -46,10 +47,13 @@ fn plt_payload_in_same_name_insert_host_has_file_storage() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".globl callee\ncallee: ret\n", &[]);
     let shared = t.path("lib.so");
-    output_ok(
-        Command::new(bald_bfd_executable()).env("BALD_CACHE", "0").arg("-shared").arg(&library).arg("-o").arg(&shared),
-        "shared",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .arg("-shared")
+        .arg(&library)
+        .arg("-o")
+        .arg(&shared)
+        .checked_as("shared");
     let object = t.obj(
         "main.s",
         ".globl _start\n_start: call callee@PLT\nmov $60,%eax\nxor %edi,%edi\nsyscall\n.data\n.quad 3\n.bss\n.zero 8\n",
@@ -61,23 +65,22 @@ fn plt_payload_in_same_name_insert_host_has_file_storage() {
                 .into_iter()
                 .flat_map(|mode| ["*(.rela.plt)", "*(.data .data.*) *(.rela.plt)"].map(|body| (mode, body)))
             {
-                let script = t.path("plt.ld");
-                std::fs::write(&script, format!("SECTIONS {{ .rela.plt : {{ {body} }} }} INSERT {side} {anchor};"))
-                    .unwrap();
-                let image = t.path("plt");
-                output_ok(
-                    Command::new(bald_bfd_executable())
-                        .env("BALD_CACHE", "0")
-                        .arg(mode)
-                        .arg("--dynamic-linker=/lib64/ld-linux-x86-64.so.2")
-                        .arg(&object)
-                        .arg(&shared)
-                        .arg("-T")
-                        .arg(&script)
-                        .arg("-o")
-                        .arg(&image),
-                    "PLT INSERT",
+                let script = write_fixture(
+                    t.path("plt.ld"),
+                    format!("SECTIONS {{ .rela.plt : {{ {body} }} }} INSERT {side} {anchor};"),
                 );
+                let image = t.path("plt");
+                Command::new(bald_bfd_executable())
+                    .env("BALD_CACHE", "0")
+                    .arg(mode)
+                    .arg("--dynamic-linker=/lib64/ld-linux-x86-64.so.2")
+                    .arg(&object)
+                    .arg(&shared)
+                    .arg("-T")
+                    .arg(&script)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("PLT INSERT");
                 if mode != "-shared" {
                     assert!(Command::new(&image).status().unwrap().success(), "{side} {anchor} {mode}");
                 }
@@ -112,21 +115,22 @@ fn empty_data_pie_exports_all_default_bounds_with_section_identity() {
         ] {
             std::fs::write(&source, format!(".text\n.globl _start\n_start: .byte 0\n{tail}")).unwrap();
             let object = t.path("empty.o");
-            output_ok(
-                Command::new("clang").arg(format!("--target={target}")).arg("-c").arg(&source).arg("-o").arg(&object),
-                "cross assemble",
-            );
+            Command::new("clang")
+                .arg(format!("--target={target}"))
+                .arg("-c")
+                .arg(&source)
+                .arg("-o")
+                .arg(&object)
+                .checked_as("cross assemble");
             for flag in ["noseparate-code", "separate-code"] {
                 let image = t.path("empty");
-                output_ok(
-                    Command::new(bald_bfd_executable())
-                        .env("BALD_CACHE", "0")
-                        .args(["-pie", "-E", "-z", flag])
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image),
-                    "empty PIE",
-                );
+                Command::new(bald_bfd_executable())
+                    .env("BALD_CACHE", "0")
+                    .args(["-pie", "-E", "-z", flag])
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("empty PIE");
                 let table = readelf_stdout(&["--dyn-syms", "-W"], &image);
                 for name in names {
                     let row = table

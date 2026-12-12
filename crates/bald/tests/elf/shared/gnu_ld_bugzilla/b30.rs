@@ -1,6 +1,8 @@
 //! Batch b30: GNU ld PRs 25354-26047.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// `(offset, vaddr, paddr)` of each PT_LOAD in `readelf -lW` order.
 fn b30_load_segments(exe: &Path) -> Vec<(u64, u64, u64)> {
@@ -44,8 +46,7 @@ fn pr_25354_riscv_page_of_program_headers_keeps_first_load_address() {
             ));
         }
         script.push_str("}\n");
-        let script_path = t.path(&format!("t{count}.ld"));
-        std::fs::write(&script_path, script).unwrap();
+        let script_path = write_fixture(t.path(&format!("t{count}.ld")), script);
         let exe = t.path(&format!("r{count}"));
         let script_arg = script_path.to_str().unwrap();
         assert_success(&ld(&["-m", "elf64lriscv", "-T", script_arg], &[&object], &exe));
@@ -85,14 +86,12 @@ fn pr_25384_ppc64_elfv1_function_pointer_in_rodata_needs_no_copy() {
     );
     let gcc = "powerpc64-linux-gnu-gcc";
     for (lib, src) in [("liblike-pthread.so", "like-pthread.c"), ("liblike-dl.so", "like-dl.c")] {
-        assert_success(&driver(&t, gcc).args(["-fPIC", "-shared", "-Wl,-z,now", "-o", lib, src]).output().unwrap());
+        driver(&t, gcc).args(["-fPIC", "-shared", "-Wl,-z,now", "-o", lib, src]).checked_output();
     }
-    let out = driver(&t, gcc)
+    driver(&t, gcc)
         .args(["-fPIC", "-shared", "-o", "libshared.so", "shared.c", "-Wl,--no-as-needed", "-L."])
         .args(["-llike-dl", "-llike-pthread"])
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let exe = t.path("main");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     let out = driver(&t, gcc).args(["-o", "main", "main.s", &rpath, "-Wl,--no-as-needed", "-L.", "-lshared"]).output();
@@ -127,8 +126,7 @@ fn pr_25501_riscv_pie_ifunc_address_in_data() {
          int main(void) { printf(\"%d %d\\n\", foo(), ptr()); return 0; }\n",
     );
     let exe = t.path("i");
-    let out = driver(&t, "riscv64-linux-gnu-gcc").args(["-fPIE", "-pie", "i.c", "-o", "i"]).output().unwrap();
-    assert_success(&out);
+    driver(&t, "riscv64-linux-gnu-gcc").args(["-fPIE", "-pie", "i.c", "-o", "i"]).checked_output();
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(relocs.contains("R_RISCV_IRELATIVE"), "{relocs}");
     let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
@@ -150,8 +148,7 @@ fn pr_25527_riscv_static_pie_keeps_relative_relocations() {
         "typedef void (*fptr)(void);\nvoid func1(void) {}\nvoid func2(void) {}\n\
          const fptr table[] = { func1, func2, };\nint _start(int i) { table[i](); return 0; }\n",
     );
-    let script = t.path("linker.ld");
-    std::fs::write(&script, "ENTRY(_start)\nSECTIONS { . = 0x00001000; }\n").unwrap();
+    let script = write_fixture(t.path("linker.ld"), "ENTRY(_start)\nSECTIONS { . = 0x00001000; }\n");
     let exe = t.path("simple");
     let script = script.to_str().unwrap();
     assert_success(&ld(&["-static", "-pie", "--no-dynamic-linker", "-T", script], &[&object], &exe));
@@ -301,7 +298,7 @@ fn pr_25806_script_input_found_next_to_the_script() {
     std::fs::create_dir(t.path("p")).unwrap();
     let member = gas(&t, "as", &["--64"], "p/l.s", ".globl fn\nfn: ret\n");
     checked(Command::new("ar").arg("rcs").arg(t.path("p/libm.a.1")).arg(&member));
-    std::fs::write(t.path("p/libm.a"), "INPUT(libm.a.1)\n").unwrap();
+    write_fixture(t.path("p/libm.a"), "INPUT(libm.a.1)\n");
     let object = gas(&t, "as", &["--64"], "c.s", ".globl _start\n_start: call fn\n");
     let exe = t.path("c");
     assert_success(&ld(&[], &[&object, &t.path("p/libm.a")], &exe));
@@ -462,8 +459,7 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
 fn pr_25784_i386_address_beyond_32_bits_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--32"], "high.s", ".text\n.globl _start\n_start: ret\n");
-    let script = t.path("high.t");
-    std::fs::write(&script, "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n").unwrap();
+    let script = write_fixture(t.path("high.t"), "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n");
     let out = ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &t.path("high"));
     let stderr = rejected(&out);
     assert!(stderr.contains(".text") && stderr.contains("ELF32"), "{stderr}");

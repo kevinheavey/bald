@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -216,14 +217,12 @@ fn text_at_the_image_base_links_as_lld_does() {
         eprintln!("skipping: LLD's image does not run under qemu-aarch64");
         return;
     }
-    let out = Command::new(bald_as(dir, "ld.lld"))
+    Command::new(bald_as(dir, "ld.lld"))
         .env("BALD_CACHE", "0")
         .current_dir(dir)
         .args(args)
         .args(["-o", "bald.elf"])
-        .output()
-        .expect("run bald");
-    assert!(out.status.success(), "bald refuses what LLD links: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert_eq!(run("bald.elf"), Some(42), "the program linked at the image base must run");
 }
 

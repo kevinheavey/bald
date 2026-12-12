@@ -1,6 +1,6 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::pie_as_needed::AsNeeded;
 use std::process::Command;
 
@@ -31,7 +31,7 @@ fn regular_references_and_archive_members_affect_as_needed_at_their_position() {
         .unwrap();
     assert!(!missing.status.success());
 
-    let ignored = fixture
+    fixture
         .gcc()
         .arg("-o")
         .arg(fixture.t.path("ignored-late.out"))
@@ -39,9 +39,7 @@ fn regular_references_and_archive_members_affect_as_needed_at_their_position() {
         .args(["-Wl,--unresolved-symbols=ignore-in-object-files", "-Wl,--as-needed"])
         .arg(&provider)
         .arg(&reference)
-        .output()
-        .unwrap();
-    assert!(ignored.status.success());
+        .checked_output();
 
     let late = fixture.link(
         "late-object",
@@ -56,7 +54,7 @@ fn regular_references_and_archive_members_affect_as_needed_at_their_position() {
     fixture.assert_runs(&late);
 
     let archive = fixture.t.path("liblate-reference.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&reference), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&reference).checked_output();
     let late_archive = fixture.link(
         "late-archive",
         "extern int late_reference(void); int main(void){ return late_reference()==43 ? 0 : 1; }\n",

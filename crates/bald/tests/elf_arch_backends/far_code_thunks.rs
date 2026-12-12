@@ -2,6 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
@@ -92,15 +93,13 @@ fn lld_static_far_call_with_init_array_end_links_and_runs() {
          .section .text.far,\"ax\",@progbits\n.type farfn,%function\nfarfn:\n mov x0, #34\n ret\n",
     );
     let exe = d.join("a.out");
-    let out = Command::new(bald_as(d, "ld.lld"))
+    Command::new(bald_as(d, "ld.lld"))
         .env("BALD_CACHE", "0")
         .args(["-static", "-e", "_start"])
         .arg(&obj)
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "link failed: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     if available("qemu-aarch64-static") {
         let run = Command::new("qemu-aarch64-static").arg(&exe).output().unwrap();
         assert_eq!(run.status.code(), Some(42), "{}", String::from_utf8_lossy(&run.stderr));
@@ -140,9 +139,7 @@ fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
             .args(["-d", "--no-show-raw-insn"])
             .arg(format!("--start-address={start:#x}"))
             .arg(&exe)
-            .output()
-            .unwrap();
-        assert!(listing.status.success(), "{}", String::from_utf8_lossy(&listing.stderr));
+            .checked_output();
         let listing = String::from_utf8_lossy(&listing.stdout);
         // A pad for each target: `bti c`, then a `b` to it.
         let lines: Vec<&str> = listing.lines().collect();

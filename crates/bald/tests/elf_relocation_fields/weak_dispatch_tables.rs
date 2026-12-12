@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -97,7 +98,7 @@ fn weak_plt_relative_dispatch_tables_reach_the_loader_bound_function() {
         &[],
     );
     let library = t.path("provider.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library), "link provider");
+    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library).checked_as("link provider");
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
         let object = t.obj(
             "dispatch.s",
@@ -169,10 +170,12 @@ fn i386_weak_dispatch_table_entries_name_the_plt_and_keep_rel_addends() {
         &["-m32"],
     );
     let library = t.path("provider32.so");
-    output_ok(
-        Command::new("ld").args(["-m", "elf_i386", "-shared"]).arg(&provider).arg("-o").arg(&library),
-        "link i386 provider",
-    );
+    Command::new("ld")
+        .args(["-m", "elf_i386", "-shared"])
+        .arg(&provider)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link i386 provider");
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
         let object = t.obj(
             "dispatch32.s",

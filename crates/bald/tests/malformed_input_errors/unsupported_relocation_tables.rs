@@ -3,6 +3,7 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn put(bytes: &mut [u8], at: usize, value: u64, width: usize) {
@@ -52,8 +53,7 @@ fn unsupported_or_inconsistent_tables_fail_instead_of_losing_relocations() {
             "stride" => put(&mut bytes, shdr(ra) + 56, 16, 8),
             _ => unreachable!(),
         }
-        let input = t.path(&format!("{case}.o"));
-        std::fs::write(&input, bytes).unwrap();
+        let input = write_fixture(t.path(&format!("{case}.o")), bytes);
         for partial in [false, true] {
             for archive in [false, true] {
                 let path = if archive {

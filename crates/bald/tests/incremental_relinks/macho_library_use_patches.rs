@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{header_flags, libp_weak, macho_edit};
-use bald_test_support_macho::macho::{assert_success, llvm_tool};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::llvm_tool;
 use std::path::Path;
 
 const SYSTEM: &str = "_puts, _printf, dyld_stub_binder";
@@ -32,8 +33,7 @@ fn macho_patch_does_not_count_a_locally_defined_dylib_export_as_a_strong_library
 
 /// Whether the image's export trie holds `name`.
 fn exports(image: &Path, name: &str) -> bool {
-    let output = llvm_tool("llvm-objdump").args(["--macho", "--exports-trie"]).arg(image).output().unwrap();
-    assert_success(&output, "llvm-objdump");
+    let output = llvm_tool("llvm-objdump").args(["--macho", "--exports-trie"]).arg(image).checked_output();
     String::from_utf8_lossy(&output.stdout).lines().any(|line| line.split_whitespace().nth(1) == Some(name))
 }
 

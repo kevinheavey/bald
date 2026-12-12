@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 //! Script layouts where `--section-start`, `INSERT` or a missing `ENTRY`
 //! meet the rest of the script, against GNU ld 2.42 and LLD 23.
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -15,7 +17,7 @@ const REGIONS: &str = "MEMORY { ROM (rx) : ORIGIN = 0x1000, LENGTH = 0x1000\n\
 
 /// `(name, address, file offset)` of each section, from `readelf -SW`.
 fn sections(image: &Path) -> Vec<(String, u64)> {
-    let out = output_ok(Command::new("readelf").arg("-SW").arg(image), "readelf");
+    let out = Command::new("readelf").arg("-SW").arg(image).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -30,8 +32,7 @@ fn address(image: &Path, name: &str) -> u64 {
 }
 
 fn script(t: &TestDir, text: &str) -> String {
-    let path = t.path("link.t");
-    std::fs::write(&path, text).unwrap();
+    let path = write_fixture(t.path("link.t"), text);
     path.to_str().unwrap().to_string()
 }
 
@@ -43,14 +44,14 @@ fn gnu_fallback_start_entry_extracts_nothing() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("b.s", ".text\n.globl foo\nnop\nfoo: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let member = t.obj("s.s", ".text\n.globl start\nstart: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    output_ok(Command::new("ar").arg("rcs").arg(t.path("libs.a")).arg(&member), "ar");
+    Command::new("ar").arg("rcs").arg(t.path("libs.a")).arg(&member).checked_output();
     let path = script(&t, "SECTIONS { . = 0x1000; .text : { *(.text) } }");
     let libs = t.path("libs.a");
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-T", &path, libs.to_str().unwrap()]);
-    let symbols = output_ok(Command::new("nm").arg(&exe), "nm");
+    let symbols = Command::new("nm").arg(&exe).checked_output();
     let symbols = String::from_utf8_lossy(&symbols.stdout);
     assert!(!symbols.contains("start"), "{symbols}");
-    let header = output_ok(Command::new("readelf").arg("-h").arg(&exe), "readelf");
+    let header = Command::new("readelf").arg("-h").arg(&exe).checked_output();
     assert!(String::from_utf8_lossy(&header.stdout).contains("Entry point address:               0x1000"));
 }
 
@@ -76,7 +77,7 @@ fn gnu_section_start_orphan_loads_at_its_address_under_memory() {
     t.compile("a.s", INPUT, &[]);
     let path = script(&t, REGIONS);
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-T", &path, "--section-start=.orph1=0x30000"]);
-    let segments = output_ok(Command::new("readelf").arg("-lW").arg(&exe), "readelf");
+    let segments = Command::new("readelf").arg("-lW").arg(&exe).checked_output();
     let segments = String::from_utf8_lossy(&segments.stdout);
     assert!(
         segments.lines().any(|line| line.contains("LOAD") && line.contains("0x0000000000030000 0x0000000000030000")),

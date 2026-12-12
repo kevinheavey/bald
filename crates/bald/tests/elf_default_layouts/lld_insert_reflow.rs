@@ -3,7 +3,9 @@ use crate::support::gcc_lld;
 use crate::support::{assemble, exit_code};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -178,23 +180,19 @@ fn a34_lldinsert_03_lld_insert_fragments_naming_each_other_link() {
 fn a34_lldinsert_04_riscv_insert_expression_reads_bss_start_as_symbol() {
     let Some(scratch) = TestDir::with_tools(&["llvm-mc", "qemu-riscv64-static"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
-    let src = dir.join("r.s");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        dir.join("r.s"),
         ".globl _start\n.text\n_start:\n  li a0, 0\n  lla t0, __bss_start\n  lla t1, dcw\n  ld t1, 0(t1)\n\
          bne t0, t1, 1f\n  ori a0, a0, 1\n1:\n  lla t2, bs\n  bne t0, t2, 2f\n  ori a0, a0, 2\n2:\n  li a7, 93\n  ecall\n\
          .data\n.quad 1\n.section .sbss,\"aw\",@nobits\n.zero 4\n.bss\n.zero 64\n",
-    )
-    .unwrap();
+    );
     let obj = dir.join("r.o");
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=riscv64", "-mattr=-relax"])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     std::fs::write(dir.join("f.ld"), "SECTIONS { .dc : { dcw = .; QUAD(__bss_start) } } INSERT AFTER .data;\n")
         .unwrap();
     let exe = link(&dir, "r.out", &["-static", obj.to_str().unwrap(), "-T", "f.ld", "--defsym=bs=__bss_start"]);

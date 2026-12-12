@@ -1,4 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn put16(bytes: &mut [u8], at: usize, value: u16, be: bool) {
@@ -126,14 +128,12 @@ fn many_fragment_aarch64_absolute_references_preserve_byte_order_and_memo_hits()
             let input = dir.path().join("input.o");
             let output = dir.path().join("output");
             std::fs::write(&input, object(be, rtype)).unwrap();
-            let result = Command::new(bald_bfd_executable())
+            Command::new(bald_bfd_executable())
                 .env("BALD_CACHE", "0")
                 .args(["--no-fork", "-static", "-e", "_start", "-o"])
                 .arg(&output)
                 .arg(&input)
-                .output()
-                .unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+                .checked_output();
             let elf = std::fs::read(output).unwrap();
             let info = section(&elf, b".debug_info", be);
             let strings = section(&elf, b".debug_str", be);
@@ -151,8 +151,7 @@ fn many_fragment_aarch64_rejects_unknown_codes_that_alias_x86_absolute_relocatio
     for be in [false, true] {
         for rtype in [1, 10] {
             let dir = tempfile::tempdir().unwrap();
-            let input = dir.path().join("input.o");
-            std::fs::write(&input, object(be, rtype)).unwrap();
+            let input = write_fixture(dir.path().join("input.o"), object(be, rtype));
             let result = Command::new(bald_bfd_executable())
                 .env("BALD_CACHE", "0")
                 .args(["--no-fork", "-static", "-e", "_start", "-o"])
@@ -233,8 +232,7 @@ fn absolute_fields_reject_values_beyond_both_32_bit_bounds() {
         for be in [false, true] {
             for value in [i64::from(i32::MIN) - 1, i64::from(u32::MAX) + 1] {
                 let dir = tempfile::tempdir().unwrap();
-                let input = dir.path().join("input.o");
-                std::fs::write(&input, absolute_input(be, 258, value)).unwrap();
+                let input = write_fixture(dir.path().join("input.o"), absolute_input(be, 258, value));
                 let result = Command::new(bald_bfd_executable())
                     .env("BALD_CACHE", "0")
                     .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])

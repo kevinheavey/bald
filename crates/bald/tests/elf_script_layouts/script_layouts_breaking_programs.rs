@@ -1,25 +1,24 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
 fn link(t: &TestDir, script: &str, object: &Path, args: &[&str]) -> std::path::PathBuf {
-    let script_path = t.path("script.ld");
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path("script.ld"), script);
     let image = t.path("image");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .arg("-T")
-            .arg(&script_path)
-            .arg(object)
-            .arg("-o")
-            .arg(&image),
-        "bald",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .args(args)
+        .arg("-T")
+        .arg(&script_path)
+        .arg(object)
+        .arg("-o")
+        .arg(&image)
+        .checked_output();
     image
 }
 
@@ -189,20 +188,17 @@ fn lld_overwrite_sections_keeps_default_output_names() {
     );
     let ld_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld_lld).unwrap();
-    let script = t.path("overwrite.ld");
-    std::fs::write(&script, "OVERWRITE_SECTIONS { .data : { *(.data) } }\n").unwrap();
+    let script = write_fixture(t.path("overwrite.ld"), "OVERWRITE_SECTIONS { .data : { *(.data) } }\n");
     let image = t.path("image");
-    output_ok(
-        Command::new(&ld_lld)
-            .env("BALD_CACHE", "0")
-            .arg("-static")
-            .arg("-T")
-            .arg(&script)
-            .arg(&object)
-            .arg("-o")
-            .arg(&image),
-        "bald as ld.lld",
-    );
+    Command::new(&ld_lld)
+        .env("BALD_CACHE", "0")
+        .arg("-static")
+        .arg("-T")
+        .arg(&script)
+        .arg(&object)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("bald as ld.lld");
     let sections = readelf_stdout(&["-SW"], &image);
     assert!(!sections.contains(".init_array.00200"), "{sections}");
     // The exit status is __init_array_end - __init_array_start: both entries.

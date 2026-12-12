@@ -1,9 +1,11 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 
 /// The vector table of an NXP LPC (Cortex-M3) startup file, as LPCXpresso /
@@ -69,31 +71,30 @@ SECTIONS
 ";
 
 fn llvm_mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.s")), source);
     let obj = t.path(&format!("{name}.o"));
-    output_ok(
-        Command::new("llvm-mc").arg(format!("-triple={triple}")).arg("-filetype=obj").arg(&src).arg("-o").arg(&obj),
-        "llvm-mc",
-    );
+    Command::new("llvm-mc")
+        .arg(format!("-triple={triple}"))
+        .arg("-filetype=obj")
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
 fn gnu_link(t: &TestDir, script: &str, objects: &[&Path], out: &str) -> PathBuf {
     let linker = bald_as(t.dir.path(), "ld");
-    let script_path = t.path(&format!("{out}.ld"));
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path(&format!("{out}.ld")), script);
     let image = t.path(out);
-    let output = Command::new(&linker)
+    Command::new(&linker)
         .env("BALD_CACHE", "0")
         .arg("-T")
         .arg(&script_path)
         .args(objects)
         .arg("-o")
         .arg(&image)
-        .output()
-        .expect("run bald");
-    assert!(output.status.success(), "bald failed:\n{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     image
 }
 

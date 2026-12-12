@@ -2,6 +2,7 @@
 //! VERSION, STACKSIZE/HEAPSIZE and SECTIONS statements in pe-dll.c's
 //! format, between the LIBRARY line and EXPORTS.
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::P;
 use std::process::Command;
 
@@ -17,14 +18,12 @@ fn gnu_pe_output_def_repeats_def_statements() {
          \".text\" EXECUTE READ\nEXPORTS\n  f1\n",
     )
     .unwrap();
-    let output = Command::new(bald_test_support_base::bald_executable())
+    Command::new(bald_test_support_base::bald_executable())
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["-flavor", "ld.bfd", "--no-fork", "-m", "i386pep", "--shared", "e.o", "e.def"])
         .args(["-o", "e.dll", "--output-def", "out.def"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     // ld 2.44's file for the same inputs.
     let expected = "LIBRARY \"e.dll\" BASE=0x180000000\nDESCRIPTION \"a b;c\"\nVERSION 4.0\n\nHEAPSIZE 0x2000,0x100\n\n\
                     SECTIONS\n\n    .data READ WRITE SHARED\n    .text READ EXECUTE\nEXPORTS\n    f1 @1\n";

@@ -1,6 +1,7 @@
 //! A non-PIC ELFv2 global entry's `addis r2,r12,.TOC.-0b@ha` becomes `lis
 //! r2,.TOC.@ha` in GNU ld's output, and GNU's `--emit-relocs` records
 //! follow it: `R_PPC64_ADDR16_HA`/`_LO .TOC.`.
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 const SOURCE: &str = ".abiversion 2\n.text\n.globl _start\n.type _start,@function\n_start:\n\
@@ -17,13 +18,11 @@ fn emitted_records_follow_the_absolute_toc_setup() {
         return;
     };
     assert!(status.success());
-    let output = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-flavor", "ld.bfd", "-m", "elf64lppc", "--emit-relocs", "-o"])
         .arg(path("out"))
         .arg(path("t.o"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let relocs = Command::new("readelf").arg("-rW").arg(path("out")).output().unwrap();
     let text = String::from_utf8_lossy(&relocs.stdout);
     assert!(text.contains("R_PPC64_ADDR16_HA") && text.contains("R_PPC64_ADDR16_LO"), "{text}");

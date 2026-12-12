@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -70,10 +71,11 @@ long entry(void) { return pointer(second)==helper(second) ? pointer(second) : 1;
             );
             for linker in [bald_bfd_executable(), reference_lld_path(Flavor::LdLld)] {
                 let partial = t.path("partial.o");
-                output_ok(
-                    Command::new(&linker).args(["-r", "-o"]).arg(&partial).args([&main, &library]),
-                    "PPC64 partial link",
-                );
+                Command::new(&linker)
+                    .args(["-r", "-o"])
+                    .arg(&partial)
+                    .args([&main, &library])
+                    .checked_as("PPC64 partial link");
                 let header = readelf_stdout(&["-h"], &partial);
                 assert!(header.contains("big endian") && header.contains("abiv2"), "{header}");
                 for combine in [false, true] {
@@ -102,7 +104,7 @@ fn abi_unspecified_inputs_do_not_override_an_explicit_elfv2_input() {
     std::fs::write(&start, data).unwrap();
     let main = compile(&t, "powerpc64-linux-gnu-gcc", "main.c", "long entry(void){return 42;}", &[]);
     let image = t.path("abi-zero");
-    output_ok(Command::new(bald_bfd_executable()).arg("-o").arg(&image).args([start, main]), "ABI-zero then ELFv2");
+    Command::new(bald_bfd_executable()).arg("-o").arg(&image).args([start, main]).checked_as("ABI-zero then ELFv2");
     assert!(readelf_stdout(&["-h"], &image).contains("abiv2"));
     run(&image);
 }
@@ -135,13 +137,11 @@ __attribute__((noinline)) int shared_function(void) { return in_dso+shared_data+
             &flags,
         );
         let shared = t.path("libpayload.so");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .args(["-shared", "-soname", "libpayload.so", "-o"])
-                .arg(&shared)
-                .arg(&library),
-            "ELFv2 DSO",
-        );
+        Command::new(bald_bfd_executable())
+            .args(["-shared", "-soname", "libpayload.so", "-o"])
+            .arg(&shared)
+            .arg(&library)
+            .checked_as("ELFv2 DSO");
         let main = compile(
             &t,
             "powerpc64-linux-gnu-gcc",
@@ -219,10 +219,11 @@ long entry(void) {
             flags,
         );
         let image = t.path("ifunc");
-        output_ok(
-            Command::new(bald_bfd_executable()).args(["-static", "-o"]).arg(&image).args([&start, &object]),
-            "ELFv2 IFUNC link",
-        );
+        Command::new(bald_bfd_executable())
+            .args(["-static", "-o"])
+            .arg(&image)
+            .args([&start, &object])
+            .checked_as("ELFv2 IFUNC link");
         assert!(readelf_stdout(&["-r"], &image).contains("R_PPC64_IRELATIVE"));
         run(&image);
     }
@@ -243,15 +244,13 @@ fn llvm_lto_generates_big_endian_elfv2_objects() {
             &[mode, "--target=powerpc64-linux-musl"],
         );
         let image = t.path("lto");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .arg("-plugin")
-                .arg(lib.with_file_name("LLVMgold.so"))
-                .arg("-o")
-                .arg(&image)
-                .args([&start, &object]),
-            "ELFv2 LTO link",
-        );
+        Command::new(bald_bfd_executable())
+            .arg("-plugin")
+            .arg(lib.with_file_name("LLVMgold.so"))
+            .arg("-o")
+            .arg(&image)
+            .args([&start, &object])
+            .checked_as("ELFv2 LTO link");
         assert!(readelf_stdout(&["-h"], &image).contains("abiv2"));
         run(&image);
     }

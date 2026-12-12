@@ -3,6 +3,7 @@
 
 use crate::support::word;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -63,12 +64,10 @@ fn fails_cleanly(dir: &Path, args: &[&str]) {
 fn a_library_whose_hash_table_misses_a_listed_name() {
     let dir = dir("gnuhash-mismatch");
     std::fs::write(dir.join("l.c"), "int libfn(void) { return 1; }\nint libdata = 2;\n").unwrap();
-    let out = Command::new("cc")
+    Command::new("cc")
         .current_dir(&dir)
         .args(["-shared", "-fPIC", "-Wl,--hash-style=gnu", "l.c", "-o", "libl.so"])
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+        .checked_output();
     let mut bytes = std::fs::read(dir.join("libl.so")).unwrap();
     let (_, dynstr, size) = find(&bytes, ".dynstr");
     let strings = &bytes[dynstr..dynstr + size];

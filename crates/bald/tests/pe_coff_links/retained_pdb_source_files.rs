@@ -5,6 +5,7 @@
 use crate::lld_link_fixture::ARCHES;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Linker;
+use bald_test_support_drivers::write_fixture;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -79,13 +80,12 @@ fn retained_pdb_source_lists_follow_header_edits() {
         ];
         for (step, (first, second, reverse)) in steps.into_iter().enumerate() {
             for header in ["shared.h", "renamed.h"] {
-                std::fs::write(f.path(header), format!("static int helper(void) {{ return {}; }}\n", step + 42))
-                    .unwrap();
+                write_fixture(f.path(header), format!("static int helper(void) {{ return {}; }}\n", step + 42));
             }
             for (i, header) in [first, second].into_iter().enumerate() {
                 let object = objects[i].display().to_string();
                 if step == 3 && i == 1 {
-                    std::fs::write(f.path("two-no-debug.s"), ".data\n.globl anonymous\nanonymous:.long 42\n").unwrap();
+                    write_fixture(f.path("two-no-debug.s"), ".data\n.globl anonymous\nanonymous:.long 42\n");
                     f.tool("clang", &["-target", &target, "-c", "two-no-debug.s", "-o", &object]);
                     continue;
                 }
@@ -99,7 +99,7 @@ fn retained_pdb_source_lists_follow_header_edits() {
                     Some(header) => format!("#include \"{header}\"\nint {function}(void) {{ return helper(); }}\n"),
                     None => format!("int {function}(void) {{ return {step}; }}\n"),
                 };
-                std::fs::write(f.path(file), source).unwrap();
+                write_fixture(f.path(file), source);
                 f.tool("clang", &["-target", &target, "-g", "-gcodeview", "-O0", "-c", file, "-o", &object]);
             }
             let mut inputs: Vec<&PathBuf> = objects.iter().collect();

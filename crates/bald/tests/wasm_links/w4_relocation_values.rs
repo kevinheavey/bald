@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 
 use crate::harness::{IMPORT_DYNAMIC, W, custom_sections, differential_linkers, execute_with, listing, payload, sleb};
@@ -171,8 +172,7 @@ fn compressed_relocations() {
     t.compare_with(&inputs, &compressed_flags, "e.result(17)", json!(42), "{}");
     let compressed = std::fs::metadata(t.link(&inputs, &compressed_flags, Linker::Bald)).unwrap().len();
     assert!(compressed < normal - 90, "{compressed} {normal}");
-    let preserved = t.path("preserved.wasm");
-    std::fs::write(&preserved, b"previous").unwrap();
+    let preserved = write_fixture(t.path("preserved.wasm"), b"previous");
     let failed = t.try_link(Linker::Bald, &inputs, &["--export=result", "--compress-relocations"], &preserved);
     assert!(!failed.ok());
     assert_eq!(std::fs::read(&preserved).unwrap(), b"previous");
@@ -211,9 +211,8 @@ fn compressed_function_offset_metadata() {
         cat(&[b"\x02\x19", &(0..25).flat_map(|i| cat(&[b"\0", &u(5 + i * 7), b"\x01"])).collect::<Vec<_>>()]);
     // 179 as signed LEB128; points one past the original first function body.
     let anchor = b"\x03\x01\x08\0\0\xb3\x01";
-    let obj = t.path("offsets.o");
-    std::fs::write(
-        &obj,
+    let obj = write_fixture(
+        t.path("offsets.o"),
         cat(&[
             MAGIC,
             &section(1, b"\x01\x60\0\x01\x7f"),
@@ -224,8 +223,7 @@ fn compressed_function_offset_metadata() {
             &section(0, &cat(&[&name("reloc.CODE"), &reloc])),
             &section(0, &cat(&[&name("reloc.anchors"), anchor])),
         ]),
-    )
-    .unwrap();
+    );
     for (linker, compress) in [(Linker::Bald, true), (Linker::Lld, false)] {
         let mut flags = vec!["--export=result", "--strip-debug"];
         if compress {
@@ -341,9 +339,8 @@ fn retained_section_offset_negative_addend() {
             ]),
         )
         .unwrap();
-        let obj = t.path("section_offsets.o");
-        std::fs::write(
-            &obj,
+        let obj = write_fixture(
+            t.path("section_offsets.o"),
             cat(&[
                 &prefix,
                 &section(0, &cat(&[&name("target"), b"body"])),
@@ -351,8 +348,7 @@ fn retained_section_offset_negative_addend() {
                 &section(0, &cat(&[&name("linking"), b"\x02", &section(8, b"\x01\x03\x02\x01")])),
                 &section(0, &cat(&[&name("reloc.anchor"), b"\x02\x01\x09\x00\x00\x7f"])),
             ]),
-        )
-        .unwrap();
+        );
         let width: &[&str] = if wide { &["-mwasm64"] } else { &[] };
         for partial in [false, true] {
             for linker in [Linker::Lld, Linker::Bald] {
@@ -385,9 +381,8 @@ fn global_initializer_indices_are_remapped() {
             b"\x02\0\x01",
             &name(&format!("{prefix}_copy")),
         ]);
-        let path = t.path(&format!("{prefix}.o"));
-        std::fs::write(
-            &path,
+        write_fixture(
+            t.path(&format!("{prefix}.o")),
             cat(&[
                 MAGIC,
                 &section(1, b"\x01\x60\0\x01\x7f"),
@@ -399,8 +394,6 @@ fn global_initializer_indices_are_remapped() {
                 &section(0, &cat(&[&name("reloc.CODE"), b"\x04\x01\x07\x04\x02"])),
             ]),
         )
-        .unwrap();
-        path
     };
     let objects = vec![object("left"), object("right")];
     for inputs in [objects.clone(), vec![t.partial(&objects, &[], Linker::Bald)]] {

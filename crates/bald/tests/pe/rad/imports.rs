@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,8 +37,7 @@ fn malformed_archive_diagnostic_names_the_input() {
     let t = P::new();
     let root = entry(&t);
     let healthy = archive(&t, "healthy.lib", &[], true);
-    let bad = t.path("truncated.lib");
-    fs::write(&bad, b"!<arch>\npartial archive header").unwrap();
+    let bad = write_fixture(t.path("truncated.lib"), b"!<arch>\npartial archive header");
     for inputs in [[&healthy, &bad], [&bad, &healthy]] {
         let error = run_err(console(&t, "truncated.exe").arg(&root).args(inputs));
         assert!(error.contains("truncated.lib: cannot read archive"), "{error}");
@@ -397,7 +397,7 @@ fn def_file_full() {
         command
     };
     let valid = "; leading comment\nNAME \"def full.exe\" BASE=0x140020000\nVERSION 7.8\nHEAPSIZE 0x30000,0x4000\nSTACKSIZE 0x50000,0x6000\nEXPORTS foo @2 DATA\n";
-    fs::write(t.path("full.def"), valid).unwrap();
+    write_fixture(t.path("full.def"), valid);
     run(link("full.def").arg("/section:.rdata,R"));
     let output = t.path("def full.exe");
     let bytes = fs::read(&output).unwrap();
@@ -412,10 +412,10 @@ fn def_file_full() {
     assert_eq!(Le::get_at::<u32>(directory, 16), 2);
     assert_eq!(named_exports(&bytes, directory).len(), 1);
     assert!(named_exports(&bytes, directory).contains_key(b"foo".as_slice()));
-    fs::write(t.path("sections.def"), valid.replace("EXPORTS", "SECTIONS .rdata READ\nEXPORTS")).unwrap();
+    write_fixture(t.path("sections.def"), valid.replace("EXPORTS", "SECTIONS .rdata READ\nEXPORTS"));
     // RAD accepts SECTIONS in a definition file. Bald uses the /SECTION option.
     assert!(run_err(&mut link("sections.def")).contains("unknown directive: SECTIONS"));
-    fs::write(t.path("library.def"), "LIBRARY folded BASE=0x180020000\nEXPORTS foo DATA\n").unwrap();
+    write_fixture(t.path("library.def"), "LIBRARY folded BASE=0x180020000\nEXPORTS foo DATA\n");
     run(link("library.def").args(["/dll", "/noentry"]));
     let dll = t.path("folded.dll");
     let bytes = fs::read(&dll).unwrap();

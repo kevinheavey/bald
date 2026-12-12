@@ -3,13 +3,13 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path]) -> PathBuf {
     let driver = bald_as(t.dir.path(), personality);
-    let script_path = t.path("layout.ld");
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path("layout.ld"), script);
     let image = t.path("image");
     output_ok(
         Command::new(driver).env("BALD_CACHE", "0").arg("-T").arg(script_path).args(objects).arg("-o").arg(&image),

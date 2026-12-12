@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::fuse_ld_lld;
 
@@ -118,7 +119,7 @@ fn thin_lto_keeps_same_named_archive_members_apart() {
         members.push(compile_with(&t, "clang", &["-O2", "-flto=thin"], &format!("{directory}/x.c"), source));
     }
     let archive = t.path("libsame.a");
-    output_ok(Command::new(compiler_archiver("clang")).arg("rcs").arg(&archive).args(&members), "ar");
+    Command::new(compiler_archiver("clang")).arg("rcs").arg(&archive).args(&members).checked_output();
     let main = compile_with(
         &t,
         "clang",
@@ -146,10 +147,14 @@ fn plugin_messages_are_formatted_and_fatal_ones_fail_the_link() {
 fn reference_output(t: &TestDir, compiler: &str, flag: &str, args: &[&str], inputs: &[&Path]) -> String {
     let linker = if compiler == "gcc" { vec!["-fuse-ld=bfd".to_string()] } else { fuse_ld_lld().to_vec() };
     let exe = t.path("reference.out");
-    output_ok(
-        Command::new(compiler).args(["-O2", flag]).args(linker).arg("-o").arg(&exe).args(args).args(inputs),
-        "reference LTO link",
-    );
+    Command::new(compiler)
+        .args(["-O2", flag])
+        .args(linker)
+        .arg("-o")
+        .arg(&exe)
+        .args(args)
+        .args(inputs)
+        .checked_as("reference LTO link");
     String::from_utf8_lossy(&run(&exe).stdout).into_owned()
 }
 
@@ -170,7 +175,7 @@ fn assert_runs_like_reference(
 
 fn archive(t: &TestDir, compiler: &str, name: &str, members: &[&Path]) -> PathBuf {
     let path = t.path(name);
-    output_ok(Command::new(compiler_archiver(compiler)).arg("rcs").arg(&path).args(members), "ar");
+    Command::new(compiler_archiver(compiler)).arg("rcs").arg(&path).args(members).checked_output();
     path
 }
 
@@ -249,7 +254,7 @@ fn ir_definitions_a_shared_library_references_stay_exported() {
              int get(void){return ctor_acc + (weak_hook ? weak_hook() : 100);}\n",
         );
         let library = t.path("libdsoref.so");
-        output_ok(Command::new(cc).args(["-shared", "-o"]).arg(&library).arg(&library_object), "shared library");
+        Command::new(cc).args(["-shared", "-o"]).arg(&library).arg(&library_object).checked_as("shared library");
         let main = compile_with(
             &t,
             cc,

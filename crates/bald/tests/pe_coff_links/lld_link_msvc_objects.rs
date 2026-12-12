@@ -1,4 +1,5 @@
 use crate::support::{cc, disassembly_has, exit_code, have, link_both};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, run, stderr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,13 +58,11 @@ fn archive_member_weak_default_keeps_an_earlier_library_out() {
 #[test]
 fn i386_def_exports_load_archive_members_in_export_order() {
     let Some(t) = have(&["llvm-lib", "llvm-dlltool"]).then(P::new) else { return };
-    let def = t.path("k32.def");
-    std::fs::write(&def, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n").unwrap();
+    let def = write_fixture(t.path("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n");
     let kernel32 = t.path("kernel32.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386", "-k", "-d"]).arg(&def).arg("-l").arg(&kernel32));
     let i386 = |name: &str, source: &str| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("obj");
         run(Command::new("clang")
             .args(["--target=i686-pc-windows-msvc", "-O1", "-c"])
@@ -100,8 +99,7 @@ fn i386_def_exports_load_archive_members_in_export_order() {
         })
         .collect();
     let lib = t.llvm_lib("abc.lib", &members.iter().map(PathBuf::as_path).collect::<Vec<_>>());
-    let exports = t.path("e.def");
-    std::fs::write(&exports, "EXPORTS\n  f\n  e\n  d\n  c\n  b\n  a\n").unwrap();
+    let exports = write_fixture(t.path("e.def"), "EXPORTS\n  f\n  e\n  d\n  c\n  b\n  a\n");
     let def_arg = PathBuf::from(format!("/def:{}", exports.display()));
     let args: [&Path; 8] = [
         &m,

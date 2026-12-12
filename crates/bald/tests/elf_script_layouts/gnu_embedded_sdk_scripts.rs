@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -24,9 +25,7 @@ fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) ->
 }
 
 fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("readelf").args(args).arg(image).output().expect("run readelf");
-    assert!(out.status.success(), "readelf: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    Command::new("readelf").args(args).arg(image).checked_stdout()
 }
 
 /// `(flags, type)` of the section `name` in `readelf -SW` output.
@@ -212,8 +211,7 @@ fn gnu_skipped_provide_does_not_need_its_provided_operand() {
         return;
     };
     let src = write(&t, "rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
-    let out = Command::new("as").arg(&src).arg("-o").arg(t.path("rt.o")).output().expect("run as");
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("as").arg(&src).arg("-o").arg(t.path("rt.o")).checked_output();
     write(
         &t,
         "memory.x",

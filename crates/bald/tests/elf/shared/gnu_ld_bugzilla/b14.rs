@@ -1,6 +1,7 @@
 //! Batch b14: GNU ld PRs 13229-13855.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// The bytes of `section` in `file`, read from `objdump -s -j <section>`.
 fn b14_section_bytes(file: &Path, section: &str) -> Vec<u8> {
@@ -41,8 +42,7 @@ fn b14_code1_instructions(file: &Path) -> Vec<String> {
 
 /// Can `gcc -m32` build and link a C program through Bald?
 fn b14_i386_ok(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
     if !ok {
         eprintln!("skipping: no i386 C library");
@@ -167,8 +167,7 @@ fn pr_13273_arm_identical_pcs_config_does_not_warn() {
 #[test]
 fn pr_13287_lto_as_needed_cxx_program_links() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
-    let source = t.path("pr13287.cc");
-    std::fs::write(&source, "int main() {return 0; }\n").unwrap();
+    let source = write_fixture(t.path("pr13287.cc"), "int main() {return 0; }\n");
     let mut modes = vec![vec!["-flto", "-fuse-linker-plugin", "-Wl,--as-needed"]];
     if b14_i386_ok(&t) {
         modes.push(vec!["-m32", "-flto", "-fuse-linker-plugin", "-Wl,--as-needed"]);

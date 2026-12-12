@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -15,7 +16,7 @@ fn link(linker: &Path, args: &[&str], what: &str) {
 
 /// `(value, size, type, name)` of every `.symtab` entry, from `readelf -sW`.
 fn symbols(file: &Path) -> Vec<(u64, u64, String, String)> {
-    let out = output_ok(Command::new("readelf").arg("-sW").arg(file), "readelf -sW");
+    let out = Command::new("readelf").arg("-sW").arg(file).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -65,7 +66,7 @@ fn aarch64_execute_only_thunk_beyond_4gib_reads_no_literal() {
     let dir = dir.path();
     let src = write(dir, "xo.s", XO_CALLER);
     let obj = dir.join("xo.o");
-    output_ok(Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj), "aarch64-linux-gnu-as");
+    Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj).checked_output();
     let script = write(
         dir,
         "xo.lds",
@@ -83,15 +84,14 @@ fn aarch64_execute_only_thunk_beyond_4gib_reads_no_literal() {
             problems.push(format!("{name}: no thunk to `far`"));
             continue;
         };
-        let dump = output_ok(
-            Command::new("aarch64-linux-gnu-objdump").args([
+        let dump = Command::new("aarch64-linux-gnu-objdump")
+            .args([
                 "-d",
                 &format!("--start-address={thunk:#x}"),
                 &format!("--stop-address={:#x}", thunk + size),
                 out.to_str().unwrap(),
-            ]),
-            "objdump",
-        );
+            ])
+            .checked_output();
         let text = String::from_utf8_lossy(&dump.stdout);
         let literal = text.lines().any(|line| line.contains("\tldr\t") && !line.contains('['));
         let data = syms.iter().any(|(value, _, _, sym)| sym == "$d" && (thunk..thunk + size).contains(value));
@@ -130,14 +130,12 @@ fn lld_armv6m_execute_only_thunks_are_named_xo() {
     let dir = dir.path();
     let src = write(dir, "m0.c", M0_RAMFUNC);
     let obj = dir.join("m0.o");
-    output_ok(
-        Command::new("clang")
-            .args(["--target=thumbv6m-none-eabi", "-mexecute-only", "-O2", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj),
-        "clang -mexecute-only",
-    );
+    Command::new("clang")
+        .args(["--target=thumbv6m-none-eabi", "-mexecute-only", "-O2", "-c"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     let script = write(
         dir,
         "m0.lds",
@@ -193,21 +191,19 @@ fn aarch64_bti_pad_and_its_veneer_are_named_like_the_references() {
     let dir = dir.path();
     let src = write(dir, "bti.c", BTI_FAR);
     let obj = dir.join("bti.o");
-    output_ok(
-        Command::new("aarch64-linux-gnu-gcc")
-            .args([
-                "-O1",
-                "-mbranch-protection=standard",
-                "-ffreestanding",
-                "-fno-pic",
-                "-fno-asynchronous-unwind-tables",
-                "-c",
-            ])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj),
-        "aarch64-linux-gnu-gcc",
-    );
+    Command::new("aarch64-linux-gnu-gcc")
+        .args([
+            "-O1",
+            "-mbranch-protection=standard",
+            "-ffreestanding",
+            "-fno-pic",
+            "-fno-asynchronous-unwind-tables",
+            "-c",
+        ])
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     let script = write(
         dir,
         "bti.lds",

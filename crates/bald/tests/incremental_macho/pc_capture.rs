@@ -3,9 +3,10 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use std::process::Command;
 
 #[test]
@@ -65,9 +66,7 @@ fn exercise(introduce: bool, distant: bool, mixed: bool) {
             .arg(t.path(if fresh { "fresh" } else { "out" }))
             .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&output, "call/pop self-address link");
+            .checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     let verify = |name, log: &str, capture: bool| {

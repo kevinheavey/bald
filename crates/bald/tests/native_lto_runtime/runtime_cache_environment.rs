@@ -1,5 +1,6 @@
 #![cfg(target_os = "macos")]
 use crate::support::success;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lto::audit::Toolchain;
 use std::process::Command;
 
@@ -14,8 +15,7 @@ fn macho_lto_without_helper_cache_keeps_fallback_and_strict_overrides() {
     std::fs::create_dir(&bin).unwrap();
     let linker = bin.join("bald");
     std::fs::copy(env!("CARGO_BIN_EXE_bald"), &linker).unwrap();
-    let source = root.join("answer.c");
-    std::fs::write(&source, "int main(void) { return 42; }\n").unwrap();
+    let source = write_fixture(root.join("answer.c"), "int main(void) { return 42; }\n");
     let cache = root.join("cache-is-a-file");
     std::fs::write(&cache, "unavailable helper cache").unwrap();
     let sdk = success(Command::new("xcrun").arg("--show-sdk-path"));

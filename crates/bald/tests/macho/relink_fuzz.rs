@@ -3,6 +3,7 @@
 //! long mode is in `scripts/README.md`.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_verdict::Verdict;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -658,15 +659,13 @@ fn symbolic_comparison_sees_a_misdirected_call() {
     )
     .unwrap();
     macho.compile(&path("a.c"), &path("a.o"), &["-O1"]).unwrap();
-    let link = bald_test_support_macho::macho::link_command()
+    bald_test_support_macho::macho::link_command()
         .args(["-arch", "arm64", "-syslibroot"])
         .arg(path("aux/sdk"))
         .args(["-lSystem", "-o"])
         .arg(path("prog"))
         .arg(path("a.o"))
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));
+        .checked_output();
     let mut bytes = std::fs::read(path("prog")).unwrap();
     let symbols = symbol_table(&bytes);
     let at = |name: &str| symbols.iter().find(|s| s.name == name).unwrap().n_value;

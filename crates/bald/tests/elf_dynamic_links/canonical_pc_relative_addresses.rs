@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -39,8 +41,7 @@ impl Fixture {
     }
 
     fn compile(&self, name: &str, source: &str) -> std::io::Result<Output> {
-        let file = self.path(&format!("{name}.s"));
-        std::fs::write(&file, source).unwrap();
+        let file = write_fixture(self.path(&format!("{name}.s")), source);
         let mut compiler = if self.target.starts_with("sh4") {
             let mut command = self.tool("sh4-linux-gnu-as");
             command.arg("--isa=sh4");
@@ -84,9 +85,7 @@ impl Fixture {
         if self.target == "sh4eb" {
             linker.arg("-EB");
         }
-        let out =
-            linker.args(["-shared", "-soname", "libprovider.so"]).arg(object).arg("-o").arg(&library).output().unwrap();
-        assert!(out.status.success(), "{out:?}");
+        linker.args(["-shared", "-soname", "libprovider.so"]).arg(object).arg("-o").arg(&library).checked_output();
         library
     }
 
@@ -308,16 +307,16 @@ fn runtime(target: &'static str, client: &str, qemu: &str, loader: &str, default
     let library = if target == "sh4" {
         t.library(&t.object("provider", include_str!("../pcrel_canonical/provider-sh4.s")))
     } else {
-        let source = t.path("provider.c");
-        std::fs::write(&source, "int func(void) { return 42; }\nvoid *address(void) { return func; }\n").unwrap();
-        let out = Command::new("clang")
+        let source = write_fixture(
+            t.path("provider.c"),
+            "int func(void) { return 42; }\nvoid *address(void) { return func; }\n",
+        );
+        Command::new("clang")
             .args([t.clang_target(), "-fPIC".into(), "-c".into()])
             .arg(source)
             .arg("-o")
             .arg(t.path("provider.o"))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         t.library(&t.path("provider.o"))
     };
     let root = std::env::var_os(root_var).map_or_else(|| PathBuf::from(default_root), PathBuf::from);

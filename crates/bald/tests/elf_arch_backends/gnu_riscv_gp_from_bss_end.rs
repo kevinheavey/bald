@@ -2,6 +2,7 @@
 //! GNU's RISC-V script sets `__global_pointer$` to `MIN(__SDATA_BEGIN__ + 0x800,
 //! MAX(__DATA_BEGIN__ + 0x800, __BSS_END__ - 0x800))`, where `__BSS_END__` is
 //! word-aligned.
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 fn symbol(image: &std::path::Path, name: &str) -> u64 {
@@ -21,14 +22,12 @@ fn gp_is_measured_from_the_aligned_bss_end() {
     std::fs::write(path("gp.s"), ".globl _start\n_start: ret\n.data\n.space 5001\n").unwrap();
     let status = Command::new("riscv64-linux-gnu-as").arg(path("gp.s")).arg("-o").arg(path("gp.o")).status().unwrap();
     assert!(status.success());
-    let output = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-flavor", "ld.bfd"])
         .arg(path("gp.o"))
         .arg("-o")
         .arg(path("gp"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let exe = path("gp");
     let (edata, bss_end) = (symbol(&exe, "_edata"), symbol(&exe, "__BSS_END__"));
     assert_ne!(edata % 8, 0);

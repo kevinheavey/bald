@@ -2,13 +2,13 @@
 
 use crate::support::{assemble, link, linked};
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
 /// `llvm-readelf --dyn-syms` names (with their `@`/`@@` version suffixes).
 fn dynsym_names(image: &Path) -> Vec<String> {
-    let out = Command::new("llvm-readelf").args(["--dyn-syms", "-W"]).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-readelf").args(["--dyn-syms", "-W"]).arg(image).checked_output();
     let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -22,8 +22,7 @@ fn dynsym_names(image: &Path) -> Vec<String> {
 }
 
 fn dynsym_address(image: &Path, name: &str) -> u64 {
-    let out = Command::new("llvm-readelf").args(["--dyn-syms", "-W"]).arg(image).output().unwrap();
-    assert!(out.status.success());
+    let out = Command::new("llvm-readelf").args(["--dyn-syms", "-W"]).arg(image).checked_output();
     String::from_utf8(out.stdout)
         .unwrap()
         .lines()
@@ -95,8 +94,7 @@ fn lld_exclude_libs_members_skip_the_undefined_version_check() {
     let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "ar"]) else { return };
     let dir = scratch.dir.path();
     assemble(dir, "x86_64-linux-gnu", "s", ".text\n.globl ver_alt\nver_alt:\n ret\n.symver ver_alt,ver@@V1\n");
-    let ar = Command::new("ar").current_dir(dir).args(["rcs", "libs.a", "s.o"]).output().unwrap();
-    assert!(ar.status.success());
+    Command::new("ar").current_dir(dir).args(["rcs", "libs.a", "s.o"]).checked_output();
     linked(dir, "ld.lld", &["-shared", "libs.a", "--exclude-libs=ALL", "-u", "ver_alt", "-o", "lld.so"]);
 }
 
@@ -162,8 +160,7 @@ fn lld_version_script_name_bound_to_a_shared_library_is_undefined_despite_an_arc
     assemble(dir, "x86_64-linux-gnu", "lz", ".text\n.globl c\n.type c,@function\nc:\n ret\n");
     assemble(dir, "x86_64-linux-gnu", "u", ".text\n.globl x\nx:\n call c@PLT\n");
     linked(dir, "ld.lld", &["-shared", "d.o", "-soname", "libd.so", "-o", "libd.so"]);
-    let ar = Command::new("ar").current_dir(dir).args(["rcs", "liblz.a", "lz.o"]).output().unwrap();
-    assert!(ar.status.success());
+    Command::new("ar").current_dir(dir).args(["rcs", "liblz.a", "lz.o"]).checked_output();
     std::fs::write(dir.join("g.map"), "{ global: c; };\n").unwrap();
     let without = link(dir, "ld.lld", &["-shared", "u.o", "libd.so", "--version-script=g.map", "-o", "a.so"]);
     assert!(!without.status.success(), "control: refused like LLD 23 without the archive");

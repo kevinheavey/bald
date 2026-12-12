@@ -1,13 +1,13 @@
 //! Batch b23: GNU ld PRs 20737-21342.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// Link through `gcc`-style `compiler` with the GNU personality inside the
 /// temp dir; the link must succeed. Returns the output path.
 fn b23_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
     let out = t.path(name);
-    let result = driver(t, compiler).args(args).arg("-o").arg(&out).output().unwrap();
-    assert_success(&result);
+    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
     out
 }
 

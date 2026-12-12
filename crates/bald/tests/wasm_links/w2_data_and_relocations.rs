@@ -2,6 +2,7 @@ use crate::harness::{
     BALD, LLD, W, clang_at_least, clang_major, differential_linkers, execute, execute_with, p, payload, read, tool,
     uleb, width,
 };
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::node_runs_wasm64;
 use serde_json::json;
 use std::path::PathBuf;
@@ -212,13 +213,11 @@ fn local_relative_64_bit_data_relocation() {
         }
         let (link64, _) = width(wide);
         let target = format!("--target=wasm{}-unknown-unknown", if wide { 64 } else { 32 });
-        let source = w.path("locrel.s");
-        std::fs::write(
-            &source,
+        let source = write_fixture(
+            w.path("locrel.s"),
             "\t.section .data.x,\"\",@\n\t.globl x\n\t.p2align 2\nx:\n\t.int32 5\n\t.size x, 4\n\
              \t.section .data.d,\"\",@\n\t.globl d\n\t.p2align 3\nd:\n\t.int32 x-d+4\n\t.int32 0\n\t.size d, 8\n",
-        )
-        .unwrap();
+        );
         let obj = w.path("locrel.o");
         tool("clang", &[&target, "-c", p(&source), "-o", p(&obj)]);
         let mut data = read(&obj);

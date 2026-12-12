@@ -5,6 +5,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -44,9 +45,7 @@ impl Case {
     }
 
     pub fn write(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.path(name);
-        std::fs::write(&path, text).unwrap();
-        path
+        write_fixture(self.path(name), text)
     }
 
     fn produce(&self, mut command: Command, what: &str, output: PathBuf) -> Option<PathBuf> {

@@ -7,6 +7,7 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn load_config_spelling_depends_on_the_machine() {
@@ -60,8 +61,7 @@ fn a_discarded_comdats_local_cannot_bind_an_unrelated_global() {
     );
     let real = f.cc("real", ".data\n.globl collision\ncollision:.quad 42\n", Arch::X64);
     for linker in LINKERS {
-        let out = f.path("discarded.exe");
-        std::fs::write(&out, b"previous image").unwrap();
+        let out = write_fixture(f.path("discarded.exe"), b"previous image");
         let stderr = f.link_fails(linker, "discarded", &[&entry, &winner, &loser, &real], &[]);
         assert!(stderr.contains("discarded section"), "{linker:?}: {stderr}");
         if linker == Linker::Bald {

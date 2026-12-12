@@ -2,6 +2,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -69,10 +70,12 @@ fn markers_demanded_only_by_a_shared_library_cover_both_search_paths() {
         source.push_str(&format!("return n == {count} ? 42 : 1; }}\n"));
         let object = t.obj("probe.c", &source, &["-fPIC"]);
         let library = t.path("libmarkers.so");
-        output_ok(
-            Command::new("ld").arg("-shared").arg(&object).arg("-o").arg(&library),
-            "link marker-demanding shared library",
-        );
+        Command::new("ld")
+            .arg("-shared")
+            .arg(&object)
+            .arg("-o")
+            .arg(&library)
+            .checked_as("link marker-demanding shared library");
         t.compile("bounds.s", &sections, &[]);
         t.compile(
             "entry.s",
@@ -82,18 +85,16 @@ fn markers_demanded_only_by_a_shared_library_cover_both_search_paths() {
         let lld = bald_as(t.dir.path(), "ld.lld");
         for linker in [bald_bfd_executable(), lld, "ld".into()] {
             let image = t.path("image");
-            output_ok(
-                Command::new(&linker)
-                    .env("BALD_CACHE", "0")
-                    .args(["-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"])
-                    .args(&t.objects)
-                    .arg(&library)
-                    .arg("-rpath")
-                    .arg(t.dir.path())
-                    .arg("-o")
-                    .arg(&image),
-                "link DSO-demanded marker definitions",
-            );
+            Command::new(&linker)
+                .env("BALD_CACHE", "0")
+                .args(["-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"])
+                .args(&t.objects)
+                .arg(&library)
+                .arg("-rpath")
+                .arg(t.dir.path())
+                .arg("-o")
+                .arg(&image)
+                .checked_as("link DSO-demanded marker definitions");
             assert_eq!(run(&image).status.code(), Some(42), "count={count}, linker={linker:?}");
         }
     }
@@ -104,25 +105,23 @@ fn collected_weak_markers_keep_shared_definitions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let libobj = t.obj("lib.c", "int arr[3]={5,6,7}; extern int __start_myset[] __attribute__((alias(\"arr\"))); asm(\".globl __stop_myset\\n.set __stop_myset,arr+12\"); int lfun(void){return 0;}\n", &["-fPIC"]);
     let library = t.path("libmarkers.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&libobj).arg("-o").arg(&library), "link marker provider");
+    Command::new("ld").arg("-shared").arg(&libobj).arg("-o").arg(&library).checked_as("link marker provider");
     let object = t.obj("main.c", "extern int __start_myset[] __attribute__((weak)); extern int __stop_myset[] __attribute__((weak)); static __attribute__((section(\"myset\"),used)) int me=1; int lfun(void); int main(void){int n=0; for(int *q=__start_myset;q<__stop_myset;q++)n+=*q; return n==18 ? lfun() : 1;}\n", &["-fPIC"]);
     let lld = bald_as(t.dir.path(), "ld.lld");
     for mode in ["-pie", "-no-pie"] {
         let image = t.path("markers");
-        output_ok(
-            Command::new("clang")
-                .arg(format!("-fuse-ld={}", lld.display()))
-                .arg(mode)
-                .arg(&object)
-                .arg(&library)
-                // Explicit: Bald's default `-z nostart-stop-gc` (gold PR
-                // 31415) keeps `myset`, which then defines the markers.
-                .arg("-Wl,--gc-sections,-z,start-stop-gc")
-                .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-                .arg("-o")
-                .arg(&image),
-            "link collected markers",
-        );
+        Command::new("clang")
+            .arg(format!("-fuse-ld={}", lld.display()))
+            .arg(mode)
+            .arg(&object)
+            .arg(&library)
+            // Explicit: Bald's default `-z nostart-stop-gc` (gold PR
+            // 31415) keeps `myset`, which then defines the markers.
+            .arg("-Wl,--gc-sections,-z,start-stop-gc")
+            .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+            .arg("-o")
+            .arg(&image)
+            .checked_as("link collected markers");
         assert_eq!(run(&image).status.code(), Some(0));
     }
 }

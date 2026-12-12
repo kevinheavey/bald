@@ -1,4 +1,6 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// Compile `source` (C, or C++ when `name` ends in `.cc`), link it into a
 /// shared library with bald and `script` (none when empty) plus `flags`, and
@@ -11,8 +13,7 @@ fn link_versioned(t: &TestDir, name: &str, source: &str, script: &str, flags: &[
     let mut command = with_bald(compiler, t);
     command.arg("-shared").arg("-o").arg(&library).arg(&object);
     if !script.is_empty() {
-        let map = t.path(&format!("{name}.map"));
-        std::fs::write(&map, script).unwrap();
+        let map = write_fixture(t.path(&format!("{name}.map")), script);
         command.arg(format!("-Wl,--version-script={}", map.display()));
     }
     let output = command.args(flags).output().unwrap();
@@ -198,8 +199,7 @@ fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
         int pub(void) { return hid() + intern() + prot() + loc1(); }\n\
         int main(void) { return pub() - 10; }\n";
     let object = compile_with(&t, "cc", &["-fPIC", "-O0"], "local.c", source);
-    let script = t.path("local.map");
-    std::fs::write(&script, "V1 { global: pub; main; local: loc*; };\n").unwrap();
+    let script = write_fixture(t.path("local.map"), "V1 { global: pub; main; local: loc*; };\n");
     let script = format!("-Wl,--version-script={}", script.display());
     for lld in [false, true] {
         for (output, extra, local_hidden) in [
@@ -209,16 +209,14 @@ fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
             ("liblocal.so", &["-shared"][..], true),
         ] {
             let path = t.path(output);
-            output_ok(
-                personality_driver(&t, "cc", lld)
-                    .args(extra)
-                    .arg("-o")
-                    .arg(&path)
-                    .arg(&object)
-                    .arg(&script)
-                    .arg("-Wl,--emit-relocs"),
-                "link",
-            );
+            personality_driver(&t, "cc", lld)
+                .args(extra)
+                .arg("-o")
+                .arg(&path)
+                .arg(&object)
+                .arg(&script)
+                .arg("-Wl,--emit-relocs")
+                .checked_as("link");
             // GNU keeps these definitions global in plain ET_EXEC. This fixture's
             // PLT32-called targets localize in PIE/shared/exported outputs; unused
             // and address-only PIE definitions have separate strict GNU controls.
@@ -257,13 +255,11 @@ fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
     // A relocatable output keeps them global for the next link.
     for lld in [false, true] {
         let relocatable = t.path("local.r.o");
-        output_ok(
-            Command::new(personality_linker(&t, lld))
-                .args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }, "-r", "-o"])
-                .arg(&relocatable)
-                .arg(&object),
-            "bald -r",
-        );
+        Command::new(personality_linker(&t, lld))
+            .args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }, "-r", "-o"])
+            .arg(&relocatable)
+            .arg(&object)
+            .checked_output();
         assert_eq!(symtab_binding(&relocatable, "hid").0, "GLOBAL");
     }
 }
@@ -279,13 +275,11 @@ fn relocatable_links_keep_unprovided_versioned_references() {
         int main(void) { char b[3]; return cp(b, \"ok\", 3) == b ? 0 : 1; }\n";
     let object = compile_with(&t, "cc", &["-fPIC"], "pin.c", source);
     let relocated = t.path("pin-r.o");
-    let output = Command::new(bald_bfd_executable()).arg("-r").arg(&object).arg("-o").arg(&relocated).output().unwrap();
-    assert_success(&output);
+    Command::new(bald_bfd_executable()).arg("-r").arg(&object).arg("-o").arg(&relocated).checked_output();
     let symbols = readelf_stdout(&["-sW"], &relocated);
     assert!(symbols.lines().any(|line| line.contains(" UND ") && line.ends_with(" memcpy@GLIBC_2.2.5")), "{symbols}");
     let exe = t.path("pin");
-    let output = with_bald("cc", &t).arg("-o").arg(&exe).arg(&relocated).output().unwrap();
-    assert_success(&output);
+    with_bald("cc", &t).arg("-o").arg(&exe).arg(&relocated).checked_output();
     assert!(run(&exe).status.success());
     // A shared library still cannot import it unversioned, even when told
     // to ignore unresolved symbols: ld and lld refuse it too.
@@ -307,8 +301,7 @@ fn version_script_nodes_inherit_across_files() {
     let Some(t) = versioning_fixture() else { return };
     // The scripts merge before their nodes are checked, as in GNU ld and
     // lld: VER_2 in the second file may name VER_1 from the first.
-    let second = t.path("second.map");
-    std::fs::write(&second, "VER_2 { global: f2; } VER_1;\n").unwrap();
+    let second = write_fixture(t.path("second.map"), "VER_2 { global: f2; } VER_1;\n");
     let flag = format!("-Wl,--version-script={}", second.display());
     let symbols = link_versioned(
         &t,
@@ -368,8 +361,7 @@ fn compat_symver_keeps_a_different_plain_definition() {
         ("V1 { global: foo; callfoo; local: *; };", "GLOBAL callfoo@@V1\nGLOBAL foo@V1"),
         ("V1 { global: *; };", "GLOBAL callfoo@@V1\nGLOBAL foo@@V1\nGLOBAL foo@V1\nGLOBAL foo_old@@V1"),
     ] {
-        let map = t.path("v.map");
-        std::fs::write(&map, script).unwrap();
+        let map = write_fixture(t.path("v.map"), script);
         let library = t.path("libv.so");
         checked(
             with_bald("cc", &t)
@@ -410,8 +402,7 @@ fn relocatable_link_keeps_a_reference_beside_its_default_version() {
         .collect();
     assert!(foo.iter().any(|s| s == "UND foo"), "{symbols}");
     assert!(!foo.iter().any(|s| s.ends_with(" foo") && !s.starts_with("UND")), "{symbols}");
-    let map = t.path("v2.map");
-    std::fs::write(&map, "V2 { global: *; };").unwrap();
+    let map = write_fixture(t.path("v2.map"), "V2 { global: *; };");
     // Each linker takes the partial link, GNU ld included when installed.
     let mut linkers = vec![bald_bfd_executable()];
     if Command::new("ld.bfd").arg("--version").output().is_ok() {

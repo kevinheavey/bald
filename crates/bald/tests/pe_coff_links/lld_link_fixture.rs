@@ -1,6 +1,7 @@
 //! Assembly-to-image links with bald and the reference lld-link, and an
 //! independent PE32/PE32+ reader for their images.
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_pe::coff_object::{READ, RawSection, RawSymbol, TEXT, coff_object, section, sym};
@@ -109,8 +110,7 @@ impl Fixture {
 
     /// Assemble `source` with clang for `arch` into `<name>.obj`.
     pub(crate) fn cc(&self, name: &str, source: &str, arch: Arch) -> PathBuf {
-        let path = self.path(&format!("{name}.s"));
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(self.path(&format!("{name}.s")), source);
         let object = path.with_extension("obj");
         let target = format!("{}-pc-windows-msvc", arch.name());
         let args: [&OsStr; 6] =
@@ -524,9 +524,7 @@ impl Image {
 impl Fixture {
     /// Write a COFF object of `sections` and `symbols` as `<name>.obj`.
     pub(crate) fn object(&self, name: &str, sections: &[RawSection], symbols: &[RawSymbol], machine: u16) -> PathBuf {
-        let path = self.path(&format!("{name}.obj"));
-        std::fs::write(&path, coff_object(sections, symbols, machine)).unwrap();
-        path
+        write_fixture(self.path(&format!("{name}.obj")), coff_object(sections, symbols, machine))
     }
 
     /// An AMD64 `ret` at `entry`.

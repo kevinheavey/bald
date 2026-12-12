@@ -1,8 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -43,15 +44,13 @@ fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
             let cache_path = t.path(&format!("cache-{driver}-{threads}"));
             for cache in [std::path::Path::new("0"), &cache_path, &cache_path] {
                 let image = t.path("image");
-                output_ok(
-                    Command::new(&linker)
-                        .env("BALD_CACHE", cache)
-                        .args(["--no-fork", "--gc-sections", threads, "--build-id=uuid"])
-                        .args(&t.objects)
-                        .arg("-o")
-                        .arg(&image),
-                    "link small-member GC pipeline",
-                );
+                Command::new(&linker)
+                    .env("BALD_CACHE", cache)
+                    .args(["--no-fork", "--gc-sections", threads, "--build-id=uuid"])
+                    .args(&t.objects)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("link small-member GC pipeline");
                 assert_eq!(run(&image).status.code(), Some(42));
                 let symbols = readelf_stdout(&["-sW"], &image);
                 assert!(symbols.lines().any(|line| { line.split_whitespace().last() == Some("member_31") }));

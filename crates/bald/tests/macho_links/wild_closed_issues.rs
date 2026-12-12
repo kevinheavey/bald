@@ -3,6 +3,7 @@
 //! they run without an SDK. Each is checked against the reference ld64.lld.
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, ld64, llvm_tool};
 use bald_test_support_macho::tbd::Tbd;
 use std::path::{Path, PathBuf};
@@ -26,9 +27,7 @@ fn link(linker: &Path, md: &Md, arch: &str, version: &str, out: &str, inputs: &[
 }
 
 fn objdump(args: &[&str], image: &Path) -> String {
-    let out = llvm_tool("llvm-objdump").args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    llvm_tool("llvm-objdump").args(args).arg(image).checked_stdout()
 }
 
 fn system(md: &Md) {

@@ -4,6 +4,8 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::cross::sysroot_path;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -24,16 +26,14 @@ fn aarch64_runtime() -> Option<(&'static str, PathBuf)> {
 }
 
 fn assemble(dir: &Path, triple: &str, name: &str, source: &str) {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
-    let out = Command::new("llvm-mc")
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple])
         .arg(&src)
         .arg("-o")
         .arg(dir.join(format!("{name}.o")))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 }
 
 fn linked(dir: &Path, personality: &str, args: &[&str]) {

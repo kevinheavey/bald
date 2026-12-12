@@ -1,7 +1,8 @@
 //! wasm-ld keeps an `=` in a joined short option's value (`-o=out.wasm`
 //! names `=out.wasm`) and warns that -Bsymbolic needs -shared.
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -17,14 +18,12 @@ fn joined_short_options_and_bsymbolic_follow_wasm_ld() {
         .unwrap();
     bald_test_support_host_tools::skip_unless!(compiled.status.success(), "skipping: clang cannot target wasm32");
     let link = |args: &[&str]| {
-        output_ok(
-            Command::new(bald_executable())
-                .env("BALD_CACHE", "0")
-                .current_dir(t.dir.path())
-                .args(["-flavor", "wasm", "--no-entry", "--export=foo", "a.o"])
-                .args(args),
-            "bald",
-        )
+        Command::new(bald_executable())
+            .env("BALD_CACHE", "0")
+            .current_dir(t.dir.path())
+            .args(["-flavor", "wasm", "--no-entry", "--export=foo", "a.o"])
+            .args(args)
+            .checked_output()
     };
     link(&["-o=out.wasm"]);
     assert!(t.path("=out.wasm").exists() && !t.path("out.wasm").exists());

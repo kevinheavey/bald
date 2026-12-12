@@ -5,6 +5,8 @@
 //! fixed.
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -18,17 +20,14 @@ fn have_llvm_mc() -> bool {
 }
 
 fn assemble(dir: &Path, name: &str, source: &str, flags: &[&str]) {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
-    let out = Command::new("llvm-mc")
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
         .args(flags)
         .arg(&src)
         .arg("-o")
         .arg(dir.join(format!("{name}.o")))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 }
 
 fn link(dir: &Path, flavor: &str, args: &[&str]) -> Output {

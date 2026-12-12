@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
@@ -18,8 +19,7 @@ fn missing_file_symbols_are_synthesized_without_shifting_relocation_targets() {
             if unique {
                 command.args(["-z", "unique-symbol"]);
             }
-            let result = command.arg(&object).arg("-o").arg(&image).output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            command.arg(&object).arg("-o").arg(&image).checked_output();
             let table = readelf_stdout(&["-sW"], &image);
             let files: Vec<_> = table.lines().filter(|line| line.contains(" FILE ")).collect();
             assert_eq!(files.len(), 1, "{table}");

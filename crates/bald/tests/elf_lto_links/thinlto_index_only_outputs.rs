@@ -4,6 +4,8 @@
 
 use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -157,10 +159,10 @@ fn index_only_schedules_list_selected_modules_and_drop_stale_ones() {
                 for line in read(&t, "schedule").lines().filter(|line| line.contains('(')) {
                     let member = line.split_once('(').unwrap().1;
                     let member = member.split(" at ").next().unwrap().trim_end_matches(')');
-                    let output = output_ok(
-                        Command::new(ar).current_dir(t.path("")).args(["p", "old/lib.a", member]),
-                        "llvm-ar p",
-                    );
+                    let output = Command::new(ar)
+                        .current_dir(t.path(""))
+                        .args(["p", "old/lib.a", member])
+                        .checked_as("llvm-ar p");
                     std::fs::write(t.path(line), output.stdout).unwrap();
                 }
                 let index = t.path("old/root.o.thinlto.bc");
@@ -184,8 +186,7 @@ fn archive_members_with_one_basename_keep_distinct_indexes() {
         let (driver, leading) = drivers(&t).into_iter().nth(n).unwrap();
         for (name, symbol) in [("a", "first"), ("b", "second")] {
             std::fs::create_dir(t.path(name)).unwrap();
-            let source = t.path(&format!("{name}/same.c"));
-            std::fs::write(&source, format!("int {symbol}(void){{return 42;}}")).unwrap();
+            let source = write_fixture(t.path(&format!("{name}/same.c")), format!("int {symbol}(void){{return 42;}}"));
             let object = t.path(&format!("{name}/same.o"));
             run(
                 &t,

@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::reference_lld_dir;
 use std::path::Path;
 use std::process::Command;
@@ -23,11 +25,11 @@ fn ld_dir(t: &TestDir, name: &str, target: &Path) -> String {
 }
 
 fn gcc(t: &TestDir, args: &[&str]) {
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args), "gcc");
+    Command::new("gcc").current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args).checked_output();
 }
 
 fn dynsym_names(t: &TestDir, file: &str) -> Vec<String> {
-    let out = output_ok(Command::new("readelf").current_dir(t.dir.path()).args(["-W", "--dyn-syms", file]), "readelf");
+    let out = Command::new("readelf").current_dir(t.dir.path()).args(["-W", "--dyn-syms", file]).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.split_whitespace().nth(7).map(str::to_owned))
@@ -63,7 +65,7 @@ fn build_and_run(t: &TestDir, sub: &str, bdir: &str, main_flags: &[&str]) -> Run
     let mut args = vec![bdir, "main.c", "-o", &prog, "-L", sub, "-Wl,-rpath,$ORIGIN"];
     args.extend_from_slice(main_flags);
     gcc(t, &args);
-    let run = output_ok(&mut Command::new(out.join("prog")), "prog");
+    let run = Command::new(out.join("prog")).checked_output();
     (String::from_utf8_lossy(&run.stdout).trim().to_owned(), dynsym_names(t, &o("prog")))
 }
 
@@ -100,13 +102,12 @@ fn reference_and_bald(t: &TestDir, main_flags: &[&str]) -> (Option<Run>, Run) {
 fn gnu_allow_shlib_undefined_dropped_as_needed_library_does_not_export_program_symbol() {
     let t = TestDir::new();
     std::fs::write(t.path("un.c"), "int counter = 7;\nint get_counter(void) { return counter; }\n").unwrap();
-    std::fs::write(t.path("l2.c"), "int get_counter(void);\nint l2_fn(void) { return get_counter(); }\n").unwrap();
-    std::fs::write(
+    write_fixture(t.path("l2.c"), "int get_counter(void);\nint l2_fn(void) { return get_counter(); }\n");
+    write_fixture(
         t.path("main.c"),
         "#include <stdio.h>\nint counter = 1;\nint l2_fn(void);\n\
          int main(void) { printf(\"%d\\n\", l2_fn()); return 0; }\n",
-    )
-    .unwrap();
+    );
     let flags = ["-Wl,--as-needed", "-ll2", "-lun", "-Wl,--allow-shlib-undefined"];
     let (reference, (out, syms)) = reference_and_bald(&t, &flags);
     if let Some((ref_out, ref_syms)) = reference {
@@ -130,14 +131,13 @@ fn gnu_allow_shlib_undefined_dropped_as_needed_library_does_not_export_program_s
 #[test]
 fn gnu_copy_dt_needed_library_answers_weak_reference_under_allow_shlib_undefined() {
     let t = TestDir::new();
-    std::fs::write(t.path("un.c"), "int feature(void) { return 5; }\n").unwrap();
-    std::fs::write(t.path("l2.c"), "int l2_fn(void) { return 2; }\n").unwrap();
-    std::fs::write(
+    write_fixture(t.path("un.c"), "int feature(void) { return 5; }\n");
+    write_fixture(t.path("l2.c"), "int l2_fn(void) { return 2; }\n");
+    write_fixture(
         t.path("main.c"),
         "#include <stdio.h>\nextern int feature(void) __attribute__((weak));\nint l2_fn(void);\n\
          int main(void) { printf(\"%d %d\\n\", l2_fn(), feature ? feature() : -1); return 0; }\n",
-    )
-    .unwrap();
+    );
     let flags = ["-O2", "-fno-pic", "-no-pie", "-Wl,--copy-dt-needed-entries", "-ll2", "-Wl,--allow-shlib-undefined"];
     let (reference, (out, syms)) = reference_and_bald(&t, &flags);
     if let Some((ref_out, ref_syms)) = reference {
@@ -183,7 +183,7 @@ fn weak_shared_reference_case(t: &TestDir, sub: &str, bdir: &str) -> String {
         "-Wl,--allow-shlib-undefined",
     ]);
     gcc(t, &args);
-    let run = output_ok(&mut Command::new(out.join("prog")), "prog");
+    let run = Command::new(out.join("prog")).checked_output();
     String::from_utf8_lossy(&run.stdout).trim().replace('\n', " ")
 }
 
@@ -214,10 +214,10 @@ fn lld_shared_library_strong_reference_does_not_strengthen_earlier_shared_weak_r
         ),
     ];
     for (name, text) in files {
-        std::fs::write(t.path(name), text).unwrap();
+        write_fixture(t.path(name), text);
     }
     gcc(&t, &["-fPIC", "-c", "hook.c", "-o", "hook.o"]);
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhook.a", "hook.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhook.a", "hook.o"]).checked_output();
     let reference = weak_shared_reference_case(&t, "ref", &format!("-B{}/", reference_lld_dir().display()));
     assert_eq!(reference, "3 3", "LLD 23 reference");
     let dir = t.path("bald-lld");

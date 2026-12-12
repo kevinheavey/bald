@@ -1,6 +1,8 @@
 use bald_test_support_base::cross::{Cross, Ld};
 use bald_test_support_base::elf_tools;
 use bald_test_support_base::elf_tools::sym_addr;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::elf_cross_dynamic::EXC_CPP as EXCEPTIONS;
 use bald_test_support_dynamic::elf_cross_dynamic::{
     cross_cxx_exceptions, cross_dso_polymorphism, interpose_intra_dso_call, nopie_dynamic_lazy_binding,
@@ -1498,9 +1500,10 @@ fn cortex_m_range_thunks_stay_in_thumb_state() {
     let dir = tempfile::tempdir().unwrap();
     let source = "__attribute__((section(\".ramfunc\"),noinline)) int fast(int x){ return x*3; }\n\
                   int _start(void){ return fast(2); }\n";
-    let script = dir.path().join("l.ld");
-    std::fs::write(&script, "SECTIONS { .text 0x08000000 : { *(.text*) } .ramfunc 0x20000000 : { *(.ramfunc) } }\n")
-        .unwrap();
+    let script = write_fixture(
+        dir.path().join("l.ld"),
+        "SECTIONS { .text 0x08000000 : { *(.text*) } .ramfunc 0x20000000 : { *(.ramfunc) } }\n",
+    );
     let movw = |opcode: u64, imm: u64| {
         let hi = opcode | ((imm >> 11) & 1) << 10 | (imm >> 12) & 0xf;
         let lo = ((imm >> 8) & 7) << 12 | 0x0c00 | (imm & 0xff);
@@ -1542,9 +1545,10 @@ fn architecture_profiles_merge_or_conflict_as_in_gnu_ld() {
     let dir = tempfile::tempdir().unwrap();
     let far = "__attribute__((section(\".ramfunc\"),noinline)) int fast(int x){ return x*3; }\n";
     let start = "int fast(int);\nint _start(void){ return fast(2); }\n";
-    let script = dir.path().join("l.ld");
-    std::fs::write(&script, "SECTIONS { .text 0x08000000 : { *(.text*) } .ramfunc 0x20000000 : { *(.ramfunc) } }\n")
-        .unwrap();
+    let script = write_fixture(
+        dir.path().join("l.ld"),
+        "SECTIONS { .text 0x08000000 : { *(.text*) } .ramfunc 0x20000000 : { *(.ramfunc) } }\n",
+    );
     let script = script.to_str().unwrap();
     let objects = ["thumbv7m", "thumbv6m", "armv7a"].map(|cpu| {
         let (name, source) = if cpu == "thumbv7m" { ("start", start) } else { ("far", far) };
@@ -1595,13 +1599,11 @@ fn thunks_are_word_aligned_in_the_image() {
          .thumb_func\nfar:\n bx lr\n",
         &["--target=thumbv6m-none-eabi"],
     );
-    let script = dir.path().join("al.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        dir.path().join("al.ld"),
         "SECTIONS { .a 0x08000000 : { *(.text.a) } .text : { *(.text.start) }\n\
          .far 0x20000000 : { *(.text.c) } }\n",
-    )
-    .unwrap();
+    );
     let image = dir.path().join("al.elf");
     elf_tools::bald_ok(&image, &["-T", script.to_str().unwrap()], &[&object]);
     let start = sym_addr(&image, "_start") & !1;
@@ -1637,8 +1639,7 @@ fn thunks_sit_among_a_scripts_input_sections() {
         &["--target=thumbv7m-none-eabi"],
     );
     let link = |name: &str, script: &str, inputs: &[&Path]| {
-        let path = dir.path().join(format!("{name}.ld"));
-        std::fs::write(&path, script).unwrap();
+        let path = write_fixture(dir.path().join(format!("{name}.ld")), script);
         let image = dir.path().join(format!("{name}.elf"));
         elf_tools::bald_ok(&image, &["-T", path.to_str().unwrap()], inputs);
         let start = sym_addr(&image, "_start") & !1;
@@ -1685,8 +1686,7 @@ fn unwind_tables_keep_room_for_what_they_hold() {
             return;
         };
         for (i, script) in scripts.iter().enumerate() {
-            let path = dir.path().join(format!("{i}.ld"));
-            std::fs::write(&path, script).unwrap();
+            let path = write_fixture(dir.path().join(format!("{i}.ld")), script);
             let image = dir.path().join(format!("{cpu}.{i}.elf"));
             elf_tools::bald_ok(&image, &["-T", path.to_str().unwrap()], &[&object]);
             assert_searchable(&image, ".ARM.exidx", &["_start", "fast"]);
@@ -1699,9 +1699,10 @@ fn unwind_tables_keep_room_for_what_they_hold() {
                   int _start(void){ far(3); return g; }\n\
                   void __aeabi_unwind_cpp_pr0(void){}\n";
     let object = bare_object(dir.path(), "armv7a", "veneer", source, true).unwrap();
-    let script = dir.path().join("v.ld");
-    std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text*) } . = 0x8000000; .far : { *(.far) } }\n")
-        .unwrap();
+    let script = write_fixture(
+        dir.path().join("v.ld"),
+        "SECTIONS { . = 0x10000; .text : { *(.text*) } . = 0x8000000; .far : { *(.far) } }\n",
+    );
     let image = dir.path().join("veneer.elf");
     elf_tools::bald_ok(&image, &["-T", script.to_str().unwrap()], &[&object]);
     assert_searchable(&image, ".ARM.exidx", &["_start", "far"]);
@@ -1771,15 +1772,13 @@ fn a_wholly_deleted_unwind_input_is_not_copied() {
         elf_tools::clang_object(&dir.path().join("deleted.s"), DELETED_LAST_EXIDX, &["--target=armv7a-none-eabi"]);
     let image = dir.path().join("deleted.elf");
     let link = || {
-        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-e", "_start", "-o"])
             .arg(&image)
             .arg(&object)
             .env("BALD_CACHE", "0")
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         std::fs::read(&image).unwrap()
     };
     let fresh = link();
@@ -1878,17 +1877,15 @@ fn an_unwind_table_of_another_name_is_completed() {
         return;
     };
     let pr = bare_object(dir.path(), "thumbv7m", "pr", &pr, true).unwrap();
-    let script = dir.path().join("l.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        dir.path().join("l.ld"),
         "MEMORY { FLASH : ORIGIN = 0x08000000, LENGTH = 1M RAM : ORIGIN = 0x20000000, LENGTH = 64K }\n\
          SECTIONS {\n\
          .ramfunc : { *(.ramfunc) } > RAM AT> FLASH\n\
          .text : { *(.text*) } > FLASH\n\
          .ARM : { __exidx_start = .; *(.ARM.exidx*) __exidx_end = .; } > FLASH\n\
          .ARM.extab : { *(.ARM.extab*) } > FLASH\n}\n",
-    )
-    .unwrap();
+    );
     let image = dir.path().join("a.elf");
     let out = elf_tools::bald_ok(&image, &["-T", script.to_str().unwrap()], &[&a, &pr]);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1922,8 +1919,7 @@ fn assert_bracketed_tables(test: &str, scripts: &[(&str, &str)]) {
     let object =
         elf_tools::clang_object(&dir.path().join(format!("{test}.s")), UNWOUND_CALLS, &["--target=armv7a-none-eabi"]);
     for (i, (name, script)) in scripts.iter().enumerate() {
-        let path = dir.path().join(format!("{test}{i}.ld"));
-        std::fs::write(&path, script).unwrap();
+        let path = write_fixture(dir.path().join(format!("{test}{i}.ld")), script);
         let image = dir.path().join(format!("{test}{i}.elf"));
         elf_tools::bald_ok(&image, &["-T", path.to_str().unwrap()], &[&object]);
         assert_searchable(&image, name, &["_start", "far", "far2"]);
@@ -1990,19 +1986,16 @@ fn a_thunk_after_undescribed_code_takes_no_unwind_room() {
         .section .text.p,\"ax\"\n.globl __aeabi_unwind_cpp_pr0\n\
         .type __aeabi_unwind_cpp_pr0,%function\n__aeabi_unwind_cpp_pr0:\nbx lr\n";
     let object = elf_tools::clang_object(&dir.path().join("plain.s"), source, &["--target=armv7a-none-eabi"]);
-    let script = dir.path().join("plain.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        dir.path().join("plain.ld"),
         "SECTIONS { .text 0x08000000 : { *(.text.start) *(.text.p) *(.text.plain) }\n\
          .ARM : { __exidx_start = .; *(.ARM.exidx*) __exidx_end = .; }\n\
          .after : { LONG(0x11223344) }\n.far 0x0a000020 : { *(.text.c) } }\n",
-    )
-    .unwrap();
+    );
     let image = dir.path().join("plain.elf");
     elf_tools::bald_ok(&image, &["-T", script.to_str().unwrap()], &[&object]);
     let gnu = dir.path().join("plain-gnu.elf");
-    let out = Command::new(ld).arg("-T").arg(&script).arg(&object).arg("-o").arg(&gnu).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new(ld).arg("-T").arg(&script).arg(&object).arg("-o").arg(&gnu).checked_output();
     // `plain` reaches `far` only through a thunk.
     let site = sym_addr(&image, "plain") + 4;
     let word = u32::from_le_bytes(elf_tools::read_at_va(&image, site, 4).try_into().unwrap());
@@ -2112,8 +2105,10 @@ fn thunked_branches_with_addends_enter_their_thunks() {
     skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let src = dir.path().join("addend.s");
     let object = elf_tools::clang_object(&src, source, &["--target=armv7a-none-eabi"]);
-    let script = dir.path().join("l.ld");
-    std::fs::write(&script, "SECTIONS { .text 0x10000 : { *(.text) } .far 0x8000000 : { *(.far) } }\n").unwrap();
+    let script = write_fixture(
+        dir.path().join("l.ld"),
+        "SECTIONS { .text 0x10000 : { *(.text) } .far 0x8000000 : { *(.far) } }\n",
+    );
     let image = dir.path().join("addend.elf");
     elf_tools::bald_ok(&image, &["-T", script.to_str().unwrap()], &[&object]);
     let far = sym_addr(&image, "far");
@@ -2172,8 +2167,8 @@ fn relocatable_unwind_tables_merge_in_code_order() {
         objects.push(object);
     }
     let objects: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    let script = dir.path().join("rev.ld");
-    std::fs::write(&script, "SECTIONS { .text : { *u2.armv7a.o(.text) *u1.armv7a.o(.text) } }\n").unwrap();
+    let script =
+        write_fixture(dir.path().join("rev.ld"), "SECTIONS { .text : { *u2.armv7a.o(.text) *u1.armv7a.o(.text) } }\n");
     for (name, args) in [("plain.o", &["-r"][..]), ("reversed.o", &["-r", "-T", script.to_str().unwrap()])] {
         let partial = dir.path().join(name);
         elf_tools::bald_ok(&partial, args, &objects);

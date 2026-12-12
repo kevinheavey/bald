@@ -1,9 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -126,15 +127,13 @@ fn explicit_weak_binding_policy_still_overrides_the_lld_default() {
         clang_object(&t.path("weak.s"), ".text\n.globl _start\n.weak w\n_start: mov w@GOTPCREL(%rip),%rax\nret\n", &[]);
     for (policy, bound) in [("dynamic-undefined-weak", true), ("nodynamic-undefined-weak", false)] {
         let image = t.path("image");
-        output_ok(
-            Command::new(&driver)
-                .env("BALD_CACHE", "0")
-                .args(["-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2", "-z", policy])
-                .arg(&object)
-                .arg("-o")
-                .arg(&image),
-            "link explicit weak policy",
-        );
+        Command::new(&driver)
+            .env("BALD_CACHE", "0")
+            .args(["-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2", "-z", policy])
+            .arg(&object)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("link explicit weak policy");
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &image);
         assert_eq!(symbols.lines().any(|line| line.trim_end().ends_with(" w")), bound, "{symbols}");
     }

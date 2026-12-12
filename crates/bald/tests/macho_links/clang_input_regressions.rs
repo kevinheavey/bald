@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -110,13 +111,11 @@ fn dead_strip_removes_unreferenced_absolute_symbol() {
         )
         .unwrap();
         let object = source.with_extension("o");
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args([&format!("-triple={arch}-apple-macos11"), "-filetype=obj", "-o"])
             .arg(&object)
             .arg(&source)
-            .output()
-            .unwrap();
-        assert_success(&out, "llvm-mc");
+            .checked_output();
         let object = object.display().to_string();
         let args = ["-dead_strip", object.as_str()];
         let names = |image: &Path| {
@@ -177,8 +176,7 @@ fn straddling_thread_vars_relocation_is_not_an_internal_error() {
         offset += size;
     }
     assert!(patched, "the descriptor relocation at 0x18 was not found");
-    let mutated = t.path("tlv_mutated.o");
-    std::fs::write(&mutated, &bytes).unwrap();
+    let mutated = write_fixture(t.path("tlv_mutated.o"), &bytes);
     let mutated = mutated.display().to_string();
     let reference = t.path("ref_tlv");
     let args = ["-dead_strip", mutated.as_str()];
@@ -194,16 +192,13 @@ fn straddling_thread_vars_relocation_is_not_an_internal_error() {
 
 /// Assemble `source` for `arch` with llvm-mc.
 fn assemble(t: &Md, arch: &str, name: &str, source: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args([&format!("-triple={arch}-apple-macos11"), "-filetype=obj", "-o"])
         .arg(&object)
         .arg(&path)
-        .output()
-        .unwrap();
-    assert_success(&out, "llvm-mc");
+        .checked_output();
     object
 }
 

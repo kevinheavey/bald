@@ -1,6 +1,7 @@
 //! A patch that appends a module's types again leaves each type with one
 //! declaration line in the PDB: its old `LF_UDT_SRC_LINE` names no type.
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::{P, tools};
 use std::process::Command;
 
@@ -26,9 +27,7 @@ fn a_patched_pdb_gives_each_type_one_declaration_line() {
             .arg(format!("/out:{}", t.path("app.exe").display()))
             .arg(format!("/pdb:{}", t.path("app.pdb").display()))
             .env("BALD_CACHE", t.path("cache"))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         String::from_utf8_lossy(&out.stderr).into_owned()
     };
     let compile = |text: &str| {

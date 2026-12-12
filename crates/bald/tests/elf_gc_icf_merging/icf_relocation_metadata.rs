@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_cache::sym_addrs;
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::skip_unless;
@@ -126,15 +127,13 @@ fn shared_wrappers_keep_independently_interposable_targets() {
         std::fs::write(t.path("local.map"), "{ global: f; g; local: *; };").unwrap();
         std::fs::write(t.path("dynamic.list"), "{ foo; };").unwrap();
         let lib = t.path("libwrappers.so");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .current_dir(t.dir.path())
-                .args(["--no-fork", "-shared", "--icf=all", "-o"])
-                .arg(&lib)
-                .args(&extra)
-                .args(&t.objects),
-            "link shared wrappers",
-        );
+        Command::new(bald_bfd_executable())
+            .current_dir(t.dir.path())
+            .args(["--no-fork", "-shared", "--icf=all", "-o"])
+            .arg(&lib)
+            .args(&extra)
+            .args(&t.objects)
+            .checked_as("link shared wrappers");
         let addresses = sym_addrs(&lib, &["f", "g"]);
         assert_eq!(addresses[0] == addresses[1], folded, "{extra:?}");
         let main = t.path("main.c");
@@ -144,15 +143,13 @@ fn shared_wrappers_keep_independently_interposable_targets() {
         )
         .unwrap();
         let exe = t.path("main");
-        output_ok(
-            Command::new("cc")
-                .arg(&main)
-                .arg(&lib)
-                .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-                .arg("-o")
-                .arg(&exe),
-            "link overriding executable",
-        );
+        Command::new("cc")
+            .arg(&main)
+            .arg(&lib)
+            .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+            .arg("-o")
+            .arg(&exe)
+            .checked_as("link overriding executable");
         assert_eq!(run(&exe).status.code(), Some(expected), "{extra:?}");
     }
 }
@@ -188,24 +185,20 @@ g: mov .Lg_size(%rip),%eax; ret
         &[],
     );
     let lib = t.path("libsizes.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", "-shared", "--icf=all", "--ignore-data-address-equality", "-o"])
-            .arg(&lib)
-            .args(&t.objects),
-        "link shared sizes",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["--no-fork", "-shared", "--icf=all", "--ignore-data-address-equality", "-o"])
+        .arg(&lib)
+        .args(&t.objects)
+        .checked_as("link shared sizes");
     let main = t.path("main.c");
     std::fs::write(&main, "char foo[4],bar[8]; int f(void),g(void); int main(void){return g()-f();}").unwrap();
     let exe = t.path("main");
-    output_ok(
-        Command::new("cc")
-            .arg(&main)
-            .arg(&lib)
-            .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-            .arg("-o")
-            .arg(&exe),
-        "link sized overrides",
-    );
+    Command::new("cc")
+        .arg(&main)
+        .arg(&lib)
+        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link sized overrides");
     assert_eq!(run(&exe).status.code(), Some(4));
 }

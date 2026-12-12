@@ -1,13 +1,13 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{bald_ok, readelf_stdout};
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn exported_waived_strong_is_loader_bound() {
     let mut t = TestDir::new();
     let obj = t.obj("main.s", ".globl _start\n_start: mov missing@GOTPCREL(%rip),%rax; call missing@PLT; ret\n", &[]);
-    let list = t.path("dynamic.list");
-    std::fs::write(&list, "{ missing; };").unwrap();
+    let list = write_fixture(t.path("dynamic.list"), "{ missing; };");
     let list_flag = format!("--dynamic-list={}", list.display());
     for export in ["-E", "--export-dynamic-symbol=missing", &list_flag] {
         let image = t.path("main");
@@ -26,8 +26,7 @@ fn forced_dso_definition_remains_an_import() {
     let mut t = TestDir::new();
     let obj = t.obj("lib.s", ".globl foo\n.type foo,@function\nfoo: ret\n", &[]);
     let lib = t.path("lib.so");
-    let versions = t.path("versions");
-    std::fs::write(&versions, "VA { global: foo; }; ").unwrap();
+    let versions = write_fixture(t.path("versions"), "VA { global: foo; }; ");
     let version_flag = format!("--version-script={}", versions.display());
     bald_ok(&lib, &["-shared", &version_flag], &[&obj]);
     let image = t.path("main.so");

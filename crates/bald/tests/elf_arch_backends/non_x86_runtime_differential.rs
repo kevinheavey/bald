@@ -2,6 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -11,8 +12,7 @@ fn link(dir: &Path, flavor: &str, args: &[&str], objs: &[&Path], out: &Path) -> 
 
 /// The address of `name` in `image`'s symbol table.
 fn symbol(image: &Path, name: &str) -> u64 {
-    let out = Command::new("llvm-nm").arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-nm").arg(image).checked_output();
     let text = String::from_utf8_lossy(&out.stdout);
     let line = text.lines().find(|l| l.ends_with(&format!(" {name}"))).unwrap_or_else(|| panic!("no {name}: {text}"));
     u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()

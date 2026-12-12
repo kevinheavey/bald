@@ -1,5 +1,6 @@
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, assert_ok, export_rva, read_at_rva, stderr, tools};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_pe::pe::{P, export_rva, read_at_rva, stderr, tools};
 use std::process::Command;
 
 #[test]
@@ -33,9 +34,7 @@ fn default_aliases_and_generated_exports_keep_native_patch_proofs() {
                     .arg(format!("/out:{}", image.display()))
                     .arg(&object)
                     .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-                    .output()
-                    .unwrap();
-                assert_ok(&output);
+                    .checked_output();
                 if step != 0 && !fresh {
                     assert!(stderr(&output).contains("patch-link:"), "{target}: {}", stderr(&output));
                 }
@@ -77,9 +76,7 @@ fn gnu_readonly_runtime_tables_keep_native_patches_and_callback_bounds() {
                 .arg(&fixed)
                 .arg(&changed)
                 .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            assert_ok(&output);
+                .checked_output();
             if !fresh && matches!(step, 1 | 3) {
                 assert!(stderr(&output).contains("patch-link:"), "{}", stderr(&output));
             }
