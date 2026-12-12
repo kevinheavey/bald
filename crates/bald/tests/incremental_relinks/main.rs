@@ -47,6 +47,7 @@ mod proof_precision;
 mod raw_copies;
 mod relative_precision;
 mod relink_cache_after_edits;
+mod renamed_outputs;
 mod replaced_object_data_bounds;
 mod resize_hash;
 mod route_admission;
