@@ -39,6 +39,7 @@ impl Drop for Batch<'_, '_> {
 /// Collect complete rows together. A single worker writes directly into the
 /// final allocation; parallel jobs use the same visitor.
 pub fn collect<'a, R: Send>(
+    par: &bald_par::Par,
     definitions: &NameMap<'a, Def>,
     observed: &Mutex<Vec<(&'a [u8], Def)>>,
     visit: impl Fn(&mut Batch<'_, 'a>, (&'a [u8], &Def)) -> R + Send + Sync,
@@ -51,7 +52,7 @@ pub fn collect<'a, R: Send>(
         }
         rows
     } else {
-        bald_par::temp_root(|par| definitions.par_iter(par).map_with(Batch::new(observed), visit).collect())
+        definitions.par_iter(par).map_with(Batch::new(observed), visit).collect()
     }
 }
 
@@ -81,8 +82,8 @@ mod tests {
             for threads in [1, 4] {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
                 let observed = Mutex::new(Vec::new());
-                let mut pairs = bald_test_support_par::install(&pool, |_par| {
-                    super::collect(&definitions, &observed, |batch, (name, def)| {
+                let mut pairs = bald_test_support_par::install(&pool, |par| {
+                    super::collect(par, &definitions, &observed, |batch, (name, def)| {
                         batch.observe(&[], true, name, *def);
                         ((name.to_vec(), def.rva), def.rva % 7)
                     })

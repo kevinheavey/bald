@@ -750,35 +750,38 @@ fn patch(
     let revision = bald_cache_generation::fresh();
     let mut snapshot = plan.snapshot;
     incremental::bind_revision(&mut snapshot, revision).ok_or("cannot commit the patch snapshot revision")?;
-    let snapshot = bald_par::temp_root(|par| incremental::finish_snapshot(par, snapshot, &image));
-    commit(
-        &Commit {
-            absolute: None,
-            extra_inputs,
-            removed_inputs: removed.clone(),
-            removed_paths,
-            context,
-            cache,
-            request,
-            identity,
-            pdb,
-            writes: plan.writes,
-            revision,
-            len: None,
-            saves: vec![(snapshot_path, snapshot)],
-            tails: Vec::new(),
-            removes: (state_path(context.cache_read()).into_iter())
-                .chain(uses_paths(context.cache_read()).into_iter().flatten())
-                .collect(),
-            repairs,
-            renamed,
-            old_args_hash: loaded.args_hash,
-            args,
-            warnings_changed: warnings != warned,
-            warnings: warnings.clone(),
-        },
-        timer,
-    )
+    bald_par::temp_root(|par| {
+        let snapshot = incremental::finish_snapshot(par, snapshot, &image);
+        commit(
+            par,
+            &Commit {
+                absolute: None,
+                extra_inputs,
+                removed_inputs: removed.clone(),
+                removed_paths,
+                context,
+                cache,
+                request,
+                identity,
+                pdb,
+                writes: plan.writes,
+                revision,
+                len: None,
+                saves: vec![(snapshot_path, snapshot)],
+                tails: Vec::new(),
+                removes: (state_path(context.cache_read()).into_iter())
+                    .chain(uses_paths(context.cache_read()).into_iter().flatten())
+                    .collect(),
+                repairs,
+                renamed,
+                old_args_hash: loaded.args_hash,
+                args,
+                warnings_changed: warnings != warned,
+                warnings: warnings.clone(),
+            },
+            timer,
+        )
+    })
 }
 
 fn replace(
@@ -1003,7 +1006,7 @@ fn replace(
     let check_path = state_check_path(c.context.cache_read()).ok_or("the relink cache is unreadable")?;
     c.saves.push((check_path, check.to_le_bytes().to_vec()));
     c.tails.push((state_path, (state_writes, len)));
-    let committed = commit(&c, timer);
+    let committed = bald_par::temp_root(|par| commit(par, &c, timer));
     drop(unmapping);
     if matches!(committed, Ok(Ok(()))) {
         let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);

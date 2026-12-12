@@ -863,7 +863,9 @@ pub fn finish<'link>(
         if patch.is_some()
             && let Some((output, pdb, cache)) = retained
         {
-            context.defer(move |_, _| bald_pe_driver_relink_commit::retain_outputs(&output, pdb.as_deref(), &cache));
+            context.defer(move |par, _| {
+                bald_pe_driver_relink_commit::retain_outputs(par, &output, pdb.as_deref(), &cache)
+            });
         }
     });
     timer.phase("pe-write");

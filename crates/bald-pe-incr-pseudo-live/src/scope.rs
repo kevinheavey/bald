@@ -8,35 +8,41 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Record the normal dependency edges and compare auto-import scopes in the
 /// same symbol pass. No untouched source is opened to prove an affected name.
 #[inline(always)]
-pub fn refer(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u128>, Decline> {
+pub fn refer(
+    par: &bald_par::Par,
+    state: &mut State<'_>,
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<Vec<u128>, Decline> {
     if state.pseudo.is_some() {
-        return refer_present(state, objects);
+        return refer_present(par, state, objects);
     }
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     u32::try_from(objects.iter().map(|o| o.0).max().unwrap_or(0)).map_err(|_| "pseudo owner exceeds u32")?;
     // Each name hashed once, in parallel: Debug objects have tens of thousands.
-    bald_par::temp_root(|par| {
-        let refs: Vec<_> = par
-            .iter(objects)
-            .map_par(|par, (owner, object)| {
-                par.iter(&object.symbols)
-                    .filter(|symbol| {
-                        (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
-                            || bald_pe_incr_refs::policy::refers(object, symbol)
-                    })
-                    .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
-            })
-            .flatten()
-            .collect();
-        state.refer(par, refs);
-    });
+    let refs: Vec<_> = par
+        .iter(objects)
+        .map_par(|par, (owner, object)| {
+            par.iter(&object.symbols)
+                .filter(|symbol| {
+                    (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
+                        || bald_pe_incr_refs::policy::refers(object, symbol)
+                })
+                .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
+        })
+        .flatten()
+        .collect();
+    state.refer(par, refs);
     Ok(Vec::new())
 }
 
 #[inline(never)]
-fn refer_present(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u128>, Decline> {
+fn refer_present(
+    par: &bald_par::Par,
+    state: &mut State<'_>,
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<Vec<u128>, Decline> {
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     let view = state
         .pseudo
@@ -103,7 +109,7 @@ fn refer_present(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> 
     } else {
         None
     };
-    bald_par::temp_root(|par| state.refer(par, refs));
+    state.refer(par, refs);
     if let Some(next) = next {
         state.pseudo = Some(next);
     }
