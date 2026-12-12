@@ -34,13 +34,16 @@ pub fn collect(
             let targets = || {
                 par.iter(files)
                     .zip(placements)
-                    .map(|(obj, placed)| bald_reloc::has_jump_target(arch, obj, placed))
+                    .map(|(obj, placed)| bald_reloc_jump_sites::has_jump_target(arch, obj, placed))
                     .try_reduce(|| false, |a, b| Ok(a || b))
             };
             if !targets()? {
                 return Ok(Vec::new());
             }
-            par.iter(files).zip(placements).map(|(obj, placed)| bald_reloc::jump_sites(arch, obj, placed)).collect()
+            par.iter(files)
+                .zip(placements)
+                .map(|(obj, placed)| bald_reloc_jump_sites::jump_sites(arch, obj, placed))
+                .collect()
         },
     )
 }

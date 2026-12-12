@@ -1,6 +1,6 @@
 #![cfg(kani)]
 
-use bald_pe_write_plan::{ValidationOptions, validate_options};
+use bald_pe_write_validate::{ValidationOptions, validate_options};
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
 

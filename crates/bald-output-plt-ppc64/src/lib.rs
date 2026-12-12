@@ -230,7 +230,7 @@ fn pla(at: u64, target: u64) -> [u32; 2] {
 
 #[cfg(test)]
 /// A range-extension or interworking thunk at `addr`, from its key (see
-/// `bald_reloc_scan_ppc64::calls`), and its length: 16 bytes, or more where
+/// `bald_reloc_scan_ppc64_calls`), and its length: 16 bytes, or more where
 /// the layout gave it more slots (`calls::thunk_slots`): 32 for an r2-saving
 /// thunk whose `b` cannot reach (`save_r2_branch_reaches`), a Power10 thunk
 /// at 60 mod 64 and a TOC caller's thunk to a far target (`thunk_is_far`),

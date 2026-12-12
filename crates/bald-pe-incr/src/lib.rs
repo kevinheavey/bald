@@ -82,7 +82,7 @@ fn once<'d, D: AsRef<[u8]>>(
     // Archives a patch reads to pull in new members, mapped once when it
     // needs them; they outlive the objects that borrow them.
     let mut maps: Vec<Option<memmap2::Mmap>> = Vec::new();
-    let inputs = pull::source::Inputs::default();
+    let inputs = bald_pe_incr_pull_source::Inputs::default();
     let mut state = State::decode(encoded).ok_or("the re-placing state is unreadable")?;
     let known = state.objects.len();
     // The relink cache proves the output is the last link's; the state may

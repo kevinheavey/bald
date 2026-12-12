@@ -1,9 +1,9 @@
 use bald_input_name::NameHashContext;
 use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::Chosen;
-use bald_resolve_extract_members::symbols::append_references;
 use bald_resolve_extract_members::{MemberResolver, resolve_lazy_members};
 use bald_resolve_extract_shadows::DsoShadows;
+use bald_resolve_extract_symbols::append_references;
 use bald_resolve_lazy_table::{Definition, build_lazy_table, raise_definition_state};
 use bald_resolve_types::{name_confirm, name_hash};
 

@@ -181,7 +181,7 @@ where
 {
     let split = walks.filter(|_| LLD && !want_why).and_then(|walks| walks.member(member));
     let Some((definitions, references)) = split else {
-        return bald_resolve_extract_members::symbols::append_references::<LLD, _>(
+        return bald_resolve_extract_symbols::append_references::<LLD, _>(
             lazy, chosen, symbols, rename, want_why, member, live, entries, causes,
         );
     };

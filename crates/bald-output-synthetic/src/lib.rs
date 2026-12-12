@@ -47,7 +47,7 @@ pub struct VeneerLayout<'a> {
     pub outsecs: &'a [OutputSection],
     pub veneers: &'a [Veneer],
     /// 32-bit ARM thunks (two-state entries) and ppc64 ones (by kind as
-    /// well as target, see `bald_reloc_scan_ppc64::calls`) are not aarch64
+    /// well as target, see `bald_reloc_scan_ppc64_calls`) are not aarch64
     /// veneers.
     pub arch: Arch,
     /// Cortex-A53 erratum stubs, written once the moved instructions are

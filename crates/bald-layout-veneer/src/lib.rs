@@ -4,7 +4,7 @@ use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
 use bald_par::ParIteratorExt;
-use bald_reloc_scan_ppc64::calls::{thunk_slots, thunk_slots_bound};
+use bald_reloc_scan_ppc64_calls::{thunk_slots, thunk_slots_bound};
 use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
 use bald_veneer_boundaries::BoundarySearch;
 use bald_veneer_calls::{VeneerLayout, aarch64_target, file_calls, group_bytes, in_range, shares_addresses};
@@ -560,7 +560,7 @@ fn plan_spaced(
                     unwind.extend(
                         keys.into_iter()
                             .filter(|&key| {
-                                bald_reloc_scan_ppc64::calls::save_restore_len(key, layout.ppc64_thunks).is_none()
+                                bald_reloc_scan_ppc64_calls::save_restore_len(key, layout.ppc64_thunks).is_none()
                             })
                             .map(|target| (output, target)),
                     );

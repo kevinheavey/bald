@@ -402,14 +402,7 @@ pub fn retain_shared(
         bald_resolve_extract_demand::DemandScan::with_renames(par, &mut scan, keys, &renames);
     }
     bald_lto_rescan::omit_root_ir_references(par, keys, raw, roots, &libraries, &live, &mut scan);
-    bald_resolve_extract_worklist::held::rooted_ir_libraries(
-        par,
-        (keys, raw, None),
-        roots,
-        &libraries,
-        &live,
-        &mut scan,
-    );
+    bald_resolve_extract_held::rooted_ir_libraries(par, (keys, raw, None), roots, &libraries, &live, &mut scan);
     let versioned = libraries.iter().any(|&i| matches!(&raw[i], RawInput::Dso(dso) if dso.has_version_definitions));
     let first_read = (versioned && bald_resolve_extract_types::demand::distinct_group_reads(raw, &live))
         .then(|| bald_resolve_extract_demand::first_read_libraries(par, keys, raw, &libraries, &live, &mut scan));

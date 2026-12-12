@@ -6,9 +6,9 @@
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_incr_model::Pinned;
+use bald_pe_incr_pull_source as source;
 use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::{FxHashMap, FxHashSet};
-pub mod source;
 /// Unplaced state for a new physical owner; admission is proved by the caller.
 pub fn fresh_owner(name: String, digest: [u8; 16]) -> bald_pe_incr_model::ObjectState {
     bald_pe_incr_model::ObjectState {

@@ -15,7 +15,7 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link> + Sync>(
 
 #[test]
 fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
-    use crate::symbols::{raise_and_record_definitions, raise_definitions};
+    use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_definitions};
     let context = NameHashContext::default();
     let keys = context.keys();
     let first = [
@@ -332,7 +332,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
     );
     let chosen = bald_resolve_extract_chosen::Chosen::default();
     let (mut queue, mut causes) = (Vec::new(), Vec::new());
-    crate::symbols::append_references::<true, _>(
+    bald_resolve_extract_symbols::append_references::<true, _>(
         &lazy,
         &chosen,
         (&second, &metadata, resolved.member(1)),
@@ -353,7 +353,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
 
 #[test]
 fn gnu_definition_walk_skips_only_proven_unused_names() {
-    use crate::symbols::{raise_and_record_definitions, raise_definitions};
+    use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_definitions};
     use bald_resolve_lazy_table::Definition;
     use bald_resolve_lazy_table::build_lazy_table_query_for_driver;
     use bald_resolve_queries::NameQueries;
