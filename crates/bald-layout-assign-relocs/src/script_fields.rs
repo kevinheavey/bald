@@ -75,19 +75,9 @@ pub fn validate(
                     continue;
                 }
                 let absolute = matches!(owners.get(definition.name()), Some(SymbolSection::Absolute));
-                let preemptible = lld
-                    && layout
-                        .synthetic
-                        .dyn_info
-                        .as_ref()
-                        .is_some_and(|info| info.metadata.preemptible.contains(&global));
-                if low12
-                    && !layout
-                        .synthetic
-                        .dyn_info
-                        .as_ref()
-                        .is_some_and(|info| info.metadata.preemptible.contains(&global))
-                {
+                let preemptible =
+                    lld && layout.dyn_info.as_ref().is_some_and(|info| info.metadata.preemptible.contains(&global));
+                if low12 && !layout.dyn_info.as_ref().is_some_and(|info| info.metadata.preemptible.contains(&global)) {
                     continue;
                 }
                 if !absolute || preemptible {

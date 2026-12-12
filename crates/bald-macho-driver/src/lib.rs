@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
-use bald_args_common::{IcfArg, Input};
-use bald_args_macho::MachoArgs;
+use bald_args_common::IcfArg;
 use bald_args_macho::TargetArch;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
@@ -19,40 +18,26 @@ use bald_macho_relink_probe::cached_foreign_relink;
 use bald_output_io::{OutputMode, OutputTransaction, write_artifact, write_file};
 use bald_timing::Timer;
 use rustc_hash::FxHashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 pub struct LinkRequest<'view, 'arg> {
-    pub inputs: &'view [Input<'arg>],
-    pub lib_dirs: &'view [PathBuf],
-    pub output: &'view Path,
+    pub load: LoadRequest<'view, 'arg>,
     /// `-o` as named, which reports name whatever path the bytes go to.
     pub output_name: &'view Path,
     pub output_transaction: &'view OutputTransaction,
-    pub entry: &'view str,
     pub strip_all: bool,
     pub strip_debug: bool,
     pub discard_locals: bool,
     pub icf: IcfArg,
-    pub shared: bool,
     pub soname: Option<&'view str>,
-    pub relocatable: bool,
     pub force_common: bool,
     pub rpaths: &'view [String],
-    pub init: Option<&'view str>,
     pub map_file: Option<&'view Path>,
-    pub trace: bool,
-    pub why_load: bool,
-    pub llvm_options: &'view [String],
-    pub options: &'view MachoArgs,
-    /// `-u`: names that must be defined, pulled from archives if need be.
-    pub undefined: &'view [String],
     /// `-static`: an executable that loads no dylib, not even libSystem.
     pub static_executable: bool,
     /// No thread count was configured, so a large link may use every core.
     pub widen_pool: bool,
     /// `--stats`: say why a relink could not reuse the output.
     pub stats: bool,
-    /// `--incremental`: see `HeaderOptions::incremental`.
-    pub incremental: bool,
 }
 /// Loaded input relocations from which a link runs on every core; see
 /// `link_inner`.
@@ -82,12 +67,12 @@ pub fn link(
 
 /// Validate before cache replay, LTO or writing any artifacts.
 fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Result<()> {
-    let args = request.options;
-    let relocatable = request.relocatable;
+    let args = request.load.options;
+    let relocatable = request.load.relocatable;
     if let Some(message) = args.platform_error(relocatable) {
         return Err(bald_error::message(ErrorKind::InvalidInput, message));
     }
-    let executable = !relocatable && !request.shared && !args.bundle;
+    let executable = !relocatable && !request.load.shared && !args.bundle;
     let static_output = executable && request.static_executable;
     let conflict = if args.stack_size.is_some() && !executable {
         Some("-stack_size requires an executable output")
@@ -103,7 +88,7 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
         Some("-r and -dead_strip cannot be used together")
     } else if relocatable && args.client_name.is_some() {
         Some("-client_name requires a final linked image")
-    } else if request.init.is_some() && (!request.shared || args.bundle || relocatable) {
+    } else if request.load.init.is_some() && (!request.load.shared || args.bundle || relocatable) {
         Some("-init requires -dylib")
     } else {
         None
@@ -130,35 +115,37 @@ fn link_inner(
     timer: &mut Timer,
 ) -> Result<()> {
     let LinkRequest {
-        inputs,
-        lib_dirs,
-        output,
+        load: load_request,
         output_name,
         output_transaction,
-        entry,
         strip_all,
         strip_debug,
         discard_locals,
         icf,
-        shared,
         soname,
-        relocatable,
         force_common,
         rpaths,
-        init,
         map_file,
-        trace,
-        why_load,
-        llvm_options,
-        options: macho_args,
-        undefined,
         static_executable,
         widen_pool,
         stats,
-        incremental,
     } = request;
-    // Both dylib passes of this link share the stubs either one locates.
-    let reexports = bald_macho_reexport_memo::Memo::default();
+    let LoadRequest {
+        output,
+        inputs,
+        lib_dirs,
+        entry,
+        shared,
+        relocatable,
+        incremental,
+        init,
+        trace,
+        why_load,
+        options: macho_args,
+        undefined,
+        reexports,
+        ..
+    } = load_request;
     bald_macho_driver_ld64::validate_namespace(macho_args, shared)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
     let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, rpaths)[..];
@@ -272,25 +259,7 @@ fn link_inner(
             #[cfg(unix)]
             ForeignVerdict::Changed(changes) if !macho_args.app_extension_safe => {
                 let hidden_archives = if incremental && !macho_args.hidden_inputs.is_empty() {
-                    bald_macho_driver_load::hidden_archives(
-                        input_context,
-                        &LoadRequest {
-                            output,
-                            inputs,
-                            lib_dirs,
-                            entry,
-                            shared,
-                            relocatable,
-                            incremental,
-                            init,
-                            undefined,
-                            trace,
-                            why_load,
-                            llvm_options,
-                            options: macho_args,
-                            reexports: &reexports,
-                        },
-                    )?
+                    bald_macho_driver_load::hidden_archives(input_context, &load_request)?
                 } else {
                     Vec::new()
                 };
@@ -464,28 +433,7 @@ fn link_inner(
         lto_emitted,
         missing_autolinks,
         foreign_objects,
-    } = load(
-        par,
-        input_context,
-        LoadRequest {
-            output,
-            inputs,
-            lib_dirs,
-            entry,
-            shared,
-            relocatable,
-            incremental,
-            init,
-            trace,
-            why_load,
-            llvm_options,
-            options: macho_args,
-            undefined,
-            reexports: &reexports,
-        },
-        diagnostics,
-        &mut |phase| timer.phase(phase),
-    )?;
+    } = load(par, input_context, load_request, diagnostics, &mut |phase| timer.phase(phase))?;
     for (path, bytes) in &lto_objects {
         // Refuse an input alias before opening the side output for writing.
         if let Ok(existing) = std::fs::canonicalize(path) {
@@ -623,7 +571,7 @@ fn link_inner(
             executable: (!shared && !macho_args.bundle).then_some(output),
             runtime_paths: rpaths,
             flat_namespace: macho_args.flat_namespace,
-            reexports: &reexports,
+            reexports,
             app_extension_safe: macho_args.app_extension_safe,
             implicit_dylibs: !macho_args.no_implicit_dylibs && !macho_args.flat_namespace,
             roots: &(undefined.iter().map(String::as_bytes))

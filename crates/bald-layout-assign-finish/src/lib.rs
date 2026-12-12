@@ -5,7 +5,7 @@ use rustc_hash::FxHashMap;
 use bald_elf_abi::Sym;
 use bald_elf_types::Arch;
 use bald_input_types::{FileRef, InputSymbolId, SymbolValue};
-use bald_layout_assign_state::{PreparedImage, PreparedLayout, PreparedScript, PreparedSections, PreparedSynthetic};
+use bald_layout_assign_state::{PreparedImage, PreparedLayout, PreparedScript};
 use bald_layout_assign_symbols::section_sym_value;
 use bald_layout_placement::Deletions;
 use bald_layout_records::NoteSegment;
@@ -78,43 +78,13 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         script_syms,
     } = inputs;
     let PreparedLayout {
-        sections:
-            PreparedSections {
-                common_sec,
-                mut outsecs,
-                placements,
-                placement_candidates,
-                merge,
-                merge_inputs,
-                merge_writes,
-                many_merge_frags,
-                link_order_targets,
-                link_warnings,
-                order,
-                linker_contents,
-            },
+        mut sections,
         metadata,
-        synthetic:
-            PreparedSynthetic {
-                got,
-                iplt,
-                abs64_sites,
-                auth_data_sites,
-                global_flags,
-                dyn_info,
-                ifunc_sections,
-                eh,
-                eh_sec,
-                eh_hdr_sec,
-                interp_phdr,
-                got_sec,
-                got_addr,
-                got_base,
-                iplt_addr,
-                igot_addr,
-                tls,
-                tp_addr,
-            },
+        synthetic,
+        abs64_sites,
+        auth_data_sites,
+        global_flags,
+        dyn_info,
         image:
             PreparedImage {
                 base,
@@ -152,21 +122,22 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
                 if !bald_ppc64_save_restore::is_generated_member(file.name, file.origin.rank()) {
                     return None;
                 }
-                let placement = placements[index].get(1)?;
+                let placement = sections.placements[index].get(1)?;
                 let section = placement.out_sec.output_section()?;
-                Some(outsecs[section].addr + placement.offset)
+                Some(sections.outsecs[section].addr + placement.offset)
             })
         })
         .flatten();
     let pic = pie || shared;
     if let Some(state) = dyn_info.as_ref().and_then(|info| info.layout.memtag_globals.as_ref()) {
-        bald_aarch64_memtag::finish(state, files, &values, &mut outsecs, &mut script_writes)?;
+        bald_aarch64_memtag::finish(state, files, &values, &mut sections.outsecs, &mut script_writes)?;
     }
     let symtab = SymtabPlan { local_chunks, global_syms, local_globals, local_idxs, global_origins };
 
     // Raw resolver addresses for the IRELATIVE records (the canonical
     // values above point at the stubs, deliberately).
-    let iplt_resolvers: Vec<u64> = iplt
+    let iplt_resolvers: Vec<u64> = synthetic
+        .iplt
         .keys
         .iter()
         .map(|key| -> Result<u64> {
@@ -193,8 +164,8 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             let obj = &files[origin.file.index()];
             let placed = obj
                 .sym_real_section(origin.sym.index())
-                .and_then(|x| placements[origin.file.index()].get(x.index()).map(|p| (x, p)));
-            section_sym_value(obj, origin, placed, &outsecs, &merge, &deletions)
+                .and_then(|x| sections.placements[origin.file.index()].get(x.index()).map(|p| (x, p)));
+            section_sym_value(obj, origin, placed, &sections.outsecs, &sections.merge, &deletions)
         })
         .collect::<Result<_>>()?;
 
@@ -224,7 +195,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         Some(addr) if thumb_entry => addr | 1,
         Some(addr) => addr,
         // ld.lld never falls back to `.text`.
-        None => missing_entry(entry, shared || opts.lld, opts.lld, arch, &outsecs, |what| {
+        None => missing_entry(entry, shared || opts.lld, opts.lld, arch, &sections.outsecs, |what| {
             if entry_warning {
                 diagnostics.warn(format_args!("cannot find entry symbol {}; {what}", String::from_utf8_lossy(entry)));
             }
@@ -232,10 +203,12 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     };
 
     // Dense GOTs already have this index; sparse tables need a flat accelerator.
-    let got_addr_off_global = if got.has_dense_global_addresses(resolution.globals.len()) {
+    let got_addr_off_global = if synthetic.got.has_dense_global_addresses(resolution.globals.len()) {
         Vec::new()
     } else {
-        got.global_addr_offsets(resolution.globals.len())
+        synthetic
+            .got
+            .global_addr_offsets(resolution.globals.len())
             .context("GOT address offsets exceed their compact representation")?
     };
 
@@ -244,8 +217,8 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     let note_segs: Vec<NoteSegment> = note_groups
         .iter()
         .map(|&(first, last, align)| {
-            let start = &outsecs[order[first].index()];
-            let end = &outsecs[order[last].index()];
+            let start = &sections.outsecs[sections.order[first].index()];
+            let end = &sections.outsecs[sections.order[last].index()];
             NoteSegment::new(start.offset.get(), start.addr, end.addr + end.size - start.addr, align.max(1))
         })
         .collect();
@@ -306,7 +279,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         // .dynsym may retain an exported IFUNC resolver after .symtab was
         // canonicalized to its callable stub (notably GCC LTO on AArch64).
         let dynamic_gnu = !static_gnu
-            && !iplt.slots.is_empty()
+            && !synthetic.iplt.slots.is_empty()
             && dyn_info.as_ref().is_some_and(|info| {
                 info.metadata.dynsyms.iter().any(|&id| {
                     resolution.globals[id.index()].def.section().is_some_and(|input| {
@@ -316,7 +289,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
                                 && (pic
                                     || arch == Arch::Ppc64V1
                                     || (arch == Arch::X86_64 || arch.is_aarch64() || arch.is_riscv())
-                                        && !iplt.canonical.contains(&GotTarget::global(id)))
+                                        && !synthetic.iplt.canonical.contains(&GotTarget::global(id)))
                     })
                 })
             });
@@ -327,8 +300,8 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             .lookup_idx(b".TOC.")
             .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)))
             .unwrap_or_else(|| {
-                let toc = outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
-                bald_elf_ppc64::toc_pointer(got_addr, toc, opts.lld)
+                let toc = sections.outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
+                bald_elf_ppc64::toc_pointer(synthetic.got_addr, toc, opts.lld)
             })
     } else {
         0
@@ -359,42 +332,14 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             arm_m_profile: metadata.arm_attributes.is_some_and(|a| a.m_profile),
         },
         script: ScriptLayout { arm_exidx_spans, script_writes, script_regions, script_phdrs, assertion_failure },
-        sections: SectionLayout {
-            common_sec,
-            outsecs,
-            order,
-            placements,
-            placement_candidates,
-            debug_twins: Default::default(),
-            icf_folded,
-            merge,
-            merge_inputs,
-            merge_writes,
-            many_merge_frags,
-            link_order_targets,
-            link_warnings,
-            linker_contents,
-        },
+        sections: SectionLayout { icf_folded, ..sections },
         synthetic: SyntheticLayout {
             ppc64_toc,
             ppc64_save_restore,
-            got,
-            got_sec,
-            got_addr,
-            got_base,
             got_addr_off_global,
-            eh,
-            eh_sec,
-            eh_hdr_sec,
-            interp_phdr,
-            iplt,
-            iplt_addr,
-            igot_addr,
             iplt_resolvers,
-            ifunc_sections,
-            tls,
-            tp_addr,
             gp_addr,
+            ..synthetic
         },
         dynamic: DynamicState {
             info: dyn_info.map(Box::new),

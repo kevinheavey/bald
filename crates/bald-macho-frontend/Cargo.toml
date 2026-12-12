@@ -18,6 +18,7 @@ bald-native-types.workspace = true
 bald-input-format.workspace = true
 bald-error.workspace = true
 bald-macho-driver.workspace = true
+bald-macho-load-types.workspace = true
 bald-pool.workspace = true
 bald-elf-estimate.workspace = true
 

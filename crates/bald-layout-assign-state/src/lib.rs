@@ -1,17 +1,12 @@
-use bald_layout_script_types::EhFrames;
-
-use bald_got_types::GotTable;
 use bald_script_expr::eval::SymbolSection;
 use rustc_hash::FxHashMap;
 
 use bald_elf_abi::Phdr;
 use bald_input_types::{GlobalId, InputSectionId, SectionRelocationId};
-use bald_layout_merge_types::{FragMap, LinkOrderTarget, MergeWritePlan, OutputSection, OutputSectionId};
-use bald_layout_placement::{Placement, Segment};
+use bald_layout_merge_types::OutputSectionId;
+use bald_layout_placement::Segment;
 use bald_layout_script_types::{MemoryRegionUsage, ScriptWrite, SectionNames};
-use bald_layout_types::{
-    DynInfo, IfuncSections, IpltTable, LinkWarning, MetadataLayout, OutputRelocationPlan, TlsInfo,
-};
+use bald_layout_types::{DynInfo, MetadataLayout, OutputRelocationPlan, SectionLayout, SyntheticLayout};
 
 pub struct Prepared<'link> {
     pub layout: PreparedLayout<'link>,
@@ -20,9 +15,13 @@ pub struct Prepared<'link> {
 }
 
 pub struct PreparedLayout<'link> {
-    pub sections: PreparedSections<'link>,
+    pub sections: SectionLayout<'link>,
     pub metadata: MetadataLayout,
-    pub synthetic: PreparedSynthetic,
+    pub synthetic: SyntheticLayout,
+    pub abs64_sites: std::sync::Arc<Vec<Vec<SectionRelocationId>>>,
+    pub auth_data_sites: Option<Box<bald_layout_types::AuthDataSites>>,
+    pub global_flags: Vec<u8>,
+    pub dyn_info: Option<DynInfo>,
     pub image: PreparedImage,
     pub script: PreparedScript,
 }
@@ -32,43 +31,6 @@ impl PreparedLayout<'_> {
     pub fn eh_frame_label(&self, section: InputSectionId, offset: u64) -> Option<u64> {
         self.synthetic.eh.label((self.synthetic.eh_sec, &self.sections.outsecs), section, offset)
     }
-}
-
-pub struct PreparedSections<'link> {
-    pub common_sec: Option<OutputSectionId>,
-    pub outsecs: Vec<OutputSection>,
-    pub placements: Vec<&'link mut [Placement]>,
-    /// See `bald_layout_bin_types::Bin::placement_candidates`.
-    pub placement_candidates: Vec<Option<&'link [u32]>>,
-    pub merge: Vec<FragMap<'link>>,
-    pub merge_inputs: Vec<InputSectionId>,
-    pub merge_writes: MergeWritePlan<'link>,
-    pub many_merge_frags: bool,
-    pub link_order_targets: Vec<LinkOrderTarget>,
-    pub link_warnings: Vec<LinkWarning<'link>>,
-    pub order: Vec<OutputSectionId>,
-    pub linker_contents: Vec<(OutputSectionId, u64, u64)>,
-}
-
-pub struct PreparedSynthetic {
-    pub got: std::sync::Arc<GotTable>,
-    pub iplt: IpltTable,
-    pub abs64_sites: std::sync::Arc<Vec<Vec<SectionRelocationId>>>,
-    pub auth_data_sites: Option<Box<bald_layout_types::AuthDataSites>>,
-    pub global_flags: Vec<u8>,
-    pub dyn_info: Option<DynInfo>,
-    pub ifunc_sections: Option<IfuncSections>,
-    pub eh: EhFrames,
-    pub eh_sec: Option<OutputSectionId>,
-    pub eh_hdr_sec: Option<OutputSectionId>,
-    pub interp_phdr: Option<OutputSectionId>,
-    pub got_sec: Option<OutputSectionId>,
-    pub got_addr: u64,
-    pub got_base: u64,
-    pub iplt_addr: u64,
-    pub igot_addr: u64,
-    pub tls: Option<TlsInfo>,
-    pub tp_addr: u64,
 }
 
 pub struct PreparedImage {

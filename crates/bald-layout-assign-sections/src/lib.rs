@@ -6,9 +6,7 @@ use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS, SHF_WRITE};
 use bald_input_types::FileRef;
 use bald_layout_assign_addresses::{AddressInputs, AssignedAddresses, assign_addresses};
 use bald_layout_assign_section_order::{OrderOptions, order_sections};
-use bald_layout_assign_state::{
-    Prepared, PreparedImage, PreparedLayout, PreparedScript, PreparedSections, PreparedSymbols, PreparedSynthetic,
-};
+use bald_layout_assign_state::{Prepared, PreparedImage, PreparedLayout, PreparedScript, PreparedSymbols};
 use bald_layout_bin_types::Bin;
 use bald_layout_builtin_segments::insert_data_prefix;
 use bald_layout_control::SeparateCode;
@@ -24,6 +22,7 @@ use bald_layout_segments::{
     build_load_segments, has_phdr_header, has_property_header, has_tls_sections_in, validate_elf_program_header_count,
     validate_section_addresses,
 };
+use bald_layout_types::{SectionLayout, SyntheticLayout};
 use bald_layout_user_placement as user_placement;
 use bald_resolve_types::Resolution;
 use bald_script_early::with_dso_definitions;
@@ -785,7 +784,9 @@ pub fn prepare<'link>(
         .collect();
     Ok(Prepared {
         layout: PreparedLayout {
-            sections: PreparedSections {
+            sections: SectionLayout {
+                debug_twins: Default::default(),
+                icf_folded: Default::default(),
                 common_sec,
                 outsecs,
                 placements,
@@ -805,13 +806,19 @@ pub fn prepare<'link>(
                     .collect(),
             },
             metadata,
-            synthetic: PreparedSynthetic {
+            abs64_sites,
+            auth_data_sites,
+            global_flags,
+            dyn_info,
+            synthetic: SyntheticLayout {
+                // Final symbol values supply these addresses in finish.
+                ppc64_toc: 0,
+                ppc64_save_restore: None,
+                got_addr_off_global: Vec::new(),
+                iplt_resolvers: Vec::new(),
+                gp_addr: None,
                 got,
                 iplt,
-                abs64_sites,
-                auth_data_sites,
-                global_flags,
-                dyn_info,
                 ifunc_sections,
                 eh: EhFrames { base: block_bases.eh_frame, ..eh },
                 eh_sec,
