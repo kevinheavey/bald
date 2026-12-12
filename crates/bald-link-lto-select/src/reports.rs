@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_input_load::InputContext;
 use bald_input_types::RawInput;
-use bald_link_lto_plugin::fat::Pending;
+use bald_link_lto_fat::Pending;
 use bald_lto_extraction_history::{History, Provenance, reads::OutputOrigins};
 use bald_resolve_extract_types::Roots;
 

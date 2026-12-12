@@ -1,5 +1,4 @@
 pub mod gnu_text;
-pub mod section_order;
 use anyhow::Result;
 use bald_call_graph_sort as cgsort;
 use bald_call_graph_types::{CallGraphProfileSort, NamedCallGraphEdge};
@@ -7,6 +6,7 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_names::{InitPriority, init_priority};
 use bald_layout_bin_order::{collect_call_graph, lay_out, place_first, slot_advance, write_symbol_order};
 use bald_layout_bin_script::splitmix64;
+use bald_layout_bin_section_order as section_order;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptSecPlan};

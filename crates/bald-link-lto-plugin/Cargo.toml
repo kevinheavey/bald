@@ -20,7 +20,6 @@ bald-resolve-extract-demand.workspace = true
 bald-lto-assembly.workspace = true
 bald-input-rank.workspace = true
 bald-input-name.workspace = true
-bald-input-parse.workspace = true
 bald-input-archive.workspace = true
 bald-input-storage.workspace = true
 bald-resolve-extract-types.workspace = true
@@ -45,6 +44,7 @@ bald-lto.workspace = true
 bald-lto-abi.workspace = true
 
 [dev-dependencies]
+bald-input-parse.workspace = true
 bald-test-support-par.workspace = true
 bald-dynamic = { path = "../bald-dynamic" }
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }

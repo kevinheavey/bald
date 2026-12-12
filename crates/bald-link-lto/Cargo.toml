@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-link-lto-fat.workspace = true
+bald-link-lto-summaries.workspace = true
 bald-par.workspace = true
 bald-env.workspace = true
 bald-lld-common-owners.workspace = true
@@ -26,7 +28,6 @@ bald-input-file-name.workspace = true
 bald-script-name.workspace = true
 bald-lto-comdat.workspace = true
 bald-elf-reports.workspace = true
-bald-llvm-irsymtab.workspace = true
 bald-link-lto-plugin.workspace = true
 bald-lto-saved-objects.workspace = true
 bald-lto-symbols.workspace = true
@@ -35,8 +36,7 @@ bald-dynamic.workspace = true
 anyhow.workspace = true
 bald-input-rank.workspace = true
 bald-input-load.workspace = true
-bald-input-parse.workspace = true
-bald-input-scan.workspace = true
+bald-input-parse-object-only.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-lto.workspace = true
@@ -51,7 +51,9 @@ tempfile.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-input-scan.workspace = true
 bald-test-support-par.workspace = true
+bald-input-parse.workspace = true
 bald-gcc-lto-discovery.workspace = true
 bald-resolve-extract.workspace = true
 bald-binary-read.workspace = true

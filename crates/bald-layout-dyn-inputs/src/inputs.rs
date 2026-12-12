@@ -404,7 +404,7 @@ pub fn collect(
         && !scan_options.prepare.lld_exports
         && (x86 || data_zero && !scan_options.arch.is_ppc64())
     {
-        crate::weak::direct_zero(
+        bald_layout_dyn_weak::direct_zero(
             &mut import_order,
             &import_flags,
             &mut global_flags,

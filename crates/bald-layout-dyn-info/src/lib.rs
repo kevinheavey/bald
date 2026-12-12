@@ -1,5 +1,4 @@
 use bald_error::implementation::{integer_context, missing};
-mod aliases;
 mod dynsym;
 mod registers;
 use anyhow::Result;
@@ -200,14 +199,14 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         },
     )?;
     let displaced = bald_layout_dyn_copies::displaced_commons(&imports.copies, resolution);
-    let aliases = aliases::build_copy_aliases(
+    let aliases = bald_layout_dyn_aliases::build_copy_aliases(
         par,
         &imports.copies,
-        aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: &mut symbols.hashes },
+        bald_layout_dyn_aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: &mut symbols.hashes },
         dsos,
         resolution,
         &effective_dynamic,
-        aliases::AliasPolicy {
+        bald_layout_dyn_aliases::AliasPolicy {
             allow_protected: options.lld && options.ignore_data_address_equality,
             lld: options.lld,
             hash_style: options.hash_style,

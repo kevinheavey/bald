@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
-use bald_elf_types::{Arch, SHF_ALLOC};
+use bald_elf_types::Arch;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_got_reach::extend_far_targets;
@@ -18,6 +18,7 @@ use bald_layout_placement::Deletions;
 use bald_layout_relax as relax;
 use bald_layout_retain::{Prepared, Retained};
 use bald_layout_settle::SizeHints as Hints;
+use bald_layout_shape::{prepare_shape, prepare_tail};
 use bald_layout_types::Layout;
 use bald_layout_unwind::attach_eh_frame;
 use bald_layout_veneer as veneer;
@@ -216,7 +217,7 @@ fn compute_inner<'link>(
     let prepared = match reuse.as_ref().filter(|(old, _)| direct && same_base(old)) {
         Some((_, base)) => {
             let base = base.replayable_copy(par, inputs.storage);
-            prepare_tail(par, diagnostics, inputs, options, resolution, base, hints.eh_count)?
+            prepare_tail(par, diagnostics, inputs.files, options, resolution, base, hints.eh_count)?
         }
         None => {
             *reuse = None;
@@ -229,7 +230,7 @@ fn compute_inner<'link>(
             {
                 *reuse = Some((hints.clone(), base.replayable_copy(par, inputs.storage)));
             }
-            prepare_tail(par, diagnostics, inputs, options, resolution, base, hints.eh_count)?
+            prepare_tail(par, diagnostics, inputs.files, options, resolution, base, hints.eh_count)?
         }
     };
     if direct {
@@ -676,7 +677,7 @@ fn prepare<'link>(
     hints: Hints,
 ) -> Result<Prepared<'link>> {
     let base = prepare_base(par, diagnostics, cache, inputs, options, resolution, deletions, pre, hints.clone())?;
-    prepare_tail(par, diagnostics, inputs, options, resolution, base, hints.eh_count)
+    prepare_tail(par, diagnostics, inputs.files, options, resolution, base, hints.eh_count)
 }
 /// `prepare` up to the `.eh_frame_hdr` row count, which it leaves unapplied.
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
@@ -698,7 +699,7 @@ fn prepare_base<'link>(
     let mut scan_options = options.scan;
     scan_options.prepare.diagnostics = Some(diagnostics);
     let dynamic_options = options.dynamic;
-    bald_layout_dyn_inputs::weak::settle_dropped(
+    bald_layout_dyn_weak::settle_dropped(
         par,
         files,
         dsos,
@@ -754,7 +755,7 @@ fn prepare_base<'link>(
         return prepare_shape(
             par,
             diagnostics,
-            inputs,
+            (storage, files, dsos, inputs.folds),
             options,
             resolution,
             deletions,
@@ -858,161 +859,17 @@ fn prepare_base<'link>(
         let copy = std::sync::Arc::new(copy);
         kept.with(|kept| *kept = Some(copy));
     }
-    prepare_shape(par, diagnostics, inputs, options, resolution, deletions, hints, (bin, scan_res?), dynamic_options)
-}
-/// `prepare_base` past binning and the relocation scan.
-#[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
-fn prepare_shape<'d, 'link>(
-    par: &bald_par::Par,
-    diagnostics: &'d Diagnostics,
-    inputs: &BuildInputs<'_, 'link>,
-    options: &BuildOptions<'_>,
-    resolution: &mut Resolution<'link>,
-    deletions: &Deletions,
-    hints: Hints,
-    (mut bin, scanned): (bald_layout_bin_types::Bin<'link>, bald_layout_dyn_scan::ScanPre),
-    mut dynamic_options: bald_layout_dyn_options::DynamicOptions<'d>,
-) -> Result<Prepared<'link>> {
-    let BuildInputs { storage, files, dsos, folds, .. } = *inputs;
-    let serial = rayon::current_num_threads() == 1;
-    let bin_finish = options.bin_finish;
-    let scan_options = options.scan;
-    let eh_frame_hdr = options.eh_frame_hdr;
-    let output = &mut dynamic_options.output;
-    output.ibt_plt |= bin.metadata.landing_pads;
-    bin.metadata.landing_pads |= output.ibt_plt;
-    output.arm_thumb = bin.metadata.arm_thumb(output.arch);
-    if let Some(arm) = bin.metadata.arm_attributes {
-        output.interp = arm.interpreter(output.interp, output.interp_given, output.lld);
-    }
-    dynamic_options.info.diagnostics = Some(diagnostics);
-    let shape_pre = Some(scanned);
-    if let Some(bases) = hints.absolute.as_deref() {
-        bald_layout_settle::relocations::seed_bases(&mut bin, bases)?;
-    }
-    let scans = |par: &bald_par::Par, state: &Resolution| {
-        bald_layout_settle::scans::collect(
-            par,
-            diagnostics,
-            files,
-            state,
-            &bin.placements,
-            bald_eh_frame_policy::Policy {
-                lld: dynamic_options.output.lld,
-                pic: dynamic_options.output.pie || dynamic_options.output.shared,
-                header: eh_frame_hdr,
-            },
-            (options.scan.arch, options.branch_sites, bin.has_eh_frame, serial),
-        )
-    };
-    let shape_for = |par: &bald_par::Par, access| {
-        bald_layout_dyn::build_dynamic_shape(
-            par,
-            files,
-            dsos,
-            access,
-            &mut bin.outsecs,
-            &mut bin.script_plans,
-            (&bin.placements, folds),
-            dynamic_options,
-            hints.relr,
-            hints.auth_relr,
-            hints.absolute.as_deref(),
-            shape_pre,
-            deletions,
-        )
-    };
-    let needed = &scan_options.prepare.needed.libraries;
-    let inherited_nodes = !dynamic_options.output.lld
-        && !dynamic_options.output.shared
-        && bald_layout_dyn_version_nodes::needed(dsos, needed, resolution);
-    let (shape, (eh, jump_sites)) = if inherited_nodes {
-        let shape = shape_for(par, bald_layout_dyn_version_nodes::ResolutionAccess::Mutable(storage, resolution));
-        (shape, scans(par, resolution))
-    } else {
-        bald_join::join(
-            par,
-            serial,
-            |par| shape_for(par, bald_layout_dyn_version_nodes::ResolutionAccess::ReadOnly(resolution)),
-            |par| scans(par, resolution),
-        )
-    };
-    let mut shape = shape?;
-    shape.settle_provides(resolution);
-    if dynamic_options.output.arm_thumb
-        && bin.metadata.arm_attributes.is_some_and(|a| !bald_elf_arm::branch::has_thumb2(a.cpu_arch))
-        && (!shape.iplt.keys.is_empty()
-            || shape.dyn_info.as_ref().is_some_and(|info| info.layout.plt.entries().is_some()))
-    {
-        return Err(bald_error::unsupported("Thumb-1 PLT/IPLT generation is not supported"));
-    }
-    if shape.dyn_info.as_ref().is_some_and(|info| info.layout.input_relocations.is_some()) {
-        bald_layout_dyn_claims::refresh(&bin.script_plans, &mut bin.outsecs, &mut bin.placements)?;
-    }
-    if let (Some(note), Some(info)) = (&mut bin.metadata.gnu_property, &shape.dyn_info) {
-        bald_gnu_properties::finish_bindings(
-            &mut note.value,
-            bin_finish.cet.indirect_extern_access,
-            !info.metadata.copies.is_empty() || info.metadata.canonical_plts.iter().next().is_some(),
-        );
-    }
-    if scan_options.prepare.dynamic_undefined_weak == Some(false) {
-        bald_layout_dyn_inputs::weak::settle(resolution, &shape.global_flags);
-    }
-    let mut eh = eh?;
-    eh.wide_hdr = hints.wide_eh_frame_hdr;
-    if options.plt_unwind {
-        bald_plt_unwind::prepare(
-            &mut eh,
-            shape.dyn_info.as_ref(),
-            files,
-            &bin.outsecs.secs,
-            (options.scan.arch, hints.plt_unwind),
-            options.assign.finish.ppc64_power10_stubs,
-        )?;
-    }
-    let jump_sites = jump_sites?;
-    shape.eh = eh;
-    Ok(Prepared { bin, shape, jump_sites })
-}
-/// The rest of `prepare` from the `.eh_frame_hdr` row count on: the only
-/// part a settled count changes, so a relayout can replay it on a copy.
-fn prepare_tail<'link>(
-    par: &bald_par::Par,
-    diagnostics: &Diagnostics,
-    inputs: &BuildInputs<'_, 'link>,
-    options: &BuildOptions<'_>,
-    resolution: &Resolution<'link>,
-    prepared: Prepared<'link>,
-    eh_count: Option<usize>,
-) -> Result<Prepared<'link>> {
-    let Prepared { mut bin, mut shape, jump_sites } = prepared;
-    let files = inputs.files;
-    let mut eh = std::mem::take(&mut shape.eh);
-    (shape.eh_sec, shape.eh_hdr_sec) = attach_eh_frame(
-        &mut bin.outsecs,
-        &mut eh,
-        options.eh_frame_hdr,
-        options.assign.sections.lld,
+    prepare_shape(
+        par,
+        diagnostics,
+        (storage, files, dsos, inputs.folds),
+        options,
         resolution,
-        eh_count,
-    );
-    // LLD creates the synthetic before INSERT resolution, even without frames.
-    // Retain only its empty position: no search table or program header exists.
-    if options.assign.sections.lld
-        && options.eh_frame_hdr
-        && shape.eh_hdr_sec.is_none()
-        && options.assign.sections.script.is_some_and(|script| {
-            script.insert_groups().any(|(insert, _)| insert.section.as_bytes() == b".eh_frame_hdr")
-        })
-    {
-        bin.outsecs.get_default_sec(b".eh_frame_hdr", SHF_ALLOC, bald_elf_types::SHT_PROGBITS);
-    }
-    bald_eh_dynamic::trim(&mut shape, &mut bin.outsecs, &eh, files, &bin.placements, diagnostics)?;
-    bald_plt_unwind::sframe(options.scan.arch, &mut bin.metadata, &mut bin.outsecs.secs, shape.dyn_info.as_ref());
-    bald_layout_bin::hosted::place_after(par, &mut bin);
-    shape.eh = eh;
-    Ok(Prepared { bin, shape, jump_sites })
+        deletions,
+        hints,
+        (bin, scan_res?),
+        dynamic_options,
+    )
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn finish<'link>(

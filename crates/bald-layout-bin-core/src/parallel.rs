@@ -103,7 +103,7 @@ pub(super) fn bin<'link>(
     let mut has_eh_frame = false;
     let mut chunk_places: Vec<&'link mut [(OutputSectionId, u64)]> = Vec::with_capacity(files.len());
     let mut fold_chunks = |scripted: bool| -> Result<()> {
-        let mut hinted = crate::hinted::HintedSections::new();
+        let mut hinted = bald_layout_bin_hinted::HintedSections::new();
         let mut sec_cache = [(0usize, 0usize, OutputSectionId::from_u32(0)); SEC_CACHE_SLOTS];
         for (fi, fb) in file_bins.iter().enumerate() {
             let chunks = fb.chunks.as_slice();
@@ -366,8 +366,8 @@ pub(super) fn bin<'link>(
         .collect();
     let placement_candidates = (file_bins.iter())
         .map(|fb| match fb.active_secs {
-            Some(bald_layout_bin_classify::ActiveSet::Packed(words)) => Some(words),
-            Some(bald_layout_bin_classify::ActiveSet::Wide(_)) | None => None,
+            Some(bald_layout_bin_active_set::ActiveSet::Packed(words)) => Some(words),
+            Some(bald_layout_bin_active_set::ActiveSet::Wide(_)) | None => None,
         })
         .collect();
     Ok(BinCore {

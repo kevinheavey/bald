@@ -1,6 +1,6 @@
+use bald_layout_bin_hosted as hosted;
 use bald_layout_bin_order::write_symbol_order;
 use bald_layout_bin_ordering as ordering;
-pub mod hosted;
 pub mod rebin;
 use anyhow::Result;
 use bald_arithmetic::align_up_pow2 as align_up;
@@ -697,9 +697,9 @@ pub fn bin_finish<'link>(
         )?;
     }
     if !relocatable {
-        ordering::section_order::apply(files, opts.section_ordering, &mut script_plans);
+        bald_layout_bin_section_order::apply(files, opts.section_ordering, &mut script_plans);
         if let Some(fragment) = opts.section_ordering_script {
-            ordering::section_order::fragment_plans(files, fragment, &outsecs, &mut script_plans);
+            bald_layout_bin_section_order::fragment_plans(files, fragment, &outsecs, &mut script_plans);
         }
     }
     let ordered_orphans = core_options.mode.script_merge();

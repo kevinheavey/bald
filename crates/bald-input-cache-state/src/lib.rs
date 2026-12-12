@@ -6,11 +6,12 @@ use bald_env::CacheMode;
 use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, Loaded, MergeScanSec, load};
 use bald_input_cache_io::output_digest::OutputDigests;
 use bald_input_cache_io::{namespace, open_loaded_cache, write_at};
+use bald_input_cache_records::{PendingCacheData, PendingRecords, Record};
 use bald_input_cache_types::{FdeOutputSlot, SectionCopyRecord, SectionDeletion, SymbolSlot};
 use bald_input_name::NameHashKeys;
 use bald_input_note::{Bytes, Note};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{CacheRecordId, DynamicSymbolId, GsymMeta, SectionId, SectionNameLength, SymbolTableId};
+use bald_input_types::{CacheRecordId, DynamicSymbolId, SectionId, SymbolTableId};
 use bald_par::{Mutex, Once};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -248,36 +249,6 @@ const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] = [(); std::mem:
 const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] = [(); std::mem::size_of::<CacheRecorder<'_>>()];
 const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] = [(); std::mem::size_of::<CacheCommit<'_>>()];
 
-pub struct Record<'link> {
-    pub path: &'link str,
-    pub size: u64,
-    pub mtime_ns: u64,
-    pub stamp: u32,
-    pub nsyms: u32,
-    pub first_global: u32,
-    pub strtab_len: u64,
-    pub symtab_hash: u64,
-    pub meta: &'link [GsymMeta],
-    pub sig: &'link [GsymMeta],
-    pub seclens: &'link [SectionNameLength],
-    pub gcpre: Option<GcPreParts<'link>>,
-    pub mergescan: Vec<MergeScanSec<'link>>,
-    pub data: &'link [u8],
-    /// Output placements of this file's copied sections, recorded by the
-    /// write phase.
-    pub jobs: Vec<SectionCopyRecord>,
-    /// Sorted inputs whose contents control a derived output encoding.
-    pub opaque: Box<[SectionId]>,
-    /// Relaxation deletions in those sections, recorded with them.
-    pub deletions: Vec<SectionDeletion>,
-    /// Input/output symtab indices for st_size repairs.
-    pub sym_slots: Vec<SymbolSlot<SymbolTableId>>,
-    /// FDE input offsets and absolute output pc_range offsets from the unwind writer.
-    pub fde_slots: Vec<FdeOutputSlot>,
-    /// Input/output dynsym indices for exported st_size repairs.
-    pub dynsym_slots: Vec<SymbolSlot<DynamicSymbolId>>,
-}
-
 /// Parallel full-link recording, consumed once by the teardown child.
 struct CacheRecording<'link> {
     generation: Once<[u8; 16]>,
@@ -376,20 +347,6 @@ pub struct CacheSession<'link> {
     configuration: CacheConfiguration<'link>,
     recording: CacheRecording<'link>,
     status: CacheStatus,
-}
-
-#[derive(Default)]
-struct PendingRecords<'link> {
-    entries: Vec<Record<'link>>,
-}
-
-impl<'link> PendingRecords<'link> {
-    fn record_mut(&mut self, record: CacheRecordId) -> Result<&mut Record<'link>, CacheInvariantError> {
-        let registered = self.entries.len();
-        self.entries
-            .get_mut(record.index())
-            .ok_or(CacheInvariantError::UnknownRecord { index: record.index(), registered })
-    }
 }
 
 impl<'link> CacheSession<'link> {
@@ -890,16 +847,6 @@ pub fn validate_recording(cache: CacheCommit<'_>) -> Result<(), CacheInvariantEr
         None => Ok(()),
     }
 }
-pub struct PendingCacheData<'link> {
-    pub generation: [u8; 16],
-    pub code_root: [u8; 16],
-    pub records: Vec<Record<'link>>,
-    pub notes: Vec<Note<'link>>,
-    pub dependency_order: Vec<PathBuf>,
-    pub misses: Vec<String>,
-    pub direct_inputs: Vec<&'link str>,
-    pub output: OutputMetadataSnapshot,
-}
 pub struct FinalizedCache<'link> {
     cache: CacheCommit<'link>,
     pending: PendingCacheData<'link>,
@@ -999,5 +946,3 @@ pub fn set_recent_fast_relink_best_effort(cache: CacheCommit<'_>, value: bool) {
     let patch = CacheHeader::recent_relink_patch(value);
     let _ = write_at(&file, patch.bytes(), patch.offset() as u64);
 }
-#[cfg(test)]
-mod tests;

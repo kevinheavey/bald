@@ -1,6 +1,6 @@
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan};
 use bald_input_cache_prepare::{OutputGeometry, Prepared, fresh};
-use bald_input_cache_state::Record;
+use bald_input_cache_records::Record;
 use bald_input_cache_types::{SectionCopyRecord, SymbolSlot};
 use bald_input_fingerprint::fingerprint_for_cache;
 use bald_input_types::{DynamicSymbolId, SymbolId, SymbolTableId};

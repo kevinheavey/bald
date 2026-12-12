@@ -2,23 +2,22 @@ use anyhow::{Context, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_args_elf::Magic::{NMagic, OMagic};
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS, SHF_WRITE};
 use bald_input_types::FileRef;
 use bald_layout_assign_addresses::{AddressInputs, AssignedAddresses, assign_addresses};
+use bald_layout_assign_section_order::{OrderOptions, order_sections};
 use bald_layout_assign_state::{
     Prepared, PreparedImage, PreparedLayout, PreparedScript, PreparedSections, PreparedSymbols, PreparedSynthetic,
 };
 use bald_layout_bin_types::Bin;
-use bald_layout_builtin_order::sort;
 use bald_layout_builtin_segments::insert_data_prefix;
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_dyn::DynShape;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{
-    BASE_ADDR, Deletions, LldSegments, Paging, Placement, SegmentRules, ehdr_size, header_segment, phdr_size,
+    BASE_ADDR, Deletions, LldSegments, Paging, SegmentRules, ehdr_size, header_segment, phdr_size,
 };
-use bald_layout_script_order::rank::section_rank;
-use bald_layout_script_order::{anchors, fed_sections, insert_order, order_keys};
+use bald_layout_script_order::fed_sections;
 use bald_layout_script_pass as script;
 use bald_layout_script_types::{EhFrames, OutSecs};
 use bald_layout_segments::{
@@ -63,153 +62,21 @@ pub struct SectionOptions<'a> {
     pub control: &'a LayoutControl,
     pub incremental: (bool, bool), // --incremental, and whether it gives `.text` sections slots
 }
-type SectionOrder = (Vec<OutputSectionId>, Vec<i64>, Option<(OutputSectionId, u64)>);
-fn order_sections(
-    diagnostics: &Diagnostics,
-    outsecs: &mut [OutputSection],
-    placements: &[&mut [Placement]],
-    merge: &[bald_layout_merge_types::FragMap<'_>],
-    opts: &SectionOptions<'_>,
-    input_types: &[(OutputSectionId, u32)],
-    input_writable: &[OutputSectionId],
-) -> Result<SectionOrder> {
-    let SectionOptions { script, control, section_start, .. } = *opts;
-    let text_start =
-        script.is_none() && section_start.iter().any(|(name, _)| name == ".text" || !opts.lld && name == ".lrodata");
-    let mut large_code = false;
-    for osec in &mut *outsecs {
-        large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
-        osec.rank = user_placement::large_data_rank(control, &osec.name, text_start)
-            .unwrap_or_else(|| section_rank(&osec.name, osec.flags, osec.sh_type)) as u16;
-        if !opts.lld && script.is_none() && opts.arch.is_ppc64() && osec.name.as_ref() == b".got" {
-            osec.align = osec.align.max(256);
-        }
-        if !opts.lld
-            && script.is_none()
-            && opts.arch.is_ppc64()
-            && osec.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE
-            && matches!(osec.name.as_ref(), b".opd" | b".toc1" | b".tocbss")
-        {
-            osec.align = osec.align.max(8);
-            if osec.sh_type != bald_elf_types::SHT_NOBITS {
-                osec.rank = 34;
-            }
-        }
-        // AArch64 small-PIC loads use unsigned 15-bit Page(GOT) offsets.
-        // IFUNC slots resolve at startup even for lazy PLTs; keep .igot near .got in RELRO.
-        if opts.arch.is_aarch64() && matches!(osec.name.as_ref(), b".igot" | b".igot.plt") {
-            osec.rank = 34;
-        }
-        if !opts.lld
-            && opts.now
-            && osec.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE
-            && matches!(osec.name.as_ref(), b".igot" | b".igot.plt" | b".iplt")
-        {
-            osec.rank = 34;
-        }
-        if !opts.lld
-            && osec.rank == 34
-            && ((osec.name.as_ref() == b".toc" && !opts.arch.is_ppc64())
-                || (osec.name.as_ref() == b".got2" && opts.arch != Arch::Ppc32))
-        {
-            osec.rank = 37;
-        }
-        if !opts.lld
-            && script.is_none()
-            && !osec.inputs.unique()
-            && osec.flags & SHF_ALLOC != 0
-            && bald_layout_builtin_segments::orphan_placement(&osec.name, section_start)
-        {
-            osec.rank = 99;
-        }
+/// What ordering output sections reads of `opts`.
+fn order_options<'a>(opts: &SectionOptions<'a>) -> OrderOptions<'a> {
+    OrderOptions {
+        script: opts.script,
+        control: opts.control,
+        section_start: opts.section_start,
+        orphan_diagnostics: opts.orphan_diagnostics,
+        arch: opts.arch,
+        magic: opts.magic,
+        page_size: opts.page_size,
+        lld: opts.lld,
+        shared: opts.shared,
+        headerless: opts.headerless,
+        now: opts.now,
     }
-    let mut order: Vec<OutputSectionId> = (0..outsecs.len()).map(OutputSectionId::from_usize_unchecked).collect();
-    let mut script_anchors = Vec::new();
-    match script {
-        Some(sc) if sc.insert().is_none() => {
-            let fed = fed_sections(outsecs, placements);
-            bald_layout_orphan_diagnostics::report(diagnostics, sc, outsecs, &fed, opts.orphan_diagnostics)?;
-            let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.lld, input_types, input_writable);
-            script_anchors = anchors(&keys);
-            order.sort_by_key(|section| keys[section.index()]);
-            bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
-        }
-        script => {
-            if !opts.lld {
-                sort::<false>(outsecs, &mut order, script.map(|s| s.z.now && !s.z.norelro), opts.arch.e_machine());
-            }
-            if opts.lld {
-                bald_layout_builtin_order::sort_lld(outsecs, &mut order, opts.arch.e_machine(), opts.headerless, |s| {
-                    bald_layout_builtin_segments::in_relro_for(s, opts.now, true)
-                });
-            }
-            if opts.lld {
-                bald_layout_builtin_order::sort_execute_only(outsecs, &mut order);
-            }
-            // INSERT augments the built-in order, read-only sections first included.
-            if opts.lld
-                && script.is_none_or(|sc| sc.insert().is_some())
-                && control.separate_code == Some(SeparateCode::Off)
-                && !opts.headerless
-            {
-                bald_layout_builtin_order::sort_read_only_first(outsecs, &mut order);
-            }
-            if opts.lld && opts.headerless {
-                bald_layout_builtin_order::sort_headerless(outsecs, &mut order);
-            }
-            if opts.lld && opts.arch == Arch::X86_64 && (large_code || control.lrodata_after_bss) {
-                bald_layout_builtin_order::sort_large(outsecs, &mut order, control.lrodata_after_bss);
-            }
-            if !opts.lld {
-                bald_layout_gnu_notes::place(
-                    outsecs,
-                    &mut order,
-                    opts.shared,
-                    placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
-                        p.out_sec.output_section().or_else(|| {
-                            (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec)
-                        })
-                    }),
-                );
-            }
-            if let Some(sc) = script {
-                insert_order(sc, (opts.arch, control.script_separate_code(opts.arch)), outsecs, &mut order)?;
-                if !opts.lld {
-                    let fed = fed_sections(outsecs, placements);
-                    bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
-                }
-            }
-            if !control.section_order.is_empty() {
-                user_placement::order::sort(&control.section_order, outsecs, &mut order)?;
-            }
-            if opts.lld && script.is_none_or(|sc| sc.insert().is_some()) && !section_start.is_empty() {
-                bald_layout_builtin_order::address_first(outsecs, &mut order, section_start);
-            }
-        }
-    }
-    if !opts.lld && script.is_none() && control.gnu_rosegment && control.script_separate_code(opts.arch) {
-        bald_layout_builtin_order::sort_rosegment(outsecs, &mut order);
-    }
-    let tls_align = outsecs.iter().filter(|s| s.flags & SHF_TLS != 0).map(|s| s.align).max();
-    let lld_tls = opts.lld
-        && opts.magic == Magic::Normal
-        && script.is_none_or(|script| {
-            script.insert().is_some()
-                || script.commands().iter().all(|command| command.output().is_none_or(|output| output.overwrite_orphan))
-        });
-    let mut restore_tls_align = None;
-    if (!opts.lld || lld_tls)
-        && !opts.headerless
-        && let Some(align) = tls_align
-        && let Some(&first) = order.iter().find(|section| outsecs[**section].flags & SHF_TLS != 0)
-    {
-        let osec = &mut outsecs[first];
-        // LLD keeps the section's own sh_addralign; only its TLS image start
-        // must meet the whole block's alignment in a paged code layout.
-        restore_tls_align = lld_tls.then_some((first, osec.align));
-        osec.align = osec.align.max(if lld_tls { align.min(opts.page_size) } else { align });
-    }
-    Ok((order, script_anchors, restore_tls_align))
 }
 fn ordered_layout(
     opts: &SectionOptions<'_>,
@@ -442,8 +309,15 @@ pub fn prepare<'link>(
         .map_or_else(Vec::new, |sc| {
             bald_layout_script_order::inputs::readonly_writable(sc, files, &placements, &outsecs)
         });
-    let (mut order, script_anchors, restore_tls_align) =
-        order_sections(diagnostics, &mut outsecs, &placements, &merge, &opts, &input_types, &input_writable)?;
+    let (mut order, script_anchors, restore_tls_align) = order_sections(
+        diagnostics,
+        &mut outsecs,
+        &placements,
+        &merge,
+        &order_options(&opts),
+        &input_types,
+        &input_writable,
+    )?;
     if !opts.lld && opts.magic == Magic::OMagic {
         for output in &mut outsecs {
             if output.name.as_ref() == b".text" {
