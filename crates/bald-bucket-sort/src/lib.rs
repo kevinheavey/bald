@@ -235,7 +235,8 @@ fn scatter_regions() {
     let [a, b, c, d]: [usize; 4] = kani::any();
     let total = a as u128 + b as u128 + c as u128 + d as u128;
     kani::assume(total <= usize::MAX as u128);
-    let mut counts = [[a, b], [c, d]].map(|row| Plan { cursors: row.to_vec(), ids: Vec::<u16>::new() });
+    let row = |x, y| Plan { cursors: vec![x, y], ids: Vec::<u16>::new() };
+    let mut counts = [row(a, b), row(c, d)];
     let starts = prefixes(&mut counts, 2);
     let [x, y, z, w] = [counts[0].cursors[0], counts[1].cursors[0], counts[0].cursors[1], counts[1].cursors[1]];
     assert!(x == 0 && x + a == y && y + c == z && z + b == w && w + d == total as usize);
