@@ -4,8 +4,8 @@ use std::ffi::OsString;
 
 /// Split `command` into the launcher that stays on the command line (the
 /// program, and `-flavor NAME` when present) and the response-file text for
-/// the rest. `lld-link` reads Windows quoting; every other driver reads
-/// POSIX double quotes.
+/// the rest. All drivers on Windows and `lld-link` on every host use
+/// Windows quoting. Other drivers use POSIX double quotes.
 pub(crate) fn response_file(command: &[OsString]) -> (usize, Vec<u8>) {
     let launcher = if command.get(1).is_some_and(|arg| arg == "-flavor") { 3 } else { 1 }.min(command.len());
     let windows = cfg!(windows) || (launcher == 3 && command[2] == "lld-link");
@@ -71,10 +71,14 @@ mod tests {
     }
 
     #[test]
-    fn posix_words_are_double_quoted_and_escaped() {
+    fn default_response_quoting_follows_the_host() {
         let (launcher, text) = response_file(&words(&["bald", "-o", "a \"b\"\\c"]));
         assert_eq!(launcher, 1);
-        assert_eq!(text, b"\"-o\" \"a \\\"b\\\"\\\\c\"\n");
+        if cfg!(windows) {
+            assert_eq!(text, b"-o \"a \\\"b\\\"\\c\"\n");
+        } else {
+            assert_eq!(text, b"\"-o\" \"a \\\"b\\\"\\\\c\"\n");
+        }
     }
 
     #[test]
