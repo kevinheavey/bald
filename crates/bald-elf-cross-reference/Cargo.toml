@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wrap-rename.workspace = true
+bald-input-storage.workspace = true
 bald-demangle.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true

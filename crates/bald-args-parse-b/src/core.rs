@@ -394,7 +394,11 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         && (lld
             || !matches!(
                 name,
-                Target::PauthReport | Target::Zicfiss | Target::ZicfissReport | Target::ZicfilpUnlabeledReport
+                Target::PauthReport
+                    | Target::Zicfiss
+                    | Target::ZicfissReport
+                    | Target::ZicfilpUnlabeledReport
+                    | Target::ZicfilpFuncSigReport
             ))
     {
         link.target_options.retain(|&item| item != name);

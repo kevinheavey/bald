@@ -265,11 +265,15 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             NoteSegment::new(start.offset.get(), start.addr, end.addr + end.size - start.addr, align.max(1))
         })
         .collect();
-    // Common-page adjustment affects placement, not the backend's default
+    // On x86 common-page adjustment affects placement, not the backend's default
     // advertised alignment. Larger naturally aligned segments still promote it.
     let load_align = if one_segment {
         1
-    } else if opts.max_page_size_explicit || opts.lld || opts.bare_page_default {
+    } else if opts.max_page_size_explicit
+        || opts.lld
+        || opts.bare_page_default
+        || !matches!(arch, Arch::X86 | Arch::X86_64)
+    {
         page
     } else {
         arch.default_max_page_size()

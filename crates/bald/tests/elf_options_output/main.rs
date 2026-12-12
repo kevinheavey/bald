@@ -75,6 +75,7 @@ mod size_thresholds;
 mod special_input_symbols_sections;
 mod strip_all_init_array_end;
 mod support;
+mod symbol_reports_and_raw_images;
 mod textual_reports;
 mod threaded_side_output_determinism;
 mod trace_symbol_reports;

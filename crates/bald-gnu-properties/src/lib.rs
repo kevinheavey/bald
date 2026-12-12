@@ -544,6 +544,7 @@ type FeatureReport = (u32, &'static str, &'static str, CetReport);
 fn riscv_reports(cet: CetOptions) -> Vec<FeatureReport> {
     [
         (2, "GNU_PROPERTY_RISCV_FEATURE_1_CFI_SS", "zicfiss-report", cet.zicfiss_report),
+        (4, "GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_FUNC_SIG", "zicfilp-func-sig-report", cet.zicfilp_func_sig_report),
         (1, "GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_UNLABELED", "zicfilp-unlabeled-report", cet.zicfilp_report),
     ]
     .into_iter()

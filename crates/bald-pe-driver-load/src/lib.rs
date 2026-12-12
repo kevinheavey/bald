@@ -199,19 +199,19 @@ pub fn load<'link>(
                         if gnu {
                             candidates.push(format!("lib{name}.lib"));
                         }
-                        // Then the DLL itself, which GNU ld links directly.
                         if !pe_args.lld_link {
                             if let Some(prefix) = &pe_args.dll_search_prefix {
                                 candidates.push(format!("{prefix}{name}.dll"));
                             }
-                            candidates.push(format!("lib{name}.dll"));
+                            if gnu || pe_args.dll_search_prefix.is_none() {
+                                candidates.push(format!("lib{name}.dll"));
+                            }
                             candidates.push(format!("{name}.dll"));
                         }
                         candidates
                     }
                 };
-                // GNU ld skips a library for another machine and searches on.
-                let machine = pe_args.machine.filter(|_| !pe_args.lld_link);
+                let machine = pe_args.machine.filter(|_| gnu);
                 let mut probe = |d: &std::path::Path, cand: &str| {
                     let p = d.join(cand);
                     let p = match &overlay {
