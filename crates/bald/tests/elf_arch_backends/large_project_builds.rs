@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -38,9 +39,7 @@ fn readelf(args: &[&str], file: &Path) -> String {
 /// `libgcc_s.so.1` from `DT_NEEDED` altogether).
 #[test]
 fn arm_exidx_personality_import_survives_gc_sections() {
-    if !tools_available(&["clang", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "readelf"]));
     let tmp = tempfile::tempdir().expect("temp dir");
     let dir = tmp.path();
     let clang = ["clang", "--target=armv7-linux-gnueabihf", "-O2"];
@@ -135,10 +134,10 @@ fn ppc64le_rel24_p9notoc_calls_link_and_run() {
     );
     cross.gnu(&["-c", "s.s", "-o", "s.o"]);
     let relocs = cross.readelf(&["-rW"], "s.o");
-    if !relocs.contains("R_PPC64_REL24_P9NOTOC") {
-        eprintln!("skipping: this assembler does not emit R_PPC64_REL24_P9NOTOC");
-        return;
-    }
+    skip_unless!(
+        relocs.contains("R_PPC64_REL24_P9NOTOC"),
+        "skipping: this assembler does not emit R_PPC64_REL24_P9NOTOC"
+    );
     cross.gnu(&["-O2", "-c", "m.c", "-o", "m.o"]);
     cross.gnu(&["m.o", "s.o", "-o", "gnu"]);
     cross.expect("gnu", "r=0\n");

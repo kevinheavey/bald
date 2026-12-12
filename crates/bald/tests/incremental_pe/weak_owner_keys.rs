@@ -1,5 +1,6 @@
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_section_bytes, read_at_rva, tools};
 use std::process::Command;
 
@@ -47,9 +48,7 @@ fn object(machine: u16, delta: u32) -> Vec<u8> {
 
 #[test]
 fn many_private_defaults_keep_duplicate_section_identities_across_edits() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, machine) in [("x86_64-pc-windows-msvc", 0x8664), ("aarch64-pc-windows-msvc", 0xaa64)] {
         let t = P::new();
         let mut source = String::from("int entry(void){return 42;}\n");
@@ -112,9 +111,7 @@ fn many_private_defaults_keep_duplicate_section_identities_across_edits() {
 
 #[test]
 fn strict_lld_last_weak_owner_matches_fresh_after_both_owners_change() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, machine) in [("x86_64-pc-windows-msvc", 0x8664), ("aarch64-pc-windows-msvc", 0xaa64)] {
         for reverse in [false, true] {
             let t = P::new();
@@ -194,9 +191,7 @@ fn strict_lld_last_weak_owner_matches_fresh_after_both_owners_change() {
 
 #[test]
 fn strict_lld_new_private_target_conflict_is_diagnosed_after_warm_edit() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, machine) in [("x86_64-pc-windows-msvc", 0x8664), ("aarch64-pc-windows-msvc", 0xaa64)] {
         let t = P::new();
         let entry =

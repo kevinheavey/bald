@@ -201,10 +201,10 @@ void _start(void) { exit(9); }
 fn bstatic_bdynamic_selects_archive_vs_shared() {
     // -l finds lib<name>.a inside a -Bstatic region and lib<name>.so outside
     // it, without making the whole link static.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libdir = t.path("libdir");
     std::fs::create_dir_all(&libdir).unwrap();

@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -47,9 +48,7 @@ fn loads(dir: &Path, name: &str) -> Vec<String> {
 /// 0x10000000 for both.
 #[test]
 fn gnu_elf32ppc_text_starts_at_0x1800000() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "powerpc-linux-gnu", "p.o", ".globl _start\n_start: blr\n.data\n.long 1\n");
@@ -65,9 +64,7 @@ fn gnu_elf32ppc_text_starts_at_0x1800000() {
 /// `p_align`.
 #[test]
 fn gnu_common_page_size_raises_load_alignment_off_x86() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     for (triple, emulation, source, size) in [
@@ -88,9 +85,7 @@ fn gnu_common_page_size_raises_load_alignment_off_x86() {
 /// "unknown -z value" and linked.
 #[test]
 fn lld_zicfilp_func_sig_report_is_enforced() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "riscv64-linux-gnu", "r.o", ".text\n.globl f\n.type f,@function\nf: ret\n");
@@ -104,9 +99,7 @@ fn lld_zicfilp_func_sig_report_is_enforced() {
 /// note.
 #[test]
 fn gnu_aarch64_stack_size_writes_a_property_note() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "aarch64-linux-gnu", "a.o", ".globl _start\n_start: ret\n");

@@ -2,6 +2,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::driver_dir;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -89,9 +90,7 @@ const CONST_DATA: &str = "#include <stdio.h>\n\
 /// `.rela.dyn` exactly as without the option: R, R+X (code only), R, RW.
 #[test]
 fn gnu_no_rosegment_keeps_read_only_data_out_of_the_code_segment() {
-    if !tools("gcc") || !bald_test_support_base::elf_core::elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(tools("gcc") && bald_test_support_base::elf_core::elf_x86_64_host());
     let t = TestDir::new();
     let image = gcc_link_ok(&t, "gcc", "norosegment", CONST_DATA, &["-Wl,--no-rosegment"]);
     let segs = loads(&image);
@@ -114,9 +113,7 @@ fn gnu_no_rosegment_keeps_read_only_data_out_of_the_code_segment() {
 /// writes `{"type":"deb","os":"debian"}` into `.note.package`.
 #[test]
 fn gnu_package_metadata_decodes_driver_safe_escapes() {
-    if !tools("gcc") || !bald_test_support_base::elf_core::elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(tools("gcc") && bald_test_support_base::elf_core::elf_x86_64_host());
     let t = TestDir::new();
     let image = gcc_link_ok(
         &t,
@@ -137,9 +134,7 @@ fn gnu_package_metadata_decodes_driver_safe_escapes() {
 /// nomemory-seal` drops it).
 #[test]
 fn gnu_memory_seal_writes_the_memory_seal_property() {
-    if !tools("gcc") || !bald_test_support_base::elf_core::elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(tools("gcc") && bald_test_support_base::elf_core::elf_x86_64_host());
     let t = TestDir::new();
     for (name, extra) in [("seal-exe", &[][..]), ("seal-so", &["-shared", "-fPIC"][..])] {
         let mut args = vec!["-Wl,-z,memory-seal"];
@@ -169,9 +164,7 @@ fn gnu_memory_seal_writes_the_memory_seal_property() {
 /// stubs.
 #[test]
 fn gnu_ibt_plt_stubs_are_recognised_by_binutils() {
-    if !tools("gcc") || !available("objdump") || !bald_test_support_base::elf_core::elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(tools("gcc") && available("objdump") && bald_test_support_base::elf_core::elf_x86_64_host());
     let t = TestDir::new();
     let source = "#include <stdio.h>\n#include <stdlib.h>\n\
         int main(int c, char **v) { char *p = malloc(c + 8); p[0] = 0; puts(v[0]); free(p); return 0; }\n";

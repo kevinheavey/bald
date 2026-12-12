@@ -179,10 +179,10 @@ fn gnu_provide_is_taken_for_a_later_assignment_that_reads_its_own_name() {
 #[test]
 fn gnu_clang_lto_hidden_common_does_not_keep_an_as_needed_library() {
     let reference = PathBuf::from(TARGETS[0].reference);
-    if !available("clang") || !available("gcc") || !reference.exists() {
-        eprintln!("skipping: clang, gcc or GNU ld 2.44 missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("gcc") && reference.exists(),
+        "skipping: clang, gcc or GNU ld 2.44 missing"
+    );
     let tmp = tempfile::tempdir().expect("temp dir");
     let dir = tmp.path();
     let files = [

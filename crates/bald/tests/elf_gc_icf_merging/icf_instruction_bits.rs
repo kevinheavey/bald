@@ -1,31 +1,31 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf, sym_addr};
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
 fn check(target: &str, setup: &str, first: &str, second: &str, size: usize) {
-    if !available("clang") || !available(readelf()) || !available("llvm-nm") {
-        eprintln!("skipping: clang or ELF inspection tools unavailable");
-        return;
-    }
+    skip_unless!(
+        available("clang") && available(readelf()) && available("llvm-nm"),
+        "skipping: clang or ELF inspection tools unavailable"
+    );
     let t = TestDir::new();
     let src = t.path("input.s");
     let flags = ["-target", target, "-mcpu=generic"];
     // Probe separately: LLVM builds can omit a target's assembler.
     std::fs::write(&src, ".text\n").unwrap();
-    if !Command::new("clang")
-        .args(flags)
-        .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(t.path("probe.o"))
-        .output()
-        .is_ok_and(|out| out.status.success())
-    {
-        eprintln!("skipping: clang {target} assembler unavailable");
-        return;
-    }
+    skip_unless!(
+        Command::new("clang")
+            .args(flags)
+            .arg("-c")
+            .arg(&src)
+            .arg("-o")
+            .arg(t.path("probe.o"))
+            .output()
+            .is_ok_and(|out| out.status.success()),
+        "skipping: clang {target} assembler unavailable"
+    );
     let source = |revision| {
         let mut source = setup.to_owned();
         let start = if target.starts_with("aarch64") {

@@ -12,10 +12,10 @@ fn dynamic_symbols(image: &Path) -> String {
 
 #[test]
 fn gnu_patch_exports_a_function_that_was_hidden() {
-    if !available("gcc") || !available("readelf") {
-        eprintln!("skipping: gcc or readelf not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("readelf"),
+        "skipping: gcc or readelf not available"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::os::unix::fs::symlink(bald_executable(), dir.join("ld")).unwrap();

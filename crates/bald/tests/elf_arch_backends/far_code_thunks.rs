@@ -3,6 +3,7 @@ use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -15,10 +16,7 @@ const BTI_NOTE: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.word 4, 
 /// runs and exits 42 under `qemu-aarch64 -cpu max`.
 #[test]
 fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
-    if !available("llvm-mc") {
-        eprintln!("skip: llvm-mc unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let triple = "aarch64-linux-gnu";
@@ -78,10 +76,7 @@ fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
 /// exiting 42 under qemu-aarch64.
 #[test]
 fn lld_static_far_call_with_init_array_end_links_and_runs() {
-    if !available("llvm-mc") {
-        eprintln!("skip: llvm-mc unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let obj = assemble(
@@ -119,10 +114,7 @@ fn lld_static_far_call_with_init_array_end_links_and_runs() {
 /// does, and the link succeeds with each pad branching to its target.
 #[test]
 fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
-    if !available("llvm-mc") || !available("llvm-objdump") {
-        eprintln!("skip: llvm-mc or llvm-objdump unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-objdump"), "skip: llvm-mc or llvm-objdump unavailable");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let main = assemble(

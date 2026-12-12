@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -55,10 +56,10 @@ far:
 /// firmware whose second code region sits above 4 GiB.
 #[test]
 fn aarch64_execute_only_thunk_beyond_4gib_reads_no_literal() {
-    if !available("aarch64-linux-gnu-as") || !available("aarch64-linux-gnu-objdump") || !available("readelf") {
-        eprintln!("skipping: needs aarch64-linux-gnu-as, aarch64-linux-gnu-objdump and readelf");
-        return;
-    }
+    skip_unless!(
+        available("aarch64-linux-gnu-as") && available("aarch64-linux-gnu-objdump") && available("readelf"),
+        "skipping: needs aarch64-linux-gnu-as, aarch64-linux-gnu-objdump and readelf"
+    );
     let lld = reference_lld_path(Flavor::LdLld);
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
@@ -123,10 +124,7 @@ void _start(void) { main(); for (;;) ; }
 /// Cortex-M0 code calling `.ramfunc` routines placed in SRAM 32 MiB from flash.
 #[test]
 fn lld_armv6m_execute_only_thunks_are_named_xo() {
-    if !available("clang") || !available("readelf") {
-        eprintln!("skipping: needs clang and readelf");
-        return;
-    }
+    skip_unless!(available("clang") && available("readelf"), "skipping: needs clang and readelf");
     let lld = reference_lld_path(Flavor::LdLld);
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
@@ -187,10 +185,10 @@ void _start(void) { sc(93, near(2) & 0xff); }
 /// (large arm64 binaries built with `-mbranch-protection=standard`).
 #[test]
 fn aarch64_bti_pad_and_its_veneer_are_named_like_the_references() {
-    if !available("aarch64-linux-gnu-gcc") || !available("readelf") {
-        eprintln!("skipping: needs aarch64-linux-gnu-gcc and readelf");
-        return;
-    }
+    skip_unless!(
+        available("aarch64-linux-gnu-gcc") && available("readelf"),
+        "skipping: needs aarch64-linux-gnu-gcc and readelf"
+    );
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let src = write(dir, "bti.c", BTI_FAR);

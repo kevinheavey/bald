@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
 use bald_test_support_cross_tools::fde_ranges;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
 use std::process::Command;
@@ -124,10 +125,10 @@ notoc_func:
 #[test]
 fn ppc64le_p9notoc_call_stubs_have_unwind_fdes() {
     let (gcc, readelf) = ("powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-readelf");
-    if !available(gcc) || !available(readelf) || !Path::new("/usr/powerpc64le-linux-gnu").is_dir() {
-        eprintln!("skipping: no powerpc64le cross toolchain");
-        return;
-    }
+    skip_unless!(
+        available(gcc) && available(readelf) && Path::new("/usr/powerpc64le-linux-gnu").is_dir(),
+        "skipping: no powerpc64le cross toolchain"
+    );
     let t = TestDir::new();
     std::fs::write(t.path("s.s"), PPC64_P9NOTOC_CALLS).unwrap();
     std::fs::write(
@@ -137,10 +138,10 @@ fn ppc64le_p9notoc_call_stubs_have_unwind_fdes() {
     .unwrap();
     output_ok(Command::new(gcc).current_dir(t.path("")).args(["-c", "s.s", "-o", "s.o"]), "as");
     let relocs = output_ok(Command::new(readelf).arg("-rW").arg(t.path("s.o")), "readelf");
-    if !String::from_utf8_lossy(&relocs.stdout).contains("R_PPC64_REL24_P9NOTOC") {
-        eprintln!("skipping: this assembler does not emit R_PPC64_REL24_P9NOTOC");
-        return;
-    }
+    skip_unless!(
+        String::from_utf8_lossy(&relocs.stdout).contains("R_PPC64_REL24_P9NOTOC"),
+        "skipping: this assembler does not emit R_PPC64_REL24_P9NOTOC"
+    );
     output_ok(Command::new(gcc).current_dir(t.path("")).args(["-O2", "-c", "m.c", "-o", "m.o"]), "cc");
     let uncovered = |file: &Path| {
         let fdes = fde_ranges(readelf, file);

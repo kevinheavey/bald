@@ -5,6 +5,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,9 +54,7 @@ fn cold_link(t: &TestDir, linker: &Path, library: &Path, flags: &[&str]) {
 
 #[test]
 fn protected_common_references_bind_locally() {
-    if !host() {
-        return;
-    }
+    skip_unless!(host());
     for reference in ["mov target(%rip), %eax", "mov target@GOTPCREL(%rip), %rax\n mov (%rax), %eax"] {
         let mut t = TestDir::new();
         t.compile(
@@ -80,10 +79,7 @@ fn protected_common_references_bind_locally() {
 
 #[test]
 fn protected_common_cross_references_bind_locally() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for cross assembly");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: clang required for cross assembly");
     let targets = output_ok(Command::new("clang").arg("--print-targets"), "list clang targets");
     let targets = String::from_utf8_lossy(&targets.stdout);
     for (target, backend, body) in [
@@ -116,9 +112,7 @@ fn protected_common_cross_references_bind_locally() {
 
 #[test]
 fn defsym_aliases_inherit_gnu_visibility() {
-    if !host() {
-        return;
-    }
+    skip_unless!(host());
     for visibility in ["default", "protected", "hidden", "internal"] {
         let mut t = TestDir::new();
         let directive = if visibility == "default" { String::new() } else { format!(".{visibility} target\n") };

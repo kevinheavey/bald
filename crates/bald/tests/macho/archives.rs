@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::macho_sections;
 use bald_test_support_macho::macho::{
     Md, Sdk, can_execute_macho, exit_code, have_clangxx, make_archive, native_sdk, nm, run,
@@ -6,10 +7,7 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn archive_relocations_are_validated_when_the_member_is_selected() {
-    if !can_execute_macho() {
-        eprintln!("skipping: needs native Mach-O execution");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: needs native Mach-O execution");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -98,10 +96,7 @@ fn weak_typeinfo_coalesces_across_translation_units() {
     let Some(sdk) = native_sdk() else {
         return;
     };
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ unavailable");
-        return;
-    }
+    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
     let t = Md::new();
     let cpp = |name: &str, src: &str| t.cxx_with(name, src, &["-O1"]);
     // `Err` and `Base` are defined in BOTH the library and main: each TU emits

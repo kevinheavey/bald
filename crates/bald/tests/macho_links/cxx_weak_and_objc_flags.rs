@@ -1,5 +1,6 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -44,10 +45,7 @@ fn header_flags(path: &Path) -> u32 {
 /// weak exports or weak-binding entries.
 #[test]
 fn strong_override_of_dylib_weak_definition_sets_only_weak_defines() {
-    if !have_clangxx() {
-        eprintln!("skipping: needs clang++");
-        return;
-    }
+    skip_unless!(have_clangxx(), "skipping: needs clang++");
     let t = Md::new();
     let sdk = cxx_sdk(&t);
     let sdk = sdk.to_str().unwrap();
@@ -110,10 +108,7 @@ fn objc_flag_loads_bitcode_archive_members_with_swift_sections() {
         eprintln!("skipping: needs clang");
         return;
     };
-    if !probe.status.success() {
-        eprintln!("skipping: clang cannot emit arm64 bitcode");
-        return;
-    }
+    skip_unless!(probe.status.success(), "skipping: clang cannot emit arm64 bitcode");
     let main = t.compile(&["clang", "-target", "arm64-apple-macos13"], "main.c", "int main(void) { return 0; }\n", &[]);
     let swift = t.compile(
         &["clang", "-target", "arm64-apple-macos13"],

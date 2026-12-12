@@ -9,6 +9,7 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::u32_at;
 use crate::support::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 /// An ordinary .exp-style input, containing a complete export table.
@@ -65,14 +66,9 @@ fn literal_export_directory_overrides_requests_but_not_the_import_library() {
 
 #[test]
 fn literal_export_tables_own_the_directory_in_both_frontends_across_edits() {
-    if !available(&["llvm-nm"]) {
-        return;
-    }
+    skip_unless!(available(&["llvm-nm"]));
     let gnu = gnu_ld();
-    if !gnu.is_file() {
-        eprintln!("skipping: {} missing", gnu.display());
-        return;
-    }
+    skip_unless!(gnu.is_file(), "skipping: {} missing", gnu.display());
     let mut f = Fixture::new();
     let entry = f.entry(Arch::X64, ".globl extra\nextra:ret\n");
     std::fs::write(f.path("exports.def"), "EXPORTS\nentry\n").unwrap();

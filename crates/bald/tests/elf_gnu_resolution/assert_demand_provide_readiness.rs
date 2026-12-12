@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -94,17 +95,13 @@ fn needed(object: &Path) -> Vec<String> {
 /// `DT_NEEDED` is `libplug.so`.
 #[test]
 fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_for_a_later_shared_library_reference() {
-    if !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
-    if !Command::new("gcc")
-        .arg("-print-file-name=liblto_plugin.so")
-        .output()
-        .is_ok_and(|out| out.status.success() && Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_absolute())
-    {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(tools_available(&["gcc", "readelf"]));
+    skip_unless!(
+        Command::new("gcc").arg("-print-file-name=liblto_plugin.so").output().is_ok_and(
+            |out| out.status.success() && Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_absolute()
+        ),
+        "skipping: no GCC LTO plugin"
+    );
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
@@ -226,10 +223,7 @@ fn gnu_insert_fragment_provide_before_a_full_script_default_is_archive_demand() 
 /// it is empty and GNU ld links; the program prints `main`.
 #[test]
 fn gnu_static_empty_insert_section_with_an_align_after_rodata_settles() {
-    if !Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists() {
-        eprintln!("skipping: no static libc");
-        return;
-    }
+    skip_unless!(Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists(), "skipping: no static libc");
     let Some([reference, bald]) = gnu_and_bald(
         &[
             (

@@ -321,10 +321,10 @@ fn relaxed_tls_calls_need_no_tls_get_offset() {
         eprintln!("skipping: no qemu-s390x");
         return;
     };
-    if !compiled.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: clang's s390x target unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        compiled.is_ok_and(|out| out.status.success()),
+        "skipping: clang's s390x target unavailable"
+    );
     let linked = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-static", "-o"])

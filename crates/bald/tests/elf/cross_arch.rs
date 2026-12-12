@@ -1,5 +1,6 @@
 #![cfg(not(windows))]
 
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use bald_test_support_base::cross::sysroot_path;
@@ -26,18 +27,14 @@ const M68K: Target = ["m68k-linux-gnu-", "qemu-m68k-static", "/usr/m68k-linux-gn
 const SH4: Target = ["sh4-linux-gnu-", "qemu-sh4-static", "/usr/sh4-linux-gnu"];
 
 fn on(target: Target, scenario: fn(&str, &str, &str)) {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let [prefix, qemu, sysroot] = target;
     scenario(prefix, qemu, sysroot);
 }
 
 #[test]
 fn cxx_exceptions_unwind_and_catch_native() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(t) = TestDir::requiring(&["g++"], "g++ not available") else {
         return;
     };
@@ -75,13 +72,8 @@ fn interpose_intra_dso_call_on_each_target() {
 /// does not, so this test adds it).
 #[test]
 fn preinit_array_does_not_drag_got_plt_into_relro() {
-    if !x86_64_host() {
-        return;
-    }
-    if !available("cc") || !available(readelf()) {
-        eprintln!("skipping: cc or readelf not available");
-        return;
-    }
+    skip_unless!(x86_64_host());
+    skip_unless!(available("cc") && available(readelf()), "skipping: cc or readelf not available");
     let t = TestDir::new();
     // A libc call so a .got.plt exists; -no-pie for lazy binding.
     let src = write_file(
@@ -164,9 +156,7 @@ fn protected_function_pointer_in_writable_data_other_targets() {
 /// fine, and the pointer is the library's own.
 #[test]
 fn data_pointers_in_writable_data_are_bound_by_name() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Some x86-64 kernels cannot execute i386 code even with multilib installed.
     let i386_qemu = std::env::var("BALD_TEST_I386_QEMU").unwrap_or_default();
     let i386_sysroot = std::env::var("BALD_TEST_I386_SYSROOT").unwrap_or_default();
@@ -259,9 +249,7 @@ fn has_startup_files(cc: &[&str]) -> bool {
 /// does bald on every target, rather than writing a wrong offset.
 #[test]
 fn local_exec_tls_against_a_library_thread_local_is_refused() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let targets: [(&[&str], &str); 8] = [
         (&["gcc", "-m32"], "R_386_TLS_LE"),
         (&["aarch64-linux-gnu-gcc"], "R_AARCH64_TLSLE_ADD_TPREL_HI12"),
@@ -303,9 +291,7 @@ fn local_exec_tls_against_a_library_thread_local_is_refused() {
 /// or a definition preloaded at run time.
 #[test]
 fn weak_undefined_words_follow_target_runtime_binding_defaults() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let targets: [(&str, &str, &str); 4] = [
         ("gcc", "", ""),
         ("aarch64-linux-gnu-gcc", AARCH64[1], AARCH64[2]),
@@ -370,9 +356,7 @@ fn weak_undefined_words_follow_target_runtime_binding_defaults() {
 /// with the program on its address.
 #[test]
 fn called_and_got_addressed_imports_stay_the_librarys_in_a_pie() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for (cc, qemu, sysroot) in [
         ("gcc", "", ""),
         ("aarch64-linux-gnu-gcc", AARCH64[1], AARCH64[2]),
@@ -422,9 +406,7 @@ fn build_cross(t: &TestDir, cc: &str, args: &[&str]) {
 /// glibc loader (by float ABI where glibc's name has one), not x86-64's.
 #[test]
 fn default_interpreter_follows_the_target() {
-    if !x86_64_host() || !available("clang") || !available(readelf()) {
-        return;
-    }
+    skip_unless!(x86_64_host() && available("clang") && available(readelf()));
     let t = TestDir::new();
     let lib_src = write_file(&t, "lib.c", "int f(void) { return 1; }\n");
     let main_src = write_file(&t, "main.c", "int f(void);\nint _start(void) { return f(); }\n");
@@ -480,9 +462,7 @@ fn default_interpreter_follows_the_target() {
 
 #[test]
 fn arm_merged_float_abi_preserves_explicit_and_static_interpreter_policy() {
-    if !available("clang") || !available(readelf()) {
-        return;
-    }
+    skip_unless!(available("clang") && available(readelf()));
     let t = TestDir::new();
     let flags = ["--target=armv7a-linux-gnueabihf", "-fPIC"];
     let main = clang_object(&t.path("arm-main.c"), "int f(void); int _start(void){return f();}", &flags);

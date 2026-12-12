@@ -59,12 +59,10 @@ fn weak_undefined_words_bind_at_run_time_in_a_pie() {
 #[test]
 fn weak_references_to_an_unneeded_library_stay_unbound() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         || Path::new(interpreter).exists(),
         "skipping: x86-64 ELF interpreter not available",
-    ) {
-        return;
-    }
+    ));
     let mut lib = TestDir::new();
     let script = lib.path("l.map");
     std::fs::write(&script, "V2 { global: f; };\n").unwrap();

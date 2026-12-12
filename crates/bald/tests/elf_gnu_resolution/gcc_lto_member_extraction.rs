@@ -4,6 +4,7 @@ use crate::support::archive;
 use crate::support::have_gcc_lto;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{have, ok};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,9 +58,7 @@ fn link_and_run(dir: &Path, args: &[&str]) -> String {
 /// ld 2.44, with or without `-flto`).
 #[test]
 fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("defsym-weak");
     cc(
         &dir,
@@ -98,9 +97,7 @@ fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
 /// `v0`: GNU ld extracts the member (its constructor runs), bald does not.
 #[test]
 fn lto_reference_extracts_the_first_weak_member_before_a_strong_ir_member() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("weak-member-first");
     cc(
         &dir,
@@ -134,9 +131,7 @@ fn lto_reference_extracts_the_first_weak_member_before_a_strong_ir_member() {
 /// `a00.o` native bald agrees with GNU ld.
 #[test]
 fn post_plugin_rescan_does_not_extract_for_a_name_a_later_object_defines() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("rescan-defined");
     cc(
         &dir,
@@ -176,9 +171,7 @@ fn post_plugin_rescan_does_not_extract_for_a_name_a_later_object_defines() {
 /// loads); bald leaves `f2` an undefined import, so loading the library fails.
 #[test]
 fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("defsym-rescan");
     cc(&dir, "main", &[], "#include <stdio.h>\nextern int v1;\nint main(void) { printf(\"%d\\n\", v1); return 0; }\n");
     cc(&dir, "a00", &["-flto"], "int v1 = 1;\n");
@@ -214,9 +207,7 @@ fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
 
 #[test]
 fn lenient_backward_extraction_ignores_references_lto_removes() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("dead-backref");
     cc(
         &dir,
@@ -244,9 +235,7 @@ fn lenient_backward_extraction_ignores_references_lto_removes() {
 /// LTO output after `x.o`.
 #[test]
 fn lto_objects_for_an_archive_member_follow_the_last_object_before_its_archive() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("lto-position");
     cc(
         &dir,
@@ -290,10 +279,7 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
             output.status.success()
                 && Path::new(String::from_utf8_lossy(&output.stdout).trim()).join("LLVMgold.so").is_file()
         });
-    if !have(&["clang", "ar"]) || !llvm_gold {
-        eprintln!("skipping: needs clang with LLVMgold");
-        return;
-    }
+    skip_unless!(have(&["clang", "ar"]) && llvm_gold, "skipping: needs clang with LLVMgold");
     let dir = scratch("bitcode-common");
     let clang = |stem: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();

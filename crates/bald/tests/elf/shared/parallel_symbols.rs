@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn large_dynamic_tables_preserve_bytes_and_runtime_across_threads() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let mut t = TestDir::new();
     let mut asm =
         String::from(".text\n.globl probe\n.type probe,@function\nprobe: mov $42,%eax; ret\n.size probe,.-probe\n");

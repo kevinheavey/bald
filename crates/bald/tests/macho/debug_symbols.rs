@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{Be, ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{
     DylibCommand, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, dylib_commands, load_commands, macho_sections, section,
     section_size, segments, symbol_table,
@@ -60,10 +61,7 @@ fn a_debug_build_gets_a_debug_map_instead_of_embedded_dwarf() {
 /// `sub/libt.a`, not by the path it was opened by.
 #[test]
 fn the_debug_map_names_thin_archive_members_by_their_stored_name() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    skip_unless!(bald_test_support_macho::macho::have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let main = t.cc_with("m.c", "int f(void); int main(void){ return f(); }\n", &["-g"]);
@@ -88,10 +86,7 @@ fn the_debug_map_names_thin_archive_members_by_their_stored_name() {
 /// drops the static variable from the dSYM.
 #[test]
 fn the_debug_map_names_static_data() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    skip_unless!(bald_test_support_macho::macho::have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let main = t.cc_with(
@@ -447,10 +442,7 @@ fn alias_adds_a_second_name_for_the_same_symbol() {
 /// per architecture with `-arch_multiple`, and both slices run.
 #[test]
 fn a_universal_binary_builds_and_both_slices_run() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     let src = t.path("uni.c");
     std::fs::write(&src, "#include <stdio.h>\nint main(void){ printf(\"universal\\n\"); return 42; }\n").unwrap();
@@ -495,14 +487,8 @@ fn a_universal_binary_builds_and_both_slices_run() {
 /// and exceptions still work afterwards.
 #[test]
 fn unwind_info_is_sized_for_the_functions_that_survive() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ unavailable");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
+    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -631,10 +617,7 @@ fn load_commands_record_each_dependency_s_own_versions() {
 /// N_FUN still ends where its function does.
 #[test]
 fn discarding_locals_keeps_the_debug_map_for_kept_symbols() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    skip_unless!(bald_test_support_macho::macho::have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let main = t.cc_with(

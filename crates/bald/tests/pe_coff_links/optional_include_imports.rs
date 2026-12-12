@@ -1,5 +1,6 @@
 use crate::support::bald_as;
 use crate::support::lld_link;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, readobj, stderr};
 use std::path::Path;
@@ -28,15 +29,9 @@ fn imports(image: &Path) -> Vec<String> {
 /// exactly as with `/include:`, so the loader maps the DLL.
 #[test]
 fn lld_optional_include_imports_a_name_only_an_import_library_defines() {
-    if !has("clang") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
     let lld = reference_lld_path(Flavor::LldLink);
-    if !lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let (Some(plug), Some(kernel32)) =
         (t.import_lib("plug", &["plugin_init"]), t.import_lib("kernel32", &["ExitProcess"]))
@@ -83,15 +78,9 @@ fn pdb_modules(pdb: &Path, dir: &Path) -> Vec<String> {
 /// the native object and `<dir>/out.exe.lto.obj`.
 #[test]
 fn lld_mingw_lto_pdb_modules_are_the_lto_objects_lld_names() {
-    if !has("clang") || !has("llvm-pdbutil") {
-        eprintln!("skipping: clang or llvm-pdbutil missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-pdbutil"), "skipping: clang or llvm-pdbutil missing");
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let mingw = "x86_64-w64-mingw32";
     let bitcode = t.cc_flags(mingw, "a.c", "int f(void) { return 3; }\n", &["-flto"]);

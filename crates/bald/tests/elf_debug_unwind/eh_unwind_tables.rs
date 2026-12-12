@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -42,14 +43,8 @@ fn run_program(exe: &Path) -> (i32, String) {
 /// prints `~G` / `caught 1`.
 #[test]
 fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
-    if !available("g++") || !gnu_ld().exists() {
-        eprintln!("skipping: g++ or GNU ld 2.44 missing");
-        return;
-    }
-    if !m32_links("g++") {
-        eprintln!("skipping: g++ -m32 cannot link (no i386 C++ multilib)");
-        return;
-    }
+    skip_unless!(available("g++") && gnu_ld().exists(), "skipping: g++ or GNU ld 2.44 missing");
+    skip_unless!(m32_links("g++"), "skipping: g++ -m32 cannot link (no i386 C++ multilib)");
     let tmp = TestDir::new();
     let dir = tmp.dir.path().to_path_buf();
     std::fs::write(

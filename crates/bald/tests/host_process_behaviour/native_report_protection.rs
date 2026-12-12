@@ -20,9 +20,7 @@ fn refuses(dir: &Path, args: &[&str], input: &str) {
 
 #[test]
 fn native_report_paths_cannot_replace_objects() {
-    if !have(&["clang"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["clang"]));
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::write(dir.join("entry.s"), ".text\n.globl _start\n_start: ret\n").unwrap();
@@ -88,9 +86,7 @@ fn native_report_paths_cannot_replace_objects() {
 
 #[test]
 fn native_reports_protect_resolved_libraries_and_failed_link_inputs() {
-    if !have(&["clang", "llvm-ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["clang", "llvm-ar"]));
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::write(dir.join("entry.s"), ".text\n.globl _start\n_start: ret\n").unwrap();

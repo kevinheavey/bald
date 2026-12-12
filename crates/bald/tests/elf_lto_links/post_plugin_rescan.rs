@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
 use crate::support::have_gcc_lto;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -419,18 +420,10 @@ fn gnu_unneeded_as_needed_library_reference_does_not_keep_an_ir_callback() {
 
 #[test]
 fn gnu_conditional_library_callbacks_follow_the_original_ir_read_order() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let case = Case::optimized();
-    if !have_gcc_lto(&case.dir) {
-        eprintln!("skipping GNU callback chronology: GCC LTO unavailable");
-        return;
-    }
-    if !case.reference() {
-        eprintln!("skipping GNU callback chronology: GNU reference linker unavailable");
-        return;
-    }
+    skip_unless!(have_gcc_lto(&case.dir), "skipping GNU callback chronology: GCC LTO unavailable");
+    skip_unless!(case.reference(), "skipping GNU callback chronology: GNU reference linker unavailable");
     eprintln!("running 23 GNU callback chronology cases against Bald and GNU");
     case.compile(&["-fPIC"], "l2.c", "#include <stdio.h>\nconst char *f1(void); const char *f6(void){return \"L2:f6\";} void use(void){puts(f1());} __attribute__((constructor)) static void c(void){puts(\"ctor L2\");puts(f1());}\n");
     case.shared("l2.o", "libL2.so");

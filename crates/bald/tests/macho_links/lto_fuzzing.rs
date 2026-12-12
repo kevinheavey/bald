@@ -94,10 +94,10 @@ fn symbol_types(image: &Path, name: &str) -> Vec<u8> {
 /// then no longer coalesces with the dylib's, so the program sees two counters.
 #[test]
 fn native_default_visibility_copy_keeps_a_weak_definition_exported_after_a_bitcode_hidden_copy() {
-    if !have_tools() || !have_clangxx() {
-        eprintln!("skipping: clang++/llvm tools for Mach-O are missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        have_tools() && have_clangxx(),
+        "skipping: clang++/llvm tools for Mach-O are missing"
+    );
     let t = Md::new();
     let root = sdk_with_stubs(&t, &[]);
     let reference = reference_lld_path(Flavor::Ld64Lld);

@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -77,9 +78,7 @@ fn gc_follows_version_aliases_and_their_transitive_references() {
 
 #[test]
 fn default_version_obeys_strong_weak_and_first_definition_precedence() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for (version_binding, plain_binding, reverse, expected) in [
         ("globl", "weak", false, 42),
         ("globl", "weak", true, 42),
@@ -110,9 +109,7 @@ fn default_version_obeys_strong_weak_and_first_definition_precedence() {
 
 #[test]
 fn default_version_rejects_duplicate_strong_aliases() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for explicit in [false, true] {
         let mut t = TestDir::new();
         let start = entry(&mut t, explicit);
@@ -136,9 +133,7 @@ fn default_version_rejects_duplicate_strong_aliases() {
 
 #[test]
 fn hidden_version_alias_stays_local_under_interposition() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for explicit in [false, true] {
         let mut t = TestDir::new();
         let version = definition(&mut t, "version.s", "globl", "@@V1", 42);
@@ -177,9 +172,7 @@ fn version_alias_cannot_hide_a_tls_type_mismatch() {
 
 #[test]
 fn competing_version_definitions_preserve_both_tls_constraints() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for default_tls in [false, true] {
         let mut t = TestDir::new();
         let normal = definition(&mut t, "normal.s", "globl", if default_tls { "@V1" } else { "@@V1" }, 42);
@@ -211,9 +204,7 @@ fn competing_version_definitions_preserve_both_tls_constraints() {
 
 #[test]
 fn explicit_and_default_definitions_of_one_version_obey_gnu_precedence() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for (default_binding, explicit_binding, reverse, expected) in [
         ("globl", "weak", false, 42),
         ("globl", "weak", true, 42),
@@ -321,17 +312,15 @@ fn muldefs_allows_two_default_versions_and_keeps_input_order() {
 
 #[test]
 fn version_definition_orders_match_gnu_ld() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let Ok(version) = Command::new("ld").arg("--version").output() else {
         eprintln!("skipping: GNU ld required for version-binding differential cases");
         return;
     };
-    if !String::from_utf8_lossy(&version.stdout).starts_with("GNU ld") {
-        eprintln!("skipping: GNU ld required for version-binding differential cases");
-        return;
-    }
+    skip_unless!(
+        String::from_utf8_lossy(&version.stdout).starts_with("GNU ld"),
+        "skipping: GNU ld required for version-binding differential cases"
+    );
     let mut t = TestDir::new();
     let start = t.obj("checksum.s", ".text\n.globl _start\n_start: call foo\n mov %eax,%ebx\n shl $4,%ebx\n call version_ref\n add %eax,%ebx\n mov %ebx,%edi\n mov $60,%eax\n syscall\n.symver version_ref,foo@V1\n", &[]);
     let defaults = [

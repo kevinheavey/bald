@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{gcc_link_and_run, run_ok};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,9 +31,7 @@ fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
 /// `-shared` do not export the member's other functions either).
 #[test]
 fn gcc_ir_common_member_does_not_bring_duplicate_definitions() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("ir-common-dup");
     cc(
         &dir,
@@ -85,9 +84,7 @@ fn needed(dir: &Path, file: &str) -> Vec<String> {
 /// `NEEDED libs1.so` and the program prints `1 5`.
 #[test]
 fn group_rescan_does_not_keep_a_library_whose_symbol_an_earlier_pass_resolved() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("group-rescan-shared-export");
     cc(
         &dir,
@@ -126,9 +123,7 @@ fn group_rescan_does_not_keep_a_library_whose_symbol_an_earlier_pass_resolved() 
 /// links and the program prints `ctor g` and `107 107` (`NEEDED libs.so`).
 #[test]
 fn group_rescan_extracts_members_an_as_needed_library_references() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("group-asneeded-callback");
     cc(
         &dir,
@@ -172,9 +167,7 @@ fn group_rescan_extracts_members_an_as_needed_library_references() {
 /// object built with `-flto`.
 #[test]
 fn post_plugin_rescan_keeps_an_as_needed_library_a_needed_library_references() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("lto-rescan-dso-reference");
     cc(
         &dir,
@@ -215,9 +208,7 @@ fn post_plugin_rescan_keeps_an_as_needed_library_a_needed_library_references() {
 /// linkers without `-flto`.
 #[test]
 fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("lto-dropped-asneeded");
     cc(
         &dir,
@@ -266,9 +257,7 @@ fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
 /// program prints `ctor s0` before its output.
 #[test]
 fn group_first_read_need_survives_a_later_overriding_member() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("group-first-read-override");
     cc(
         &dir,
@@ -318,9 +307,7 @@ fn group_first_read_need_survives_a_later_overriding_member() {
 /// listing.
 #[test]
 fn repeated_group_library_is_needed_at_the_listing_that_kept_it() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("group-repeated-library");
     cc(
         &dir,

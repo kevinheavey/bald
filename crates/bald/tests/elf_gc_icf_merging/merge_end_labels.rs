@@ -4,14 +4,12 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::sym_addr;
 use bald_test_support_elf::elf_script::system_ld;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn merged_end_labels_and_section_addends_keep_their_addresses() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     let Some(reference_ld) = system_ld() else {
         eprintln!("skipping: GNU ld required for merge endpoint oracle");
         return;
@@ -80,10 +78,7 @@ fn merged_end_labels_and_section_addends_keep_their_addresses() {
 
 #[test]
 fn relative_end_pointers_in_shared_libraries_are_relocated() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     let Some(reference_ld) = system_ld() else {
         eprintln!("skipping: GNU ld required for merge endpoint oracle");
         return;

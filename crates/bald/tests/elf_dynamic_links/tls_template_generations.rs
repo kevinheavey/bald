@@ -6,20 +6,15 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, PT_TLS, SHF_TLS};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::Command;
 
 #[test]
 fn pthread_tls_blocks_hold_each_templates_extent_and_alignment() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        eprintln!("skipping: needs gcc on an x86-64 Linux ELF host");
-        return;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]), "skipping: needs gcc on an x86-64 Linux ELF host");
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let t = AsmLinks::new();
     // GCC's CRT/libc driver invokes the selected linker through -B.
     let drivers = ["gnu", "lld", "bald-gnu", "bald-lld"].map(|driver| {

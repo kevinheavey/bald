@@ -67,10 +67,10 @@ fn ifunc_library_from_partial(dir: &Path, partial_linker: &Path, final_linker: &
 /// processing by ld.so calls the resolver).
 #[test]
 fn lld_partial_link_keeps_input_symbol_order_that_later_dynamic_relocations_follow() {
-    if !available("gcc") || !available("clang") {
-        eprintln!("skipping: gcc or clang missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("clang"),
+        "skipping: gcc or clang missing"
+    );
     let dir = scratch("ifunc_symbol_order");
     std::fs::write(dir.join("lib.c"), IFUNC_LIB).unwrap();
     std::fs::write(dir.join("main.c"), IFUNC_MAIN).unwrap();

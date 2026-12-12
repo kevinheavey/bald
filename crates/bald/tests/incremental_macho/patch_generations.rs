@@ -1,4 +1,5 @@
 #![cfg(unix)]
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::checked;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::have_arm64_clang;
@@ -53,10 +54,7 @@ fn value(value: u32) -> String {
 }
 #[test]
 fn a_stale_archive_snapshot_cannot_skip_a_reverted_member() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::create_dir(dir.join("fresh")).unwrap();
@@ -90,10 +88,7 @@ fn a_stale_archive_snapshot_cannot_skip_a_reverted_member() {
 }
 #[test]
 fn revived_objects_and_archive_members_are_read_through_chroot() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     for archived in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();

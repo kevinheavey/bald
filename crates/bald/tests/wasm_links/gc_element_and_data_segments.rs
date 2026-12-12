@@ -536,10 +536,7 @@ fn retained_runtime_data_metadata_stays_readable_by_llvm() {
 /// padding.
 #[test]
 fn core_passive_elements_compact_and_relocate_with_or_without_feature_metadata() {
-    if !available("llvm-readobj") {
-        eprintln!("skipping: llvm-readobj not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-readobj"), "skipping: llvm-readobj not available");
     each_width(&[], |g| {
         let pad_body = Body::new().op(b"\xfc\x0d").data_index(0).end();
         let pad = g.object(

@@ -4,6 +4,7 @@
 //! the new contents (and the bytes were written into the next section's
 //! file range). Such a patch now falls back to a full link.
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{contains_bytes, pe_section};
 use std::path::Path;
 use std::process::Command;
@@ -21,9 +22,7 @@ fn compile(dir: &Path, name: &str, source: &str) {
 
 #[test]
 fn an_initialized_patch_never_lands_in_zero_fill() {
-    if !available("clang") || !available("llvm-ar") {
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"));
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     compile(d, "main", "int report0(void); int report1(void);\nint run(void) { return report0() * 7 + report1(); }\n");
@@ -55,9 +54,7 @@ fn an_initialized_patch_never_lands_in_zero_fill() {
     // Check the bytes the loader maps even on hosts without Wine.
     let (_, data) = pe_section(&d.join("out.exe"), b".data");
     assert!(contains_bytes(&data, &[7, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]));
-    if !available("wine") {
-        return;
-    }
+    skip_unless!(available("wine"));
     let prefix = tempfile::tempdir().unwrap();
     let run = Command::new("wine")
         .env("WINEPREFIX", prefix.path())

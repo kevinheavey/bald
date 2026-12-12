@@ -61,9 +61,7 @@ lib_fn:
 /// shared library whatever its `e_flags`. GNU mode links both, as LLD does.
 #[test]
 fn lld_object_abi_check_skips_dsos_and_objects_without_code() {
-    if !tools_available(&["llvm-mc", "llvm-objcopy"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&["llvm-mc", "llvm-objcopy"]));
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
     let blob_user = assemble(dir, "blob_user.s", BLOB_USER);

@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -120,13 +121,12 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
          int shared_common;\n",
     );
     case.write("ext.c", "int lib_fn(int x) { return x * 2; }\n");
-    if !case.run("gcc", &["-O2", "-fPIC", "-shared", "ext.c", "-o", "libext.so"])
-        || !case.run("gcc", &["-O2", "-fcommon", "-flto=auto", "-fPIC", "-c", "member.c"])
-        || !case.run("gcc-ar", &["rcs", "libprobe.a", "member.o"])
-        || !case.run("gcc", &["-O2", "-fcommon", "-flto=auto", "-fPIE", "-c", "main.c"])
-    {
-        return;
-    }
+    skip_unless!(
+        case.run("gcc", &["-O2", "-fPIC", "-shared", "ext.c", "-o", "libext.so"])
+            && case.run("gcc", &["-O2", "-fcommon", "-flto=auto", "-fPIC", "-c", "member.c"])
+            && case.run("gcc-ar", &["rcs", "libprobe.a", "member.o"])
+            && case.run("gcc", &["-O2", "-fcommon", "-flto=auto", "-fPIE", "-c", "main.c"])
+    );
     let args = ["-O2", "-flto=auto", "-pie", "main.o", "-lprobe", "-Wl,--as-needed", "-lext"];
     let expected = case.link_and_run(&["gcc"], "gnu", "app.gnu", &args);
     assert!(
@@ -169,16 +169,13 @@ fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_referen
          int shared_common;\n\
          __attribute__((constructor)) static void member_init(void) { puts(\"member ctor\"); }\n",
     );
-    if !case.run("clang", &["-O2", "-fcommon", "-flto", "-fPIE", "-c", "member.c", "main.c"])
-        || !case.run("llvm-ar", &["rcs", "libprobe.a", "member.o"])
-    {
-        return;
-    }
+    skip_unless!(
+        case.run("clang", &["-O2", "-fcommon", "-flto", "-fPIE", "-c", "member.c", "main.c"])
+            && case.run("llvm-ar", &["rcs", "libprobe.a", "member.o"])
+    );
     // Skip when clang's GNU-ld driver cannot load LLVMgold here.
     case.write("probe.c", "int main(void) { return 0; }\n");
-    if !case.run("clang", &["-fuse-ld=bfd", "-flto", "probe.c", "-o", "probe"]) {
-        return;
-    }
+    skip_unless!(case.run("clang", &["-fuse-ld=bfd", "-flto", "probe.c", "-o", "probe"]));
     let args = ["-O2", "-flto", "-pie", "main.o", "-lprobe"];
     let bald = case.link_and_run(&["clang", "-fuse-ld=bfd"], "bald", "app.bald", &args);
     let expected = "member_fn -1 common 0\nneeded: libc.so.6\n";
@@ -217,12 +214,11 @@ fn gnu_lto_weak_ir_definition_is_ir_only_beside_an_unneeded_as_needed_library() 
         "main.c",
         "#include <stdio.h>\nint a_fn(int);\nint main(void) { printf(\"%d\\n\", a_fn(1)); return 0; }\n",
     );
-    if !case.run("gcc", &["-O2", "-fPIC", "-shared", "s.c", "-o", "libS.so"])
-        || !case.run("gcc", &["-O2", "-fPIC", "-flto=auto", "-c", "a.c", "main.c"])
-        || !case.run("gcc-ar", &["rcs", "libA.a", "a.o"])
-    {
-        return;
-    }
+    skip_unless!(
+        case.run("gcc", &["-O2", "-fPIC", "-shared", "s.c", "-o", "libS.so"])
+            && case.run("gcc", &["-O2", "-fPIC", "-flto=auto", "-c", "a.c", "main.c"])
+            && case.run("gcc-ar", &["rcs", "libA.a", "a.o"])
+    );
     let args = ["-O2", "-flto=auto", "-pie", "main.o", "-Wl,--as-needed", "-lS", "-lA"];
     let expected = "dup0 from libS\n4\nneeded: libS.so libc.so.6\n";
     let bald = case.reference_then_bald(&["gcc"], "app", &args, expected);
@@ -261,13 +257,12 @@ fn gnu_lto_dead_ir_reference_does_not_need_a_library_a_needed_library_lists() {
          int l2_fn(int);\n\
          int main(void) { printf(\"%d %d\\n\", member_data[1], l2_fn(1)); return 0; }\n",
     );
-    if !case.run("gcc", &["-O2", "-fPIC", "-shared", "l3.c", "-o", "libl3.so"])
-        || !case.run("gcc", &["-O2", "-fPIC", "-shared", "l2.c", "-L.", "-ll3", "-o", "libl2.so"])
-        || !case.run("gcc", &["-O2", "-fPIC", "-flto=auto", "-c", "m.c", "main.c"])
-        || !case.run("gcc-ar", &["rcs", "libA.a", "m.o"])
-    {
-        return;
-    }
+    skip_unless!(
+        case.run("gcc", &["-O2", "-fPIC", "-shared", "l3.c", "-o", "libl3.so"])
+            && case.run("gcc", &["-O2", "-fPIC", "-shared", "l2.c", "-L.", "-ll3", "-o", "libl2.so"])
+            && case.run("gcc", &["-O2", "-fPIC", "-flto=auto", "-c", "m.c", "main.c"])
+            && case.run("gcc-ar", &["rcs", "libA.a", "m.o"])
+    );
     let args = ["-O2", "-flto=auto", "-pie", "main.o", "-lA", "-Wl,--as-needed", "-ll2", "-ll3"];
     let expected = "2 5\nneeded: libl2.so libc.so.6\n";
     let bald = case.reference_then_bald(&["gcc"], "app", &args, expected);

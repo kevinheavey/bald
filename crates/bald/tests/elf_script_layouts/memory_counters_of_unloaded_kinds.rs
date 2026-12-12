@@ -10,10 +10,10 @@ use bald_test_support_host_tools::{gnu_ld, have};
 
 #[test]
 fn unloaded_section_kinds_advance_memory_regions_like_gnu() {
-    if !elf_x86_64_host() || !have(&["clang"]) || !gnu_ld().is_file() {
-        eprintln!("skipping: needs clang and GNU ld 2.44 on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["clang"]) && gnu_ld().is_file(),
+        "skipping: needs clang and GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     let linkers = [gnu_ld(), t.bald("ld.bfd")];
     let obj = t.obj("memory", ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1,2\n.data\n.quad 3\n");

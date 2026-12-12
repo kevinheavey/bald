@@ -1,5 +1,6 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -83,10 +84,7 @@ fn link_ok(t: &Md, out: &str, arch: &str, objs: &[&Path], extra: &[&str]) -> Vec
 /// executables, dylibs and bundles and with both fixup formats.
 #[test]
 fn undefined_reference_to_dylib_weak_definition_sets_n_ref_to_weak() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     for arch in ["arm64", "x86_64"] {
         for kind in [&[][..], &["-dylib"][..], &["-bundle"][..]] {
             let t = Md::new();
@@ -115,10 +113,7 @@ fn undefined_reference_to_dylib_weak_definition_sets_n_ref_to_weak() {
 /// keeps them out of the symbol table altogether.
 #[test]
 fn dylib_and_bundle_header_symbols_are_not_external() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     for arch in ["arm64", "x86_64"] {
         for (kind, header) in [("-dylib", "__mh_dylib_header"), ("-bundle", "__mh_bundle_header")] {
             let t = Md::new();
@@ -140,10 +135,7 @@ fn dylib_and_bundle_header_symbols_are_not_external() {
 /// attributes (flags 0), on arm64 and x86_64.
 #[test]
 fn objc_imageinfo_output_section_has_no_attributes() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let o = t.cc_for(
@@ -165,10 +157,7 @@ fn objc_imageinfo_output_section_has_no_attributes() {
 /// and `nm` can name the stub.
 #[test]
 fn objc_selector_stubs_have_symbols() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     for (arch, call) in [("arm64", "bl"), ("x86_64", "callq")] {
         let t = Md::new();
         let o = t.cc_for(
@@ -212,10 +201,7 @@ fn objc_stubs_small_is_accepted() {
 /// definition, for executables, dylibs and bundles on arm64 and x86_64.
 #[test]
 fn exported_weak_definition_sets_binds_to_weak() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     for arch in ["arm64", "x86_64"] {
         for kind in [&[][..], &["-dylib"][..], &["-bundle"][..]] {
             let t = Md::new();

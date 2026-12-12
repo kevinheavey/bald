@@ -5,9 +5,7 @@ use std::process::Command;
 
 #[test]
 fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for archive in [false, true] {
         let t = Md::new();
         let anchor = t.cc_for(
@@ -173,9 +171,7 @@ fn native_copy_hashes_are_persisted_and_null_relinks_keep_their_proof() {
     use bald_input_cache_notes::DecodedCacheNotes;
     use bald_input_fingerprint::probe_hash;
     use std::os::unix::fs::FileExt as _;
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for archive in [false, true] {
         let t = Md::new();
         for size in [17 << 20, (17 << 20) + 16] {

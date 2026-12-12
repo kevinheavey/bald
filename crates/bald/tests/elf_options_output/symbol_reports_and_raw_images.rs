@@ -5,6 +5,7 @@
 //! fixed.
 
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -64,9 +65,7 @@ fn cref_rows(table: &str, symbol: &str) -> Vec<String> {
 /// order that defined the symbol at all.
 #[test]
 fn cref_names_the_winning_definition_first() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "q1", ".globl _start\n_start: call foo\n ret\n.weak foo\nfoo: ret\n", &[]);
@@ -87,9 +86,7 @@ fn cref_names_the_winning_definition_first() {
 /// reported the names as written in `m.o`.
 #[test]
 fn gnu_cref_and_trace_follow_wrap() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "m", ".globl _start\n_start: call foo\n call __real_foo\n ret\n", &[]);
@@ -114,9 +111,7 @@ fn gnu_cref_and_trace_follow_wrap() {
 /// `k1.o` as the definition.
 #[test]
 fn lld_trace_names_the_common_used() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "k1", ".globl _start\n_start: ret\n.comm cv,8,8\n", &[]);
@@ -130,9 +125,7 @@ fn lld_trace_names_the_common_used() {
 /// image. Bald collected it, moving the code.
 #[test]
 fn gnu_raw_output_is_not_garbage_collected() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(
@@ -153,9 +146,7 @@ fn gnu_raw_output_is_not_garbage_collected() {
 /// `-r`).
 #[test]
 fn lld_relocatable_discard_none_keeps_merge_section_labels() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(
@@ -177,9 +168,7 @@ fn lld_relocatable_discard_none_keeps_merge_section_labels() {
 /// by libw.so".
 #[test]
 fn lld_wrap_satisfies_a_shared_library_real_reference() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "lib", ".globl foo, __wrap_foo\nfoo: ret\n__wrap_foo: jmp __real_foo\n", &[]);
@@ -194,9 +183,7 @@ fn lld_wrap_satisfies_a_shared_library_real_reference() {
 /// reader puts `_start` and `s1` in `g2.o`.
 #[test]
 fn gnu_map_lists_symbols_under_their_input_section() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "g1", ".globl _start, s1\n_start: ret\ns1: ret\n", &[]);

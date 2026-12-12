@@ -3,6 +3,7 @@
 use crate::support::{Target, bald_bin};
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::m32_links;
+use bald_test_support_host_tools::skip_unless;
 
 const I386: Target = Target { gcc: "gcc", cflags: &["-m32"], qemu: None };
 const ARM: Target =
@@ -74,13 +75,8 @@ fn bsymbolic_functions_ifunc(target: &Target, call: bool) -> String {
 /// on `lib_tab[0]` and the program prints `call=0 tab=7 code=2`.
 #[test]
 fn i386_gnu_bsymbolic_functions_data_word_naming_ifunc_stays_symbolic() {
-    if !I386.usable() {
-        return;
-    }
-    if !m32_links("gcc") {
-        eprintln!("skipping: gcc -m32 cannot link (no i386 multilib)");
-        return;
-    }
+    skip_unless!(I386.usable());
+    skip_unless!(m32_links("gcc"), "skipping: gcc -m32 cannot link (no i386 multilib)");
     assert_eq!(
         bsymbolic_functions_ifunc(&I386, false),
         "call=0 tab=7 code=2\n",
@@ -92,9 +88,7 @@ fn i386_gnu_bsymbolic_functions_data_word_naming_ifunc_stays_symbolic() {
 /// GNU keeps the RISC-V data word interposable while its GOT uses the local resolver.
 #[test]
 fn riscv64_gnu_bsymbolic_functions_data_word_and_got_keep_distinct_bindings() {
-    if !RISCV64.usable() {
-        return;
-    }
+    skip_unless!(RISCV64.usable());
     assert_eq!(bsymbolic_functions_ifunc(&RISCV64, false), "call=0 tab=7 code=2\n");
 }
 
@@ -105,9 +99,7 @@ fn riscv64_gnu_bsymbolic_functions_data_word_and_got_keep_distinct_bindings() {
 /// its own `f` does not interpose on any of them (`call=2 tab=2 code=2`).
 #[test]
 fn arm_gnu_bsymbolic_functions_binds_called_ifunc_locally() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     assert_eq!(
         bsymbolic_functions_ifunc(&ARM, true),
         "call=2 tab=2 code=2\n",
@@ -149,9 +141,7 @@ fn arm_library_word_vs_dlsym(lib: &str, flags: &[&str], map: Option<&str>) -> St
 /// agree with GNU ld.
 #[test]
 fn arm_gnu_exported_local_ifunc_data_word_matches_its_export() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     let protected = arm_library_word_vs_dlsym(
         "#define _GNU_SOURCE\n#include <dlfcn.h>\n\
          static int two(void) { return 2; }\n\
@@ -216,9 +206,7 @@ fn x86_64_pic_executable_ifunc(lld: bool) -> String {
 /// address as the program's own `&f`: `1 1`.
 #[test]
 fn x86_64_gnu_pic_non_pie_exported_ifunc_keeps_one_address() {
-    if !X86_64.usable() {
-        return;
-    }
+    skip_unless!(X86_64.usable());
     assert_eq!(
         x86_64_pic_executable_ifunc(false),
         "1 1\n",
@@ -233,9 +221,7 @@ fn x86_64_gnu_pic_non_pie_exported_ifunc_keeps_one_address() {
 /// (`1 1`).
 #[test]
 fn x86_64_lld_pic_non_pie_exported_ifunc_got_slot_is_irelative() {
-    if !X86_64.usable() {
-        return;
-    }
+    skip_unless!(X86_64.usable());
     assert_eq!(
         x86_64_pic_executable_ifunc(true),
         "1 1\n",

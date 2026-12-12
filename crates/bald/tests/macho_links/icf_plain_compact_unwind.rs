@@ -3,10 +3,7 @@ use bald_test_support_macho::macho::{Md, have_tools, sym_addr};
 
 #[test]
 fn ordinary_unwind_encodings_and_missing_records_prevent_folding() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O tools unavailable");
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let mut source = String::from(".text\n.subsections_via_symbols\n");

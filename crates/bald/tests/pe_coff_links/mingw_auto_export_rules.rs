@@ -9,10 +9,10 @@ use std::process::Command;
 /// `api_close@4 api_open@4` (`api_close api_open` with `--kill-at`).
 #[test]
 fn gnu_i386_version_script_local_star_hides_stdcall_decorated_auto_exports() {
-    if !has("i686-w64-mingw32-gcc") || !has("llvm-readobj") {
-        eprintln!("skipping: the i686 MinGW toolchain or llvm-readobj is unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has("i686-w64-mingw32-gcc") && has("llvm-readobj"),
+        "skipping: the i686 MinGW toolchain or llvm-readobj is unavailable"
+    );
     let t = P::new();
     std::fs::write(
         t.path("api.c"),

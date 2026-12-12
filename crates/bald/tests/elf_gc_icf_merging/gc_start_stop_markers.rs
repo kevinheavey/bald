@@ -4,6 +4,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
@@ -51,10 +52,7 @@ fn marker_queries_keep_distinct_lengths_siblings_and_missing_weak_bounds() {
 
 #[test]
 fn renamed_markers_become_undefined_when_their_section_is_collected() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     for retained in [false, true] {
         let mut t = TestDir::new();
         let load = if retained { "anchor" } else { "__start_my_sec" };
@@ -165,10 +163,7 @@ fn explicit_marker_roots_survive_start_stop_gc() {
 
 #[test]
 fn private_markers_need_live_references_in_shared_libraries() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     for visibility in ["hidden", "internal", "version-local"] {
         for retained in [false, true] {
             let mut t = TestDir::new();

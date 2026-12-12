@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
 
@@ -26,9 +27,7 @@ fn agrees_with_scratch(t: &TestDir, flags: &[&str], exit: Option<i32>) {
 
 #[test]
 fn paired_high_bit_edits_inside_a_relocation_window_are_not_lost() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for incremental in [false, true] {
         let flags = if incremental { FLAGS } else { &FLAGS[..2] };
         let mut t = TestDir::new();
@@ -52,9 +51,7 @@ fn paired_high_bit_edits_inside_a_relocation_window_are_not_lost() {
 
 #[test]
 fn paired_absolute_symbol_edits_relocate_other_objects() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for archive in [false, true] {
         let mut t = TestDir::new();
         t.compile("start.s", ".text\n.globl _start\n_start: mov pointers(%rip),%rdi; shr $62,%rdi; mov $60,%eax; syscall\n.data\npointers: .quad foo,bar\n", &[]);
@@ -74,9 +71,7 @@ fn paired_absolute_symbol_edits_relocate_other_objects() {
 
 #[test]
 fn suffixed_eh_frame_edits_rebuild_unwind_records() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for incremental in [false, true] {
         let flags = if incremental { FLAGS } else { &FLAGS[..2] };
         let mut t = TestDir::new();
@@ -98,9 +93,7 @@ fn suffixed_eh_frame_edits_rebuild_unwind_records() {
 
 #[test]
 fn changed_gnu_warning_sections_report_current_messages() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let source = |message, value| {
         format!(".text\n.globl foo\nfoo: mov ${value},%eax; ret\n.section .gnu.warning.foo\n.asciz \"{message}\"\n")
     };
@@ -135,9 +128,7 @@ fn changed_gnu_warning_sections_report_current_messages() {
 
 #[test]
 fn selecting_another_section_name_table_replans_the_output() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for incremental in [false, true] {
         let flags = if incremental { FLAGS } else { &FLAGS[..2] };
         let mut t = TestDir::new();

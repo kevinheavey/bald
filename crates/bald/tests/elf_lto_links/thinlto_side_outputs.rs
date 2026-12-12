@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -43,15 +44,9 @@ fn index_files(dir: &Path) -> Vec<String> {
 /// ld.bfd does.
 #[test]
 fn lld_thinlto_index_only_suffix_replace_renames_archive_members() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang or llvm-ar not found");
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let scratch = tempfile::tempdir().expect("temp dir");
     let dir = scratch.path();
     std::fs::write(dir.join("main.c"), "int member(int);\nint main(int c, char **v) { return member(c); }\n")
@@ -102,15 +97,9 @@ fn lld_thinlto_index_only_suffix_replace_renames_archive_members() {
 /// identifier (`out.lto.lib.a(util.o at 86).s`), which keeps members apart.
 #[test]
 fn lld_lto_emit_asm_names_archive_member_modules_like_lld() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang or llvm-ar not found");
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let scratch = tempfile::tempdir().expect("temp dir");
     let dir = scratch.path();
     for (sub, body) in [("x", "int fx(void) { return 1; }\n"), ("y", "int fy(void) { return 2; }\n")] {
@@ -148,15 +137,9 @@ fn lld_lto_emit_asm_names_archive_member_modules_like_lld() {
 
 #[test]
 fn lld_thinlto_empty_old_suffix_renames_each_object_once() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang or llvm-ar not found");
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     std::fs::write(dir.join("main.c"), "int member(void); int main(void) { return member(); }\n").unwrap();

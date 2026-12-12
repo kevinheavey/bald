@@ -230,10 +230,10 @@ fn a_library_found_earlier_on_the_search_path_relinks() {
     }
     let archive = t.path("second/libmain.a");
     let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&main).status();
-    if !ar.is_ok_and(|status| status.success()) {
-        eprintln!("skipping: llvm-ar unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        ar.is_ok_and(|status| status.success()),
+        "skipping: llvm-ar unavailable"
+    );
     let search = [format!("-L{}", t.path("first").display()), format!("-L{}", t.path("second").display())];
     let args = [search[0].as_str(), search[1].as_str(), "-lmain"];
     relink(&t, &args, Verdict::Full);
@@ -308,10 +308,7 @@ fn archive_members_patch() {
             .status()
             .is_ok_and(|status| status.success())
     };
-    if !pack() {
-        eprintln!("skipping: llvm-ar unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(pack(), "skipping: llvm-ar unavailable");
     t.inputs.push(archive.to_string_lossy().into_owned());
     relink(&t, &[], Verdict::Full);
     t.compile("value.c", TABLE_C, &["-O1", "-DVALUE=2", "-DTABLE=1,2,3,4"]);
@@ -348,10 +345,7 @@ fn archive_members_moved_by_an_earlier_member_patch() {
             .status()
             .is_ok_and(|status| status.success())
     };
-    if !pack() {
-        eprintln!("skipping: llvm-ar unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(pack(), "skipping: llvm-ar unavailable");
     t.inputs.push(archive.to_string_lossy().into_owned());
     relink(&t, &[], Verdict::Full);
     // The unlinked first member grows; the linked one after it moves.
@@ -566,10 +560,10 @@ fn cached_links_to_a_fifo_finish() {
     }
     let t = two_objects(&[]);
     let fifo = t.path("out.pipe");
-    if !Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success()) {
-        eprintln!("skipping: mkfifo unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success()),
+        "skipping: mkfifo unavailable"
+    );
     for _ in 0..2 {
         let reader = std::thread::spawn({
             let fifo = fifo.clone();
@@ -1141,10 +1135,7 @@ fn large_archive_hashes_keep_member_order_through_edits() {
             .status()
             .is_ok_and(|status| status.success())
     };
-    if !pack() {
-        eprintln!("skipping: llvm-ar unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(pack(), "skipping: llvm-ar unavailable");
     t.inputs.push(archive.to_string_lossy().into_owned());
     relink(&t, &[], Verdict::Full);
     relink(&t, &[], Verdict::Null);
@@ -1359,10 +1350,7 @@ fn re_places_pull_in_what_the_link_left_out() {
         t.compile("fresh.c", "static int calls;\nint fresh(int z) { calls += 1; return z * 11 + calls; }\n", &flags);
     let archive = t.path("libx.a");
     let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&loaded).arg(&fresh).status();
-    if !ar.is_ok_and(|s| s.success()) {
-        eprintln!("skipping: llvm-ar unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(ar.is_ok_and(|s| s.success()), "skipping: llvm-ar unavailable");
     let archive = archive.to_string_lossy().into_owned();
     let units = |t: &mut Relink, name: &str, source: &str| {
         t.inputs = vec![t.compile("run.rcgu.c", run_c, &flags).to_string_lossy().into_owned()];

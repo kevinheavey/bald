@@ -8,6 +8,7 @@ use bald_test_support_elf::elf_cache::{GC_FODDER, sym_addrs, sym_addrs_opt};
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
 use bald_test_support_elf::elf_harness::link_lld_ok;
 use bald_test_support_elf::elf_harness::{driver, link_image, plain_with, write_file, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -40,9 +41,7 @@ fn kept(addrs: &[Option<u64>], i: usize, what: &str) -> u64 {
 
 #[test]
 fn gc_sections_with_absolute_defsym_uses_final_resolution() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // A --defsym can override a section definition after resolve phase 2,
     // so links carrying one initialize GC's target table from final
     // resolution. Collection and symbol injection must both hold there.
@@ -67,9 +66,7 @@ void _start(void) {{ exit((long)&marker == 0x4242 ? used(41) : 9); }}"
 
 #[test]
 fn gc_sections_follows_defsym_aliases_from_final_resolution() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // The phase-2 view sees `alias` as undefined. resolve_finish redirects it
     // to `target`; GC must use that final definition or it will collect the
     // only implementation reached by the entry point.
@@ -87,9 +84,7 @@ fn gc_sections_follows_defsym_aliases_from_final_resolution() {
 
 #[test]
 fn gc_precompute_cache_warm_link_is_identical() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // After an edit, the unchanged inputs' gc tables are decoded from the
     // cache and must reproduce a cache-disabled link byte for byte.
     let flags = plain_with(&["-ffunction-sections", "-fdata-sections"]);
@@ -115,9 +110,7 @@ fn gc_precompute_cache_warm_link_is_identical() {
 
 #[test]
 fn gc_eh_frame_fde_bound_to_global_symbol() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Hand-written assembly may bind an FDE's pc_begin to a global symbol
     // rather than the section symbol compilers use.
     const HAND_FDE: &str = r#"
@@ -175,9 +168,7 @@ gfn:
 
 #[test]
 fn gc_retain_and_pinned_sections_survive() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // SHF_GNU_RETAIN sections and the classic pinned names (.ctors,
     // .preinit_array) are gc roots even when nothing references them.
     const PINNED: &str = r#"
@@ -211,9 +202,7 @@ void _start(void) {{ exit(used(41)); }}"
 /// alive by themselves.
 #[test]
 fn gc_link_order_sections_follow_their_linked_section() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     const META: &str = r#"
     .section .text.live,"ax",@progbits
 live: ret
@@ -287,9 +276,7 @@ _start: call live
 /// reference keeps nothing.
 #[test]
 fn gc_start_stop_references_count_only_from_live_sections() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let source = |reference: &str| {
         format!(
             ".globl _start\n_start: {reference}\nret\n\
@@ -336,10 +323,10 @@ fn gc_keeps_comdat_groups_whole() {
 fn shared_lib_keeps_local_dynamic_tls() {
     // A shared library keeps local-dynamic TLS: TLSLD resolves to the module's
     // tls_index GOT entry, each variable to its DTPOFF from there.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -381,10 +368,10 @@ int main(void) {{
 fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
     // TLSDESC against a DSO's variable relaxes to initial-exec: lea becomes
     // mov from a GOTTPOFF slot.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(&t, "impl.c", "__thread int tvar = 40;\n");
     let so = t.path("libdesctls.so");
@@ -411,10 +398,10 @@ fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
 fn version_script_and_versioned_imports_share_the_index_space() {
     // Version definitions and versioned imports share one versym index
     // space, and a library's UND imports carry st_value 0.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -470,9 +457,7 @@ int main(void) {{
 
 #[test]
 fn shared_cache_serves_sibling_outputs() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // One BALD_CACHE=<path> file shared by several outputs must not change
     // any of them, even when its records describe another output.
     let flags = plain_with(&["-ffunction-sections"]);
@@ -496,9 +481,7 @@ fn shared_cache_serves_sibling_outputs() {
 
 #[test]
 fn icf_folds_identical_and_keeps_distinct() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // clone_a/clone_b: identical bytes, identical (empty) reference sets —
     // MUST fold. caller_a/caller_b: identical bytes whose call targets are
     // the (folded) clones — MUST fold via refinement. differ_a/differ_b:
@@ -542,9 +525,7 @@ void _start(void) {{ exit(caller_a(1) + caller_b(2) + differ_a(3) + differ_b(4))
 
 #[test]
 fn icf_keeps_folded_symbols_in_symtab_at_the_kept_address() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Folding twin_b into twin_a keeps twin_b's .symtab record at twin_a's
     // address, as LLD and gold do (Mold #1762), with or without
     // --emit-relocs.
@@ -659,9 +640,7 @@ _start:
 
 #[test]
 fn icf_off_is_byte_identical_to_before() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // --icf=none must be byte-identical to a plain link.
     let flags = plain_with(&["-O1", "-ffunction-sections"]);
     let mut t = TestDir::new();
@@ -679,17 +658,12 @@ fn icf_off_is_byte_identical_to_before() {
 
 #[test]
 fn icf_safe_honors_address_significance() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // clang emits SHT_LLVM_ADDRSIG; a function whose address is taken is
     // listed there and must NOT fold under --icf=safe even when an
     // identical twin exists. The unlisted identical pair still folds.
     let have_clang = Command::new("clang").arg("--version").output().is_ok();
-    if !have_clang {
-        eprintln!("skipping: clang not available");
-        return;
-    }
+    skip_unless!(have_clang, "skipping: clang not available");
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -731,10 +705,10 @@ void _start(void){ exit(pa(1) + pb(2) + plain_a(0) + plain_b(1)); }
 fn icf_folds_exception_code_and_unwinding_survives() {
     // Folded functions keep exactly one FDE (the representative's); a
     // C++ exception thrown through a folded frame must still unwind.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let exe = gxx_icf(
         &t,
@@ -760,10 +734,10 @@ int main() {
 fn icf_never_folds_across_different_catch_types() {
     // Identical code catching different types differs only in the LSDA,
     // which is part of the fold identity.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let exe = gxx_icf(
         &t,
@@ -794,9 +768,7 @@ int main() {
 
 #[test]
 fn icf_all_hashes_cie_personality_kept_in_another_object() {
-    if !x86_64_host() || !available("g++") {
-        return;
-    }
+    skip_unless!(x86_64_host() && available("g++"));
     // Both objects' CIEs point at DW.ref.__gxx_personality_v0; the COMDAT
     // copy kept is big.o's, whose section index does not exist in small.o.
     // Hashing small.o's FDEs must name that section in big.o.
@@ -833,9 +805,7 @@ int small_user2() { S s; may_throw(); return 2; }
 
 #[test]
 fn icf_all_folds_identical_rodata() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Identical const tables in different TUs fold under --icf=all. These
     // objects carry no address-significance table, so every table they name
     // counts as significant, as in lld: data folds only once
@@ -869,10 +839,10 @@ void _start(void) {{ exit(table_a[2] + table_b[3] + table_x[7] + 27); }}"
 fn icf_never_folds_across_different_cfi() {
     // Identical code with different CFI must not fold: the FDE and CIE
     // opcodes are part of the fold identity.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let asm = write_file(
         &t,
@@ -930,9 +900,7 @@ int main() { try { cfi_good(); } catch (const E &e) { return e.v; } return 0; }
 
 #[test]
 fn icf_folds_functions_carrying_unwind_tables() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Identical functions with default unwind tables still fold: the FDE's
     // position-dependent CIE pointer is not part of the identity.
     let flags = ["-O1", "-ffunction-sections", "-fno-pic"];
@@ -952,9 +920,7 @@ fn icf_folds_functions_carrying_unwind_tables() {
 
 #[test]
 fn icf_folds_functions_referencing_equal_string_literals() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Identical code referencing string literals through .LC* symbols folds
     // exactly when the strings are equal.
     let flags = ["-O1", "-ffunction-sections", "-fdata-sections", "-fmerge-all-constants", "-fno-pic"];
@@ -1036,10 +1002,7 @@ fn icf_deep_chains_converge_without_losing_valid_folds() {
 
 #[test]
 fn icf_target_fields_keep_registers_and_implicit_addends() {
-    if !available("clang") || !available(readelf()) {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(available("clang") && available(readelf()), "skipping: tools unavailable");
     // Apple's clang registers no RISC-V backend.
     let registered = Command::new("clang")
         .arg("-print-targets")
@@ -1082,10 +1045,7 @@ fn icf_target_fields_keep_registers_and_implicit_addends() {
 
 #[test]
 fn gc_sections_keeps_definitions_shared_libraries_bind_to() {
-    if !x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: needs an x86-64 glibc host");
-        return;
-    }
+    skip_unless!(x86_64_host() && glibc_static_available(), "skipping: needs an x86-64 glibc host");
     // libc calls back into the executable's malloc/free, and lib.so calls
     // hook(): nothing in the executable references either, yet the loader
     // binds the libraries' references to them. They must survive

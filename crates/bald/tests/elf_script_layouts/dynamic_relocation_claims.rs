@@ -5,6 +5,7 @@
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, Record, SHF_ALLOC};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
@@ -222,10 +223,7 @@ fn noload_claim_fails_as_gnu_does() {
 
 #[test]
 fn claimed_records_on_other_architectures_and_byte_orders() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
     let t = AsmLinks::new();
     for (target, word, instruction, relative, stride) in [
         ("aarch64-linux-gnu", ".quad", "ret", 1027, 24),
@@ -304,10 +302,7 @@ fn lld_keeps_claimed_records_in_its_pool() {
 fn native_loader_applies_claimed_records() {
     let Some(t) = setup() else { return };
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !std::path::Path::new(interpreter).exists() {
-        eprintln!("skipping: native x86-64 loader unavailable");
-        return;
-    }
+    skip_unless!(std::path::Path::new(interpreter).exists(), "skipping: native x86-64 loader unavailable");
     let object = t.obj(
         "runtime",
         ".text\n.globl _start\n_start:call *pointer(%rip);mov %eax,%edi;mov $60,%eax;syscall\nanswer:mov $42,%eax;ret\n.section .rt,\"aw\",@progbits\npointer:.quad answer\n",
@@ -401,9 +396,7 @@ fn loaded_run_returns_42(t: &AsmLinks) -> bool {
 #[test]
 fn native_loader_applies_a_shared_objects_scripted_table() {
     let Some(t) = setup() else { return };
-    if !have(&["cc"]) {
-        return;
-    }
+    skip_unless!(have(&["cc"]));
     let script = sections(&t, "dynamic.ld", ".rt_rel : { *(.rela.rt) } .rela.dyn : { *(.rela*) }");
     let run = ".text\n.globl run\nrun: mov hp(%rip),%rax\nmov (%rax),%eax\nret\n";
     let relative = t.obj(
@@ -423,9 +416,7 @@ fn native_loader_applies_a_shared_objects_scripted_table() {
 #[test]
 fn scripted_table_with_a_symbolic_first_record_advertises_no_relative_prefix() {
     let Some(t) = setup() else { return };
-    if !have(&["cc"]) {
-        return;
-    }
+    skip_unless!(have(&["cc"]));
     let script = sections(&t, "dynamic.ld", ".rt_rel : { *(.rela.rt) } .rela.dyn : { *(.rela*) }");
     let run = ".text\n.globl run\nrun: mov hp(%rip),%rax\nmov (%rax),%eax\nret\n";
     let symbolic = t.obj(
@@ -499,9 +490,7 @@ fn claimed_authenticated_records_keep_their_input() {
 #[test]
 fn file_qualified_claim_of_crel_inputs() {
     let Some(t) = setup() else { return };
-    if !have(&["clang-22"]) {
-        return;
-    }
+    skip_unless!(have(&["clang-22"]));
     let crel = |name: &str, source: &str| {
         t.write(&format!("{name}.s"), source);
         let object = format!("{name}.o");

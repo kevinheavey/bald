@@ -4,10 +4,7 @@ use bald_test_support_macho::macho::{Md, assert_success, have_tools, llvm_tool};
 
 #[test]
 fn identical_archive_reordering_preserves_selected_input_identity() {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     for incremental in [false, true] {
         exercise(false, incremental);
     }

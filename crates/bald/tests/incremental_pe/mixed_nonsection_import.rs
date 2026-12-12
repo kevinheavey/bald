@@ -2,12 +2,11 @@ use crate::common_providers::{FixtureInputs, TARGETS, Variant, common_directive,
 use crate::support::pdb_publics;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{has, read_at_rva, tools};
 #[test]
 fn mixed_nonsection_providers_coalesce_select_retire_and_restore_imports() {
-    if !tools() || !has("llvm-dlltool") {
-        return;
-    }
+    skip_unless!(tools() && has("llvm-dlltool"));
     for target in &TARGETS {
         let inputs = FixtureInputs::new(target);
         let base = target.base;
@@ -113,9 +112,7 @@ fn late_section_provider_preserves_warm_cold_import_consistency() {
 }
 
 fn late_real_provider_import_consistency(common: bool) {
-    if !tools() || !has("llvm-dlltool") || !has("llvm-pdbutil") {
-        return;
-    }
+    skip_unless!(tools() && has("llvm-dlltool") && has("llvm-pdbutil"));
     for target in &TARGETS {
         let inputs = FixtureInputs::new(target);
         let (base, pointer, width) = (target.base, target.pointer, target.width);

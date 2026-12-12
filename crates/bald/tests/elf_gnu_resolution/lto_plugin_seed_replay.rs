@@ -192,10 +192,7 @@ fn gnu_gcc_lto_common_probe_member_weak_definition_yields_to_a_shared_library() 
         return;
     };
     let Some(case) = LtoCase::with_gnu(STYLE, &reference) else { return };
-    if !case.lto("gcc") {
-        eprintln!("skipping: gcc LTO unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(case.lto("gcc"), "skipping: gcc LTO unavailable");
     case.write("d.c", "#include <stdio.h>\nvoid fn(void) { puts(\"fn lib\"); }\n");
     case.write(
         "p.c",

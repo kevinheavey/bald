@@ -6,12 +6,11 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::have;
+use bald_test_support_host_tools::skip_unless;
 
 #[test]
 fn nonalloc_nobits_section_preserves_the_counter() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let bald = t.bald("ld.bfd");
     let object = t.obj(
@@ -43,9 +42,7 @@ fn nonalloc_nobits_section_preserves_the_counter() {
 
 #[test]
 fn mixed_inputs_still_advance_the_counter() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let bald = t.bald("ld.bfd");
     let object = t.obj(

@@ -6,6 +6,7 @@ use bald_test_support_dynamic::elf_cross_dynamic::{
     cross_cxx_exceptions, cross_dso_polymorphism, interpose_intra_dso_call, nopie_dynamic_lazy_binding,
 };
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -1582,10 +1583,7 @@ fn architecture_profiles_merge_or_conflict_as_in_gnu_ld() {
 /// literal addressing, as LLD does with `.text` starting at 0x08000004.
 #[test]
 fn thunks_are_word_aligned_in_the_image() {
-    if !elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let dir = tempfile::tempdir().unwrap();
     let object = elf_tools::clang_object(
         &dir.path().join("al.s"),
@@ -1767,10 +1765,7 @@ const DELETED_LAST_EXIDX: &str = "\t.syntax unified\n\t.arm\n\
 /// layout (which the test environment otherwise turns off), reproduces it.
 #[test]
 fn a_wholly_deleted_unwind_input_is_not_copied() {
-    if !elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let dir = tempfile::tempdir().unwrap();
     let object =
         elf_tools::clang_object(&dir.path().join("deleted.s"), DELETED_LAST_EXIDX, &["--target=armv7a-none-eabi"]);
@@ -1815,10 +1810,7 @@ fn thumb_conditional_target(image: &Path, addr: u64) -> u64 {
 #[test]
 fn a_conditional_thumb_branch_in_range_keeps_bl_groups_apart() {
     let dir = tempfile::tempdir().unwrap();
-    if !elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let assemble = |name: &str, text: &str| {
         let src = dir.path().join(format!("{name}.s"));
         let text = format!(".syntax unified\n{text}");
@@ -1925,10 +1917,7 @@ const UNWOUND_CALLS: &str = ".syntax unified\n.arm\n\
 /// it: every entry, the added CANTUNWIND after `far2` included, lies
 /// between the two symbols.
 fn assert_bracketed_tables(test: &str, scripts: &[(&str, &str)]) {
-    if !elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let dir = tempfile::tempdir().unwrap();
     let object =
         elf_tools::clang_object(&dir.path().join(format!("{test}.s")), UNWOUND_CALLS, &["--target=armv7a-none-eabi"]);
@@ -1987,10 +1976,7 @@ fn a_thunks_unwind_entry_lies_within_the_scripts_bounds() {
 #[test]
 fn a_thunk_after_undescribed_code_takes_no_unwind_room() {
     let ld = "arm-linux-gnueabihf-ld";
-    if !elf_tools::available("clang") || !elf_tools::available(ld) {
-        eprintln!("skipping: no clang or {ld}");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang") && elf_tools::available(ld), "skipping: no clang or {ld}");
     let dir = tempfile::tempdir().unwrap();
     // `_start` is described, `plain` (which calls `far` just beyond an
     // ARM-state `bl`'s 32 MiB reach) is not.
@@ -2123,10 +2109,7 @@ fn thunked_branches_with_addends_enter_their_thunks() {
                   tcall:\n\tbl far+8\n\tb.w far+4\n\tbx lr\n\
                   \t.section .far,\"ax\",%progbits\n\t.arm\n\t.globl far\n\
                   \t.type far, %function\nfar:\n\tnop\n\tnop\n\tnop\n\tbx lr\n";
-    if !elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let src = dir.path().join("addend.s");
     let object = elf_tools::clang_object(&src, source, &["--target=armv7a-none-eabi"]);
     let script = dir.path().join("l.ld");
@@ -2157,10 +2140,7 @@ fn thunked_branches_with_addends_enter_their_thunks() {
 /// falls through, as a call to one does (it went to address 0).
 #[test]
 fn conditional_thumb_branch_to_an_unbound_weak_symbol_falls_through() {
-    if !elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"), "skipping: no clang");
     let dir = tempfile::tempdir().unwrap();
     let source = "\t.syntax unified\n\t.arch armv7-a\n\t.thumb\n\t.weak wk\n\t.text\n\
                   \t.globl _start\n\t.type _start, %function\n\t.thumb_func\n\
@@ -2210,9 +2190,7 @@ fn relocatable_unwind_tables_merge_in_code_order() {
 
 #[test]
 fn growing_thumb_islands_do_not_overwrite_next_section() {
-    if !elf_tools::available("clang") {
-        return;
-    }
+    skip_unless!(elf_tools::available("clang"));
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("phase.s");
     let object = elf_tools::clang_object(

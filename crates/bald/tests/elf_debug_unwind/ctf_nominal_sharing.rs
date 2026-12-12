@@ -108,10 +108,10 @@ fn gnu_i386_partial_link_ctf_archive_links_again() {
     let gnu = std::env::var_os("BALD_REFERENCE_GNU_LD")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld"));
-    if !gnu.exists() || !have("gcc", "--version") {
-        eprintln!("skipping: GNU ld 2.44 or gcc not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        gnu.exists() && have("gcc", "--version"),
+        "skipping: GNU ld 2.44 or gcc not available"
+    );
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     for (name, source) in [("a", "struct s { long a; } x;\n"), ("b", "struct s { int b; } y;\n"), ("c", "int z;\n")] {

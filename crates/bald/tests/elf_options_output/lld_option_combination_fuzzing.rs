@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::reference_lld_dir;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -129,10 +130,10 @@ fn lld_explicitly_exported_omittable_ir_definition_stays_in_dynsym() {
 /// `SORT`, exactly as without a script and as with a full `-T` script.
 #[test]
 fn lld_symbol_ordering_file_applies_with_an_insert_script() {
-    if !available("gcc") || !available("clang") || !available("llvm-nm") {
-        eprintln!("skipping: gcc/clang/llvm-nm not installed");
-        return;
-    }
+    skip_unless!(
+        available("gcc") && available("clang") && available("llvm-nm"),
+        "skipping: gcc/clang/llvm-nm not installed"
+    );
     let t = Case::new();
     t.write(
         "f.c",
@@ -172,10 +173,7 @@ fn lld_symbol_ordering_file_applies_with_an_insert_script() {
 /// order — in the order of the glob options.
 #[test]
 fn lld_undefined_glob_extracts_members_in_option_order() {
-    if !available("gcc") || !available("clang") || !available("ar") {
-        eprintln!("skipping: gcc/clang/ar not installed");
-        return;
-    }
+    skip_unless!(available("gcc") && available("clang") && available("ar"), "skipping: gcc/clang/ar not installed");
     let t = Case::new();
     t.write(
         "alpha.c",

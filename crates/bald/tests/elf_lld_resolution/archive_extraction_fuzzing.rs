@@ -49,10 +49,7 @@ const UNRELATED_IR: &str = "int lto_unrelated(void) { return 3; }\n";
 /// and `main → x (mb.o) → y (ma.o)`, LLD's order is `main.o mb.o ma.o`.
 #[test]
 fn lld_lto_link_ranks_native_members_at_extraction() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     t.cc("ma", "#include <stdio.h>\nint y(void) { return 1; }\n__attribute__((constructor)) static void c(void) { puts(\"ctor ma\"); }\n", &[]);
     t.cc(
@@ -100,10 +97,7 @@ fn lld_lto_link_ranks_native_members_at_extraction() {
 /// `int v2;` plus a constructor, LLD leaves the member out.
 #[test]
 fn lld_ir_definition_does_not_extract_a_common_member() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     t.cc("ir", "int v2 = 90;\n", &["-flto"]);
     t.cc("native", "int v2 = 90;\n", &[]);
@@ -128,10 +122,7 @@ fn lld_ir_definition_does_not_extract_a_common_member() {
 /// `--defsym=f0=...` is what preempts the IR definition.
 #[test]
 fn lld_preempted_ir_definition_still_blocks_extraction() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     t.cc("ir", "__attribute__((weak)) int f0(void) { return 50; }\n", &["-flto"]);
     t.cc("native", "__attribute__((weak)) int f0(void) { return 50; }\n", &[]);
@@ -168,10 +159,7 @@ fn lld_preempted_ir_definition_still_blocks_extraction() {
 /// reference both linkers drop the library.
 #[test]
 fn lld_ir_strong_reference_keeps_as_needed_library_for_native_weak_use() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     t.cc("x", "int fx(void) { return 1; }\n", &["-fPIC"]);
     let so = Command::new("clang")
@@ -205,10 +193,7 @@ fn lld_ir_strong_reference_keeps_as_needed_library_for_native_weak_use() {
 /// archive members, and the program sees no hook (prints -1).
 #[test]
 fn lld_shared_library_reference_does_not_strengthen_weak_ir_reference() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     t.cc("plug", "int hook(void);\nvoid *plug_refs[] = {(void *)&hook};\n", &["-fPIC"]);
     let so = Command::new("clang")
@@ -235,10 +220,10 @@ fn lld_shared_library_reference_does_not_strengthen_weak_ir_reference() {
 /// without `--exclude-libs`, or with `f3` in a plain object, is fine.
 #[test]
 fn lld_exclude_libs_does_not_hide_the_wrap_import() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: needs clang and llvm-ar");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("llvm-ar"),
+        "skipping: needs clang and llvm-ar"
+    );
     let t = Case::new();
     t.cc("impl", "int f3(void) { return 50; }\n", &["-fPIC"]);
     t.cc("api", "int f3(void);\nint api(void) { return f3(); }\n", &["-fPIC"]);
@@ -273,10 +258,7 @@ fn lld_exclude_libs_does_not_hide_the_wrap_import() {
 /// no use of the library, as in LLD.
 #[test]
 fn lld_wrap_does_not_turn_undefined_roots_into_shared_imports() {
-    if !available("clang") {
-        eprintln!("skipping: needs clang");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("clang"), "skipping: needs clang");
     let t = Case::new();
     t.cc(
         "l2",

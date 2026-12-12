@@ -105,10 +105,7 @@ const MAIN: &str = "int f(int);\nint main(void) { return f(3) - 7; }\n";
 #[test]
 fn sframe_tables_merge_into_one_sorted_table() {
     let mut t = TestDir::new();
-    if !gsframe(&t) {
-        eprintln!("skipping: the assembler does not emit SFrame");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let objects = [
         compile(&mut t, "main.c", MAIN, &[]),
         compile(&mut t, "caller.c", CALLER, &[]),
@@ -144,10 +141,7 @@ fn fde_at(image: &Path, address: u64) -> Option<(u32, u32, u8, u8)> {
 #[test]
 fn the_plt_has_fdes_like_gnu_ld_gives_it() {
     let mut t = TestDir::new();
-    if !gsframe(&t) {
-        eprintln!("skipping: the assembler does not emit SFrame");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let source = "#include <stdio.h>\nint main(void) { puts(\"sframe\"); return 0; }\n";
     let plain = compile(&mut t, "plain.c", source, &["-fcf-protection=none"]);
     let ibt = compile(&mut t, "ibt.c", source, &["-fcf-protection=full"]);
@@ -199,10 +193,7 @@ fn the_plt_has_fdes_like_gnu_ld_gives_it() {
 #[test]
 fn gc_and_icf_drop_the_fdes_of_dead_and_folded_functions() {
     let mut t = TestDir::new();
-    if !gsframe(&t) {
-        eprintln!("skipping: the assembler does not emit SFrame");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let lib = compile(
         &mut t,
         "lib.c",
@@ -233,10 +224,7 @@ int use(int x) { return twin1(x) + twin2(x); }
 #[test]
 fn a_relocatable_output_keeps_tables_a_final_link_merges() {
     let mut t = TestDir::new();
-    if !gsframe(&t) {
-        eprintln!("skipping: the assembler does not emit SFrame");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let caller = compile(&mut t, "caller.c", CALLER, &[]);
     let callee = compile(&mut t, "callee.c", CALLEE, &[]);
     let main = compile(&mut t, "main.c", MAIN, &[]);
@@ -340,10 +328,7 @@ fn v3_partial_and_final_links_keep_rows_and_field_relative_starts() {
 #[test]
 fn unmergeable_tables_are_rejected_instead_of_emitting_wrong_pcs() {
     let mut t = TestDir::new();
-    if !gsframe(&t) {
-        eprintln!("skipping: the assembler does not emit SFrame");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let main = compile(&mut t, "main.c", "int main(void) { return 0; }\n", &[]);
     let junk = t.obj("junk.s", ".section .sframe,\"a\"\n.quad 0x1234, 0x5678, 0x9abc, 0xdef0\n", &[]);
     let out = with_bald("cc", &t).args(["-o"]).arg(t.path("junk")).args([&main, &junk]).output().unwrap();
@@ -389,10 +374,7 @@ fn relinks_patch_only_edits_that_keep_the_tables() {
     use bald_test_support_elf::elf_harness::link_image;
     use bald_test_support_verdict::Verdict;
     let mut t = TestDir::new();
-    if !gsframe(&t) {
-        eprintln!("skipping: the assembler does not emit SFrame");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let flags = ["-Wa,--gsframe"];
     t.compile("start.s", START_ASM, &flags);
     t.compile("other.s", OTHER_ASM, &flags);

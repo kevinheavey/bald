@@ -25,10 +25,10 @@ fn undefined_symbols(image: &Path) -> Vec<String> {
 /// import list is the same issue for x86-64 and opcode fixups.
 #[test]
 fn incremental_patch_drops_an_import_only_dead_code_references() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: Mach-O tools not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_macho::macho::have_tools(),
+        "skipping: Mach-O tools not available"
+    );
     let t = bald_test_support_macho::macho::Md::new();
     let library = t.path("libq.tbd");
     std::fs::write(
@@ -127,10 +127,10 @@ fn wasm_link(reference: bool, args: &[&OsStr], out: &Path) -> Vec<u8> {
 /// `fn`.
 #[test]
 fn wrapped_definition_after_its_real_reference_keeps_its_first_seen_export_order() {
-    if !available("clang") || !reference_lld_path(Flavor::WasmLd).exists() {
-        eprintln!("skipping: clang or the reference wasm-ld not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && reference_lld_path(Flavor::WasmLd).exists(),
+        "skipping: clang or the reference wasm-ld not available"
+    );
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let wrap = wasm_compile(
@@ -187,9 +187,7 @@ fn wrapped_definition_after_its_real_reference_keeps_its_first_seen_export_order
 #[cfg(unix)]
 #[test]
 fn incremental_import_membership_and_strength_survive_repeated_edits() {
-    if !bald_test_support_macho::macho::have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_macho::macho::have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let t = bald_test_support_macho::macho::Md::new();

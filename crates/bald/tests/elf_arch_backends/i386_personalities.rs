@@ -327,10 +327,11 @@ fn i386_pie_iplt_slot_below_the_got_base_links() {
         .arg(&src)
         .output()
         .expect("cc");
-    if !cc.status.success() {
-        eprintln!("skipping: cc -m32 cannot compile: {}", String::from_utf8_lossy(&cc.stderr));
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cc.status.success(),
+        "skipping: cc -m32 cannot compile: {}",
+        String::from_utf8_lossy(&cc.stderr)
+    );
     let script = t.path("pie.x");
     std::fs::write(
         &script,

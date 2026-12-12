@@ -36,9 +36,9 @@ fn make_register_records(path: &std::path::Path) {
 /// SHN_UNDEF, and st_value equal to the register number.
 #[test]
 fn register_records_stay_nameless_undefined_and_strip_with_the_table() {
-    if !tools_available(&["clang", "readelf"]) || !clang_targets(&["sparc64-linux-gnu"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools_available(&["clang", "readelf"]) && clang_targets(&["sparc64-linux-gnu"])
+    );
     let t = AsmLinks::new();
     let object = t.obj_for(
         "registers",

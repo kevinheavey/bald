@@ -37,10 +37,10 @@ fn run_ok(command: &mut Command, what: &str) {
 fn gnu_riscv64_ignores_nodynamic_undefined_weak() {
     let sysroot = std::env::var_os("BALD_A34_RISCV_SYSROOT")
         .map_or_else(|| PathBuf::from("/usr/riscv64-linux-gnu"), PathBuf::from);
-    if !available("riscv64-linux-gnu-gcc") || !available("qemu-riscv64-static") || !sysroot.exists() {
-        eprintln!("skipping: riscv64 cross gcc, qemu-riscv64-static or sysroot missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("riscv64-linux-gnu-gcc") && available("qemu-riscv64-static") && sysroot.exists(),
+        "skipping: riscv64 cross gcc, qemu-riscv64-static or sysroot missing"
+    );
     let scratch = TestDir::new();
     let dir = scratch.dir.path();
     let bin = gnu_driver_dir(dir);

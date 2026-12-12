@@ -3,6 +3,7 @@
 //! bug. Each test names the issue it comes from.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
     Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success())
@@ -150,9 +151,7 @@ fn wild_2144_pc32_to_shared_function_gets_a_canonical_plt() {
 /// a preemptible symbol in a shared object must be rejected.
 #[test]
 fn wild_2115_sub_pointer_relocations_to_preemptible_symbols_are_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for directive in [".byte foo", ".short foo", ".byte foo - .", ".short foo - ."] {
         let t = TestDir::new();
         let Some(object) = llvm_mc(&t, "test.s", &format!(".globl foo\nfoo:\n.data\n{directive}\n")) else {
@@ -323,9 +322,7 @@ fn wild_3090_1775_relocatable_link_with_linker_version() {
 /// Wild #3024: a negative addend to a merged-string section symbol hung Wild.
 #[test]
 fn wild_3024_negative_merge_string_addend_does_not_hang() {
-    if !elf_x86_64_host() || !tool_available("timeout") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("timeout"));
     let t = TestDir::new();
     let object = gas(
         &t,
@@ -388,9 +385,7 @@ fn wild_2998_failed_link_leaves_no_new_output() {
 /// Wild #2989: a relocation offset past the end of its section panicked.
 #[test]
 fn wild_2989_relocation_offset_outside_its_section_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for (offset, ok) in [(0, true), (4096, false)] {
         let t = TestDir::new();
         let Some(object) = llvm_mc(
@@ -415,9 +410,7 @@ fn wild_2989_relocation_offset_outside_its_section_is_rejected() {
 /// stream holds was silently zero-filled.
 #[test]
 fn wild_2985_compressed_section_size_mismatch_is_rejected() {
-    if !elf_x86_64_host() || !tool_available("objcopy") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("objcopy"));
     let t = TestDir::new();
     let plain = gas(
         &t,

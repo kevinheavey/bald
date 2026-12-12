@@ -99,10 +99,7 @@ fn gnu_archive_repeated_in_a_later_group_is_scanned_there() {
             return;
         }
     }
-    if !gnu_ld().exists() {
-        eprintln!("skipping: {} missing", gnu_ld().display());
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gnu_ld().exists(), "skipping: {} missing", gnu_ld().display());
     let t = P::new();
     let start = mingw_cc(&t, "s.c", "int start(void) { return 0; }\n");
     let user = mingw_cc(&t, "y.c", "int f_b(void);\nint yb(void) { return f_b(); }\n");

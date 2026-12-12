@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,13 +85,12 @@ impl Case {
 #[test]
 fn aarch64_lazy_pie_ifunc_address_through_a_small_pic_got_slot_links() {
     let qemu = ["qemu-aarch64-static", "-L", "/usr/aarch64-linux-gnu"];
-    if !works("aarch64-linux-gnu-gcc", &["--version"])
-        || !works(qemu[0], &["--version"])
-        || !Path::new(GNU_AARCH64_LD).is_file()
-    {
-        eprintln!("skipping: aarch64 cross gcc, qemu-aarch64-static or GNU ld 2.44 (aarch64) unavailable");
-        return;
-    }
+    skip_unless!(
+        works("aarch64-linux-gnu-gcc", &["--version"])
+            && works(qemu[0], &["--version"])
+            && Path::new(GNU_AARCH64_LD).is_file(),
+        "skipping: aarch64 cross gcc, qemu-aarch64-static or GNU ld 2.44 (aarch64) unavailable"
+    );
     let case = Case::new(Path::new(GNU_AARCH64_LD));
     case.write(
         "m.c",
@@ -125,10 +125,10 @@ fn aarch64_lazy_pie_ifunc_address_through_a_small_pic_got_slot_links() {
 fn gnu_ppc64le_shared_library_from_non_pic_objects_binds_toc_references_locally() {
     let gnu = Path::new("/usr/bin/powerpc64le-linux-gnu-ld.bfd");
     let qemu = ["qemu-ppc64le-static", "-L", "/usr/powerpc64le-linux-gnu"];
-    if !works("powerpc64le-linux-gnu-gcc", &["--version"]) || !works(qemu[0], &["--version"]) || !gnu.is_file() {
-        eprintln!("skipping: powerpc64le cross gcc, GNU ld or qemu-ppc64le-static unavailable");
-        return;
-    }
+    skip_unless!(
+        works("powerpc64le-linux-gnu-gcc", &["--version"]) && works(qemu[0], &["--version"]) && gnu.is_file(),
+        "skipping: powerpc64le cross gcc, GNU ld or qemu-ppc64le-static unavailable"
+    );
     let case = Case::new(gnu);
     case.write("l.c", "int v = 5;\nint *p = &v;\nint get(void) { return v + *p; }\n");
     case.write(

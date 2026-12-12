@@ -9,10 +9,10 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn debug_only_undefined_reference_follows_each_personality() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && gnu_ld().is_file(),
+        "skipping: needs an x86-64 Linux ELF host and GNU ld 2.44"
+    );
     let t = AsmLinks::new();
     let object = t.obj("debug", ".section .debug_info,\"\",@progbits\n.quad missing\n");
     for linker in [gnu_ld(), t.bald("ld.bfd")] {

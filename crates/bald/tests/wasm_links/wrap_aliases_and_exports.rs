@@ -94,10 +94,10 @@ fn weak_import_state(image: &Path, name: &str, library: &str) -> (bool, bool) {
 /// NULL. Classic dyld info and both arm64 and x86-64 behave the same.
 #[test]
 fn incremental_patch_recomputes_weak_import_after_a_dead_strong_reference_is_removed() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: Mach-O tools not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_macho::macho::have_tools(),
+        "skipping: Mach-O tools not available"
+    );
     let t = bald_test_support_macho::macho::Md::new();
     let library = t.path("libp.tbd");
     std::fs::write(

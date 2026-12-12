@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -61,9 +62,7 @@ fn link_and_symbolize(dir: &Path, extra: &[&str], names: &[&str]) -> Vec<(Vec<St
 /// them. The output must be the same whatever the thread count.
 #[test]
 fn archive_alias_symbolization_names_a_defining_alias_deterministically() {
-    if !tools_available(&["clang", "nm", "readelf", "llvm-symbolizer", "llvm-ar"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "nm", "readelf", "llvm-symbolizer", "llvm-ar"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     std::fs::write(
@@ -113,9 +112,7 @@ fn archive_alias_symbolization_names_a_defining_alias_deterministically() {
 
 #[test]
 fn lld_thin_lto_alias_symbolization_preserves_identity_and_determinism() {
-    if !tools_available(&["clang", "nm", "readelf", "llvm-symbolizer"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "nm", "readelf", "llvm-symbolizer"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     std::fs::write(dir.join("la.c"), "int alias_z(int);\nint api(int c) { return alias_z(c); }\n").expect("write la.c");

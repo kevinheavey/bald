@@ -7,6 +7,18 @@ pub mod pe_fixtures;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+/// Skip this test when a prerequisite is missing. Some probes already
+/// explain the skip, so only print a message if the caller supplies one.
+#[macro_export]
+macro_rules! skip_unless {
+    ($ready:expr $(, $($reason:tt)+)?) => {
+        if !$ready {
+            $(eprintln!($($reason)+);)?
+            return;
+        }
+    };
+}
+
 /// Can `clang` assemble for every one of `triples`? Distributions build
 /// different backends (LLVM's Windows installer has no PowerPC, SPARC,
 /// s390x or LoongArch), so names the first missing one, so the caller skips

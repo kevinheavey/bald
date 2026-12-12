@@ -2,6 +2,7 @@
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::segments;
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, sym_addr};
 use std::path::{Path, PathBuf};
@@ -145,10 +146,7 @@ impl Project {
 }
 
 fn projects(mut test: impl FnMut(Project)) {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     for arch in ["x86_64", "arm64"] {
         for chained in [false, true] {
             test(Project::new(arch, chained));
@@ -220,9 +218,7 @@ fn new_own_displaced_references_prevent_entry_thunks() {
 
 #[test]
 fn entry_references_with_trailing_immediates_still_allow_thunks() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for chained in [false, true] {
         let p = Project::new("x86_64", chained);
         p.helper(false, None);
@@ -302,9 +298,7 @@ fn a_moved_name_inside_a_re_placed_atom_reaches_its_own_code() {
 /// the body where the unchanged reference finds it.
 #[test]
 fn rip_relative_references_past_trailing_immediates_reach_the_body() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for (store, offset) in
         [("movl $7, _helper+3(%rip)", 3), ("movl $7, _helper+4(%rip)", 4), ("movb $1, _helper+1(%rip)", 1)]
     {

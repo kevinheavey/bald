@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -106,9 +107,7 @@ fn section_bounds(image: &Path, name: &str) -> (u64, u64) {
 /// INSERT AFTER .toc remains beyond RELRO in both binding modes.
 #[test]
 fn gnu_ppc64_plt_binding_policy_matches_both_abis_with_and_without_insert() {
-    if !tools_available(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-ld", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-ld", "readelf"]));
     let dir = tempfile::tempdir().unwrap();
     let bin = bald_bin(dir.path(), &["ld"]);
     let script = dir.path().join("insert.ld");
@@ -234,9 +233,7 @@ const FULL_SCRIPT: &str = r#"SECTIONS
 /// with input sections.
 #[test]
 fn gnu_insert_ahead_of_full_script_keeps_data_only_package_note() {
-    if !tools_available(&["as", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["as", "readelf"]));
     let dir = tempfile::tempdir().unwrap();
     let bin = bald_bin(dir.path(), &["ld"]);
     let src = dir.path().join("s.s");
@@ -270,9 +267,7 @@ fn gnu_insert_ahead_of_full_script_keeps_data_only_package_note() {
 /// even when an earlier data-only statement has the same output name.
 #[test]
 fn gnu_generated_notes_do_not_reuse_data_only_statements() {
-    if !tools_available(&["as", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["as", "readelf"]));
     let dir = tempfile::tempdir().unwrap();
     let bin = bald_bin(dir.path(), &["ld"]);
     let src = dir.path().join("s.s");

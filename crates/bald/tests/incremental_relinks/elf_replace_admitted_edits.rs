@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::gnu_dir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -76,10 +77,7 @@ const MAIN_CPP: &str = "#include \"reg.h\"\nReg early(\"main\");\nint registry_s
 /// priority.
 #[test]
 fn replace_keeps_initializer_priority_order() {
-    if !available("g++") {
-        eprintln!("skipping: g++ not available");
-        return;
-    }
+    skip_unless!(available("g++"), "skipping: g++ not available");
     let registry = "#include \"reg.h\"\nReg registry(\"registry\");\nint registry_size() { return 1; }\n";
     let edited = "#include \"reg.h\"\n__attribute__((init_priority(200))) Reg registry(\"registry\");\n\
                   int registry_size() { return 2; }\n";
@@ -101,10 +99,7 @@ fn replace_keeps_initializer_priority_order() {
 /// data behaves the same.
 #[test]
 fn replace_exports_a_new_protected_definition() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc not available");
-        return;
-    }
+    skip_unless!(available("gcc"), "skipping: gcc not available");
     let main = "#include <stdio.h>\n#include <dlfcn.h>\nint f(int);\n\
                 int main(void) { void *h = dlopen(0, RTLD_NOW); void *p = dlsym(h, \"api_new\");\n\
                 printf(\"f=%d api_new %s\\n\", f(3), p ? \"found\" : \"absent\"); return 0; }\n";

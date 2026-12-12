@@ -116,10 +116,7 @@ fn self_assignments_preserve_the_previous_tls_type() {
 
 #[test]
 fn symbolic_functions_keep_scripted_data_and_tls_interposable() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     for tls in [false, true] {
         let mut t = TestDir::new();
         let (section, sym_type, body) = if tls {

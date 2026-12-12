@@ -384,10 +384,10 @@ fn ld64_incremental(dir: &Path, cache: &str, out: &Path, inputs: &[&Path]) -> St
 /// Same on arm64 and for executables.
 #[test]
 fn macho_patch_lets_a_new_common_definition_preempt_an_archive_member() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: needs clang and llvm-ar");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("llvm-ar"),
+        "skipping: needs clang and llvm-ar"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let m0 = clang_macho_common(dir, "m0", "extern int g;\nint run(void) { return g; }\n");

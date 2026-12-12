@@ -9,10 +9,7 @@ use std::process::Command;
 
 #[test]
 fn labels_inside_surviving_unwind_records_keep_their_byte_offsets() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     // CIE version/augmentation at byte 8; the FDE's address range at byte 36.
     for (offset, expected) in [(8, 0x00527a01), (36, 18)] {
         for binding in ["global", "local"] {

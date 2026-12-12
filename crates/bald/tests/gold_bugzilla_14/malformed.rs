@@ -137,10 +137,10 @@ fn pr_25254_empty_object_with_loadaddr_script_does_not_crash() {
 fn pr_23971_plugin_with_missing_input_fails_cleanly() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let plugin = f.stdout("gcc", &["-print-prog-name=liblto_plugin.so"]).trim().to_string();
-    if !std::path::Path::new(&plugin).exists() {
-        eprintln!("skipping: gcc has no liblto_plugin.so");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        std::path::Path::new(&plugin).exists(),
+        "skipping: gcc has no liblto_plugin.so"
+    );
     let text = rejected(&f.gold(&["-plugin", plugin.as_str(), "does-not-exist.o"]), "plugin, missing input");
     assert!(text.contains("does-not-exist.o"), "{text}");
 }

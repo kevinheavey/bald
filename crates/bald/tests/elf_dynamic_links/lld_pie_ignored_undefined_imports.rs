@@ -15,10 +15,7 @@ fn imports_missing(t: &AsmLinks) -> bool {
 
 #[test]
 fn ignored_undefined_references_are_not_imported_by_a_pie() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
     let t = AsmLinks::new();
     let object = t.obj("undefined", ".text\n.globl _start\n_start: call missing\nret\n.data\n.quad missing\n");
     let options: [&[&str]; 3] =

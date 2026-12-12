@@ -100,10 +100,7 @@ fn producers(module: &[u8]) -> Vec<(String, Vec<(String, String)>)> {
 /// first name them (LLD's `ProducersSection::addInfo` appends unseen values).
 #[test]
 fn producers_metadata_keeps_input_order() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc"), "skipping: llvm-mc not available");
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     assemble_with_producers(dir, "first", "Rust", "rustc", "1.99.0");

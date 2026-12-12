@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, PT_TLS};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::process::Command;
 
@@ -43,14 +44,8 @@ const SOURCE: &str = "__thread long value = 17; __thread char gap[64] __attribut
 
 #[test]
 fn dlopened_tls_has_per_thread_storage() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]), "skipping: needs clang on an x86-64 Linux ELF host");
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let Some(gold) = clang_llvmgold_path() else {
         eprintln!("skipping: clang's LLVMgold.so is not available");
         return;

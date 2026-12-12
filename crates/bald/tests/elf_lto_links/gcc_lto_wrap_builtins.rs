@@ -18,9 +18,7 @@ use std::process::Command;
 fn gcc_lto_wraps_builtins_under_default_linker_names() {
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
-    if !have_gcc_lto(dir) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_gcc_lto(dir));
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     // `bald_as(.., "ld")` stages a GNU-mode linker; gcc's plain `ld` must be

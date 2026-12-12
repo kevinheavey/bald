@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -53,9 +54,7 @@ fn symbol_value(file: &Path, name: &str) -> u64 {
 /// the tagged address; GNU ld 2.44 keeps the GOT slot.
 #[test]
 fn aarch64_hwasan_tagged_global_got_load_is_not_relaxed_out_of_range() {
-    if !tools_available(&["clang", "readelf", "nm"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "readelf", "nm"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     write(dir, "m.c", "int g = 7;\nint get(void) { return g; }\n");
@@ -81,10 +80,7 @@ fn aarch64_hwasan_tagged_global_got_load_is_not_relaxed_out_of_range() {
         "-o",
         "m.o",
     ]));
-    if !compiled.status.success() {
-        eprintln!("skipping: clang cannot build aarch64 hwasan objects");
-        return;
-    }
+    skip_unless!(compiled.status.success(), "skipping: clang cannot build aarch64 hwasan objects");
     output_ok(
         Command::new("clang").current_dir(dir).args([
             "--target=aarch64-linux-gnu",

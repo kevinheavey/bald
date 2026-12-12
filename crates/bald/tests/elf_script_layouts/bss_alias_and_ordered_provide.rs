@@ -161,10 +161,7 @@ fn private_popular_prototype_keeps_the_minority_binding_out_of_the_parent() {
     link_ok(&t, &ld, &["-r", "a.o", "b.o", "c.o", "-o", "all.o"]);
     let dump = Command::new("objdump").current_dir(t.path("")).args(["--ctf=.ctf", "all.o"]).output().unwrap();
     let text = String::from_utf8_lossy(&dump.stdout).into_owned();
-    if !text.contains("Function objects") {
-        eprintln!("skipping: objdump cannot read CTF");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(text.contains("Function objects"), "skipping: objdump cannot read CTF");
     let parent = text.split("CTF archive member:").next().unwrap_or("");
     let child = text
         .split("CTF archive member:")

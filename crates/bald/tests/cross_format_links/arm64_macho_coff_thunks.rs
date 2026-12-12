@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -56,10 +57,10 @@ fn branch_targets(image: &Path, section: &str) -> Vec<u64> {
 /// one thunk.
 #[test]
 fn arm64_range_extension_thunks_get_coff_symbols() {
-    if !available("clang") || !available("llvm-nm") || !available("llvm-objdump") {
-        eprintln!("skipping: clang/llvm-nm/llvm-objdump not available");
-        return;
-    }
+    skip_unless!(
+        available("clang") && available("llvm-nm") && available("llvm-objdump"),
+        "skipping: clang/llvm-nm/llvm-objdump not available"
+    );
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("big.c");
     std::fs::write(
@@ -80,10 +81,7 @@ int mainCRTStartup(void) { return paged(1); }
         .arg(&object)
         .output()
         .unwrap();
-    if !compiled.status.success() {
-        eprintln!("skipping: clang cannot target aarch64-pc-windows-msvc");
-        return;
-    }
+    skip_unless!(compiled.status.success(), "skipping: clang cannot target aarch64-pc-windows-msvc");
     let flags = ["/machine:arm64", "/subsystem:console", "/nodefaultlib", "/entry:mainCRTStartup", "/debug:symtab"];
 
     let reference = dir.path().join("ref.exe");

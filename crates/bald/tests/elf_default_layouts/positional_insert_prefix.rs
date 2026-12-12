@@ -34,13 +34,12 @@ fn symbol_addresses(path: &Path) -> BTreeMap<String, String> {
 
 #[test]
 fn positional_insert_prefixes_match_gnu_with_a_default_or_explicit_layout() {
-    if !["llvm-mc", "readelf", "/usr/bin/ld"]
-        .iter()
-        .all(|tool| Command::new(tool).arg("--version").output().is_ok_and(|o| o.status.success()))
-    {
-        eprintln!("skipping: llvm-mc, readelf or GNU ld missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        ["llvm-mc", "readelf", "/usr/bin/ld"]
+            .iter()
+            .all(|tool| Command::new(tool).arg("--version").output().is_ok_and(|o| o.status.success())),
+        "skipping: llvm-mc, readelf or GNU ld missing"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();

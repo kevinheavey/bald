@@ -4,6 +4,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -36,9 +37,7 @@ fn link(dir: &Path, args: &[&str]) {
 /// first ThinLTO module and there was no `op2`.
 #[test]
 fn thin_obj_path_files_are_numbered_by_task() {
-    if !tools_available(&["clang", "llvm-nm"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-nm"]));
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     bitcode(dir, A, "thin", "a.o");
@@ -55,9 +54,7 @@ fn thin_obj_path_files_are_numbered_by_task() {
 /// ThinLTO build keeps their code. Bald wrote no `op`.
 #[test]
 fn index_only_writes_the_full_lto_object() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang"]));
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     bitcode(dir, A, "thin", "a.o");

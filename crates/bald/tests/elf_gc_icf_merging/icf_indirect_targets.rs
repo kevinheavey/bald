@@ -4,13 +4,12 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn ifunc_calls_do_not_fold_with_calls_to_their_resolver() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for local in [false, true] {
         let mut t = TestDir::new();
         let source = format!(
@@ -140,9 +139,7 @@ probes: .quad f,g
 }
 
 fn check_got(b: &str, f: &str) {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for local in [false, true] {
         let mut t = TestDir::new();
         let source = format!(

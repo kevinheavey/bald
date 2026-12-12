@@ -9,9 +9,9 @@ use bald_test_support_host_tools::asm_links::AsmLinks;
 
 #[test]
 fn fat_lto_objects_select_bitcode_and_preserve_archive_selection() {
-    if !elf_x86_64_host() || !tools_available(&["clang", "llvm-objcopy", "llvm-ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && tools_available(&["clang", "llvm-objcopy", "llvm-ar"])
+    );
     let t = AsmLinks::new();
     t.write("ir.c", "int value(void) { return 42; }");
     t.tool("clang", &["-emit-llvm", "-c", "ir.c", "-o", "ir.bc"]);

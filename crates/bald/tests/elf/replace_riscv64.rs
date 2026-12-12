@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout};
 use bald_test_support_elf::elf_harness::assert_success;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::loader_view::assert_loads_like;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -186,9 +187,7 @@ fn a_pie_is_re_placed_as_a_full_link_lays_it_out() {
 /// link trims, and with code that leaves a link nothing to relax.
 #[test]
 fn a_static_riscv64_executable_is_re_placed_though_its_link_relaxes() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let cases: [&[&str]; 3] = [
         &["-fno-pic"],
         &["-fno-pic", "-ffunction-sections", "-falign-functions=16", "-falign-loops=8"],
@@ -246,9 +245,7 @@ fn library_unit(first: bool) -> String {
 /// a full link's.
 #[test]
 fn a_riscv64_shared_library_is_re_placed_for_the_program_that_uses_it() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let main = "#include <stdio.h>\nint g_b = 11;\nextern int g_a;\ntypedef int (*fn)(int);\nfn get_fa(void);\n\
         int fa(int), sw(int);\nint fb(int x) { return x + g_a; }\n\
         int main(int argc, char **argv) {\n    (void)argv;\n    fn f = get_fa();\n\
@@ -301,9 +298,7 @@ fn symbol(image: &Path, name: &str) -> u64 {
 /// that reaches, which changes no register, and farther through `t3`.
 #[test]
 fn a_moved_riscv64_function_leaves_a_jump_to_its_body() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     for (arch, far) in [("-march=rv64gc", false), ("-march=rv64g", false), ("-march=rv64gc", true)] {
         let t = TestDir::new();
         let flags = [arch, "-mabi=lp64d", "-O2", "-ffreestanding", "-fno-pic", "-ffunction-sections"];
@@ -356,9 +351,7 @@ fn a_moved_riscv64_function_leaves_a_jump_to_its_body() {
 /// relaxed.
 #[test]
 fn riscv64_data_that_grows_moves_with_the_code_that_reads_it() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let main = "#include <stdio.h>\nextern int table[];\nextern int count;\nint sum(void);\n\
         long first[4] = {5, 6, 7, 8};\n\
         int main(void) {\n    int s = 0;\n    for (int i = 0; i < count; i++) s += table[i];\n\
@@ -422,9 +415,7 @@ fn exceptions_unwind_through_re_placed_code() {
 /// follows the loads.
 #[test]
 fn what_a_riscv64_patch_cannot_match_links_in_full() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     // A GNU link exports `fa`, whose address another object loads. A
     // full link's relaxation would leave its code shorter than the patch
     // does: the size the image gives it is layout, and the patch is made.
@@ -477,9 +468,7 @@ fn what_a_riscv64_patch_cannot_match_links_in_full() {
 /// address is laid out again, though the link had relaxed its call.
 #[test]
 fn a_riscv64_function_with_no_room_for_a_jump_moves_with_its_callers() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let main = "#include <stdio.h>\nint tiny(int);\nint (*taken)(int) = tiny;\n\
         int main(void) { printf(\"%d %d\\n\", tiny(3), taken(4)); return 0; }\n";
     let t = TestDir::new();
@@ -502,9 +491,7 @@ const A64_START: &str = "\t.text\n\t.globl _start\n\t.type _start, %function\n_s
 /// qemu-user enforces branch target identification.
 #[test]
 fn a_moved_aarch64_function_leaves_a_landing_pad_and_a_branch() {
-    if !A64.cross() {
-        return;
-    }
+    skip_unless!(A64.cross());
     for protection in ["-mbranch-protection=bti", "-mbranch-protection=none"] {
         let t = TestDir::new();
         let flags = [protection, "-O2", "-ffreestanding", "-fno-pic", "-ffunction-sections"];
@@ -665,9 +652,7 @@ fn a_shared_library_code_reads_thread_locals_through_the_slots_its_link_made() {
 /// full link lays it out.
 #[test]
 fn edits_taking_a_protected_exports_address_are_patched_as_full_links() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let pic = ["-O1", "-fPIC", "-ffunction-sections"];
     let t = TestDir::new();
     let hub = |takes: bool, add: i32| {
@@ -698,9 +683,7 @@ fn edits_taking_a_protected_exports_address_are_patched_as_full_links() {
 /// leaves the export as it is, and the image is re-placed.
 #[test]
 fn an_export_that_overrides_a_librarys_definition_stands_through_an_edit() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let t = TestDir::new();
     let library = RV.compile(
         &t,
@@ -733,9 +716,7 @@ fn an_export_that_overrides_a_librarys_definition_stands_through_an_edit() {
 /// a full link, still does not export `x`.
 #[test]
 fn a_member_a_patch_adds_to_still_loads_what_it_exports() {
-    if !RV.cross() {
-        return;
-    }
+    skip_unless!(RV.cross());
     let t = TestDir::new();
     let flags = ["-fPIC", "-O2", "-ffunction-sections", "-fdata-sections"];
     let member =

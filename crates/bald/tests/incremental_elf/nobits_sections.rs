@@ -6,9 +6,7 @@ use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
 use bald_test_support_verdict::Verdict;
 
 fn check_resizes(tls: bool, lld: bool) {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     for incremental in [false, true] {
         let mut flags = if lld { vec!["-flavor", "gnu"] } else { Vec::new() };
         flags.extend(["--no-fork", "--stats"]);

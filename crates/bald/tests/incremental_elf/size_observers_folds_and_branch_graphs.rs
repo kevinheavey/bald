@@ -6,6 +6,7 @@
 
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::{checked, compile_asm, fixture, fresh_equal, link};
 use std::path::Path;
 use std::process::Command;
@@ -55,9 +56,7 @@ fn little(bytes: &[u8]) -> u64 {
 /// `size_dependencies`' compressed cases.
 #[test]
 fn size_observers_in_thin_archives_and_oversized_inputs_follow_extent_edits() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let temp = fixture();
     let dir = temp.path();
     for compression in ["zlib", "zstd"] {
@@ -109,9 +108,7 @@ fn size_observers_in_thin_archives_and_oversized_inputs_follow_extent_edits() {
 /// `R_386_32` REL record, whose addend is implicit in the data.
 #[test]
 fn elf32_size_observers_with_implicit_addends_follow_extent_edits() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let temp = fixture();
     let dir = temp.path();
     for storage in ["direct", "regular", "thin"] {
@@ -143,9 +140,7 @@ fn elf32_size_observers_with_implicit_addends_follow_extent_edits() {
 /// image, the null link and the runtime against a fresh link.
 #[test]
 fn folded_comdats_with_compressed_debug_and_merged_strings_follow_edits() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let temp = fixture();
     let dir = temp.path();
     compile_asm(dir, "x86_64-linux-gnu", "stable", ".section .rodata.stable,\"a\"\n.space 32768,0x5a\n");
@@ -206,9 +201,7 @@ fn folded_comdats_with_compressed_debug_and_merged_strings_follow_edits() {
 /// a jump is not an edge.
 #[test]
 fn branch_to_branch_graphs_across_members_follow_edits_cycles_and_data() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let temp = fixture();
     let dir = temp.path();
     compile_asm(

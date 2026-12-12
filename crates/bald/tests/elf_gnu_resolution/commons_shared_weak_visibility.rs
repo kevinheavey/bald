@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -205,10 +206,7 @@ fn gnu_hidden_reference_after_a_shared_override_of_a_common_extracts_a_weak_arch
 #[test]
 fn gnu_lto_ir_weak_definition_before_a_shared_definition_keeps_a_later_common() {
     let Some(case) = Case::new(&X86_64) else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint get_w(void); int get_c(void);\n\
@@ -241,10 +239,7 @@ fn gnu_lto_ir_weak_definition_before_a_shared_definition_keeps_a_later_common() 
 #[test]
 fn gnu_lto_as_needed_weak_shared_definition_after_a_common_is_not_needed() {
     let Some(case) = Case::new(&X86_64) else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint w_fn(void) __attribute__((weak));\n\
@@ -273,10 +268,7 @@ fn gnu_lto_as_needed_weak_shared_definition_after_a_common_is_not_needed() {
 #[test]
 fn gnu_lto_rescan_does_not_extract_an_archive_before_the_ir_for_a_versioned_as_needed_definition() {
     let Some(case) = Case::new(&X86_64) else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write("a.c", "int foo(void) { return 1; }\n");
     case.write("d.c", "int foo(void) { return 2; }\n");
     case.write("v.map", "V1 { global: *; };\n");
@@ -310,10 +302,7 @@ fn gnu_lto_rescan_does_not_extract_an_archive_before_the_ir_for_a_versioned_as_n
 #[test]
 fn gnu_lto_settles_ir_commons_and_weak_definitions_against_libraries_in_input_order() {
     let Some(case) = Case::new(&X86_64) else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint gw(void); int gc(void);\n\
@@ -346,10 +335,7 @@ fn gnu_lto_settles_ir_commons_and_weak_definitions_against_libraries_in_input_or
 #[test]
 fn gnu_lto_ir_hidden_reference_extracts_an_archive_definition_before_a_later_weak_one() {
     let Some(case) = Case::new(&X86_64) else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write("r.c", "extern int var1[] __attribute__((visibility(\"hidden\")));\nint gr(void) { return var1[0]; }\n");
     case.write(
         "m.c",

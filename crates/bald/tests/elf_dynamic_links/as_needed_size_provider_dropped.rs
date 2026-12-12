@@ -9,10 +9,10 @@ use bald_test_support_host_tools::gnu_ld;
 
 #[test]
 fn dropped_as_needed_size_provider_leaves_no_dynamic_relocation() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && gnu_ld().is_file(),
+        "skipping: needs an x86-64 Linux ELF host and GNU ld 2.44"
+    );
     let t = AsmLinks::new();
     t.dso(&gnu_ld(), "libsize", ".data\n.globl sized\n.type sized,@object\n.size sized,16\nsized: .zero 16\n");
     t.dso(&gnu_ld(), "libkeep", ".data\n.globl unrelated\nunrelated: .quad 42\n");

@@ -56,9 +56,7 @@ fn image_contract(image: &Path, expect_highlow: bool) -> Vec<u32> {
 
 #[test]
 fn runtime_owned_addr32_wraps_and_ordinary_addr32_stays_checked() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-lib"));
     for (machine, triple) in [("x64", "x86_64-pc-windows-msvc"), ("arm64", "aarch64-pc-windows-msvc")] {
         let t = P::new();
         let def = t.path("provider.def");

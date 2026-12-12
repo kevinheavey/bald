@@ -1,5 +1,6 @@
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump, sym_addr};
 use std::path::{Path, PathBuf};
@@ -88,9 +89,7 @@ fn patched(log: &str) {
 
 #[test]
 fn new_weak_copies_obey_current_link_order() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             for hidden in [false, true] {
@@ -129,9 +128,7 @@ fn new_weak_copies_obey_current_link_order() {
 
 #[test]
 fn making_a_section_definition_absolute_updates_unchanged_consumers() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);
@@ -153,9 +150,7 @@ fn making_a_section_definition_absolute_updates_unchanged_consumers() {
 
 #[test]
 fn existing_losing_weak_copies_keep_archive_body_edits_patchable() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);
@@ -184,9 +179,7 @@ fn existing_losing_weak_copies_keep_archive_body_edits_patchable() {
 
 #[test]
 fn absolute_definitions_becoming_sections_record_future_rebases() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let p = Project::new(arch, false);
         p.object("entry", &(p.function("entry", 0, false, false) + ".data\n.space 64\n"));
@@ -208,9 +201,7 @@ fn absolute_definitions_becoming_sections_record_future_rebases() {
 
 #[test]
 fn a_promoted_strong_definition_keeps_winning_without_full_links() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             for hidden in [false, true] {
@@ -235,9 +226,7 @@ fn a_promoted_strong_definition_keeps_winning_without_full_links() {
 
 #[test]
 fn weak_copies_losing_to_absolute_definitions_keep_absolute_fixups() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for value in [0, 42] {
             let p = Project::new(arch, false);
@@ -265,9 +254,7 @@ fn weak_copies_losing_to_absolute_definitions_keep_absolute_fixups() {
 
 #[test]
 fn strong_names_sharing_weak_addresses_keep_their_own_strength() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);
@@ -298,9 +285,7 @@ fn strong_names_sharing_weak_addresses_keep_their_own_strength() {
 
 #[test]
 fn removing_the_last_common_definition_diagnoses_unchanged_users() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);
@@ -327,9 +312,7 @@ fn removing_the_last_common_definition_diagnoses_unchanged_users() {
 
 #[test]
 fn absolute_definitions_ignore_section_only_weak_attributes() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             for order in [false, true] {
@@ -369,9 +352,7 @@ fn absolute_definitions_ignore_section_only_weak_attributes() {
 
 #[test]
 fn common_proofs_follow_other_patches_and_archive_retirement() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);
@@ -404,9 +385,7 @@ fn common_proofs_follow_other_patches_and_archive_retirement() {
 
 #[test]
 fn removing_suppressed_common_declarations_keeps_patching() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let p = Project::new(arch, false);
         p.object(
@@ -427,9 +406,7 @@ fn removing_suppressed_common_declarations_keeps_patching() {
 
 #[test]
 fn absolute_weak_bits_do_not_export_private_definitions() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);
@@ -456,9 +433,7 @@ fn absolute_weak_bits_do_not_export_private_definitions() {
 
 #[test]
 fn new_common_definitions_replace_previous_imports() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let p = Project::new(arch, false);
         p.object("provider", ".data\n.globl _foo\n_foo: .quad 41\n");
@@ -533,9 +508,7 @@ fn dead_strip_archive_link(p: &Project, fresh: bool) -> (PathBuf, String) {
 
 #[test]
 fn new_weak_copies_of_dead_archive_definitions_require_replanning() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             for (old_weak, old_existing_copy) in [(false, false), (false, true), (true, false)] {
@@ -588,9 +561,7 @@ fn new_weak_copies_of_dead_archive_definitions_require_replanning() {
 /// caller's references the same way.
 #[test]
 fn a_weak_definition_an_edit_exports_is_bound_where_unchanged_objects_use_it() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             let p = Project::new(arch, chained);

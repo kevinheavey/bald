@@ -4,6 +4,7 @@
 
 use super::*;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
+use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
     Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success())
@@ -116,9 +117,7 @@ fn wild_3182_x86_64_data_got_reserves_loader_words() {
 /// Wild #3148: compiler-generated .ctf and .BTF sections were dropped.
 #[test]
 fn wild_3148_ctf_and_btf_sections_are_kept() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let source = "struct record { int value; };\nint main(void) { struct record item = { 42 }; return item.value == 42 ? 0 : 1; }\n";
     for (flag, section) in [("-gctf", ".ctf"), ("-gbtf", ".BTF")] {
         let t = TestDir::new();
@@ -180,9 +179,7 @@ fn wild_3147_relocatable_gc_keeps_targets_of_live_relocations() {
 /// LTO IR, so check it through a final link.
 #[test]
 fn wild_3146_gcc_lto_relocatable_link_of_one_object() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let gcc = if tool_available("gcc-12") { "gcc-12" } else { "gcc" };
     let t = TestDir::new();
     let source = compile_with(
@@ -215,10 +212,7 @@ fn wild_3143_sframe_for_discarded_duplicate_comdat() {
     let flags = ["-O2", "-ffunction-sections", "-Wa,--gsframe"];
     let probe =
         Command::new("g++").args(flags).args(["-c", "-x", "c++", "/dev/null", "-o"]).arg(t.path("probe.o")).output();
-    if !probe.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: the assembler does not support --gsframe");
-        return;
-    }
+    skip_unless!(probe.is_ok_and(|out| out.status.success()), "skipping: the assembler does not support --gsframe");
     let first =
         compile_with(&t, "g++", &flags, "first.cc", &format!("{template}int first() {{ return twice(20); }}\n"));
     let second =
@@ -239,9 +233,7 @@ fn wild_3143_sframe_for_discarded_duplicate_comdat() {
 /// had inlined into its caller but kept in its own section.
 #[test]
 fn wild_3142_retain_symbols_file_keeps_inlined_function() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"));
     let t = TestDir::new();
     let main = compile_with(
         &t,
@@ -297,9 +289,7 @@ fn wild_3130_exclude_libs_all_hides_archive_symbol_from_export_dynamic() {
 /// relocation against symbol zero that Wild then rejected.
 #[test]
 fn wild_3129_relocatable_link_keeps_hidden_undefined_dso_handle() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for cxx in ["clang++", "g++"] {
         if !tool_available(cxx) {
             continue;
@@ -331,9 +321,7 @@ fn wild_3129_relocatable_link_keeps_hidden_undefined_dso_handle() {
 /// duplicate COMDAT kept a pc-begin relocation against symbol zero.
 #[test]
 fn wild_3127_relocatable_output_with_duplicate_comdat_unwind_is_linkable() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for cxx in ["clang++", "g++"] {
         if !tool_available(cxx) {
             continue;
@@ -366,9 +354,7 @@ fn wild_3127_relocatable_output_with_duplicate_comdat_unwind_is_linkable() {
 /// could define was treated as resolved, and the PIE crashed.
 #[test]
 fn wild_3126_lto_weak_reference_does_not_bind_to_unextracted_archive_member() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"));
     let mut t = TestDir::new();
     let weak = compile_with(
         &t,
@@ -626,9 +612,7 @@ fn wild_2996_common_symbol_takes_strictest_alignment() {
 /// Truncated spans must give a clean result, never a crash.
 #[test]
 fn wild_2995_3001_truncated_x86_64_relaxation_spans_do_not_crash() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"));
     let tdata = ".section .tdata,\"awT\",@progbits\n.globl target\n.type target,@tls_object\ntarget: .quad 1\n.size target, 8\n";
     let data = ".data\n.globl dtarget\ndtarget: .quad 1\n";
     let cases = [
@@ -686,9 +670,7 @@ fn wild_2995_3001_truncated_x86_64_relaxation_spans_do_not_crash() {
 /// symbols.
 #[test]
 fn wild_2987_relocatable_link_keeps_lto_code() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"));
     let t = TestDir::new();
     let function = compile_with(
         &t,

@@ -261,9 +261,7 @@ fn icon_file(path: &Path) -> Vec<u8> {
 /// raw data must reach `.rsrc` as lld-link writes them.
 #[test]
 fn icon_resources_are_embedded() {
-    if !tools() || !bald_test_support_pe::pe::has("llvm-rc") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && bald_test_support_pe::pe::has("llvm-rc"));
     let t = P::new();
     let icon = icon_file(&t.path("demo.ico"));
     let pack = b"packed image data that must survive verbatim";

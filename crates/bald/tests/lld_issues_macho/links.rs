@@ -379,10 +379,7 @@ fn lld_237430_safe_thunks_branch_with_addend_reaches_the_original_body() {
 #[test]
 fn lld_237789_lto_keeps_the_fdes_of_global_functions() {
     let Some(lab) = Lab::new() else { return };
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ is missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_clangxx(), "skipping: clang++ is missing");
     let flags = ["-O3", "-flto=thin", "-fomit-frame-pointer", "-std=c++20"];
     let throwers = lab.cc(
         "arm64-apple-macos13",

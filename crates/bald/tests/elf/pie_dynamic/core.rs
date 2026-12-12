@@ -3,14 +3,15 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_libc::{bald_as_ld, ctor_dtor_program, glibc_static_available, link_via_gcc};
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn dynamic_cxx_exceptions_shared_libstdcxx() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("exc.cpp");
     std::fs::write(
@@ -36,10 +37,10 @@ int main() {
 #[test]
 fn pie_default_gcc_link_and_aslr() {
     // A default gcc link is an ET_DYN PIE whose addresses vary under ASLR.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("aslr.c");
     std::fs::write(
@@ -70,10 +71,10 @@ int main(void) { printf("%p %d\n", (void *)&global_var, global_var); return 7; }
 
 #[test]
 fn pie_cxx_exceptions_and_data() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("p.cpp");
     std::fs::write(
@@ -99,10 +100,7 @@ int main() {
 
 #[test]
 fn pie_rust_program() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     if !glibc_static_available() || Command::new("rustc").arg("--version").output().is_err() {
         eprintln!("skipping: glibc or rustc not available");
         return;
@@ -145,10 +143,10 @@ fn constructors_run_in_pie() {
 }
 
 fn check_constructors(flags: &[&str]) {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let exe = link_via_gcc(&t, "cd.c", ctor_dtor_program(), flags);
     let res = run(&exe);
@@ -161,10 +159,10 @@ fn check_constructors(flags: &[&str]) {
 fn cxx_static_initializer_runs_pie() {
     // The everyday case: a C++ global object whose constructor has a side
     // effect, linked as a default PIE.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("g.cpp");
     std::fs::write(
@@ -190,10 +188,10 @@ int main() { printf("v=%d\n", g.v); return g.v == 88 ? 0 : 1; }
 /// file pages between segments, would otherwise break).
 #[test]
 fn over_page_aligned_data_stays_aligned_in_pie_and_shared_library() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let lib = t.path("big.c");
     std::fs::write(

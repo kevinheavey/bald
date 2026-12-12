@@ -71,9 +71,7 @@ fn references_from_discarded_sections_need_no_definition() {
 /// as do a TLS definition and a plain COMMON.
 #[test]
 fn tls_and_plain_commons_mismatch() {
-    if !cfg!(target_arch = "x86_64") || !available("as") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(cfg!(target_arch = "x86_64") && available("as"));
     let t = TestDir::new();
     let tls_common = gas_object(&t, "tc.s", &format!("{START}.tls_common x,4,4\n"));
     let common = object(&t, "c.s", ".comm x,4,4\n");

@@ -120,9 +120,9 @@ fn pr_30697_ppc32_mixed_ld_and_gd_tls_pairs_get_dtpmod() {
 /// OpenMP `#pragma omp critical` lock). Checks such an archive links and runs.
 #[test]
 fn pr_30811_ir_archive_member_with_common_symbol() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() || !have(&["clang", "llvm-ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && clang_llvmgold_available() && have(&["clang", "llvm-ar"])
+    );
     let t = TestDir::new();
     let flags = ["-flto=thin", "-fcommon", "-O1"];
     let utils = cc(&t, "clang", &flags, "utils.c", "int common_var;\nvoid utils(void) { common_var = 1; }\n");

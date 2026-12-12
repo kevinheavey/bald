@@ -6,6 +6,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -466,10 +467,10 @@ fn tls_symbols(module: &str, definition: bool) -> String {
 }
 
 fn tls_aligned_static(external: bool) {
-    if !glibc_static_available() {
-        eprintln!("skipping static TLS alignment check: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available(),
+        "skipping static TLS alignment check: static glibc development files unavailable"
+    );
     let mut t = TestDir::new();
     let mut source = String::from("#include <stdint.h>\n#include <stdio.h>\n");
     source.push_str(&tls_symbols("local", !external));
@@ -1086,9 +1087,7 @@ int main(void) {
 #[test]
 fn tst_recursive_tls() {
     // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
-    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     let mut t = TestDir::new();
     for index in 0..16 {
         tls_slot(&mut t, &format!("dynamic{index}.so"), 1024, "global-dynamic", "-mtls-dialect=gnu");

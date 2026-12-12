@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn have(tool: &str, arg: &str) -> bool {
@@ -39,14 +40,8 @@ _start:
 /// programs run and exit 42 under `qemu-ppc64le -cpu power10`.
 #[test]
 fn a34_crossrand_01_ppc64le_power10_far_savegpr_call_does_not_use_r2() {
-    if !have("llvm-mc", "--version") {
-        eprintln!("skipping: llvm-mc unavailable");
-        return;
-    }
-    if !have("qemu-ppc64le-static", "--version") {
-        eprintln!("skipping: qemu-ppc64le-static unavailable");
-        return;
-    }
+    skip_unless!(have("llvm-mc", "--version"), "skipping: llvm-mc unavailable");
+    skip_unless!(have("qemu-ppc64le-static", "--version"), "skipping: qemu-ppc64le-static unavailable");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let obj = assemble(d, "powerpc64le-linux-gnu", "t", PPC64LE_POWER10_SAVEGPR_FAR);

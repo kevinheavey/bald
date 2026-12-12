@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, run};
 use std::path::{Path, PathBuf};
@@ -35,15 +36,12 @@ fn mingw_exit_code(image: &Path) -> Option<Option<i32>> {
 /// links and exits 22.
 #[test]
 fn lld_mingw_lto_inline_function_shared_by_thin_and_full_archive_members_stays_defined() {
-    if !has("clang++") || !has("llvm-ar") || !has("x86_64-w64-mingw32-g++") {
-        eprintln!("skipping: clang++, llvm-ar or the MinGW toolchain missing");
-        return;
-    }
+    skip_unless!(
+        has("clang++") && has("llvm-ar") && has("x86_64-w64-mingw32-g++"),
+        "skipping: clang++, llvm-ar or the MinGW toolchain missing"
+    );
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let native = cxx(&t, target, "t0.cpp", "struct X { const char *n; };\nvoid thr() { throw X{\"t0\"}; }\n", &[]);
@@ -115,15 +113,12 @@ fn mingw_stdout(image: &Path) -> Option<String> {
 /// the program prints `ctor m@t0`.
 #[test]
 fn lld_mingw_lto_inline_variable_keeps_the_first_extracted_bitcode_copy() {
-    if !has("clang++") || !has("llvm-ar") || !has("x86_64-w64-mingw32-g++") {
-        eprintln!("skipping: clang++, llvm-ar or the MinGW toolchain missing");
-        return;
-    }
+    skip_unless!(
+        has("clang++") && has("llvm-ar") && has("x86_64-w64-mingw32-g++"),
+        "skipping: clang++, llvm-ar or the MinGW toolchain missing"
+    );
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let header = "extern \"C\" int printf(const char*, ...);\n\
@@ -187,15 +182,12 @@ fn lld_mingw_lto_inline_variable_keeps_the_first_extracted_bitcode_copy() {
 /// user is a plain object or an archive member.
 #[test]
 fn lld_mingw_lto_locally_imported_definition_is_not_auto_exported_from_an_archive_user() {
-    if !has("clang") || !has("llvm-ar") || !has("llvm-readobj") || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: clang, llvm-ar, llvm-readobj or the MinGW toolchain missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-ar") && has("llvm-readobj") && has("x86_64-w64-mingw32-gcc"),
+        "skipping: clang, llvm-ar, llvm-readobj or the MinGW toolchain missing"
+    );
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let compile = |name: &str, source: &str| {
@@ -246,16 +238,13 @@ fn lld_mingw_lto_locally_imported_definition_is_not_auto_exported_from_an_archiv
 /// program exits 2.
 #[test]
 fn lld_thin_lto_weak_data_definition_keeps_an_earlier_archive_strong_member_lazy() {
-    if !has("clang") || !has("llvm-ar") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-ar or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-ar") && has("llvm-dlltool"),
+        "skipping: clang, llvm-ar or llvm-dlltool missing"
+    );
     let ld_lld = reference_lld_path(Flavor::LdLld);
     let lld_link = reference_lld_path(Flavor::LldLink);
-    if !ld_lld.is_file() || !lld_link.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file() && lld_link.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let mut wrong = Vec::new();
@@ -326,15 +315,9 @@ fn lld_thin_lto_weak_data_definition_keeps_an_earlier_archive_strong_member_lazy
 /// succeeds.
 #[test]
 fn lld_mingw_debug_reference_to_a_collected_weak_variable_links() {
-    if !has("clang") || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: clang or the MinGW toolchain missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("x86_64-w64-mingw32-gcc"), "skipping: clang or the MinGW toolchain missing");
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let compile = |name: &str, source: &str, flags: &[&str]| {
@@ -383,15 +366,12 @@ fn lld_mingw_debug_reference_to_a_collected_weak_variable_links() {
 /// a COMDAT copy the selection keeps is not kept by LTO.)
 #[test]
 fn lld_mingw_lto_inline_variable_of_a_weak_losing_member_stays_defined() {
-    if !has("clang++") || !has("llvm-ar") || !has("x86_64-w64-mingw32-g++") {
-        eprintln!("skipping: clang++, llvm-ar or the MinGW toolchain missing");
-        return;
-    }
+    skip_unless!(
+        has("clang++") && has("llvm-ar") && has("x86_64-w64-mingw32-g++"),
+        "skipping: clang++, llvm-ar or the MinGW toolchain missing"
+    );
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let member = |i: u32, uses: bool| {

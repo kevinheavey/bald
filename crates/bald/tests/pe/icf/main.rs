@@ -301,9 +301,7 @@ fn icf_distinguishes_addends_symbol_offsets_and_associated_metadata() {
 
 #[test]
 fn folded_clang_and_msvc_functions_keep_debug_aliases_and_execute() {
-    if !available() || !has("llvm-pdbutil") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available() && has("llvm-pdbutil"));
     let t = P::new();
     let source = r"
 __declspec(noinline) int first(int n) { volatile int x=n; return x+1; }

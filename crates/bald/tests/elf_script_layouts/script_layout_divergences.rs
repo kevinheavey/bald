@@ -210,10 +210,10 @@ fn lld_empty_section_keeps_the_at_load_offset() {
             readelf_stdout(&["-lW"], &image)
         );
     }
-    if !available("aarch64-linux-gnu-as") {
-        eprintln!("skipping the AArch64 case: no aarch64-linux-gnu-as");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("aarch64-linux-gnu-as"),
+        "skipping the AArch64 case: no aarch64-linux-gnu-as"
+    );
     let object = t.path("lma-a64.o");
     let source_path = t.path("lma-a64.s");
     std::fs::write(&source_path, source).unwrap();

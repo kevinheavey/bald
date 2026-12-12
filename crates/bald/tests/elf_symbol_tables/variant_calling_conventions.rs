@@ -105,10 +105,7 @@ fn repeated_untyped_references_keep_a_later_variant_calling_convention() {
 #[test]
 fn big_endian_riscv_variant_plt_reserves_dynamic_tag_and_marks_import() {
     let assembler = "riscv64-linux-gnu-as";
-    if !available(assembler) {
-        eprintln!("skipping: {assembler} required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available(assembler), "skipping: {assembler} required");
     let t = TestDir::new();
     let source = t.path("caller.s");
     std::fs::write(

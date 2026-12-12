@@ -1,6 +1,7 @@
 //! --gc-sections roots: `_init`/`_fini`, personality pointers and notes.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Gold PR 14726: when a version script made `_init` and `_fini` local,
 /// gold's --gc-sections no longer treated them as roots and discarded their
@@ -54,10 +55,7 @@ fn pr_14726_ppc64_init_descriptor_survives_gc_sections() {
 fn pr_14727_gc_sections_keeps_personality_reference() {
     let Some(f) = Fixture::new(&["powerpc-linux-gnu-g++", "qemu-ppc-static"]) else { return };
     let sysroot = "/usr/powerpc-linux-gnu";
-    if !std::path::Path::new(sysroot).join("lib").exists() {
-        eprintln!("skipping: no {sysroot} sysroot");
-        return;
-    }
+    skip_unless!(std::path::Path::new(sysroot).join("lib").exists(), "skipping: no {sysroot} sysroot");
     f.write(
         "lib.cc",
         "int thrower(int x) { if (x) throw x; return 0; }\n\
@@ -82,10 +80,7 @@ fn pr_14727_gc_sections_keeps_personality_reference() {
 #[test]
 fn pr_14861_static_gc_sections_link_is_quiet() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    if !std::path::Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists() {
-        eprintln!("skipping: no static libc");
-        return;
-    }
+    skip_unless!(std::path::Path::new("/usr/lib/x86_64-linux-gnu/libc.a").exists(), "skipping: no static libc");
     f.write(
         "gcsec.c",
         "#include <stdlib.h>\n\

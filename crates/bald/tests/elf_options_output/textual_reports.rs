@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -284,10 +285,7 @@ fn maps_demangle_symbol_names_by_default() {
 /// [  1] _cv`, file 1 being `mc.o`.
 #[test]
 fn macho_map_attributes_commons_to_their_object() {
-    if !available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: no clang");
     let case = Case::new();
     case.write("mc.s", ".globl _f\n_f: ret\n.comm _cv, 4, 2\n");
     let out = Command::new("clang")
@@ -360,9 +358,7 @@ fn maps_list_range_extension_thunks() {
 /// symbol there (`201190 ... <internal>:(.iplt)` then `201190 ... ifn`).
 #[test]
 fn lld_map_lists_an_ifunc_at_its_symtab_value() {
-    if !tools() || !available("nm") {
-        return;
-    }
+    skip_unless!(tools() && available("nm"));
     let case = Case::new();
     case.assemble(
         "if",

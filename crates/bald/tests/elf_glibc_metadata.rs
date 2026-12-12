@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -200,9 +201,7 @@ fn nolink_libc(explicit_loader_dependency: bool) {
 #[test]
 fn tst_nolink_libc_1() {
     // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
-    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     nolink_libc(true);
 }
 
@@ -342,10 +341,10 @@ fn check_abi_version_libc() {
 fn check_gnu2_tls() {
     let libc = installed_libc();
     let definitions = readelf_stdout(&["-WV"], &libc);
-    if !definitions.contains("GLIBC_ABI_GNU2_TLS") {
-        eprintln!("skipping GNU2 ABI definition check: system glibc predates this version tag");
-        return;
-    }
+    skip_unless!(
+        definitions.contains("GLIBC_ABI_GNU2_TLS"),
+        "skipping GNU2 ABI definition check: system glibc predates this version tag"
+    );
     version_definition(&libc, "GLIBC_ABI_GNU2_TLS", false);
 }
 
@@ -353,10 +352,10 @@ fn check_gnu2_tls() {
 fn check_dt_x86_64_plt() {
     let libc = installed_libc();
     let defs = readelf_stdout(&["-WV"], &libc);
-    if !defs.contains("GLIBC_ABI_DT_X86_64_PLT") {
-        eprintln!("skipping x86-64 PLT ABI definition check: system glibc predates this version tag");
-        return;
-    }
+    skip_unless!(
+        defs.contains("GLIBC_ABI_DT_X86_64_PLT"),
+        "skipping x86-64 PLT ABI definition check: system glibc predates this version tag"
+    );
     version_definition(&libc, "GLIBC_ABI_DT_X86_64_PLT", false);
 }
 

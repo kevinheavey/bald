@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -64,10 +65,7 @@ fn common_dynamic_list_exports_survive_gc() {
 }
 
 fn gc_dynamic_hook(hook: &str, name: &str) {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: x86-64 ELF compiler and glibc required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 ELF compiler and glibc required");
     let mut t = TestDir::new();
     t.compile(
         "hook.c",
@@ -221,10 +219,7 @@ fn script_defined_hooks_receive_their_layout_addresses() {
 
 #[test]
 fn symbolic_functions_and_dynamic_data_keep_tls_interposable() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: x86-64 ELF compiler and glibc required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 ELF compiler and glibc required");
     let mut t = TestDir::new();
     t.compile("tls.c", "__thread int value = 1; int read_value(void) { return value; }\n", &["-fPIC"]);
     std::fs::write(

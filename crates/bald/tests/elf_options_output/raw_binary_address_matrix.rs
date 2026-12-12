@@ -5,18 +5,13 @@
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 
 #[test]
 fn raw_binary_address_and_zero_fill_matrix() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]), "skipping: needs clang on an x86-64 Linux ELF host");
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let t = AsmLinks::new();
     let (gnu, bald) = (gnu_ld(), t.bald("ld.bfd"));
     let obj = t.obj(

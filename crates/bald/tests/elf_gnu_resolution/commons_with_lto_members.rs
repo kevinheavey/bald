@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_host_tools::ok;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -65,9 +66,7 @@ fn gnu_gcc_ir_common_or_weak_probe_contributes_no_code() {
     };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    if !have_gcc_lto(dir) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(dir));
     cc(
         dir,
         "main",
@@ -122,10 +121,7 @@ fn lld_fortran_common_upgrades_a_common_after_a_shared_definition() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let clang = Command::new("clang").arg("--version").output();
-    if !clang.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: clang unavailable");
-        return;
-    }
+    skip_unless!(clang.is_ok_and(|out| out.status.success()), "skipping: clang unavailable");
     let compile = |name: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
         ok(

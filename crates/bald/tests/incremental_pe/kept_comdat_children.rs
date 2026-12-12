@@ -127,9 +127,7 @@ __declspec(allocate(".rdata$T")) const struct D _tls_used = { (u64)&_tls_start, 
 /// using the literal, the copy stays in the image, as in a fresh link.
 #[test]
 fn an_unreferenced_comdat_copy_stays_when_its_last_other_definer_drops_it() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     const LITERAL: &[u8] = b"kept-unreferenced-literal\0";
     let t = P::new();
     let literal = ".section .rdata,\"dr\",discard,shared_literal\n.globl shared_literal\n\

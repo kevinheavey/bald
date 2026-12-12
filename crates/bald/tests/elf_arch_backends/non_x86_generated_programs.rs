@@ -45,10 +45,7 @@ fn compile(compiler: &str, flags: &[&str], source: &Path, object: &Path) {
 #[test]
 fn ppc64_call_across_input_section_larger_than_branch_range_links() {
     let gcc = "powerpc64le-linux-gnu-gcc";
-    if !available(gcc) {
-        eprintln!("skipping: {gcc} not installed");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available(gcc), "skipping: {gcc} not installed");
     let t = TestDir::new();
     let source = write(
         &t,

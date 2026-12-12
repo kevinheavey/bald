@@ -50,10 +50,10 @@ fn collect2_args(dir: &Path, args: &[&str]) -> Vec<String> {
 #[test]
 fn gnu_pe_delay_loaded_call_writes_its_address_slot() {
     let tools = ["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool"];
-    if !tools.iter().all(|tool| has(tool)) {
-        eprintln!("skipping: MinGW gcc/dlltool not installed");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools.iter().all(|tool| has(tool)),
+        "skipping: MinGW gcc/dlltool not installed"
+    );
     let t = P::new();
     std::fs::write(t.path("lib.c"), "__declspec(dllexport) int answer(int x) { return x + 41; }\n").unwrap();
     std::fs::write(t.path("main.c"), "int answer(int);\nint main(void) { return answer(1); }\n").unwrap();

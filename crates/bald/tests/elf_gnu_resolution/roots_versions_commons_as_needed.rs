@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -140,10 +141,7 @@ fn gnu_versioned_weak_shared_definition_does_not_displace_a_later_common() {
 #[test]
 fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_before_the_ir_objects() {
     let Some(case) = Case::new() else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write("a.c", "int foo(void) { return 1; }\n");
     case.write("b.c", "int foo(void) { return 2; }\n");
     case.write("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
@@ -194,10 +192,7 @@ fn gnu_regular_weak_definition_after_a_shared_ifunc_keeps_its_function_type() {
 #[test]
 fn gnu_lto_as_needed_library_is_not_needed_for_a_hidden_reference() {
     let Some(case) = Case::new() else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint d_fn(void) __attribute__((weak));\n\
@@ -225,10 +220,7 @@ fn gnu_lto_as_needed_library_is_not_needed_for_a_hidden_reference() {
 #[test]
 fn gnu_lto_ir_common_does_not_extract_a_common_only_archive_member() {
     let Some(case) = Case::new() else { return };
-    if !works("gcc", "-print-file-name=liblto_plugin.so") {
-        eprintln!("skipping: no GCC LTO plugin");
-        return;
-    }
+    skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint g3(void) __attribute__((weak));\n\

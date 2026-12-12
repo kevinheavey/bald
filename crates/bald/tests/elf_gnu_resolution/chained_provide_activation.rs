@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -134,9 +135,7 @@ fn gnu_provide_referenced_only_by_a_later_provide_stays_inactive_at_its_own_posi
 /// matches GNU ld.
 #[test]
 fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
-    if !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["gcc", "readelf"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
@@ -203,9 +202,7 @@ fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
 /// `reserve=0x2000`.
 #[test]
 fn gnu_defined_of_another_name_assigned_by_an_earlier_insert_fragment_follows_layout_order() {
-    if !tools_available(&["gcc"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["gcc"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;

@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -132,16 +133,10 @@ fn gnu_protected_ifunc_got_slot_in_shared_library_is_relocated_on_arm_and_s390x(
 /// 6247).
 #[test]
 fn lld_static_i386_lto_does_not_reextract_defined_libc_chk_members() {
-    if !available("clang") {
-        eprintln!("skipping: clang is not available");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: clang is not available");
     let libc = Command::new("clang").args(["-m32", "-print-file-name=libc.a"]).output().expect("find i386 libc");
     let libc = String::from_utf8_lossy(&libc.stdout);
-    if !Path::new(libc.trim()).exists() {
-        eprintln!("skipping: no i386 libc.a");
-        return;
-    }
+    skip_unless!(Path::new(libc.trim()).exists(), "skipping: no i386 libc.a");
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = dir.path().join("bald-bin");
     std::fs::create_dir_all(&bin).expect("create bin dir");
@@ -305,9 +300,7 @@ fn gc_tools() -> bool {
 /// (LLD #165097). Bald drops it in both personalities.
 #[test]
 fn direct_cie_personalities_of_dead_fdes_are_collected() {
-    if !gc_tools() {
-        return;
-    }
+    skip_unless!(gc_tools());
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path();
     for (name, source) in [("cie", DEAD_CIE_ASM), ("personality", WEAK_PERSONALITY_ASM)] {
@@ -346,9 +339,7 @@ fn direct_cie_personalities_of_dead_fdes_are_collected() {
 /// constructor cannot survive merely by sharing the entry's live section.
 #[test]
 fn partial_gc_keeps_constructor_arrays_and_separate_constructor_targets_in_both_flavors() {
-    if !gc_tools() {
-        return;
-    }
+    skip_unless!(gc_tools());
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path();
     std::fs::write(path.join("constructors.s"), PARTIAL_CONSTRUCTOR_ASM).expect("write assembly");

@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -110,9 +111,7 @@ fn abi_unspecified_inputs_do_not_override_an_explicit_elfv2_input() {
 /// installed ELFv1 glibc cross sysroot may enter these links.
 #[test]
 fn musl_static_dynamic_tls_and_cross_dso_calls() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let Some(root) = std::env::var_os("BALD_PPC64BE_MUSL_ROOT").map(PathBuf::from) else {
         eprintln!("skipping: set BALD_PPC64BE_MUSL_ROOT to an ELFv2 musl sysroot");
         return;
@@ -231,9 +230,7 @@ long entry(void) {
 
 #[test]
 fn llvm_lto_generates_big_endian_elfv2_objects() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let (bin, lib) = bald_test_support_lto::llvm_toolchain();
     let t = TestDir::new();
     let start = compile(&t, "powerpc64-linux-gnu-gcc", "start.s", START, &[]);

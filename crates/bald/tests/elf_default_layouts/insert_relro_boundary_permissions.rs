@@ -8,6 +8,7 @@ use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, Section};
 use bald_test_support_host_tools::elf_symbols::PT_GNU_RELRO;
 use bald_test_support_host_tools::gcc_links::GccLinks;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
@@ -25,10 +26,10 @@ fn relro_covers(image: &Image, section: &Section) -> bool {
 /// stays writable; `AFTER .got` is still before the eager boundary.
 #[test]
 fn inserted_sections_take_the_relro_protection_of_their_anchor() {
-    if !elf_x86_64_host() || !have(&["gcc"]) || !gnu_ld().is_file() {
-        eprintln!("skipping: needs gcc and GNU ld 2.44 on an x86-64 Linux ELF host");
-        return;
-    }
+    skip_unless!(
+        elf_x86_64_host() && have(&["gcc"]) && gnu_ld().is_file(),
+        "skipping: needs gcc and GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
     let t = GccLinks::new();
     t.write(
         "main.c",
@@ -81,10 +82,7 @@ fn inserted_sections_take_the_relro_protection_of_their_anchor() {
 
 #[test]
 fn retained_links_moving_an_insert_across_data_match_fresh_ones() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]), "skipping: needs clang on an x86-64 Linux ELF host");
     let t = AsmLinks::new();
     let bald = t.bald("ld.bfd");
     let obj = t.obj(

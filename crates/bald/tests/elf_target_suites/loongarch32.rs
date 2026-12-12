@@ -549,9 +549,7 @@ fn section(file: &Path, name: &str) -> Option<(u64, usize, usize)> {
 /// --emit-relocs, --gc-sections and --icf: every check passes when run.
 #[test]
 fn static_programs_run_on_la64_qemu() {
-    if !tools() || !available(QEMU) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && available(QEMU));
     let t = T::new();
     let exe = t.program(false, &[]);
     let pie = t.program(true, &[]);
@@ -592,9 +590,7 @@ fn packed_relative_relocations_follow_the_selected_personality() {
 /// ld.lld links the same program, TLS sequences included, and it passes.
 #[test]
 fn lld_output_passes_the_same_checks() {
-    if !tools() || !available(QEMU) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && available(QEMU));
     let t = T::new();
     let exe = t.program(false, &[]);
     let lld = reference_lld_path(Flavor::LdLld);
@@ -608,9 +604,7 @@ fn lld_output_passes_the_same_checks() {
 /// its relaxations only take in their `.d` forms.
 #[test]
 fn relaxation_matches_mold() {
-    if !tools() || !available(OBJDUMP) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && available(OBJDUMP));
     let Some(mold) = mold() else {
         eprintln!("skipping: no reference mold (set BALD_MOLD)");
         return;

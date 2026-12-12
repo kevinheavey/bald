@@ -7,9 +7,7 @@ use std::process::Command;
 
 #[test]
 fn large_local_tables_keep_values_when_local_records_are_discarded() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for count in [64, 65536] {
         check_values(count);
     }

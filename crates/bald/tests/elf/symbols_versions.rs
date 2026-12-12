@@ -9,6 +9,7 @@ use bald_test_support_dynamic::driver::{
 };
 use bald_test_support_elf::elf_debug::readelf_dynamic;
 use bald_test_support_elf::elf_fixtures::START_EXIT_STATIC_VALUE;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::{
     ffi::OsStr,
@@ -18,12 +19,10 @@ use std::{
 
 #[test]
 fn defsym_injects_absolute_symbol() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("ds.c");
     std::fs::write(
@@ -51,10 +50,10 @@ fn defsym_injects_absolute_symbol() {
 #[test]
 fn defsym_aliases_one_symbol_to_another() {
     // --defsym alias=target makes `alias` reach `target`'s definition.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     std::fs::write(t.path("da.c"), "int real_func(void){ return 77; }\nint real_data = 42;\n").unwrap();
     std::fs::write(t.path("dm.c"),
@@ -160,12 +159,10 @@ fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
 #[test]
 fn wrap_redirects_undefined_references() {
     // --wrap=foo sends references to foo to __wrap_foo, and __real_foo to foo.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let mut t = TestDir::new();
     t.obj("wt.c", "int real_target(int x){return x*2;}\n", &["-O2"]);
     t.obj(
@@ -196,12 +193,10 @@ fn wrap_redirects_undefined_references() {
 
 #[test]
 fn wrap_real_reference_extracts_archive_member() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let mut t = TestDir::new();
     let real = t.obj("wra-real.c", "int wrapped_archive_target(int x){return x*2;}\n", &["-O2"]);
     t.obj(
@@ -236,12 +231,10 @@ fn wrap_real_reference_extracts_archive_member() {
 /// defines itself still extracts nothing.
 #[test]
 fn default_version_archive_definition_answers_plain_and_versioned_references() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let mut t = TestDir::new();
     let member =
         t.obj("dv-def.c", "int foo_impl(void) { return 42; }\n__asm__(\".symver foo_impl, foo@@V1\");\n", &["-O2"]);
@@ -266,12 +259,10 @@ fn default_version_archive_definition_answers_plain_and_versioned_references() {
 
 #[test]
 fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let mut t = TestDir::new();
     std::fs::write(
         t.path("compat.c"),
@@ -313,12 +304,10 @@ fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
 fn version_script_filters_and_versions_exports() {
     // `local:` symbols leave .dynsym, exports are versioned, and a consumer
     // records the version it bound to.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let libsrc = t.path("vl.c");
     std::fs::write(&libsrc, "int public_api(int x){return x+1;}\nint internal_helper(int x){return x*2;}\n").unwrap();
@@ -359,10 +348,7 @@ fn version_script_filters_and_versions_exports() {
 
 #[test]
 fn version_script_extern_cpp_matches_demangled_exports() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: x86-64 C++ toolchain unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 C++ toolchain unavailable");
     let t = TestDir::new();
     let source = t.path("cpp-version.cc");
     std::fs::write(&source, "namespace ns { int visible(int x){return x+1;} int hidden(int x){return x-1;} }\n")
@@ -388,12 +374,10 @@ fn version_script_extern_cpp_matches_demangled_exports() {
 #[test]
 fn whole_archive_forces_unreferenced_members() {
     // An unreferenced --whole-archive member is linked, so its constructor runs.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let mut t = TestDir::new();
     let unused = t.obj(
         "wu.c",
@@ -429,12 +413,10 @@ fn whole_archive_forces_unreferenced_members() {
 fn rpath_and_cross_dso_exceptions() {
     // -rpath emits a DT_RUNPATH the loader can use on its own, and an
     // exception thrown in a bald-built library unwinds into the executable.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/g++ not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let libsrc = t.path("libx.cpp");
     std::fs::write(
@@ -497,12 +479,10 @@ int main() {
 fn merge_section_with_relocations_not_merged() {
     // GCC puts std::function thunk pointers in a relocated `.rodata.cst8`; a
     // mergeable section with relocations must not be content-merged.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/g++ not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("fn.cpp");
     std::fs::write(
@@ -531,10 +511,10 @@ int main() {
 #[test]
 fn dynamic_link_against_own_shared_library() {
     // DT_NEEDED for a -l library, with COPY and GLOB_DAT data imports.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = t.path("impl.c");
     std::fs::write(&libsrc, "int lib_data = 40;\nint lib_fn(int x) { return x + lib_data; }\n").unwrap();
@@ -566,12 +546,10 @@ int main(void) {
 
 #[test]
 fn versioned_copy_relocation_keeps_provider_version() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     // A COPY definition keeps its provider's version, and the internal
     // `name@version` lookup key never becomes a second dynsym entry.
     let t = TestDir::new();
@@ -682,15 +660,9 @@ int main(void) {
 fn copy_assignment_at_bulk_boundary() {
     use std::fmt::Write;
 
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2");
-    if !interpreter.exists() {
-        eprintln!("skipping: x86-64 ELF interpreter not available");
-        return;
-    }
+    skip_unless!(interpreter.exists(), "skipping: x86-64 ELF interpreter not available");
     for count in [4_095, 4_096] {
         let mut t = TestDir::new();
         let mut library = String::from(".data\n");
@@ -741,15 +713,9 @@ fn copy_assignment_at_bulk_boundary() {
 
 #[test]
 fn dso_without_soname_keeps_exact_input_path() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2");
-    if !interpreter.exists() {
-        eprintln!("skipping: x86-64 ELF interpreter not available");
-        return;
-    }
+    skip_unless!(interpreter.exists(), "skipping: x86-64 ELF interpreter not available");
 
     // Without DT_SONAME, DT_NEEDED is the input name verbatim, `./` and all.
     let mut t = TestDir::new();
@@ -868,10 +834,10 @@ fn dynamic_list_and_export_dynamic_symbol_are_different_options() {
     // Only --dynamic-list* binds unlisted symbols locally, and an explicit
     // list of either kind replaces -Bsymbolic-functions' data exemption.
     // The expected codes match GNU ld.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     std::fs::write(t.path("funclist.txt"), "{ func_sym; };\n").unwrap();
     let list = format!("--dynamic-list={}", t.path("funclist.txt").display());
@@ -920,10 +886,10 @@ fn dynamic_list_and_export_dynamic_symbol_are_different_options() {
 fn lto_keeps_defsym_targets_and_excluded_archive_symbols() {
     // A --defsym target must stay an LTO root, and --exclude-libs must still
     // apply to members the plugin regenerates.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("dsx.c");
     std::fs::write(&src, "int aliased(void) { return 7; }\nint main(void) { return 0; }\n").unwrap();
@@ -986,10 +952,7 @@ fn lto_keeps_defsym_targets_and_excluded_archive_symbols() {
 
 #[test]
 fn referenced_weak_undefined_symbols_stay_bindable() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // crtbegin's weak `__gmon_start__` reference needs a dynsym entry and a
     // GLOB_DAT slot so a preloaded definition can bind it at run time.
     let t = TestDir::new();
@@ -1053,10 +1016,7 @@ fn referenced_weak_undefined_symbols_stay_bindable() {
 
 #[test]
 fn dynamic_tags_match_gnu_for_relacount_flags_and_debug() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // DT_RELACOUNT counts a leading run of relative relocations, DF_1_NOW
     // mirrors -z now, and DT_DEBUG belongs only in a main program.
     let t = TestDir::new();
@@ -1103,10 +1063,7 @@ fn dynamic_tags_match_gnu_for_relacount_flags_and_debug() {
 
 #[test]
 fn relocatable_debug_info_follows_the_surviving_comdat_copy() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // In a -r link, debug references to a discarded COMDAT copy follow the
     // surviving copy instead of being neutralized.
     let t = TestDir::new();
@@ -1158,10 +1115,7 @@ fn relocatable_debug_info_follows_the_surviving_comdat_copy() {
 
 #[test]
 fn copy_aliases_stay_with_their_provider_across_many_imports() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: x86-64 Linux with glibc/gcc required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 Linux with glibc/gcc required");
     let t = TestDir::new();
     let mut libraries = Vec::new();
     let mut declarations = String::new();
@@ -1314,10 +1268,7 @@ fn overwritten_undefined_defsym_targets_are_still_errors() {
 /// references read after the object bind to it alone.
 #[test]
 fn later_object_definition_does_not_shadow_an_earlier_archive_reference() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     const MAIN: &str = ".text\n.globl _start\n_start:\n call f\n mov %eax, %edi\n mov $60, %eax\n syscall\n";
     const LATE_MAIN: &str = ".text\n.globl _start\n_start:\n call g\n mov %eax, %edi\n mov $60, %eax\n syscall\n";
     const CALL_F: &str = ".text\n.globl g\ng:\n jmp f\n";
@@ -1365,10 +1316,7 @@ fn later_object_definition_does_not_shadow_an_earlier_archive_reference() {
 /// duplicate, and a shared library exports the winner once.
 #[test]
 fn default_version_competes_with_a_plain_definition_by_binding() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     const MAIN: &str = ".text\n.globl _start\n_start:\n call callfoo\n mov %eax, %edi\n mov $60, %eax\n syscall\n";
     let plain =
         |bind: &str| format!(".text\n{bind} foo\nfoo:\n mov $1, %eax\n ret\n.globl callfoo\ncallfoo:\n jmp foo\n");
@@ -1425,12 +1373,10 @@ fn default_version_competes_with_a_plain_definition_by_binding() {
 #[test]
 fn default_version_satisfies_a_shared_library_reference() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         || Path::new(interpreter).exists(),
         "skipping: x86-64 ELF interpreter not available",
-    ) {
-        return;
-    }
+    ));
     let mut lib = TestDir::new();
     lib.compile("u.s", ".text\n.globl bar\n.type bar,@function\nbar:\n jmp foo@PLT\n", &[]);
     let library = lib.link_ok(&["-shared"]);
@@ -1455,10 +1401,7 @@ fn default_version_satisfies_a_shared_library_reference() {
 /// not pull in a member defining the name.
 #[test]
 fn object_after_an_archive_extracts_nothing_for_names_already_defined() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     let link = |main: &str, members: &[&str], late: &str, late_first: bool| {
         let mut t = TestDir::new();
@@ -1499,10 +1442,7 @@ fn object_after_an_archive_extracts_nothing_for_names_already_defined() {
 /// strongly or weakly, and each late reference settles before the next.
 #[test]
 fn late_reference_waits_for_earlier_member_chains() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     // Each archive is a list of members; `late` follows them all.
     let link = |main: &str, archives: &[&[&str]], late: &str| {
@@ -1586,10 +1526,7 @@ const BAR_CALLS_FOO: &str = ".text\n.globl bar\nbar:\n jmp foo\n";
 /// after it. Weak or strong makes no difference to which member that is.
 #[test]
 fn archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let (one, three, five) = (define_foo(".globl", 1), define_foo(".globl", 3), define_foo(".globl", 5));
     let weak = define_foo(".weak", 4);
     let exit_code = |items: &[(&str, &str)]| link_backref_case(items, &[]).0;
@@ -1619,10 +1556,7 @@ fn archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
 /// bald, extracting nothing (lld reports a duplicate or takes the member).
 #[test]
 fn reference_no_later_archive_provides_falls_back_to_the_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let one = define_foo(".globl", 1);
     let bar = ("lib2.a", BAR_CALLS_FOO);
     assert_eq!(link_backref_case(&[("lib1.a", &one), bar], &[]).0, Some(1));
@@ -1641,10 +1575,7 @@ fn reference_no_later_archive_provides_falls_back_to_the_first() {
 /// extracts its member, whose definition the common then joins.
 #[test]
 fn common_read_between_two_providers_takes_the_later_definition() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let define_x = |value: u8| format!(".data\n.globl x\nx:\n .long {value}\n");
     let (one, two) = (define_x(1), define_x(2));
     let common = ("c.o", ".text\n.globl bar\nbar:\n mov x(%rip), %eax\n ret\n.comm x,4,4\n");
@@ -1782,10 +1713,7 @@ fn gnu_and_bald_line_exit_codes(main: &str, items: &[(&str, &[&str])], count: us
 /// member bald extracts first. With the archives swapped, the other `T`.
 #[test]
 fn group_provider_is_the_one_gnu_ld_scan_extracts_first() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // Exit with 10 * c_fn() + g_fn().
     let main = " call c_fn\n imul $10, %eax\n mov %eax, %ebx\n call g_fn\n add %ebx, %eax\n";
     let g_fn = ".text\n.globl g_fn\ng_fn:\n call c_helper\n mov T(%rip), %eax\n ret\n";
@@ -1813,10 +1741,7 @@ fn group_provider_is_the_one_gnu_ld_scan_extracts_first() {
 /// first pass extracts it, and libgcc's `tab`, from libgcc.
 #[test]
 fn glibc_shaped_group_takes_the_provider_of_gnu_ld_first_pass() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let udiv = ".text\n.globl udiv\nudiv:\n mov tab(%rip), %eax\n ret\n";
     let gcc_tab = ".data\n.globl tab\ntab:\n .long 1\n .quad chain\n";
     let unwind = ".text\n.globl unwind\nunwind:\n ret\n";
@@ -1846,10 +1771,7 @@ fn glibc_shaped_group_takes_the_provider_of_gnu_ld_first_pass() {
 /// `s7`; strong, the two collide.
 #[test]
 fn an_archive_visit_extracts_in_member_order() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let main = " call s4\n call r\n";
     let r = ".text\n.globl r\nr:\n jmp s7\n";
     let s7 = |bind: &str, value: u8| format!(".text\n{bind} s7\ns7:\n mov ${value}, %eax\n ret\n");
@@ -1872,10 +1794,7 @@ fn an_archive_visit_extracts_in_member_order() {
 /// member (nor lib1's `s2`), and nothing collides.
 #[test]
 fn an_archive_visit_skips_a_name_defined_earlier_in_the_visit() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let main = " call s3\n push %rax\n call s4\n pop %rax\n";
     let first = ".text\n.globl s2\ns2:\n mov $1, %eax\n ret\n.globl s1\ns1:\n ret\n";
     let s3 = ".text\n.globl s3\ns3:\n jmp s2\n";
@@ -1896,10 +1815,7 @@ fn an_archive_visit_skips_a_name_defined_earlier_in_the_visit() {
 /// sees the second member's `s3`; strong, the two collide.
 #[test]
 fn an_archive_visit_extracts_every_member_its_walk_reaches_undefined() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let main = " call s5\n call s6\n";
     let s6 = ".text\n.globl s6\ns6:\n jmp s3\n";
     let s3 = |bind: &str, value: u8| format!(".text\n{bind} s3\ns3:\n mov ${value}, %eax\n ret\n");
@@ -1921,10 +1837,7 @@ fn an_archive_visit_extracts_every_member_its_walk_reaches_undefined() {
 /// second `x`; strong, nothing collides.
 #[test]
 fn a_name_another_extraction_defined_first_extracts_nothing() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let main = " call a\n call c\n";
     check_in_sweep_providers(main);
 }
@@ -1936,10 +1849,7 @@ fn a_name_another_extraction_defined_first_extracts_nothing() {
 /// (where `w`'s archive, after the group's first, makes `y` undefined).
 #[test]
 fn a_member_extracted_mid_sweep_takes_the_next_provider_in_the_map() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let x = |value: u8| format!(".text\n.globl x\nx:\n mov ${value}, %eax\n ret\n");
     let (early, late) = (x(1), x(2));
     let y = ".text\n.globl y\ny:\n jmp x\n";
@@ -1960,10 +1870,7 @@ fn a_member_extracted_mid_sweep_takes_the_next_provider_in_the_map() {
 /// extracts nothing for `c`'s `x`, so the first member stays out.
 #[test]
 fn a_name_defined_earlier_in_the_sweep_extracts_nothing() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let main = " call c\n call a\n";
     check_in_sweep_providers(main);
 }
@@ -1974,10 +1881,7 @@ fn a_name_defined_earlier_in_the_sweep_extracts_nothing() {
 /// later member defining `x`.
 #[test]
 fn a_provider_the_walk_reaches_on_a_later_sweep_does_not_settle_the_name() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let s = ".text\n.globl s\ns:\n jmp r\n";
     let r = ".text\n.globl r\nr:\n jmp x\n";
     let late = ".text\n.globl x\nx:\n mov $2, %eax\n ret\n";
@@ -1999,10 +1903,7 @@ fn a_provider_the_walk_reaches_on_a_later_sweep_does_not_settle_the_name() {
 /// for such inline functions, +11% instructions).
 #[test]
 fn a_later_provider_extracted_anyway_settles_the_walk() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let s = ".text\n.globl s\ns:\n jmp r\n";
     let r = ".text\n.globl r\nr:\n jmp x\n";
     let m = ".text\n.globl m\nm:\n jmp u\n";
@@ -2026,10 +1927,7 @@ fn a_later_provider_extracted_anyway_settles_the_walk() {
 /// and the archive's member defining `x` stays out.
 #[test]
 fn a_member_on_a_later_group_pass_finds_names_the_group_defined() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let b = ".text\n.globl b\nb:\n jmp x\n";
     let x = ".text\n.globl x\nx:\n mov $1, %eax\n ret\n";
     let o = ".text\n.globl o\no:\n jmp b\n.globl x\nx:\n mov $2, %eax\n ret\n";
@@ -2046,10 +1944,7 @@ fn a_member_on_a_later_group_pass_finds_names_the_group_defined() {
 /// archive, whose member needing the name then finds it defined.
 #[test]
 fn a_reference_back_into_its_group_settles_on_the_group_second_pass() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let x = |value: u8| format!(".text\n.globl x\nx:\n mov ${value}, %eax\n ret\n");
     let (first, second) = (x(1), x(2));
     let user = ".text\n.globl user\nuser:\n call x\n ret\n";
@@ -2120,10 +2015,7 @@ fn a_provider_extracted_for_one_name_settles_its_other_names() {
 /// archive's provider, extracted instead, is nothing to report.
 #[test]
 fn warn_backrefs_reports_members_gnu_ld_would_not_extract() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let one = define_foo(".globl", 1);
     let bar = ("lib2.a", BAR_CALLS_FOO);
     let backward = [("lib1.a", one.as_str()), bar];
@@ -2254,10 +2146,7 @@ fn own_default_version_keeps_an_archive_definition_out() {
 /// ld and lld.
 #[test]
 fn default_version_unifies_with_common_hidden_and_defsym_names() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     let mut t = TestDir::new();
     let script = t.path("v.map");
@@ -2317,12 +2206,10 @@ fn defsym_alias_shares_a_common_and_is_global() {
 #[test]
 fn defsym_alias_of_a_linker_made_symbol_is_exported() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         || Path::new(interpreter).exists(),
         "skipping: x86-64 ELF interpreter not available",
-    ) {
-        return;
-    }
+    ));
     let mut lib = TestDir::new();
     lib.compile("l.s", ".text\n.globl g\ng:\n ret\n.section foo,\"aw\"\n.quad 1, 2\n", &[]);
     for target in ["__start_foo", "_end"] {
@@ -2556,10 +2443,7 @@ fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
 /// LLVMgold alike.
 #[test]
 fn archives_after_a_claimed_file_upgrade_a_later_common() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build x86-64 LTO programs");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build x86-64 LTO programs");
     let mut t = TestDir::new();
     let member = t.obj("m.s", ".data\n.globl x\n.type x,@object\n.size x,4\nx: .long 9\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
@@ -3116,10 +3000,10 @@ fn ld_lld_upgrades_commons_only_with_fortran_common() {
 /// line, as the final extraction takes too, so the plugin compiles it.
 #[test]
 fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
-    if !elf_x86_64_host() || !bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available() {
-        eprintln!("skipping: host cannot build clang LTO programs");
-        return;
-    }
+    skip_unless!(
+        elf_x86_64_host() && bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available(),
+        "skipping: host cannot build clang LTO programs"
+    );
     let t = TestDir::new();
     let compile = |name: &str, source: &str| {
         let src = t.path(name);
@@ -3338,9 +3222,7 @@ fn linked_images_list_undefined_globals_in_symtab_like_lld() {
 
 #[test]
 fn archive_reader_precedes_a_late_common_with_a_later_upgrade() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let reader = ".text\n.globl reader\nreader: mov x(%rip),%eax\n ret\n";
     let three = ".data\n.globl x\n .balign 4
 x: .long 3\n";
@@ -3355,9 +3237,7 @@ x: .long 9\n";
 
 #[test]
 fn weak_archive_definitions_follow_extraction_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let first = ".data\n.weak x\n .balign 4
 x: .long 42\n.text\n.globl helper\nhelper: ret\n";
     let second = ".data\n.weak x\n .balign 4
@@ -3381,9 +3261,7 @@ x: .long 3\n.text\n.globl reader\nreader: call helper\n mov x(%rip),%eax\n ret\n
 
 #[test]
 fn archive_map_does_not_revisit_a_defined_name_after_it_becomes_common() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let weak = ".data\n.weak x\n .balign 4
 x: .long 3\n";
     let strong = ".data\n.globl x\n .balign 4

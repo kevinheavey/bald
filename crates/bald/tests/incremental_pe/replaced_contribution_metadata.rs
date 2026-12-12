@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, assert_ok, pe_section, pe_section_bytes, read_at_rva, stderr, tools};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -38,9 +39,7 @@ fn equal(t: &P, objects: &[&Path]) -> Output {
 
 #[test]
 fn absolute_symbol_edits_refresh_unchanged_callers() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let entry = compile(
@@ -62,9 +61,7 @@ fn absolute_symbol_edits_refresh_unchanged_callers() {
 
 #[test]
 fn weak_alias_edits_refresh_unchanged_callers() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let entry = compile(
@@ -86,9 +83,7 @@ fn weak_alias_edits_refresh_unchanged_callers() {
 
 #[test]
 fn common_symbol_growth_refreshes_storage() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let entry = compile(
@@ -144,9 +139,7 @@ fn common_symbol_growth_refreshes_storage() {
 
 #[test]
 fn section_permission_edits_refresh_image_headers() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let entry = compile(&t, arm, "entry.s", ".text\n.globl entry\nentry: ret\n");
@@ -251,9 +244,7 @@ fn unchanged_special_bindings_keep_growing_code_patchable() {
 
 #[test]
 fn replacement_machine_changes_report_current_errors() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let entry = compile(&t, arm, "entry.s", ".text\n.globl entry\nentry: ret\n");

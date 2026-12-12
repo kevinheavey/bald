@@ -3,6 +3,7 @@
 //! issue it comes from.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Clang takes `--target=<triple>`, not `--target <triple>`.
 fn clang_targets(target: &str) -> bool {
@@ -97,9 +98,7 @@ fn mold_957_relocatable_debug_relocations_name_valid_symbols() {
 /// references from debug sections must resolve to a tombstone instead.
 #[test]
 fn mold_1311_debug_reference_to_discarded_comdat_vtt_links() {
-    if !elf_x86_64_host() || !tool_available("clang++") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang++"));
     let t = TestDir::new();
     write(&t, "s.hpp", "#include <ostream>\nstruct S : std::ostream { S() : std::ostream(nullptr) {} };\n");
     let lib = compile_with(&t, "g++", &["-g", "-O1"], "lib.cpp", "#include \"s.hpp\"\nvoid f() { S s; }\n");
@@ -125,9 +124,7 @@ fn mold_1311_debug_reference_to_discarded_comdat_vtt_links() {
 /// bitcode itself, as LLD does) or fail with a diagnostic about the input.
 #[test]
 fn mold_1358_bitcode_inputs_without_a_plugin() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"));
     let t = TestDir::new();
     let object = compile_with(&t, "clang", &["-flto=thin"], "a.c", "int main(void) { return 0; }\n");
     for lld in [false, true] {
@@ -230,10 +227,7 @@ fn mold_1764_ttext_does_not_overlap_other_segments() {
 /// `a\b@@V1`.
 #[test]
 fn mold_1760_quoted_version_script_name_with_a_backslash() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and clang");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"), "skipping: needs an x86-64 Linux ELF host and clang");
     let t = TestDir::new();
     // The C string "a\\b" is the three-character symbol a\b.
     let object = compile_with(
@@ -508,10 +502,7 @@ fn mold_1768_i386_overaligned_common_keeps_load_segments_congruent() {
 /// both personalities must refuse them.
 #[test]
 fn mold_1766_riscv_tprel_lo12_is_refused_in_shared_output() {
-    if !clang_targets("riscv64-linux-gnu") {
-        eprintln!("skipping: clang cannot target riscv64-linux-gnu");
-        return;
-    }
+    skip_unless!(clang_targets("riscv64-linux-gnu"), "skipping: clang cannot target riscv64-linux-gnu");
     let t = TestDir::new();
     for (relocation, instruction) in
         [("R_RISCV_TPREL_LO12_I", "lw a0, 0(tp)"), ("R_RISCV_TPREL_LO12_S", "sw a0, 0(tp)")]
@@ -541,10 +532,7 @@ fn mold_1766_riscv_tprel_lo12_is_refused_in_shared_output() {
 /// personality is checked for now.
 #[test]
 fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
-    if !clang_targets("aarch64-linux-gnu") {
-        eprintln!("skipping: clang cannot target aarch64-linux-gnu");
-        return;
-    }
+    skip_unless!(clang_targets("aarch64-linux-gnu"), "skipping: clang cannot target aarch64-linux-gnu");
     let t = TestDir::new();
     for (relocation, instruction) in [
         ("R_AARCH64_TLSLE_ADD_TPREL_HI12", "add x0, x1, #0, lsl #12"),

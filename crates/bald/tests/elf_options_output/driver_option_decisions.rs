@@ -32,10 +32,10 @@ fn a34_args_08_ld64_lld_rejects_unbalanced_lib_brackets() {
 /// implemented") rather than write it.
 #[test]
 fn a34_args_24_macho_stack_size_is_validated_like_ld64() {
-    if !bald_test_support_macho::macho::have_arm64_clang() {
-        eprintln!("skipping: no arm64 clang");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_macho::macho::have_arm64_clang(),
+        "skipping: no arm64 clang"
+    );
     let t = bald_test_support_macho::macho::Md::new();
     let main = t.cc("main.c", "int main(void) { return 0; }\n");
     let tbd = t.path("libSystem.tbd");

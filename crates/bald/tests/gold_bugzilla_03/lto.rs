@@ -94,9 +94,7 @@ fn pr_12305_lto_generated_libgcc_calls_are_resolved() {
     );
     f.driver_link_ok("gcc", &["-O2", "-flto", "t.o", "-o", "t"]);
     assert_eq!(stdout(&f.exec("t")), "123 8419437671809498120\n");
-    if !f.have_m32() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(f.have_m32());
     // i386, as reported: 64-bit division becomes a call to __udivdi3.
     f.cc(
         "gcc",

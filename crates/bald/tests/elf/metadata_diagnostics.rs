@@ -7,6 +7,7 @@ use bald_test_support_elf::elf_fixtures::PLAIN;
 use bald_test_support_elf::elf_harness::{assert_success, driver, write_file, x86_64_host};
 use bald_test_support_elf::elf_metadata::static_symbol_names;
 use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::{
     path::Path,
@@ -28,9 +29,7 @@ fn assert_stderr_has(out: &Output, needle: &str) {
 /// byte for byte as ld writes it, and warns/ignores malformed GNU payloads.
 #[test]
 fn package_metadata_note_matches_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     if system_ld().is_none() {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -77,9 +76,7 @@ fn package_metadata_note_matches_gnu_ld() {
 /// ld's symbol table exactly.
 #[test]
 fn retain_symbols_file_trims_the_symbol_table_like_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     if system_ld().is_none() {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -474,9 +471,7 @@ fn discard_modes_choose_the_temporaries_symtab_keeps() {
 /// names it — the same sections, in the same words.
 #[test]
 fn print_gc_sections_reports_what_was_removed() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     if system_ld().is_none() {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -807,10 +802,7 @@ fn dependent_libraries_are_added_to_the_link() {
         eprintln!("note: no compiler here emits .deplibs, skipping");
         return;
     }
-    if !Path::new(GLIBC_DIR).join("Scrt1.o").exists() {
-        eprintln!("skipping: no glibc startup files");
-        return;
-    }
+    skip_unless!(Path::new(GLIBC_DIR).join("Scrt1.o").exists(), "skipping: no glibc startup files");
     let Some(gcc) = gcc_dir() else {
         eprintln!("skipping: no GCC startup files");
         return;
@@ -891,10 +883,10 @@ fn dependent_libraries_are_added_on_the_two_stage_route() {
         .output()
         .unwrap();
     assert_success(&out);
-    if !String::from_utf8_lossy(&out.stderr).contains("bootstrap-pool") {
-        eprintln!("skipping: this host is too narrow for the two-stage route");
-        return;
-    }
+    skip_unless!(
+        String::from_utf8_lossy(&out.stderr).contains("bootstrap-pool"),
+        "skipping: this host is too narrow for the two-stage route"
+    );
     assert_eq!(run(&t.path("out")).status.code(), Some(42));
 }
 
@@ -1175,9 +1167,7 @@ fn android_relr_tags_are_androids_numbers() {
 /// symbol, instead of leaving the field pointing at nothing.
 #[test]
 fn eh_frame_pointers_a_pic_output_cannot_hold_are_refused() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let cases = [
         // absptr personality, as non-PIC code writes it.
         ("0x00, my_pers", "-pie", "R_X86_64_64 against `my_pers`"),

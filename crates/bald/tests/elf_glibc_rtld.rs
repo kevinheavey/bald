@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -79,9 +80,7 @@ fn tst_rtld_does_not_exist() {
 #[test]
 fn tst_rtld_dash_dash() {
     // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
-    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     missing_executable(true);
 }
 
@@ -148,9 +147,7 @@ fn tst_rtld_list_diagnostics() {
 #[test]
 fn list_tunables() {
     // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
-    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     let mut t = TestDir::new();
     let loader = loader(&mut t);
     let output = output_ok(command(&loader).arg("--list-tunables"), "list loader tunables and bounds");
@@ -380,10 +377,10 @@ int main(void) {
 
 #[test]
 fn tst_rtld_run_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping static loader invocation: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available(),
+        "skipping static loader invocation: static glibc development files unavailable"
+    );
     let mut t = TestDir::new();
     let loader = loader(&mut t);
     let object = t.obj(

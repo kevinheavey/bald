@@ -10,6 +10,7 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::rename_symbol;
 use crate::support::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
@@ -350,12 +351,7 @@ fn def_byte_identities_reach_lld_link_dlls_and_consumers() {
 
 #[test]
 fn def_byte_identities_reach_gnu_ld_dlls_and_consumers() {
-    if !available(&[]) {
-        return;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: {} missing", gnu_ld().display());
-        return;
-    }
+    skip_unless!(available(&[]));
+    skip_unless!(gnu_ld().is_file(), "skipping: {} missing", gnu_ld().display());
     check(Frontend::Gnu);
 }

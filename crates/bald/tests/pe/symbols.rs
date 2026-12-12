@@ -1,5 +1,6 @@
 mod map;
 
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assembler, assert_exit_in_prefix, assert_ok, bald, bald_as_lld_link, file_has_u64, header_field, lld_link,
@@ -96,9 +97,7 @@ fn weak_external_uses_its_auxiliary_fallback() {
 /// an absolute target unresolved when /INCLUDE forces the alias.
 #[test]
 fn absolute_definitions_take_precedence_over_fallback_aliases() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, width, entry_body) in [
         ("x86_64-pc-windows-msvc", 8, "movabs $chosen, %rax\nretq"),
         ("i686-pc-windows-msvc", 4, "movl $chosen, %eax\nretl"),
@@ -181,9 +180,7 @@ fn include_accepts_fallback_aliases_to_absolute_symbols() {
 /// `base_alias`, whose own alternate name sorts, and so applies, first.
 #[test]
 fn image_base_aliases_and_forced_roots_resolve_to_the_header() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, base_symbol, width, base) in [
         ("x86_64-pc-windows-msvc", "__ImageBase", 8, 0x180000000u64),
         ("aarch64-pc-windows-msvc", "__ImageBase", 8, 0x180000000),

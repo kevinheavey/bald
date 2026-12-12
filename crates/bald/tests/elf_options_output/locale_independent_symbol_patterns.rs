@@ -47,10 +47,10 @@ fn locale_changes_leave_symbol_policies_alone() {
 #[test]
 fn symbol_patterns_ignore_ctype_and_collate_environment() {
     let Some(t) = AsmLinks::ready(&["clang", "locale"], true) else { return };
-    if !t.tool("locale", &["-a"]).to_lowercase().contains("en_us.utf8") {
-        eprintln!("skipping: needs the en_US.utf8 locale to distinguish collation policies");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        t.tool("locale", &["-a"]).to_lowercase().contains("en_us.utf8"),
+        "skipping: needs the en_US.utf8 locale to distinguish collation policies"
+    );
     t.obj("input", ".text\n.globl \"fé\"\n\"fé\": ret\n.globl fe\nfe: ret\n.globl fz\nfz: ret\n");
     let gnu = bald_test_support_host_tools::gnu_ld();
     let expected = BTreeSet::from(["fe".to_owned(), "fz".to_owned()]);

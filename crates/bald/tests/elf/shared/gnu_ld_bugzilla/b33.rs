@@ -1,6 +1,7 @@
 //! Batch b33: GNU ld bugzilla PRs 27259-28124 (LINK_ORDER self-links, LTO, PE flags, code16, IFUNC GOTOFF).
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// `readelf -SW` reports section `name` as SHF_LINK_ORDER (`L`) with
 /// `sh_link` naming the section itself.
@@ -279,10 +280,7 @@ fn pr_27587_dwarf5_cross_object_abstract_origin_in_undefined_diagnostic() {
     no_crash(&out.unwrap());
     let ltrans = t.path("a.ltrans0.ltrans.o");
     let early = t.path("t.o.debug.temp.o");
-    if !ltrans.is_file() || !early.is_file() {
-        eprintln!("skipping: gcc did not keep its LTRANS and early-debug objects");
-        return;
-    }
+    skip_unless!(ltrans.is_file() && early.is_file(), "skipping: gcc did not keep its LTRANS and early-debug objects");
     let stderr = rejected(&ld(&["-e", "main"], &[&ltrans, &early], &t.path("x.out")));
     assert!(stderr.contains("t.c:4"), "{stderr}");
     assert!(stderr.contains("undefined reference to `stack_size'"), "{stderr}");
@@ -294,9 +292,7 @@ fn pr_27587_dwarf5_cross_object_abstract_origin_in_undefined_diagnostic() {
 /// Checks the link succeeds and the program runs.
 #[test]
 fn pr_27659_armhf_llvmgold_lto_links_and_runs() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
+    skip_unless!(have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]));
     let Some(plugin) = b33_llvmgold() else { return };
     let t = TestDir::new();
     let object = cc(
@@ -429,9 +425,7 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
 /// Checks an archive of 48 bitcode members links under a 32-descriptor limit.
 #[test]
 fn pr_28040_llvmgold_archive_members_share_a_descriptor() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["gcc", "ar"]));
     let Some(plugin) = b33_llvmgold() else { return };
     let t = TestDir::new();
     let members = 48;

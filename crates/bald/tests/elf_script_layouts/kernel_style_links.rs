@@ -66,10 +66,10 @@ fn lld_keep_of_a_link_order_section_does_not_root_the_function_it_describes() {
         .args(["-O2", "-ffunction-sections", "-fpatchable-function-entry=2", "-fno-pic", "-c", "f.c", "-o", "f.o"])
         .current_dir(dir)
         .output();
-    if !compiled.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: clang -fpatchable-function-entry unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        compiled.is_ok_and(|out| out.status.success()),
+        "skipping: clang -fpatchable-function-entry unavailable"
+    );
     std::fs::write(
         dir.join("k.lds"),
         "SECTIONS {\n\

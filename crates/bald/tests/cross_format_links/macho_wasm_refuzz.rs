@@ -245,10 +245,7 @@ fn thin_lto_keeps_exported_weak_data_coalescible() {
 #[test]
 fn weak_data_reference_to_a_lazy_member_is_not_imported_dynamically() {
     let Some(dir) = setup(Flavor::WasmLd) else { return };
-    if !available("node") {
-        eprintln!("skipping: node not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("node"), "skipping: node not available");
     let dir = dir.path();
     let target = "wasm32-unknown-unknown";
     let main = compile(

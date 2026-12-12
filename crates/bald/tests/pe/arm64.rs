@@ -607,10 +607,7 @@ int entry(void) { return dispatch(33); }
 #[test]
 fn arm64_imports_from_a_dll() {
     let Some(t) = P::with_tools() else { return };
-    if !has("llvm-dlltool") {
-        eprintln!("skipping: llvm-dlltool unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("llvm-dlltool"), "skipping: llvm-dlltool unavailable");
     // `P::import_lib` targets x86-64, so build the arm64 import library here.
     let def = t.path("k.def");
     std::fs::write(&def, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();

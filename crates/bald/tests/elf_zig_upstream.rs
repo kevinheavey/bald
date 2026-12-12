@@ -151,10 +151,7 @@ int main(void) {
 
 #[test]
 fn static_symbol_versions() {
-    if !glibc_static_available() {
-        eprintln!("skipping: static glibc unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(glibc_static_available(), "skipping: static glibc unavailable");
     let mut t = TestDir::new();
     let provider = t.obj("versions.c", VERSION_DEFINITIONS, &[]);
     let archive = t.archive("libversions.a", &[&provider], "crs");

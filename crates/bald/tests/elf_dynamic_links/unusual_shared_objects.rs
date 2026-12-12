@@ -69,10 +69,7 @@ fn patch_dynsym(bytes: &mut [u8], name: &str, shndx: u16, value: u64) {
 #[test]
 fn gnu_refuses_a_shared_library_without_section_headers() {
     let Some(dir) = scratch("noshdr") else { return };
-    if !available("llvm-objcopy") {
-        eprintln!("skipping: llvm-objcopy missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-objcopy"), "skipping: llvm-objcopy missing");
     x86_64_assemble(&dir, "l", ".globl fa\n.type fa,@function\nfa: ret\n");
     x86_64_assemble(&dir, "e", ".globl _start\n_start: ret\n");
     linked(&dir, "ld", &["-shared", "-soname", "libl.so", "l.o", "-o", "libl.so"]);

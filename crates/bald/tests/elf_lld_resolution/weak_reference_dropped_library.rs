@@ -48,10 +48,10 @@ fn a_weak_reference_to_a_dropped_library_stays_undefined() {
 /// executable and bind it to the kept library in a PIE.
 #[test]
 fn a_weak_data_reference_after_a_dropped_provider_runs_alike() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs GNU ld 2.44 on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && gnu_ld().is_file(),
+        "skipping: needs GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     let a = t.dso(&gnu_ld(), "libA", ".data\n.globl s0\ns0: .quad 30\n");
     let b = t.dso(&gnu_ld(), "libB", ".data\n.globl s0,bfn\ns0: .quad 50\nbfn: .quad 1\n");

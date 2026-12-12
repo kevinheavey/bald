@@ -8,13 +8,15 @@ use bald_test_support_base::elf_libc::{
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PLAIN};
+use bald_test_support_host_tools::skip_unless;
 use std::{path::Path, process::Command};
 
 #[test]
 fn musl_libc_hello_world() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(musl_available, "skipping: musl not installed") {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        musl_available,
+        "skipping: musl not installed"
+    ));
     let t = TestDir::new();
     let obj = compile_musl(
         &t,
@@ -38,9 +40,10 @@ int main(void) {
 
 #[test]
 fn musl_libc_stress() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(musl_available, "skipping: musl not installed") {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        musl_available,
+        "skipping: musl not installed"
+    ));
     let t = TestDir::new();
     let obj = compile_musl(
         &t,
@@ -81,9 +84,10 @@ int main(void) {
 
 #[test]
 fn musl_libc_pthreads_tls() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(musl_available, "skipping: musl not installed") {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        musl_available,
+        "skipping: musl not installed"
+    ));
     let t = TestDir::new();
     let obj = compile_musl(
         &t,
@@ -122,9 +126,10 @@ int main(void) {
 fn musl_real_unwinder_walks_our_eh_frame() {
     // libgcc's unwinder walks bald's PT_GNU_EH_FRAME, .eh_frame_hdr, FDEs and
     // CIEs through several frames.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(musl_available, "skipping: musl not installed") {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        musl_available,
+        "skipping: musl not installed"
+    ));
     let Some(gcc) = gcc_dir().filter(|directory| directory.join("libgcc_eh.a").exists()) else {
         eprintln!("skipping: libgcc_eh.a not found");
         return;
@@ -210,10 +215,7 @@ int main(void) { level1(); return frames >= 4 ? 0 : 1; }
 
 #[test]
 fn discarded_comdat_fdes_are_dropped() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // Duplicate COMDAT functions across TUs each bring an FDE; the loser
     // group's FDE must not survive into the unwind table.
     const SRC: &str = r"
@@ -271,10 +273,7 @@ void _start(void) {{ exit(local_fn(2)); }}"
 
 #[test]
 fn merge_strings_deduplicate_across_files() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // Identical literals in different TUs must land at the same address
     // (SHF_MERGE dedup), and distinct ones must not. -O1 puts literals in
     // .rodata.str1.1 and keeps rodata addressing simple.
@@ -310,10 +309,10 @@ void _start(void) {{
 fn merge_strings_pie_data_pointers() {
     // In a PIE, the addend of an R_X86_64_RELATIVE pointing into a merged
     // string section is mapped through the deduplicated layout.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     // Two TUs share strings, so dedup reorders output offsets vs each input.
     let a = t.path("ma.c");
@@ -347,10 +346,7 @@ int main(void){
 
 #[test]
 fn merge_constants_deduplicate() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // Floating-point constants live in .rodata.cst8 (SHF_MERGE, entsize 8).
     let flags = [PLAIN, &["-O1"]].concat();
     let mut t = TestDir::new();
@@ -517,12 +513,10 @@ void _start(void) {{
 fn glibc_static_hello() {
     // glibc's static libc is the IFUNC gauntlet: memcpy/strlen/etc dispatch
     // through IRELATIVE relocations processed by its own startup code.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("hello.c");
     std::fs::write(
@@ -552,12 +546,10 @@ fn glibc_static_cxx_exceptions() {
     // The everything test: static libstdc++ + glibc, iostream, vector,
     // string, and a real throw/catch driven by libgcc's unwinder walking
     // bald's .eh_frame_hdr.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("exc.cpp");
     std::fs::write(
@@ -596,12 +588,10 @@ fn glibc_static_cxx_exceptions_without_eh_frame_hdr() {
     // crtbeginT registers: `mov $.eh_frame, %edi`, its empty .eh_frame's
     // section symbol, which must name the records linked after it. At zero
     // the unwinder found nothing and the throw aborted.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("exc.cpp");
     std::fs::write(
@@ -636,12 +626,10 @@ int main(int argc, char **) {
 
 #[test]
 fn gcc_driver_uses_bald_as_ld() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("d.c");
     std::fs::write(&src, "#include <stdio.h>\nint main(void){puts(\"driver ok\");return 9;}\n").unwrap();
@@ -654,10 +642,7 @@ fn gcc_driver_uses_bald_as_ld() {
 
 #[test]
 fn rustc_uses_bald_as_linker() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     if !glibc_static_available() || Command::new("rustc").arg("--version").output().is_err() {
         eprintln!("skipping: glibc static or rustc not available");
         return;
@@ -730,12 +715,10 @@ fn assert_in_relro(exe: &Path, names: &[&str]) {
 #[test]
 fn static_executable_protects_its_relro_sections() {
     use std::os::unix::process::ExitStatusExt;
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("r.c");
     std::fs::write(
@@ -763,12 +746,10 @@ fn static_executable_protects_its_relro_sections() {
 
 #[test]
 fn tls_template_lies_inside_relro() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("tl.c");
     std::fs::write(

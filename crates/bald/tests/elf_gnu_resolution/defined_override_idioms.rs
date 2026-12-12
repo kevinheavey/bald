@@ -2,6 +2,7 @@
 
 use crate::support::full_script;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have, ok};
 use std::path::PathBuf;
 use std::process::Command;
@@ -178,9 +179,7 @@ fn gnu_defined_guard_true_at_the_script_does_not_extract_the_fallback() {
 /// PROVIDE, bald matches GNU ld.
 #[test]
 fn gnu_provide_that_drops_an_as_needed_library_drops_its_backward_demand() {
-    if !have(&["readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["readelf"]));
     let Some(case) = Case::new() else {
         return;
     };
@@ -329,9 +328,7 @@ fn gnu_provide_after_an_archive_definition_stays_inactive_with_a_later_ir_member
     let Some(case) = Case::new() else {
         return;
     };
-    if !have_gcc_lto(&case) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(&case));
     case.write(
         "app.c",
         "#include <stdio.h>\nextern const char *hook(void);\nextern const char *util_name(void);\n\
@@ -409,9 +406,7 @@ fn gnu_lto_reference_and_a_collected_native_reference_are_not_an_undefined_error
     let Some(case) = Case::new() else {
         return;
     };
-    if !have_gcc_lto(&case) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(&case));
     case.write(
         "gcmain.c",
         "#include <stdio.h>\nextern void drv_init(void);\nextern void hal_init(void);\n\
@@ -445,9 +440,7 @@ fn gnu_lto_reference_and_a_collected_native_reference_are_not_an_undefined_error
 /// program's own reference only) bald matches GNU ld.
 #[test]
 fn gnu_rooted_provide_with_a_later_operand_keeps_an_as_needed_definer() {
-    if !have(&["readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["readelf"]));
     let Some(case) = Case::new() else {
         return;
     };

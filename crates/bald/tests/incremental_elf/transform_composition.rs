@@ -4,9 +4,7 @@ use std::process::Command;
 
 #[test]
 fn folded_archived_targets_and_compressed_debug_compose_across_edits() {
-    if !bald_test_support_elf::elf_harness::x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_elf::elf_harness::x86_64_host());
     for threads in ["--threads=1", "--threads=4"] {
         for compressed in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
             let temp = fixture();

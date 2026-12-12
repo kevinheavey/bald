@@ -145,10 +145,10 @@ fn size_and_got32_relocations_run_against_a_library() {
 
 #[test]
 fn size_and_got32_relocations_run_in_a_static_executable() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: no x86-64 host or static glibc");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && glibc_static_available(),
+        "skipping: no x86-64 host or static glibc"
+    );
     let mut t = TestDir::new();
     let main = t.obj("main.s", MAIN, &[]);
     let other = t.obj("other.s", OTHER, &[]);

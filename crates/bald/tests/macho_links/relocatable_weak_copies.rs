@@ -26,10 +26,7 @@ fn reference_link(sdk: &Sdk, out: &Path, inputs: &[&Path]) {
 
 #[test]
 fn x86_64_relocatable_link_drops_losing_weak_copies_with_unwind_tables() {
-    if !have_clangxx() {
-        eprintln!("skipping: needs clang++");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_clangxx(), "skipping: needs clang++");
     let t = Md::new();
     let header = "template <class T> struct Vec { T *p; unsigned n;\n\
                   __attribute__((noinline)) T sum() const { T s = 0; for (unsigned i = 0; i < n; i++) s += p[i]; return s; } };\n";

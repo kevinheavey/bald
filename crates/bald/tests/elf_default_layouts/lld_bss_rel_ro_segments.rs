@@ -21,10 +21,7 @@ fn assert_relro_bss(t: &AsmLinks, what: &str) {
 
 #[test]
 fn lld_bss_rel_ro_stays_nobits_inside_relro() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
     let t = AsmLinks::new();
     let object = t.obj(
         "relro",

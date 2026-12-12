@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::{bald_as, bald_executable};
+use bald_test_support_host_tools::skip_unless;
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
@@ -81,9 +82,7 @@ fn entry(dir: &Path) -> u64 {
 /// second script `.text` landed after `.bss`.
 #[test]
 fn gnu_second_implicit_sections_script_keeps_the_default_layout() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(
@@ -112,9 +111,7 @@ fn gnu_second_implicit_sections_script_keeps_the_default_layout() {
 /// `-dT en.ld en2.ld` took `en.ld`'s ENTRY.
 #[test]
 fn lld_implicit_script_entry_before_t_script_wins() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(

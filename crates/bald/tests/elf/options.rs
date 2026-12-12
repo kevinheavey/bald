@@ -5,6 +5,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_elf::elf_metadata::{link_order_table, static_symbol_names};
 use bald_test_support_elf::elf_script::{load_segments, section_table, symbol_value, system_ld};
+use bald_test_support_host_tools::skip_unless;
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -356,10 +357,10 @@ fn link_order_sections_follow_what_they_describe() {
     );
     // The compiler has to have produced the thing under test.
     let secs = readelf_stdout(&["-SW"], &obj);
-    if !secs.contains("__patchable_function_entries") {
-        eprintln!("skipping: this compiler does not emit __patchable_function_entries");
-        return;
-    }
+    skip_unless!(
+        secs.contains("__patchable_function_entries"),
+        "skipping: this compiler does not emit __patchable_function_entries"
+    );
 
     // A script that sorts the functions by name — the case where the natural
     // input order and the output order of the text disagree.
@@ -479,10 +480,7 @@ fn legacy_ctors_entries_run() {
 
 #[test]
 fn legacy_constructor_and_destructor_contributions_reverse_their_entries() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     for section in [".ctors", ".ctors.65335", ".dtors", ".dtors.65335"] {
         let mut t = TestDir::new();
         let source = format!(
@@ -966,10 +964,7 @@ fn compress_sections_compresses_what_the_glob_names() {
 /// kernel's vmlinux.lds).
 #[test]
 fn script_body_can_move_the_location_counter() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     if system_ld().is_none() {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -1013,10 +1008,7 @@ fn script_body_can_move_the_location_counter() {
 /// ld, unless `ABSOLUTE()` asks otherwise.
 #[test]
 fn linker_defined_symbols_belong_to_their_section() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     if system_ld().is_none() {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -1251,15 +1243,9 @@ fn map_files_open_with_archive_members_like_gnu_ld() {
 /// execute permission from the single RWX segment's code.
 #[test]
 fn omagic_links_no_relro_and_searches_only_archives() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let interp = Path::new("/lib64/ld-linux-x86-64.so.2");
-    if !interp.exists() {
-        eprintln!("skipping: no x86-64 glibc loader");
-        return;
-    }
+    skip_unless!(interp.exists(), "skipping: no x86-64 glibc loader");
     let mut t = TestDir::new();
     let lib = t.obj("v.s", ".text\n.globl val\nval: mov $7, %eax\nret\n", &[]);
     let so = t.path("libv.so");
@@ -1412,10 +1398,7 @@ fn replacing_script_leaves_standard_bounds_undefined() {
 /// target's `start` symbol, then `.text`; `_start` is the default script's.
 #[test]
 fn replacing_script_without_entry_starts_at_start() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let entry = |exe: &Path| {
         let header = readelf_stdout(&["-hW"], exe);
         let line = header.lines().find(|l| l.contains("Entry point")).unwrap();
@@ -1462,9 +1445,7 @@ fn backlog_entry_and_debug_output_personalities() {
 
 #[test]
 fn mixed_large_and_ordinary_common_use_bss_in_both_orders() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for reverse in [false, true] {
         let mut t = TestDir::new();
         let sources = if reverse {

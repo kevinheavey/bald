@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 
 pub(super) fn prerequisites() -> bool {
     if !cfg!(target_os = "linux") {
@@ -238,9 +239,7 @@ fn link_and_probe(t: &TestDir, case: Case<'_>) {
 
 #[test]
 fn relro_boundaries_and_permissions() {
-    if !prerequisites() {
-        return;
-    }
+    skip_unless!(prerequisites());
     let t = TestDir::new();
     prepare_probe(&t);
     for script in [false, true] {
@@ -263,9 +262,7 @@ fn relro_boundaries_and_permissions() {
 
 #[test]
 fn lazy_binding_and_norelro_permissions() {
-    if !prerequisites() {
-        return;
-    }
+    skip_unless!(prerequisites());
     let t = TestDir::new();
     prepare_probe(&t);
     for script in [false, true] {
@@ -286,9 +283,7 @@ fn lazy_binding_and_norelro_permissions() {
 
 #[test]
 fn script_relro_uses_data_segment_maximum_like_gnu_ld() {
-    if !prerequisites() {
-        return;
-    }
+    skip_unless!(prerequisites());
     let t = TestDir::new();
     fixture(&t, 4096, 4097, "data");
     default_script(&t, "now");

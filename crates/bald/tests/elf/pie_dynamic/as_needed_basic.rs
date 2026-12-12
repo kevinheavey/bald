@@ -4,14 +4,15 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::{glibc_static_available, gnu_stack_flags, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn stack_non_executable_by_default() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let exe = link_via_gcc(&t, "s.c", "int main(void){return 0;}", &[]);
     assert_eq!(gnu_stack_flags(&exe), "RW", "default stack should be non-exec");
@@ -24,10 +25,10 @@ fn stack_non_executable_by_default() {
 
 #[test]
 fn as_needed_drops_unused_dso() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = t.path("u.c");
     std::fs::write(&libsrc, "int unused_export(void){return 7;}\n").unwrap();
@@ -73,10 +74,10 @@ fn as_needed_drops_unused_dso() {
 
 #[test]
 fn as_needed_tracks_strong_dso_dependencies_but_not_weak_references() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let build_dso = |name: &str, source: &str| {
         let src = t.path(&format!("{name}.c"));

@@ -250,10 +250,7 @@ fn relro_holds(image: &Path, section: &str) -> bool {
 /// `strip` and `objcopy` accept the output.
 #[test]
 fn lld_reservation_only_insert_section_lies_inside_the_file_image() {
-    if !elf_tools::available("strip") {
-        eprintln!("skipping: strip missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_tools::available("strip"), "skipping: strip missing");
     let main = "#include <stdio.h>\n#include <string.h>\nextern char heap_start[], heap_end[];\nint counter = 1;\n\
         int main(void) { memset(heap_start, 7, heap_end - heap_start); printf(\"heap=%ld\\n\", (long)(heap_end - heap_start)); return 0; }\n";
     let script = "SECTIONS { .heap : { heap_start = .; . += 0x3000; heap_end = .; } } INSERT AFTER .data;\n";

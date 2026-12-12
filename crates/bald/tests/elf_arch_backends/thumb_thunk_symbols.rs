@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -58,10 +59,7 @@ SECTIONS {
 /// `<main+0x6>`.
 #[test]
 fn thumb_long_branch_thunk_has_a_function_symbol() {
-    if !available("clang") {
-        eprintln!("skipping: clang is not available");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: clang is not available");
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("ramfunc.c");
     std::fs::write(&src, RAMFUNC_SOURCE).expect("write source");
@@ -115,10 +113,7 @@ fn thunk_records(file: &Path) -> Vec<(u64, u64)> {
 
 #[test]
 fn arm_thunk_function_entries_and_synthetic_strip_policy() {
-    if !available("clang") {
-        eprintln!("skipping: clang is not available");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: clang is not available");
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("ramfunc.c");
     let script = dir.path().join("stm32.ld");

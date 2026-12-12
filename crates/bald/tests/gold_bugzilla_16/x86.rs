@@ -2,6 +2,7 @@
 //! note layout, GNU properties and plugin edge cases.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// The `--dyn-syms` names (with any `@VER`/`@@VER` suffix) of `file`.
 fn dynsym_names(f: &Fixture, file: &str) -> Vec<String> {
@@ -165,10 +166,7 @@ fn pr_28494_pt_note_segments_do_not_mix_note_alignments() {
 fn pr_28585_plugin_with_empty_input_does_not_crash() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let plugin = f.stdout("gcc", &["-print-prog-name=liblto_plugin.so"]).trim().to_string();
-    if !std::path::Path::new(&plugin).exists() {
-        eprintln!("skipping: no liblto_plugin.so");
-        return;
-    }
+    skip_unless!(std::path::Path::new(&plugin).exists(), "skipping: no liblto_plugin.so");
     f.write("foobar", "");
     no_crash(&f.gold(&["-plugin", &plugin, "foobar", "-o", "out1"]), "plugin + empty file");
     no_crash(&f.gold(&["-m", "elf_x86_64", "-plugin", &plugin, "foobar", "-o", "out2"]), "plugin + empty file, -m");
@@ -314,10 +312,7 @@ fn pr_33262_gnu_property_1_needed_is_merged() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let flags = ["-fPIC", "-O2", "-fvisibility=hidden", "-mno-direct-extern-access"];
     let probe = f.command("gcc").args(["-mno-direct-extern-access", "-E", "-x", "c", "/dev/null"]).output().unwrap();
-    if !probe.status.success() {
-        eprintln!("skipping: gcc lacks -mno-direct-extern-access");
-        return;
-    }
+    skip_unless!(probe.status.success(), "skipping: gcc lacks -mno-direct-extern-access");
     let export = "#define EXPORT __attribute__((visibility(\"protected\")))\n";
     f.cc("gcc", "a.c", &format!("{export}EXPORT void my_func() {{}}\n"), &flags);
     f.cc(

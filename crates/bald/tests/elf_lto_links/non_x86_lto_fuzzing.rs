@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -69,9 +70,7 @@ fn bald_dir(dir: &Path) -> PathBuf {
 /// `dlsym(RTLD_DEFAULT, "__bss_start__")` / `"__end__"` succeed (prints `1 1`).
 #[test]
 fn arm_gnu_default_script_bss_bounds_are_exported_with_export_dynamic() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     std::fs::write(
@@ -101,9 +100,7 @@ fn arm_gnu_default_script_bss_bounds_are_exported_with_export_dynamic() {
 /// link.
 #[test]
 fn arm_gnu_pie_ifunc_got_load_without_data_word_links() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     std::fs::write(

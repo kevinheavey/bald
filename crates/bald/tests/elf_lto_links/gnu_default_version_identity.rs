@@ -184,9 +184,7 @@ fn gnu_positional_provide_reads_its_archive_default_despite_a_later_definition()
 /// GNU ld 2.44 prints `ctor a21`, `ctor a01`.
 #[test]
 fn gnu_post_plugin_rescan_member_joins_its_archives_earlier_members() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["gcc", "ar"]));
     let rows: [(bool, &[&str], &str); 2] = [
         (false, &[], "the rescanned a21.o joins libL2.a's members"),
         (true, &["-flto", "-ffat-lto-objects"], "the rescanned fat a21.o joins libL2.a's members"),

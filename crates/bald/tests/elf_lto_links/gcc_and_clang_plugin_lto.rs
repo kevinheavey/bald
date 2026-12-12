@@ -26,10 +26,10 @@ fn lld_thinlto_wrapped_bitcode_definition_keeps_a_strong_wrapper_import() {
     let Some(work) = Work::with_tools(&["clang", "readelf"]) else {
         return;
     };
-    if !reference_lld_path(Flavor::LdLld).is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        reference_lld_path(Flavor::LdLld).is_file(),
+        "skipping: no reference ld.lld"
+    );
     work.write(
         "main.c",
         "#include <stdio.h>\nint compute(int x);\nint main(void){ printf(\"%d\\n\", compute(4)); return 0; }\n",

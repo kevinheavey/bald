@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -145,10 +146,10 @@ fn gnu_arm_exported_executable_unique_tls_keeps_a_dynamic_tls_index() {
     let gnu = Path::new("/usr/bin/arm-linux-gnueabihf-ld.bfd");
     let cxx = "arm-linux-gnueabihf-g++";
     let qemu = ["qemu-arm-static", "-L", "/usr/arm-linux-gnueabihf"];
-    if !works(cxx, &["--version"]) || !works(qemu[0], &["--version"]) || !gnu.is_file() {
-        eprintln!("skipping: arm-linux-gnueabihf g++, GNU ld or qemu-arm-static unavailable");
-        return;
-    }
+    skip_unless!(
+        works(cxx, &["--version"]) && works(qemu[0], &["--version"]) && gnu.is_file(),
+        "skipping: arm-linux-gnueabihf g++, GNU ld or qemu-arm-static unavailable"
+    );
     let case = Case::new(gnu);
     case.write("lu.cc", "inline thread_local int tl0 = 500;\nint libget() { return tl0++; }\n");
     case.write(
@@ -193,10 +194,10 @@ fn named_dynamic_relocations(case: &Case, exe: &str, symbol: &str) -> Vec<String
 fn gnu_exported_object_got_binding_preserves_direct_words_pie_and_visibility() {
     let reference =
         std::env::var_os("BALD_REFERENCE_GNU_LD").map_or_else(|| PathBuf::from("/usr/bin/ld"), PathBuf::from);
-    if !works("g++", &["--version"]) || !works("readelf", &["--version"]) || !reference.is_file() {
-        eprintln!("skipping: g++, readelf or GNU ld unavailable");
-        return;
-    }
+    skip_unless!(
+        works("g++", &["--version"]) && works("readelf", &["--version"]) && reference.is_file(),
+        "skipping: g++, readelf or GNU ld unavailable"
+    );
     let case = Case::new(&reference);
     for binding in ["", "__attribute__((weak)) ", "inline "] {
         for visibility in ["default", "protected", "hidden"] {
@@ -240,10 +241,10 @@ fn gnu_exported_object_got_binding_preserves_direct_words_pie_and_visibility() {
 fn gnu_arm_exported_tls_index_respects_pie_and_visibility() {
     let reference = Path::new("/usr/bin/arm-linux-gnueabihf-ld.bfd");
     let cxx = "arm-linux-gnueabihf-g++";
-    if !works(cxx, &["--version"]) || !works("readelf", &["--version"]) || !reference.is_file() {
-        eprintln!("skipping: ARM g++, readelf or GNU ld unavailable");
-        return;
-    }
+    skip_unless!(
+        works(cxx, &["--version"]) && works("readelf", &["--version"]) && reference.is_file(),
+        "skipping: ARM g++, readelf or GNU ld unavailable"
+    );
     let case = Case::new(reference);
     for binding in ["", "__attribute__((weak)) ", "inline "] {
         for visibility in ["default", "protected", "hidden"] {
@@ -285,10 +286,10 @@ fn gnu_arm_exported_tls_index_respects_pie_and_visibility() {
 fn gnu_exported_common_and_absolute_object_got_slots_stay_symbolic() {
     let reference =
         std::env::var_os("BALD_REFERENCE_GNU_LD").map_or_else(|| PathBuf::from("/usr/bin/ld"), PathBuf::from);
-    if !works("g++", &["--version"]) || !works("readelf", &["--version"]) || !reference.is_file() {
-        eprintln!("skipping: g++, readelf or GNU ld unavailable");
-        return;
-    }
+    skip_unless!(
+        works("g++", &["--version"]) && works("readelf", &["--version"]) && reference.is_file(),
+        "skipping: g++, readelf or GNU ld unavailable"
+    );
     let case = Case::new(&reference);
     case.write(
         "storage.cc",
@@ -341,10 +342,10 @@ fn got_section_size(case: &Case, exe: &str) -> u64 {
 fn gnu_aarch64_object_got_relaxation_follows_final_export_selection() {
     let reference = Path::new("/opt/bald-test/binutils-2.44-aarch64-linux-gnu/bin/aarch64-linux-gnu-ld");
     let cxx = "aarch64-linux-gnu-g++";
-    if !works(cxx, &["--version"]) || !works("readelf", &["--version"]) || !reference.is_file() {
-        eprintln!("skipping: AArch64 g++, readelf or GNU ld2.44 unavailable");
-        return;
-    }
+    skip_unless!(
+        works(cxx, &["--version"]) && works("readelf", &["--version"]) && reference.is_file(),
+        "skipping: AArch64 g++, readelf or GNU ld2.44 unavailable"
+    );
     let case = Case::new(reference);
     case.write("main.cc", "extern \"C\" { int probe = 9; int *get() { return &probe; } int main() { return 0; } }\n");
     case.write("library.cc", "extern \"C\" { int probe = 11; }\n");
@@ -386,10 +387,10 @@ fn gnu_aarch64_object_got_relaxation_follows_final_export_selection() {
 fn gnu_exported_typed_object_alias_got_slots_stay_symbolic() {
     let reference =
         std::env::var_os("BALD_REFERENCE_GNU_LD").map_or_else(|| PathBuf::from("/usr/bin/ld"), PathBuf::from);
-    if !works("g++", &["--version"]) || !works("readelf", &["--version"]) || !reference.is_file() {
-        eprintln!("skipping: g++, readelf or GNU ld unavailable");
-        return;
-    }
+    skip_unless!(
+        works("g++", &["--version"]) && works("readelf", &["--version"]) && reference.is_file(),
+        "skipping: g++, readelf or GNU ld unavailable"
+    );
     let case = Case::new(&reference);
     case.write("alias.cc", "extern \"C\" { extern int probe; int *pointer = &probe; int *get() { return &probe; } int main() { return 0; } }\n");
     case.write("alias.ld", "probe = source;\nSECTIONS { .extra : { BYTE(0) } } INSERT AFTER .data;\n");
@@ -431,10 +432,10 @@ fn gnu_exported_typed_object_alias_got_slots_stay_symbolic() {
 fn gnu_aarch64_deferred_object_slots_deduplicate_across_bulk_reservation_boundaries() {
     let reference = Path::new("/opt/bald-test/binutils-2.44-aarch64-linux-gnu/bin/aarch64-linux-gnu-ld");
     let cxx = "aarch64-linux-gnu-g++";
-    if !works(cxx, &["--version"]) || !works("readelf", &["--version"]) || !reference.is_file() {
-        eprintln!("skipping: AArch64 g++, readelf or GNU ld2.44 unavailable");
-        return;
-    }
+    skip_unless!(
+        works(cxx, &["--version"]) && works("readelf", &["--version"]) && reference.is_file(),
+        "skipping: AArch64 g++, readelf or GNU ld2.44 unavailable"
+    );
     let case = Case::new(reference);
     let definitions = |count| {
         let mut text = String::from(".data\n");

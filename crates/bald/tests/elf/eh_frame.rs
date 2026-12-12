@@ -152,9 +152,7 @@ fn icf_matches_unwind_rules_with_unsorted_relocations() {
 fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
     use bald_test_support_base::bald_bfd_executable;
     use std::fmt::Write as _;
-    if !cfg!(target_os = "linux") || !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(cfg!(target_os = "linux") && x86_64_host());
     let Some(reference_ld) = system_ld() else {
         return;
     };

@@ -1,5 +1,6 @@
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
 use bald_test_support_macho::macho::{Md, assert_success, have_clangxx, have_tools};
@@ -35,10 +36,10 @@ fn ld64(linker: &Path, arch: &str, out: &Path, inputs: &[&Path]) -> Output {
 #[test]
 fn ld64_lto_weak_tls_init_alias_beside_a_native_strong_alias_links() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !have_clangxx() || !reference.is_file() {
-        eprintln!("skipping: clang++, llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(
+        have_tools() && have_clangxx() && reference.is_file(),
+        "skipping: clang++, llvm tools or ld64.lld 23 missing"
+    );
     let t = Md::new();
     let system = libsystem(&t);
     let library = "int next_id();\n\
@@ -94,10 +95,7 @@ fn loaded_dylibs(image: &Path) -> Vec<String> {
 #[test]
 fn ld64_dead_strip_dylibs_keeps_a_dylib_only_a_coalesced_weak_default_used() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let mut tbds = Vec::new();
     for (file, install, symbols) in
@@ -155,10 +153,7 @@ fn ld64_dead_strip_dylibs_keeps_a_dylib_only_a_coalesced_weak_default_used() {
 /// from `a0.a` and links, for both drivers, full and thin LTO.
 #[test]
 fn lld_optional_include_already_defined_by_a_bitcode_member_loads_nothing() {
-    if !has("clang") || !has("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-ar"), "skipping: clang or llvm-ar missing");
     let t = P::new();
     let mut wrong = Vec::new();
     let mut linked = 0;

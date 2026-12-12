@@ -4,9 +4,7 @@ use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 
 #[test]
 fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for archive in [false, true] {
         for size in [4 << 20, 17 << 20] {
             let t = Md::new();

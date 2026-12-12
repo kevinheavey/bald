@@ -94,10 +94,7 @@ fn rewrite_endbr_keeps_an_ifunc_resolvers_pad() {
 fn i386_ibt_plt_calls_keep_regparm_registers() {
     let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
     let loader = i386::loader();
-    if !loader.exists() {
-        eprintln!("skipping: no i386 glibc loader");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(loader.exists(), "skipping: no i386 glibc loader");
     let library = t.obj_for(
         "regparm-lib",
         "i386-linux-gnu",

@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gcc_links::GccLinks;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::BTreeSet;
@@ -25,9 +26,7 @@ fn versioned_exports(t: &AsmLinks, image: &str) -> BTreeSet<String> {
 
 #[test]
 fn named_nodes_classify_executable_symver_by_base_name() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let dependency = t.obj("dependency", ".text\n.globl dependency\n.type dependency,@function\ndependency: ret\n");
     t.link_to_ok(&gnu_ld(), "libdependency.so", &["-shared", &dependency], false);
@@ -78,9 +77,7 @@ fn named_nodes_classify_executable_symver_by_base_name() {
 
 #[test]
 fn hidden_versions_are_absent_from_runtime_lookup() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]));
     let t = GccLinks::new();
     t.write(
         "runtime.c",

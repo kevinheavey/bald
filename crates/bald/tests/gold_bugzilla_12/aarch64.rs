@@ -1,6 +1,7 @@
 //! AArch64: relaxed sections and the Cortex-A53 erratum 843419 fix.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 const SYSROOT: &str = "/usr/aarch64-linux-gnu";
 
@@ -122,9 +123,7 @@ fn pr_21868_erratum_fix_in_shared_library_link() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else {
         return;
     };
-    if !have_sysroot() {
-        return;
-    }
+    skip_unless!(have_sysroot());
     f.gas("aarch64-linux-gnu-as", "internal", &erratum_source("e1", "d1"), &[]);
     let crt = |name: &str| f.stdout("aarch64-linux-gnu-gcc", &[&format!("-print-file-name={name}")]).trim().to_string();
     let (crtbegin, crtend, crtn) = (crt("crtbeginS.o"), crt("crtendS.o"), crt("crtn.o"));
@@ -161,9 +160,7 @@ fn pr_22233_erratum_fixes_in_stub_table_owner_section() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else {
         return;
     };
-    if !have_sysroot() {
-        return;
-    }
+    skip_unless!(have_sysroot());
     f.gas("aarch64-linux-gnu-as", "a", &erratum_source("e1", "d1"), &[]);
     f.gas("aarch64-linux-gnu-as", "b", &erratum_source("e2", "d2"), &[]);
     f.driver_link_ok(

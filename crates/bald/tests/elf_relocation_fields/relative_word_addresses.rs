@@ -9,9 +9,7 @@ use std::process::Command;
 
 #[test]
 fn relr_split_settles_after_odd_output_bases_and_input_alignment() {
-    if !available("llvm-mc") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc"));
     for (alignment, prefix, base, subalign) in [
         (1, 0, 0x10001, None),
         (1, 1, 0x10001, None),

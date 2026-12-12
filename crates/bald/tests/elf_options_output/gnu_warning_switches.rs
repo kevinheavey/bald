@@ -65,10 +65,7 @@ fn default_textrel_warning_is_x86_only() {
 #[test]
 fn arm_no_warn_mismatch_links_mixed_vfp_abi_objects() {
     let triple = "arm-linux-gnueabihf";
-    if !available(&format!("{triple}-gcc")) {
-        eprintln!("skipping: no {triple}-gcc");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available(&format!("{triple}-gcc")), "skipping: no {triple}-gcc");
     let t = TestDir::new();
     let helper = cc(
         &t,

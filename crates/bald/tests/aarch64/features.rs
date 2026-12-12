@@ -1,6 +1,7 @@
 use bald_test_support_base::elf_tools::{bald_ok, clang_object, read_at_va, readelf_stdout, sym_addr, sym_addr_opt};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_elf::aarch64::{A, tools};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
@@ -79,10 +80,10 @@ fn got_page_relative_loads_are_supported() {
     let obj = t.path("gotpage.o");
     assert!(Command::new(cc).args(["-O1", "-fpie", "-c", "-o"]).arg(&obj).arg(&src).output().unwrap().status.success());
     let text = readelf_stdout(&["-rW"], &obj);
-    if !text.contains("R_AARCH64_LD64_GOTPAGE_LO15") {
-        eprintln!("skipping: this compiler does not emit LD64_GOTPAGE_LO15");
-        return;
-    }
+    skip_unless!(
+        text.contains("R_AARCH64_LD64_GOTPAGE_LO15"),
+        "skipping: this compiler does not emit LD64_GOTPAGE_LO15"
+    );
 
     let driver = t.path("driver");
     std::fs::create_dir_all(&driver).unwrap();
@@ -105,10 +106,7 @@ fn got_page_relative_loads_are_supported() {
 /// a segment with anything that has to be read — the ELF headers included.
 #[test]
 fn execute_only_leaves_the_text_segment_unreadable() {
-    if !tools() {
-        eprintln!("skipping: no clang/llvm tools");
-        return;
-    }
+    skip_unless!(tools(), "skipping: no clang/llvm tools");
     let a = A::new();
     // A note keeps the headers company in the first, readable segment —
     // which is how every real aarch64 object arrives (gcc and clang both
@@ -139,10 +137,7 @@ void _start(void) { __asm__ volatile("mov x8, #93\n mov x0, #0\n svc #0"); __bui
 /// but nothing enforces it — so it is refused there, as lld refuses it.
 #[test]
 fn execute_only_is_refused_where_nothing_enforces_it() {
-    if !tools() {
-        eprintln!("skipping: no clang/llvm tools");
-        return;
-    }
+    skip_unless!(tools(), "skipping: no clang/llvm tools");
     let a = A::new();
     let src = a.path("xo2.c");
     std::fs::write(&src, "void _start(void){}\n").unwrap();
@@ -154,10 +149,7 @@ fn execute_only_is_refused_where_nothing_enforces_it() {
         .arg(&obj)
         .output()
         .unwrap();
-    if !cc.status.success() {
-        eprintln!("skipping: no x86-64 target in this clang");
-        return;
-    }
+    skip_unless!(cc.status.success(), "skipping: no x86-64 target in this clang");
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "--execute-only", "-e", "_start", "-o"])
         .arg(a.path("xo2"))
@@ -173,10 +165,7 @@ fn execute_only_is_refused_where_nothing_enforces_it() {
 /// against lld's, which is the only thing that makes such a note useful.
 #[test]
 fn android_memtag_note_is_the_one_the_loader_reads() {
-    if !tools() {
-        eprintln!("skipping: no clang/llvm tools");
-        return;
-    }
+    skip_unless!(tools(), "skipping: no clang/llvm tools");
     let a = A::new();
     let obj = a.cc("mt.c", "void _start(void){}\n");
     let exe = a.path("mt");
@@ -202,10 +191,7 @@ fn android_memtag_note_is_the_one_the_loader_reads() {
 /// dynamic executable's tags, so dynamic outputs here are shared libraries.)
 #[test]
 fn lld_memtag_spellings_match_lld() {
-    if !tools() {
-        eprintln!("skipping: no clang/llvm tools");
-        return;
-    }
+    skip_unless!(tools(), "skipping: no clang/llvm tools");
     let a = A::new();
     let obj = a.cc("mt.c", "void _start(void){}\n");
     let driver = a.path("driver");
@@ -359,10 +345,7 @@ fn aarch64_build_attributes_are_not_merged_as_arm_or_riscv_attributes() {
     // Clang 20+ gives AArch64 objects a `.ARM.attributes` section in the
     // aeabi_feature_and_bits format (these are Chromium's bytes), which is not
     // the 32-bit ARM/RISC-V attribute format.
-    if !tools() {
-        eprintln!("skipping: clang unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: clang unavailable");
     let t = A::new();
     let obj = t.cc(
         "attrs.s",

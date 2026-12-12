@@ -2,6 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{
     P, assert_exit_in_prefix, assert_ok, has, header_field, hex, pe_data_directory, pe_section_bytes, read_at_rva,
     readobj, run, stderr, tools,
@@ -180,9 +181,7 @@ fn changed_directives_link_in_full() {
 /// unreferenced links in full.
 #[test]
 fn members_no_longer_needed_link_in_full() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let cases = [
         ("export", "__declspec(dllexport) int g(int x){return x+2;}"),
         (
@@ -218,9 +217,7 @@ fn members_no_longer_needed_link_in_full() {
 /// links in full.
 #[test]
 fn members_left_unneeded_by_several_patches_link_in_full() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let cases = [
         ("export", "__declspec(dllexport) int g(int x){return x+2;}"),
         (
@@ -645,9 +642,7 @@ fn new_references_to_local_imports_link_in_full() {
 /// last import from a DLL, which links in full.)
 #[test]
 fn imports_left_unreferenced_stay_while_their_dll_is_used() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for callers in [2, 17] {
         let context = format!("{callers} callers");
         let t = P::new();
@@ -974,9 +969,7 @@ fn guard_fids_of_uninstrumented_objects_need_function_definitions() {
 /// member as a full link does.
 #[test]
 fn new_references_to_names_a_later_object_defines_link_in_full() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
+    skip_unless!(tools() && has("llvm-lib"));
     for thin in [false, true] {
         if thin && !has("llvm-ar") {
             continue;

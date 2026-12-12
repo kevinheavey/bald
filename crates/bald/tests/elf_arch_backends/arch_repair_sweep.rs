@@ -97,10 +97,10 @@ fn la32_tls_descriptor_pcadd_relocations_link() {
 /// `V`, unlike the ABS forms `__Thumbv7ABSLongThunk_`).
 #[test]
 fn lld_armv7_position_independent_thunks_are_named_like_lld() {
-    if !available("clang") || !available("readelf") {
-        eprintln!("skipping: needs clang and readelf");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("readelf"),
+        "skipping: needs clang and readelf"
+    );
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     std::fs::write(dir.join("near.c"), "int far_a(int);\nvoid _start(void) { far_a(1); for (;;); }\n").unwrap();

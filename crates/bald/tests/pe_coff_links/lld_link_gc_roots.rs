@@ -4,6 +4,7 @@
 //! static constructors and templates, with ICF, `/debug` and in DLLs.
 
 use crate::support::{cc_for, clang_tools};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::{P, bald_as_lld_link};
 use std::collections::BTreeSet;
@@ -146,14 +147,9 @@ fn constructors_templates_and_alternate_names_keep_what_lld_link_keeps() {
 /// without `--export-all-symbols`.
 #[test]
 fn mingw_gc_sections_keeps_what_ld_lld_keeps() {
-    if !ready() {
-        return;
-    }
+    skip_unless!(ready());
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
     // MinGW's `main` calls `__main`, which only the CRT defines.
     let object = cc_for(

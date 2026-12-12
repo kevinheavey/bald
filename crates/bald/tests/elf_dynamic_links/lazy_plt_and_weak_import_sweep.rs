@@ -4,6 +4,7 @@ use crate::support::bald_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, readobj, run};
 use std::path::Path;
@@ -24,10 +25,10 @@ fn run_ok(command: &mut Command, what: &str) -> String {
 /// order the program uses them in.
 #[test]
 fn gnu_short_import_descriptors_in_one_archive_follow_member_names() {
-    if !has("llvm-mc") || !has("llvm-readobj") || !has("llvm-dlltool") || !has("llvm-lib") || !has("llvm-ar") {
-        eprintln!("skipping: llvm-mc, llvm-readobj, llvm-dlltool, llvm-lib or llvm-ar missing");
-        return;
-    }
+    skip_unless!(
+        has("llvm-mc") && has("llvm-readobj") && has("llvm-dlltool") && has("llvm-lib") && has("llvm-ar"),
+        "skipping: llvm-mc, llvm-readobj, llvm-dlltool, llvm-lib or llvm-ar missing"
+    );
     let t = P::new();
     for dll in ["zeta", "alpha"] {
         let def = t.path(&format!("{dll}.def"));
@@ -87,13 +88,12 @@ fn gnu_short_import_descriptors_in_one_archive_follow_member_names() {
 /// program linked by bald with GNU ld's own ARM `--verbose` script runs.
 #[test]
 fn gnu_arm_verbose_script_keeps_lazy_plt_slots_writable() {
-    if !available("arm-linux-gnueabihf-gcc")
-        || !available("qemu-arm-static")
-        || !Path::new("/usr/arm-linux-gnueabihf").is_dir()
-    {
-        eprintln!("skipping: arm-linux-gnueabihf-gcc, qemu-arm-static or the armhf sysroot is missing");
-        return;
-    }
+    skip_unless!(
+        available("arm-linux-gnueabihf-gcc")
+            && available("qemu-arm-static")
+            && Path::new("/usr/arm-linux-gnueabihf").is_dir(),
+        "skipping: arm-linux-gnueabihf-gcc, qemu-arm-static or the armhf sysroot is missing"
+    );
     let t = TestDir::new();
     let bin = format!("-B{}/", bald_dir(&t, "ld").display());
     std::fs::write(t.path("p.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n").unwrap();
@@ -141,15 +141,9 @@ fn gnu_arm_verbose_script_keeps_lazy_plt_slots_writable() {
 /// checks read.
 #[test]
 fn lld_gc_keeps_live_weak_imports_on_i386_and_s390x() {
-    if !available("clang") || !available("llvm-readelf") {
-        eprintln!("skipping: clang or llvm-readelf missing");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-readelf"), "skipping: clang or llvm-readelf missing");
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: reference LLD is not available");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: reference LLD is not available");
     let t = TestDir::new();
     let bald = bald_dir(&t, "ld.lld").join("ld.lld");
     std::fs::write(

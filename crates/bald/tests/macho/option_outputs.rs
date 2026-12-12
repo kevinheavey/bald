@@ -205,10 +205,7 @@ fn library_warnings_follow_live_references_and_warning_controls() {
 
 #[test]
 fn ast_paths_match_reference_debug_map() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: Mach-O LLVM tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: Mach-O LLVM tools unavailable");
     let t = Md::new();
     let object = t.cc("main.c", "int main(void) { return 0; }");
     let first = t.path("one.swiftmodule");
@@ -239,10 +236,7 @@ fn ast_paths_match_reference_debug_map() {
 
 #[test]
 fn redirected_reexports_are_tracked_and_do_not_change_install_names() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: ARM64 clang unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: ARM64 clang unavailable");
     let t = Md::new();
     let object = t.cc("main.c", "int selected(void); int main(void) { return selected(); }");
     let umbrella = t.path("umbrella.tbd");
@@ -293,10 +287,7 @@ fn redirected_reexports_are_tracked_and_do_not_change_install_names() {
 
 #[test]
 fn retained_lto_object_supports_debugging_and_is_recreated() {
-    if !cfg!(target_os = "macos") {
-        eprintln!("skipping: native macOS libLTO required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(cfg!(target_os = "macos"), "skipping: native macOS libLTO required");
     let t = Md::new();
     let source = t.path("main.c");
     let object = t.path("main.o");
@@ -333,10 +324,10 @@ fn retained_lto_object_supports_debugging_and_is_recreated() {
 
 #[test]
 fn binary_reexport_override_matches_apple_linker() {
-    if !cfg!(target_os = "macos") {
-        eprintln!("skipping: Apple linker required for -dylib_file reference");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(target_os = "macos"),
+        "skipping: Apple linker required for -dylib_file reference"
+    );
     let t = Md::new();
     let sdk = sdk_path().expect("macOS SDK");
     let nested = t.cc("nested.c", "int selected(void) { return 42; }");
@@ -386,10 +377,7 @@ fn binary_reexport_override_matches_apple_linker() {
 fn dependency_info_preserves_native_bytes_for_inputs_and_output() {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
-    if !have_arm64_clang() {
-        eprintln!("skipping: Mach-O LLVM tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: Mach-O LLVM tools unavailable");
     let t = Md::new();
     let original = t.cc("main.c", "int main(void) { return 0; }");
     let raw = t.path("base").with_file_name(OsString::from_vec(b"a\xff.o".to_vec()));

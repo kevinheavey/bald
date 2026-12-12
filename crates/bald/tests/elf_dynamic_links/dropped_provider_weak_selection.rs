@@ -95,10 +95,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn dropped_tls_providers_do_not_change_executable_relaxation_binding() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF compiler required");
     for model in [&[][..], &["-mtls-dialect=gnu2"][..], &["-ftls-model=initial-exec"][..]] {
         let t = TestDir::new();
         let library = provider(&t, "tlsprovider", "__thread int hooktls = 42;");

@@ -56,10 +56,7 @@ fn link_and_run(dir: &Path, bin: &Path, out: &str, inputs: &[&str]) -> String {
 /// 20, bald 2.
 #[test]
 fn a34_fixregress15_01_provide_after_a_definition_of_the_same_name_stays_inactive() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc is not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc is not available");
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     compile(

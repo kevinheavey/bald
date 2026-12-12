@@ -104,10 +104,7 @@ fn i386_program_properties_use_the_elf32_layout() {
         .arg(&source)
         .status()
         .unwrap();
-    if !status.success() {
-        eprintln!("skipping: no 32-bit x86 compiler support");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(status.success(), "skipping: no 32-bit x86 compiler support");
     let exe = t.path("start");
     output_ok(
         Command::new(bald_bfd_executable())

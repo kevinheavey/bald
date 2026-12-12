@@ -1,5 +1,6 @@
 //! WebAssembly links that wasm-ld accepts: unusual inputs and spellings.
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -227,9 +228,7 @@ fn wasm_reports_preserve_input_output_and_stdout() {
 
 #[test]
 fn wasm_thinlto_side_outputs_cannot_replace_inputs_or_reports() {
-    if !crate::harness::lto_helper() {
-        return;
-    }
+    skip_unless!(crate::harness::lto_helper());
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     compile(dir, "entry", "int f(void) { return 42; }", &["-flto=thin"]);
@@ -306,9 +305,7 @@ fn wasm_thinlto_side_outputs_cannot_replace_inputs_or_reports() {
 
 #[test]
 fn wasm_save_temps_cannot_replace_a_report() {
-    if !crate::harness::lto_helper() {
-        return;
-    }
+    skip_unless!(crate::harness::lto_helper());
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     compile(dir, "entry", "int f(void) { return 42; }", &["-flto=full"]);

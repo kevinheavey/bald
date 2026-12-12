@@ -12,10 +12,10 @@ use std::process::Command;
 
 #[test]
 fn called_ifunc_binds_by_call_form_under_local_binding_options() {
-    if !elf_x86_64_host() || !have(&["gcc", "readelf"]) {
-        eprintln!("skipping: needs gcc and readelf on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["gcc", "readelf"]),
+        "skipping: needs gcc and readelf on an x86-64 Linux ELF host"
+    );
     let t = GccLinks::new();
     let gnu = t.linker_dir("gnu", "ld.bfd", None);
     t.write(

@@ -2,13 +2,12 @@
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn collected_and_retained_markers_cover_the_64_name_boundary() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for count in [1, 63, 64, 65] {
         let mut t = TestDir::new();
         let mut source = String::from(".text\n.globl _start\n_start:\n");
@@ -55,9 +54,7 @@ fn collected_and_retained_markers_cover_the_64_name_boundary() {
 
 #[test]
 fn markers_demanded_only_by_a_shared_library_cover_both_search_paths() {
-    if !elf_x86_64_host() || !std::path::Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && std::path::Path::new("/lib64/ld-linux-x86-64.so.2").exists());
     for count in [1, 64, 65] {
         let mut t = TestDir::new();
         let mut source = String::from("int probe(void) { long n = 0;\n");

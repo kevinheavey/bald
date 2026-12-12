@@ -9,6 +9,7 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::support::bald_as;
 use crate::support::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::has;
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -182,13 +183,8 @@ fn image_flags_after_grouping_and_merging() {
 #[test]
 fn gnu_user_exclusions_keep_stdcall_and_fastcall_identity() {
     let reference = gnu_ld();
-    if !available(&["llvm-readobj"]) {
-        return;
-    }
-    if !has(&reference.to_string_lossy()) {
-        eprintln!("skipping: {} missing", reference.display());
-        return;
-    }
+    skip_unless!(available(&["llvm-readobj"]));
+    skip_unless!(has(&reference.to_string_lossy()), "skipping: {} missing", reference.display());
     let t = Families::new();
     let bald = bald_as(&t.f.t, "x86_64-w64-mingw32-ld");
     for arch in [Arch::X64, Arch::I386] {

@@ -1,12 +1,13 @@
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn shared_gc_keeps_exported_definitions_live() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     bald_shared_lib(
         &t,
@@ -23,10 +24,10 @@ fn shared_gc_keeps_exported_definitions_live() {
 
 #[test]
 fn shared_library_exports_are_interposable() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // Default ELF semantics: LD_PRELOAD definitions win even for the
     // library's own references to its exports (call via PLT, data via GOT).
     assert_eq!(interposition_outcome(&[]), (20, 70));
@@ -34,20 +35,20 @@ fn shared_library_exports_are_interposable() {
 
 #[test]
 fn bsymbolic_binds_intra_library_references_directly() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // -Bsymbolic: internal references ignore the interposer entirely.
     assert_eq!(interposition_outcome(&["-Wl,-Bsymbolic"]), (20, 20));
 }
 
 #[test]
 fn bsymbolic_functions_binds_only_functions() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // -Bsymbolic-functions: the internal call stays direct (hook() == 1),
     // the data reference remains interposable (tunable == 20).
     assert_eq!(interposition_outcome(&["-Wl,-Bsymbolic-functions"]), (20, 30));
@@ -60,12 +61,10 @@ fn bsymbolic_functions_binds_only_functions() {
 #[test]
 fn executable_exports_for_shared_libraries_follow_the_version_script() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         || Path::new(interpreter).exists(),
         "skipping: x86-64 ELF interpreter not available",
-    ) {
-        return;
-    }
+    ));
     let mut lib = TestDir::new();
     let script = lib.path("l.map");
     std::fs::write(&script, "LV { global: foo; lf; local: *; };\n").unwrap();
@@ -145,12 +144,10 @@ fn executable_exports_for_shared_libraries_follow_the_version_script() {
 #[test]
 fn exclude_libs_hides_common_symbols() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         || Path::new(interpreter).exists(),
         "skipping: x86-64 ELF interpreter not available",
-    ) {
-        return;
-    }
+    ));
     let mut lib = TestDir::new();
     lib.compile(
         "u.s",
@@ -181,12 +178,10 @@ fn exclude_libs_hides_common_symbols() {
 #[test]
 fn a_dropped_as_needed_librarys_reference_to_an_excluded_definition_links() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         || Path::new(interpreter).exists(),
         "skipping: x86-64 ELF interpreter not available",
-    ) {
-        return;
-    }
+    ));
     let mut lib = TestDir::new();
     lib.compile("l.s", ".text\n.globl lf\n.type lf,@function\nlf:\n jmp cb@PLT\n", &[]);
     let library = lib.link_ok(&["-shared"]).display().to_string();

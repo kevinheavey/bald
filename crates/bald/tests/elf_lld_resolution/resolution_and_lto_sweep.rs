@@ -2,6 +2,7 @@
 use crate::support::Case;
 use crate::support::have_lto;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 
 /// An unrelated bitcode object: its presence alone makes the link LTO.
 const UNRELATED_IR: &str = "int lto_unrelated(void) { return 3; }\n";
@@ -12,10 +13,7 @@ const UNRELATED_IR: &str = "int lto_unrelated(void) { return 3; }\n";
 /// wrong member's definition and runs its constructors.
 #[test]
 fn lld_lto_link_extracts_only_the_first_archive_provider() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::pic();
     t.cc("f1", "int f(void) { return 1; }\n", &[]);
     t.cc("f2", "int f(void) { return 2; }\n", &[]);
@@ -42,10 +40,7 @@ fn lld_lto_link_extracts_only_the_first_archive_provider() {
 /// keeps `o0.o`'s `f1` and leaves `lib2.a` alone (`o0 7`).
 #[test]
 fn lld_lto_link_does_not_extract_for_a_weakly_defined_name_after_a_backward_reference() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::pic();
     t.cc("ir", UNRELATED_IR, &["-flto"]);
     t.cc(
@@ -94,10 +89,7 @@ fn lld_lto_link_does_not_extract_for_a_weakly_defined_name_after_a_backward_refe
 /// and LLD keeps its `t0` (prints `1`).
 #[test]
 fn lld_backward_extracted_bitcode_member_does_not_win_the_weak_tie() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::pic();
     let member = "__attribute__((weak)) int t0 = 2;\n__attribute__((weak)) const char *f3(void) { return \"a:f3\"; }\n";
     t.cc("an", member, &[]);
@@ -122,10 +114,7 @@ fn lld_backward_extracted_bitcode_member_does_not_win_the_weak_tie() {
 /// links.
 #[test]
 fn lld_default_versioned_definition_after_a_reference_links() {
-    if !available("clang") {
-        eprintln!("skipping: needs clang");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: needs clang");
     let t = Case::pic();
     t.cc("u", "int foo(void);\nint api(void) { return foo(); }\n", &[]);
     t.cc("d", "int foo_v2(void) { return 2; }\n__asm__(\".symver foo_v2, foo@@V2\");\n", &[]);

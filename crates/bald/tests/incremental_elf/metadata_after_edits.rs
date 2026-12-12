@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{link_image, readelf_ok, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_verdict::Verdict;
 
 const FLAGS: &[&str] = &["--no-fork", "--stats", "--incremental"];
@@ -52,9 +53,7 @@ fn big_endian_pc_transplants_use_the_outputs_byte_order() {
 
 #[test]
 fn moved_absolute_fields_keep_loader_relocation_sites_current() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for (pack, writable) in [("none", false), ("relr", false), ("none", true), ("relr", true)] {
         let mut t = TestDir::new();
         let attributes = if writable { "awx" } else { "ax" };
@@ -91,9 +90,7 @@ fn moved_absolute_fields_keep_loader_relocation_sites_current() {
 
 #[test]
 fn fde_search_table_dependencies_survive_body_patches() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for unrelocated_pc in [false, true] {
         let mut t = TestDir::new();
         let object = t.compile(
@@ -168,9 +165,7 @@ fn fde_search_table_dependencies_survive_body_patches() {
 
 #[test]
 fn symbol_size_relocations_follow_resized_definitions() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for (kind, instruction) in [("SIZE32", "mov $foo@SIZE, %edi"), ("SIZE64", "movabs $foo@SIZE, %rdi")] {
         for placement in ["same object", "separate object", "archive"] {
             let mut t = TestDir::new();

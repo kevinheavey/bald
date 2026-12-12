@@ -4,6 +4,7 @@ use bald_test_support_base::cross::gnu_and_qemu;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -315,10 +316,7 @@ fn no_apply_dynamic_relocs_is_refused_on_rel_targets() {
     let src = source(&t, "a.s", ".globl _start\n_start: ret\n");
     let obj = t.path("a.o");
     let assembled = Command::new("as").args(["--32", "-o"]).arg(&obj).arg(&src).output();
-    if !assembled.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: no 32-bit x86 assembler");
-        return;
-    }
+    skip_unless!(assembled.is_ok_and(|out| out.status.success()), "skipping: no 32-bit x86 assembler");
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-apply-dynamic-relocs", "-pie", "-o"])
         .arg(t.path("out"))
@@ -337,10 +335,7 @@ fn no_apply_dynamic_relocs_zeroes_places_on_32_bit_rela_targets() {
     let src = source(&t, "a.s", ".data\n.globl x\nx: .long 0x11111111\n.long x\n.long y\n");
     let obj = t.path("a.o");
     let assembled = Command::new("powerpc-linux-gnu-as").arg("-o").arg(&obj).arg(&src).output();
-    if !assembled.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: no powerpc-linux-gnu assembler");
-        return;
-    }
+    skip_unless!(assembled.is_ok_and(|out| out.status.success()), "skipping: no powerpc-linux-gnu assembler");
     for (apply, words) in [(false, "11111111 00000000 00000000"), (true, "11111111 ")] {
         let lib = t.path(if apply { "apply.so" } else { "zero.so" });
         let mut command = Command::new(bald_test_support_base::bald_bfd_executable());

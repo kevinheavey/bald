@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{
     LC_LOAD_DYLIB, LC_RPATH, dylib_commands, load_commands, read_at_vmaddr, segments,
 };
@@ -12,9 +13,7 @@ const FOLDABLE_BODY: &str = "(int x){ int a = x*7+3; for(int i=0;i<4;i++) a = a*
 
 #[test]
 fn folded_functions_and_strings_keep_the_strictest_live_alignment() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let body = if arch == "arm64" { "mov w0,#42\nret" } else { "mov $42,%eax\nret" };
@@ -95,9 +94,7 @@ fn icf_address(image: &Path, symbol: &str) -> u64 {
 
 #[test]
 fn icf_relocation_targets_follow_overridden_weak_definitions() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let (body, strong, branch) = if arch == "arm64" {
@@ -202,9 +199,7 @@ fn icf_relocation_absolute_symbols_compare_by_value() {
 
 #[test]
 fn icf_relocation_targets_keep_flat_namespace_bindings_distinct() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let (body, branch) = if arch == "arm64" { ("mov w0,#11\nret", "b") } else { ("mov $11,%eax\nret", "jmp") };
@@ -247,9 +242,7 @@ fn icf_relocation_targets_keep_flat_namespace_bindings_distinct() {
 /// differ. Only handlers whose code and exception metadata match may fold.
 #[test]
 fn icf_distinguishes_exception_types_and_folds_matching_handlers() {
-    if !have_tools() || !have_clangxx() {
-        return;
-    }
+    skip_unless!(have_tools() && have_clangxx());
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let mut objects: Vec<_> = [("a", "A"), ("b", "B"), ("c", "A"), ("d", "A"), ("e", "A")]
@@ -342,9 +335,7 @@ fn icf_distinguishes_exception_types_and_folds_matching_handlers() {
 #[test]
 fn icf_distinguishes_personalities_and_unwind_encodings() {
     use bald_test_support_macho::macho::sym_addr;
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let mut assembly = String::from(".section __TEXT,__text,regular,pure_instructions\n.subsections_via_symbols\n");
@@ -414,14 +405,8 @@ fn icf_folds_identical_functions_to_one_address() {
 /// and LSDA with section-based relocations, which atom splitting renumbers.
 #[test]
 fn icf_preserves_exception_handling() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ unavailable");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
+    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -531,10 +516,7 @@ fn icf_safe_folds_what_no_addrsig_table_observes() {
 /// `__mh_execute_header`, local functions and local data.
 #[test]
 fn macho_symbol_table_is_not_thinner_than_ld64s() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let o = t.cc(
@@ -556,10 +538,7 @@ fn macho_symbol_table_is_not_thinner_than_ld64s() {
         .args(["-syslibroot", &sdk.path])
         .output()
         .unwrap();
-    if !r.status.success() {
-        eprintln!("skipping: ld64.lld declined this link — symbol tables NOT compared");
-        return;
-    }
+    skip_unless!(r.status.success(), "skipping: ld64.lld declined this link — symbol tables NOT compared");
 
     // Defined symbols only (lines that begin with an address), without
     // assembler temporaries.
@@ -674,10 +653,7 @@ int main(void) {
         .arg(&obj)
         .output()
         .unwrap();
-    if !cc.status.success() {
-        eprintln!("skipping: cannot compile Objective-C here");
-        return;
-    }
+    skip_unless!(cc.status.success(), "skipping: cannot compile Objective-C here");
     let exe = t.link_ok(&[&obj], &sdk.with(&["-syslibroot", &sdk.path, "-framework", "Foundation", "-lobjc"]));
     let result = run(&exe);
     assert_eq!(
@@ -796,14 +772,8 @@ fn segment_file_ranges_follow_one_another() {
 /// an exception thrown across the boundary still unwinds.
 #[test]
 fn rpath_is_emitted_and_dyld_finds_the_dylib() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ unavailable");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
+    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
     let Some(sdk) = Sdk::find() else {
         return;
     };

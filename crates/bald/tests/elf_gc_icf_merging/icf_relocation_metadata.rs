@@ -4,15 +4,14 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_elf::elf_cache::sym_addrs;
 use bald_test_support_elf::elf_harness::x86_64_host;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 const START: &str = ".text\n.globl _start\n_start: call f; mov %eax,%ebx; call g; sub %ebx,%eax; mov %eax,%edi; mov $60,%eax; syscall\n";
 
 #[test]
 fn size_relocations_compare_definition_sizes_instead_of_addresses() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for instruction in ["mov", "movabs"] {
         let register = if instruction == "mov" { "%eax" } else { "%rax" };
         for globals in [false, true] {
@@ -110,9 +109,7 @@ fn retained_candidates_observe_current_dynamic_binding_policy() {
 
 #[test]
 fn shared_wrappers_keep_independently_interposable_targets() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for (visibility, extra, expected, folded) in [
         ("", vec![], 1, false),
         ("", vec!["-Bsymbolic"], 0, true),

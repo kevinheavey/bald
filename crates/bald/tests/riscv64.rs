@@ -1,4 +1,5 @@
 use bald_test_support_elf::elf_fixtures::IFUNC_DEF_SRC;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -130,10 +131,7 @@ const FREESTANDING: [&str; 2] = ["-ffreestanding", "-fno-asynchronous-unwind-tab
 
 #[test]
 fn uleb_relocations_preserve_reserved_width_and_reject_malformed_fields() {
-    if !tools() {
-        eprintln!("skip: RISC-V LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
     let t = R::new();
     for (name, field, error) in [
         ("padded", ".byte 0x80,0x80,0x80,0x80,0", None),
@@ -167,10 +165,7 @@ fn uleb_relocations_preserve_reserved_width_and_reject_malformed_fields() {
 
 #[test]
 fn elf_flags_and_arch_attributes_merge_for_final_and_partial_links() {
-    if !tools() {
-        eprintln!("skip: RISC-V LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
     let t = R::new();
     let base = t.cc_abi("base.c", "void _start(void) { for (;;) {} }", "rv64imafd", "lp64d");
     let zba = t.cc_abi("zba.c", "int zba(void) { return 1; }", "rv64gc_zba", "lp64d");
@@ -192,10 +187,7 @@ fn elf_flags_and_arch_attributes_merge_for_final_and_partial_links() {
 
 #[test]
 fn incompatible_riscv_float_abis_are_rejected() {
-    if !tools() {
-        eprintln!("skip: RISC-V LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
     let t = R::new();
     let hard = t.cc_abi("hard.c", "void _start(void) {}", "rv64gc", "lp64d");
     let soft = t.cc_abi("soft.c", "int soft(void) { return 1; }", "rv64gc", "lp64");
@@ -265,10 +257,7 @@ const RB: &str = "int add3(int x){ return x+3; }\n";
 
 #[test]
 fn static_executable_is_valid_riscv64_elf() {
-    if !tools() {
-        eprintln!("skipping: llvm/clang tools not available");
-        return;
-    }
+    skip_unless!(tools(), "skipping: llvm/clang tools not available");
     let t = R::new();
     let o = t.cc("m.c", RA, "medlow");
     let b = t.cc("mb.c", RB, "medlow");
@@ -415,10 +404,7 @@ fn tls_local_exec_resolves() {
 /// in link order.
 #[test]
 fn tls_local_exec_far_variable_keeps_the_pair() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let pad = r"
 __thread char pad[8192] = { 1 };
 ";
@@ -561,10 +547,7 @@ fn a_relaxed_exports_dynamic_symbol_size_shrinks() {
 /// opts out explicitly and keeps the full PC-relative pair.
 #[test]
 fn gp_relative_relaxation_uses_the_global_pointer() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let data = r"
 int g1 = 1;
 int g2;
@@ -1181,10 +1164,7 @@ int main(int argc, char **argv) {
 /// else.
 #[test]
 fn no_relax_switches_turn_relaxation_off() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let data = r"
 int g1 = 1;
 int get1(void){ return g1; }
@@ -1225,10 +1205,7 @@ void _start(void){
 /// _qemu` links one.)
 #[test]
 fn a_shared_library_never_relaxes_to_gp() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // Hidden, so the library binds it itself: a non-PIC access to a
     // preemptible g1 is refused in a shared library, as lld and mold do.
     let src = r#"
@@ -1268,10 +1245,7 @@ void setup(void){
 /// immediate is still that, as GNU ld (its TPREL_I/TPREL_S) and lld say.
 #[test]
 fn emit_relocs_describes_the_relaxed_image() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // Two objects, so the calls are cross-TU and the assembler emits the
     // `auipc`+`jalr` pair (a call it can see the target of becomes a
     // compressed jump, with nothing to relax).
@@ -1365,10 +1339,7 @@ fn large_local_symbol_tables_preserve_relaxed_aliases_and_backtracks() {
 /// deterministic.
 #[test]
 fn gp_relaxation_is_planned_once_on_the_unrelaxed_layout() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let Some((_, qemu)) = cross() else {
         eprintln!("skipping: RISC-V execution tools unavailable");
         return;
@@ -1500,10 +1471,7 @@ fn readelf_sections(image: &Path) -> std::collections::HashMap<String, (u64, u64
 /// final layout; every call that is in reach relaxes; and the program runs.
 #[test]
 fn relaxation_is_planned_once_on_the_unrelaxed_layout() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let Some((_, qemu)) = cross() else {
         eprintln!("skipping: RISC-V execution tools unavailable");
         return;
@@ -1551,10 +1519,7 @@ fn relaxation_is_planned_once_on_the_unrelaxed_layout() {
 /// would have relaxed it to a `jal` that cannot be encoded.
 #[test]
 fn backward_call_is_measured_on_the_unrelaxed_layout() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let Some((_, qemu)) = cross() else {
         eprintln!("skipping: RISC-V execution tools unavailable");
         return;
@@ -1690,10 +1655,7 @@ fn tls_descriptors_are_kept_in_libraries_and_relaxed_in_executables() {
         eprintln!("skipping: no riscv64 cross toolchain or qemu");
         return;
     };
-    if !tools() {
-        eprintln!("skipping: llvm/clang tools not available");
-        return;
-    }
+    skip_unless!(tools(), "skipping: llvm/clang tools not available");
     let t = R::new();
     let source = t.path("tlsdesc.c");
     std::fs::write(
@@ -1719,10 +1681,7 @@ int main(void) {
         .arg(&object)
         .output()
         .unwrap();
-    if !compiled.status.success() {
-        eprintln!("skipping: clang cannot emit RISC-V TLS descriptors");
-        return;
-    }
+    skip_unless!(compiled.status.success(), "skipping: clang cannot emit RISC-V TLS descriptors");
     let bdir = t.bald_dir("bdir");
     for mode in ["-static", "-pie"] {
         let exe = t.path(&format!("tlsdesc{mode}"));
@@ -2048,10 +2007,7 @@ fn undefined_weak_references_from_high_code_resolve_to_zero() {
 /// placed so the shrunken call would misalign `al64` if the padding stayed.
 #[test]
 fn no_relax_still_shrinks_alignment_padding() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = ".option relax\n.text\n.globl _start\n_start:\nlla a0, al64\n\
                andi a0, a0, 63\nli a7, 93\necall\nnop\n.p2align 6\n.globl al64\n\
                al64: ret\n";
@@ -2119,10 +2075,7 @@ fn plt32_and_got32_pcrel_words_resolve() {
 /// when one of them cannot be relaxed, none.
 #[test]
 fn split_low_parts_relax_with_their_high_part_or_not_at_all() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     for (name, cold_relax, relaxed) in [("split", "", true), ("pinned", ".option norelax", false)] {
         let t = R::new();
         let source = format!(
@@ -2234,10 +2187,7 @@ fn gnu_symbolic_functions_binds_got_only_ifunc() {
 
 #[test]
 fn quoted_defsym_names_are_literal_beside_real_symver_definitions() {
-    if !tools() {
-        eprintln!("skip: RISC-V LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
     // RISC-V takes Fast records even for this small input; x86-64 takes General.
     for target in ["riscv64-linux-gnu", "x86_64-linux-gnu"] {
         let t = R::new();

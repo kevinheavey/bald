@@ -40,10 +40,10 @@ fn symbol_address(image: &Path, name: &str) -> u64 {
 /// non-COMDAT functions `fa` and `fb`.
 #[test]
 fn gnu_partial_script_keeps_group_patch_records_apart_from_ordinary_ones() {
-    if !available("g++") || !available("readelf") || !available("nm") {
-        eprintln!("skipping: needs g++, readelf and nm");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("g++") && available("readelf") && available("nm"),
+        "skipping: needs g++, readelf and nm"
+    );
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let shared = "inline int inl(int x) { return x * 3; }\ntemplate <class T> T tw(T x) { return x + 1; }\n";

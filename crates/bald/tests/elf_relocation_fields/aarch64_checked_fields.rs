@@ -327,10 +327,10 @@ fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
 
 #[test]
 fn kept_traditional_tls_movw_can_end_its_section() {
-    if !available("aarch64-linux-gnu-ld") {
-        eprintln!("skipping: no GNU AArch64 linker for traditional TLS comparison");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("aarch64-linux-gnu-ld"),
+        "skipping: no GNU AArch64 linker for traditional TLS comparison"
+    );
     for target in ["aarch64", "aarch64_be"] {
         let Some(t) = Fixture::new(target) else {
             continue;

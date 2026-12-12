@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -75,10 +76,7 @@ fn losing_export_name_definition_is_not_exported_through_a_prevailing_alias() {
 fn runtime_libcall_providers_are_extracted_one_libcall_at_a_time() {
     let Some(dir) = wasm_setup() else { return };
     let dir = dir.path();
-    if !available("llvm-ar") {
-        eprintln!("skipping: llvm-ar not available");
-        return;
-    }
+    skip_unless!(available("llvm-ar"), "skipping: llvm-ar not available");
     let main = wasm_compile_o2(dir, "main", "int run(int x) { return x * 2; }\n", &["-flto"]);
     let string = wasm_compile_o2(
         dir,
@@ -150,10 +148,7 @@ fn llvm_ar(dir: &Path, archive: &str, members: &[&Path]) -> PathBuf {
 fn runtime_bitcode_provider_with_native_weak_libcall_does_not_crash() {
     let Some(dir) = wasm_setup() else { return };
     let dir = dir.path();
-    if !available("llvm-ar") {
-        eprintln!("skipping: llvm-ar not available");
-        return;
-    }
+    skip_unless!(available("llvm-ar"), "skipping: llvm-ar not available");
     let main = wasm_compile_o2(dir, "main", "int run(int x) { return x * 2; }\n", &["-flto"]);
     let string = wasm_compile_o2(
         dir,
@@ -201,10 +196,7 @@ fn runtime_bitcode_provider_with_native_weak_libcall_does_not_crash() {
 fn native_libcall_member_extracted_after_lto_does_not_crash() {
     let Some(dir) = wasm_setup() else { return };
     let dir = dir.path();
-    if !available("llvm-ar") {
-        eprintln!("skipping: llvm-ar not available");
-        return;
-    }
+    skip_unless!(available("llvm-ar"), "skipping: llvm-ar not available");
     let main = wasm_compile_o2(
         dir,
         "main",

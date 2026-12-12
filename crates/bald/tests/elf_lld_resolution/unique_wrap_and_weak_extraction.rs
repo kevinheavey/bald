@@ -60,10 +60,7 @@ fn lld_wrap_still_extracts_the_wrapped_archive_definition() {
 
 #[test]
 fn lld_dso_reference_preserves_a_prior_weak_undefined() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let Some((t, linkers)) = setup() else { return };
     let weak = t.obj("weak", ".data\n.weak value\n.quad value\n");
     let user = t.dso(&gnu_ld(), "user", ".data\n.quad value\n");

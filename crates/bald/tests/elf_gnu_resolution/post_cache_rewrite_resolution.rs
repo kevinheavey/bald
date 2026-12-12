@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have, ok};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -86,9 +87,7 @@ fn driver_link_and_run(dir: &Path, driver: &str, linker: &str, args: &[&str]) ->
 /// 2.44 prints `3`.
 #[test]
 fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("rescan-preempted");
     cc(
         &dir,
@@ -115,9 +114,7 @@ fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
 /// `libhook_static.a`, which supplies it: GNU ld 2.44 prints `archive`.
 #[test]
 fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("script-after-referrer");
     cc(
         &dir,
@@ -145,9 +142,7 @@ fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
 /// `g0=fat` with GNU ld 2.44.
 #[test]
 fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
-    if !have(&["gcc", "clang", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "clang", "ar"]) && have_gcc_lto());
     let dir = scratch("clang-gcc-fat");
     std::fs::write(
         dir.join("main.c"),
@@ -178,9 +173,7 @@ fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
 /// extracts only `a11.o` and prints `v0=195`.
 #[test]
 fn ir_common_does_not_extract_a_tentative_archive_member() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("ir-common-tentative");
     cc(
         &dir,
@@ -210,9 +203,7 @@ fn ir_common_does_not_extract_a_tentative_archive_member() {
 /// reference: GNU ld 2.44 prints `7` and `use 7`.
 #[test]
 fn post_plugin_rescan_loads_a_fat_member_after_an_earlier_weak_reference() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("rescan-fat-weak");
     cc(
         &dir,
@@ -250,9 +241,7 @@ fn post_plugin_rescan_loads_a_fat_member_after_an_earlier_weak_reference() {
 /// which GNU ld 2.44 links without `NEEDED libA.so`.
 #[test]
 fn earlier_defsym_definition_leaves_an_as_needed_library_unneeded() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("defsym-asneeded");
     cc(
         &dir,
@@ -290,9 +279,7 @@ fn earlier_defsym_definition_leaves_an_as_needed_library_unneeded() {
 /// prints `v1=7 archive`.
 #[test]
 fn excluded_archive_common_beside_ir_common_and_dso_definition_stays_defined() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("exclude-libs-common");
     cc(
         &dir,
@@ -319,9 +306,7 @@ fn excluded_archive_common_beside_ir_common_and_dso_definition_stays_defined() {
 /// `libfoo.so`, which follows the reference: GNU ld 2.44 prints `f3=shared`.
 #[test]
 fn ir_reference_binds_a_later_shared_library_not_an_earlier_archive() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("ir-backward");
     cc(
         &dir,

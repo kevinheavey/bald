@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use crate::support::Case;
@@ -68,10 +69,7 @@ int g_ifunc(void) __attribute__((ifunc("resolve")));
 /// their GOT slots for both names hold the resolver's result.
 #[test]
 fn a34_symrun2_01_s390x_gnu_pie_defsym_alias_of_an_ifunc_keeps_its_address() {
-    if !available("clang") || !available("qemu-s390x-static") {
-        eprintln!("skipping: clang/qemu-s390x-static not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("qemu-s390x-static"), "skipping: clang/qemu-s390x-static not found");
     let case = Case::new();
     let main = case.cc("s390x-linux-gnu", FREESTANDING_PIE, "m", S390X_IFUNC_ALIAS_MAIN);
     let ifunc = case.cc("s390x-linux-gnu", FREESTANDING_PIE, "d", S390X_IFUNC_DEFINITION);
@@ -161,10 +159,7 @@ item:
 /// under qemu-riscv32.
 #[test]
 fn a34_symrun2_02_riscv32_pic_word_naming_a_linker_defined_symbol_links_and_runs() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::new();
     let obj = case.asm("riscv32", "rv", RISCV32_WORDS);
     // The shared cell must bind its direct PC-relative code target locally:
@@ -224,10 +219,7 @@ target:
 /// static output.
 #[test]
 fn a34_symrun2_03_ppc64_elfv1_lld_call_through_a_script_alias_enters_the_code() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::new();
     let obj = case.asm("powerpc64", "v1", PPC64_ELFV1_ALIAS_CALL);
     case.write("alias.t", "alias = target;\n");
@@ -263,10 +255,10 @@ fn a34_symrun2_03_ppc64_elfv1_lld_call_through_a_script_alias_enters_the_code() 
 /// `-r` output the common is kept (`C`), as without the script.
 #[test]
 fn a34_symrun2_04_gnu_inhibit_common_allocation_input_script_links_an_executable_and_r() {
-    if !available("llvm-mc") || !cfg!(target_arch = "x86_64") {
-        eprintln!("skipping: llvm-mc not found or not an x86-64 host");
-        return;
-    }
+    skip_unless!(
+        available("llvm-mc") && cfg!(target_arch = "x86_64"),
+        "skipping: llvm-mc not found or not an x86-64 host"
+    );
     let case = Case::new();
     let lib =
         case.asm("x86_64", "lib", "\t.data\n\t.globl cm_y\n\t.type cm_y,@object\n\t.size cm_y,4\ncm_y:\t.long 7\n");

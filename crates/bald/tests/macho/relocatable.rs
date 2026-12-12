@@ -232,9 +232,7 @@ fn r_merges_weak_visibility_in_both_orders() {
 /// including after partial links. Strong overrides keep their own policy.
 #[test]
 fn r_merges_weak_no_dead_strip_annotations() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for target in ["arm64-apple-macos11", "x86_64-apple-macos11"] {
         let arch = target.split('-').next().unwrap();
         let t = Md::new();
@@ -362,10 +360,7 @@ fn r_preserves_dwarf_for_self_contained_relinking() {
 /// whether or not it dead-strips.
 #[test]
 fn r_leaves_out_losing_weak_definitions() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     // Each TU instantiates the same templates, so each emits its own weak copy.
     let mut objs: Vec<PathBuf> = (1..=6)
@@ -434,10 +429,7 @@ fn r_leaves_out_losing_weak_definitions() {
 /// function needs: this throws and catches through the surviving copies.
 #[test]
 fn r_drops_orphaned_exception_tables_but_no_live_ones() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     std::fs::write(
         t.path("eh.h"),

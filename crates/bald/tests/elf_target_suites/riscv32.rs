@@ -329,9 +329,7 @@ const TARGETS: [(&str, &str); 3] = [("rv32gc", "ilp32d"), ("rv32imac", "ilp32"),
 
 #[test]
 fn static_programs_run_for_each_abi() {
-    if !compiler() || !qemu() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(compiler() && qemu());
     for target in TARGETS {
         let t = T::new();
         let objs = t.program(target, false);
@@ -509,9 +507,7 @@ fn dynamic_shape(file: &Path, stack_alignment: &str) -> Vec<String> {
 #[test]
 #[cfg(target_os = "linux")]
 fn shared_library_matches_lld() {
-    if !compiler() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(compiler());
     for desc in [false, true] {
         let t = T::new();
         let target = ("rv32gc", "ilp32d");

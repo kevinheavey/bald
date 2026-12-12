@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -78,9 +79,7 @@ fn ppc64_elfv1_shared_library_does_not_export_dot_code_entry_aliases() {
 #[test]
 fn ppc64le_plt_call_stubs_are_labelled_with_their_own_imports() {
     let (gcc, objdump) = ("powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-objdump");
-    if !tools_available(&[gcc, objdump]) {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc, objdump]));
     let dir = tempfile::tempdir().expect("temp dir");
     let lib = compile(
         dir.path(),
@@ -178,10 +177,10 @@ fn ppc64_elfv1_ifunc_address_is_the_same_from_code_and_data() {
     let qemu = "qemu-ppc64-static";
     let libc = Path::new(ELFV1_SYSROOT).join("lib/libc.so.6");
     let ldso = Path::new(ELFV1_SYSROOT).join("lib/ld64.so.1");
-    if !tools_available(&["clang", qemu]) || !libc.exists() || !ldso.exists() {
-        eprintln!("skipping: needs clang, {qemu} and the powerpc64-linux-gnu glibc runtime");
-        return;
-    }
+    skip_unless!(
+        tools_available(&["clang", qemu]) && libc.exists() && ldso.exists(),
+        "skipping: needs clang, {qemu} and the powerpc64-linux-gnu glibc runtime"
+    );
     let dir = tempfile::tempdir().expect("temp dir");
     let target = ["--target=powerpc64-linux-gnu", "-O2", "-fno-pie"];
     let crt1 = compile(dir.path(), "clang", "crt1.S", ELFV1_CRT1, &target);
@@ -268,9 +267,7 @@ fn tls_symbol_offsets(file: &Path) -> Vec<(String, u64)> {
 #[test]
 fn ppc64le_gnu_debug_info_dtprel_of_exported_tls_is_its_offset() {
     let (gcc, objdump) = ("powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-objdump");
-    if !tools_available(&[gcc, objdump]) {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc, objdump]));
     let dir = tempfile::tempdir().expect("temp dir");
     let lib = compile(
         dir.path(),
@@ -313,9 +310,7 @@ fn ppc64le_gnu_debug_info_dtprel_of_exported_tls_is_its_offset() {
 #[test]
 fn s390x_gnu_bsymbolic_functions_keeps_exported_ifunc_preemptible() {
     let (gcc, qemu, sysroot) = ("s390x-linux-gnu-gcc", "qemu-s390x-static", "/usr/s390x-linux-gnu");
-    if !tools_available(&[gcc, qemu]) || !Path::new(sysroot).join("lib/libc.so.6").exists() {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc, qemu]) && Path::new(sysroot).join("lib/libc.so.6").exists());
     let dir = tempfile::tempdir().expect("temp dir");
     let lib = compile(
         dir.path(),

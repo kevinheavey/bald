@@ -5,10 +5,7 @@ use std::process::Command;
 
 #[test]
 fn identical_images_cannot_revive_snapshots_from_an_earlier_policy() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let object = |name: &str, value| {
         t.cc_for("arm64-apple-macos11", &format!("{name}.s"), &format!(

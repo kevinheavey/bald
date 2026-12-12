@@ -2,6 +2,7 @@
 //! section start/stop symbols and ICF in position-independent outputs.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Is the cross sysroot `path` installed? Prints a visible skip when not.
 fn have_sysroot(path: &str) -> bool {
@@ -20,9 +21,7 @@ fn have_sysroot(path: &str) -> bool {
 fn pr_21444_sparc_pie_local_tls_general_dynamic() {
     let Some(f) = Fixture::new(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let sysroot = "/usr/sparc64-linux-gnu";
-    if !have_sysroot(sysroot) {
-        return;
-    }
+    skip_unless!(have_sysroot(sysroot));
     f.cc(
         "sparc64-linux-gnu-gcc",
         "a.c",
@@ -45,9 +44,7 @@ fn pr_21444_sparc_pie_local_tls_general_dynamic() {
 #[test]
 fn pr_21453_safe_icf_folds_functions_called_through_got() {
     let Some(f) = Fixture::native(&["clang"]) else { return };
-    if !bald_test_support_base::i386::toolchain("clang") {
-        return;
-    }
+    skip_unless!(bald_test_support_base::i386::toolchain("clang"));
     let flags = ["-m32", "-fPIE", "-fno-plt", "-ffunction-sections", "-O1"];
     f.cc(
         "clang",
@@ -119,9 +116,7 @@ fn pr_21503_ppc64_plt_call_stub_has_a_symbol() {
 #[test]
 fn pr_21712_i386_pie_got32_data_word() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    if !bald_test_support_base::i386::toolchain("gcc") {
-        return;
-    }
+    skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
     f.write("lib.c", "int qt_version_tag = 5;\n");
     f.driver_link_ok("gcc", &["-m32", "-fPIC", "-shared", "lib.c", "-o", "libq.so"]);
     f.cc(

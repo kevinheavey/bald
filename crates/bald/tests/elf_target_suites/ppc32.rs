@@ -512,10 +512,10 @@ fn gnu_default_scripts_with_special_sections_link() {
 fn addr30_is_pc_relative_and_keeps_the_low_bits() {
     use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout, sym_addr};
     use std::process::Command;
-    if !available("clang") || !available("llvm-nm") {
-        eprintln!("skipping: clang or llvm-nm not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("llvm-nm"),
+        "skipping: clang or llvm-nm not available"
+    );
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("a.s");
     std::fs::write(

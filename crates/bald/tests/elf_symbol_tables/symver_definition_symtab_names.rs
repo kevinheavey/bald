@@ -13,10 +13,10 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn symver_definitions_keep_versioned_symtab_names_only_under_gnu() {
-    if !elf_x86_64_host() || !have(&["clang", "readelf"]) || !gnu_ld().is_file() {
-        eprintln!("skipping: needs clang, readelf and GNU ld 2.44 on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["clang", "readelf"]) && gnu_ld().is_file(),
+        "skipping: needs clang, readelf and GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     let obj = t.obj(
         "versions",

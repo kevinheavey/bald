@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -78,9 +79,7 @@ fn overhanging_ranges(objdump: &str, nm: &str, file: &Path) -> Vec<String> {
 #[test]
 fn riscv_kept_comdat_twin_for_debug_needs_the_relaxed_size_to_match() {
     let (gxx, objdump, nm) = ("riscv64-linux-gnu-g++", "riscv64-linux-gnu-objdump", "riscv64-linux-gnu-nm");
-    if !tools_available(&[gxx, objdump, nm]) {
-        return;
-    }
+    skip_unless!(tools_available(&[gxx, objdump, nm]));
     let dir = tempfile::tempdir().expect("temp dir");
     let source = |maker: &str| {
         format!(
@@ -113,9 +112,7 @@ fn riscv_kept_comdat_twin_for_debug_needs_the_relaxed_size_to_match() {
 #[test]
 fn riscv_fixed_executable_got_load_of_ifunc_uses_its_canonical_entry() {
     let (gcc, qemu) = ("riscv64-linux-gnu-gcc", "qemu-riscv64-static");
-    if !tools_available(&[gcc]) || !available_qemu(qemu) {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc]) && available_qemu(qemu));
     let dir = tempfile::tempdir().expect("temp dir");
     let source = "#include <stdio.h>\n\
                   static int impl(int x) { return x + 1; }\n\
@@ -181,9 +178,7 @@ fn exported(file: &Path) -> Vec<String> {
 #[test]
 fn s390x_initial_exec_tls_definition_is_not_exported_from_an_executable() {
     let gcc = "s390x-linux-gnu-gcc";
-    if !tools_available(&[gcc]) {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc]));
     let dir = tempfile::tempdir().expect("temp dir");
     let user = compile(
         dir.path(),
@@ -236,9 +231,7 @@ fn section_address(readelf: &str, file: &Path, name: &str) -> Option<u64> {
 #[test]
 fn ppc64_lazy_glink_resolver_has_an_unwind_fde() {
     let (gcc, readelf) = ("powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-readelf");
-    if !tools_available(&[gcc, readelf]) {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc, readelf]));
     let dir = tempfile::tempdir().expect("temp dir");
     let obj =
         compile(dir.path(), gcc, "api.c", "int ext(int);\nint api(int x) { return ext(x) + 1; }\n", &["-O2", "-fPIC"]);

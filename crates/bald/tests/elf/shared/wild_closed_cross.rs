@@ -3,6 +3,7 @@
 //! issue it comes from and skips when its cross tools are missing.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
     Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success())
@@ -119,9 +120,7 @@ fn wild_3013_weak_shared_definition_keeps_import_global() {
 /// the final link then deleted the `ret` after it.
 #[test]
 fn wild_2916_riscv_relocatable_link_keeps_alignment_padding_consistent() {
-    if !tool_available("riscv64-linux-gnu-as") || !tool_available("riscv64-linux-gnu-objdump") {
-        return;
-    }
+    skip_unless!(tool_available("riscv64-linux-gnu-as") && tool_available("riscv64-linux-gnu-objdump"));
     let t = TestDir::new();
     let flags = ["-march=rv64gc", "-mabi=lp64d"];
     let gate = cross_assemble(
@@ -185,9 +184,7 @@ fn wild_2053_riscv_jal_to_address_zero() {
 /// symbol.
 #[test]
 fn wild_1177_non_alloc_reference_to_tls_symbol_in_shared_object() {
-    if !tool_available("riscv64-linux-gnu-as") {
-        return;
-    }
+    skip_unless!(tool_available("riscv64-linux-gnu-as"));
     let tls = ".text\n.globl foo\n.section .tdata,\"awT\",@progbits\n.align 8\n.type foo,@object\n.size foo,8\nfoo:\n.8byte 42\n";
     for section in [".debug_info,\"\",@progbits", ".extra,\"R\",@progbits"] {
         let t = TestDir::new();
@@ -201,9 +198,7 @@ fn wild_1177_non_alloc_reference_to_tls_symbol_in_shared_object() {
 /// crtbeginS.o became `bl 0` instead of a PLT call.
 #[test]
 fn wild_401_aarch64_call_to_untyped_weak_shared_symbol_uses_plt() {
-    if !tool_available("aarch64-linux-gnu-gcc") || !tool_available("aarch64-linux-gnu-objdump") {
-        return;
-    }
+    skip_unless!(tool_available("aarch64-linux-gnu-gcc") && tool_available("aarch64-linux-gnu-objdump"));
     let t = TestDir::new();
     write(&t, "a.c", "int foo(void) { return 42; }\n");
     let linker = bald_as(t.dir.path(), "ld");

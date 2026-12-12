@@ -9,10 +9,10 @@ use std::process::Command;
 
 #[test]
 fn lld_icf_folds_sections_by_content_not_name() {
-    if !elf_x86_64_host() || !available("clang") {
-        eprintln!("skipping: Linux x86-64 and clang required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && available("clang"),
+        "skipping: Linux x86-64 and clang required"
+    );
     let t = TestDir::new();
     let object = clang_object(
         &t.path("a.s"),

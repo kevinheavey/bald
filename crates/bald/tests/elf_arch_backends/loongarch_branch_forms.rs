@@ -337,10 +337,10 @@ fn branch_target_caches_follow_symbol_changes_and_collect_ifuncs() {
 #[test]
 fn instruction_patches_keep_absolute_relative_and_got_addresses_equal() {
     let Some(t) = Fixture::new(64) else { return };
-    if !Command::new("qemu-loongarch64-static").arg("--version").output().is_ok_and(|out| out.status.success()) {
-        eprintln!("skip: qemu-loongarch64-static unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        Command::new("qemu-loongarch64-static").arg("--version").output().is_ok_and(|out| out.status.success()),
+        "skip: qemu-loongarch64-static unavailable"
+    );
     let object = t.compile(
         "addresses",
         ".text\n.globl _start\n_start:\n\

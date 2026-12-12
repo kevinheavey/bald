@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -62,9 +63,7 @@ fn disassemble(path: &Path, triple: &str, section: &str) -> Vec<String> {
 /// use only instructions ARMv6-M has.
 #[test]
 fn armv6m_plt_and_iplt_entries_use_only_thumb1_instructions() {
-    if !tools_available(&["clang", "llvm-objdump"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-objdump"]));
     let dir = tempfile::tempdir().expect("temp dir");
     for triple in ["thumbv6m-none-eabi", "thumbv8m.base-none-eabi", "thumbv7m-none-eabi"] {
         let cases: [(&str, &str, &[&str], &[&str]); 2] = [
@@ -129,9 +128,7 @@ fn armv6m_plt_and_iplt_entries_use_only_thumb1_instructions() {
 /// personality the link must fail as LLD's does.
 #[test]
 fn ppc64_conditional_branch_to_misaligned_target_is_refused() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let lld = dir.path().join("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld)

@@ -36,10 +36,10 @@ lt:\t.word\t100
 /// bound them locally, and 2.44 no longer does.
 #[test]
 fn a34_tlsrun_01_loongarch_gnu_bsymbolic_functions_keeps_exported_tls_preemptible() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("llvm-mc") && available("llvm-readelf"),
+        "skipping: llvm-mc/llvm-readelf not found"
+    );
     let case = Case::new();
     let obj = case.asm("loongarch64-linux-gnu", "lib", LOONGARCH_EXPORTED_TLS);
     // bald's ld.lld mode agrees with LLD 23 and GNU ld 2.44.

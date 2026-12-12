@@ -189,14 +189,8 @@ _ls2: .quad _deadfn
 /// which only the unwind records reach.
 #[test]
 fn dead_strip_removes_unreachable_code_and_keeps_exceptions() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
+    bald_test_support_host_tools::skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -550,10 +544,7 @@ fn large_section_alignments_are_honoured() {
 /// written.
 #[test]
 fn alignment_padding_does_not_count_as_image_contents() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let o = t.cc_for(
         "arm64-apple-macos11",
@@ -679,10 +670,7 @@ fn a_small_addend_does_not_pin_its_whole_section() {
 /// proves nothing.
 #[test]
 fn headerpad_max_install_names_leaves_room_to_rewrite_an_install_name() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     if Command::new("install_name_tool").output().is_err() {
         eprintln!("skipping: install_name_tool unavailable");
         return;
@@ -776,9 +764,7 @@ fn dead_strip_keeps_only_the_chosen_weak_copy() {
 /// the chosen copy started hidden. Losing copies must not become roots.
 #[test]
 fn dead_strip_dylib_roots_follow_weak_resolution() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for (arch, target, first_body, second_body, first_bytes, second_bytes) in [
         (
             "arm64",
@@ -985,10 +971,10 @@ fn folds_survive_their_representative_being_discarded() {
 /// chained, land in the right place.
 #[test]
 fn zerofill_takes_no_file_space() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_macho::macho::have_tools(),
+        "skipping: arm64 cross toolchain unavailable"
+    );
     let t = Md::new();
     let o = t.cc(
         "bss.s",

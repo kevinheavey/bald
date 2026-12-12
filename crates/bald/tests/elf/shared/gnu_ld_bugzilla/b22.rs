@@ -1,6 +1,7 @@
 //! Batch b22: GNU ld bugzilla PRs 20060-20688 (large commons, i386 GOT forms, LTO archives, ppc64 ifunc, ARM PLT).
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Parse a hex number with or without a `0x` prefix.
 fn b22_hex(text: &str) -> u64 {
@@ -667,9 +668,7 @@ fn pr_20103_lto_archive_rescan_after_all_symbols_read() {
 /// one runs.
 #[test]
 fn pr_20104_llvm_lto_archives_with_shared_member_name() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() || !have(&["clang", "llvm-ar"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available() && have(&["clang", "llvm-ar"]));
     let t = TestDir::new();
     let flags = ["-O2", "-flto"];
     let dummy = cc(&t, "clang", &flags, "dummy.c", "void dummy() {}\n");
@@ -697,9 +696,7 @@ fn pr_20104_llvm_lto_archives_with_shared_member_name() {
 /// Checks such a grouped clang LTO link at -O0 and -O2 runs.
 #[test]
 fn pr_20070_llvm_lto_grouped_archives_ir_only_symbols() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() || !have(&["clang", "llvm-ar"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available() && have(&["clang", "llvm-ar"]));
     let t = TestDir::new();
     let sources = [
         (

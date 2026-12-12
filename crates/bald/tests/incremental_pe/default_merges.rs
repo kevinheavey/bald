@@ -4,9 +4,7 @@ use std::process::Command;
 
 #[test]
 fn default_aliases_and_generated_exports_keep_native_patch_proofs() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in ["x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
         let t = P::new();
         for (step, value) in [0u32, 7, 13].into_iter().enumerate() {

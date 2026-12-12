@@ -100,10 +100,11 @@ fn native_unwinder_finds_a_representable_short_pointer_frame() {
         .args(["find.c", "-o", "find", "-ldl", "-lgcc_s"])
         .output()
         .unwrap();
-    if !built.status.success() {
-        eprintln!("skipping: libgcc unwinder unavailable: {}", String::from_utf8_lossy(&built.stderr));
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        built.status.success(),
+        "skipping: libgcc unwinder unavailable: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
     let object = object(&t, 0x1a);
     for personality in ["ld.bfd", "ld.lld"] {
         let library = format!("{personality}.so");

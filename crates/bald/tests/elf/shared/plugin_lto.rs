@@ -4,12 +4,10 @@ use super::*;
 fn lto_link_via_plugin_optimizes_and_runs() {
     // bald drives GCC's plugin over slim-LTO objects; the optimizer inlines
     // an internal-only static function away.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
     let a = mk(
@@ -111,14 +109,14 @@ fn relocatable_lto_preserves_ir_for_the_final_link() {
 /// code rather than IR.
 #[test]
 fn relocatable_lto_with_the_llvm_plugin() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host(),
+        "skipping: host cannot assemble/run x86-64 Linux ELF"
+    );
+    bald_test_support_host_tools::skip_unless!(
+        clang_llvmgold_available(),
+        "skipping: clang + LLVMgold.so not available"
+    );
     let plugin = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path().unwrap();
     let t = TestDir::new();
     let mk = |name: &str, src: &str| compile_with(&t, "clang", &["-O2", "-flto"], name, src);

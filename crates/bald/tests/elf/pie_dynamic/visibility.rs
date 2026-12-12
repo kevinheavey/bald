@@ -4,15 +4,16 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::{glibc_static_available, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{readelf_ok, with_bald};
+use bald_test_support_host_tools::skip_unless;
 use std::{path::PathBuf, process::Command};
 
 #[test]
 fn symbol_versioning_binds_correct_versions() {
     // Imports from versioned glibc get .gnu.version/.gnu.version_r entries.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let exe = link_via_gcc(
         &t,
@@ -45,10 +46,10 @@ int main(void) {
 
 #[test]
 fn ttext_segment_sets_custom_load_address() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let mut t = TestDir::new();
     t.compile(
         "ts.c",
@@ -66,10 +67,10 @@ fn ttext_segment_sets_custom_load_address() {
 fn unreferenced_undefined_global_is_not_an_error() {
     // Like GNU ld, ignore a global UND symbol no relocation references (as
     // in gcrt1.o).
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let s = t.path("u.s");
     std::fs::write(&s, ".globl spurious_undef\n.text\n.globl helper\nhelper:\n\tmovl $7, %eax\n\tret\n").unwrap();
@@ -88,18 +89,15 @@ fn unreferenced_undefined_global_is_not_an_error() {
 #[test]
 fn profiling_build_links_and_runs() {
     // gcrt1.o needs the linker-defined `etext`; the program writes gmon.out.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("pg.c");
     std::fs::write(&src, "#include <stdio.h>\nint work(int n){int s=0;for(int i=0;i<n;i++)s+=i;return s;}\nint main(void){printf(\"%d\\n\", work(100));return work(100)-4950;}\n").unwrap();
     let probe = Command::new("gcc").args(["-pg", "-c"]).arg(&src).arg("-o").arg(t.path("pg.o")).output().unwrap();
-    if !probe.status.success() {
-        eprintln!("skipping: -pg not supported");
-        return;
-    }
+    skip_unless!(probe.status.success(), "skipping: -pg not supported");
     let exe = t.path("pg.out");
     output_ok(with_bald("gcc", &t).args(["-O2", "-pg", "-no-pie", "-o"]).arg(&exe).arg(&src), "profiling link");
     // Run in the temp dir so gmon.out lands there.
@@ -111,10 +109,10 @@ fn profiling_build_links_and_runs() {
 #[test]
 fn large_code_model_relocations_resolve() {
     // -mcmodel=large uses GOTPC64, GOTOFF64, PLTOFF64 and GOT64.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("lg.c");
     std::fs::write(
@@ -140,10 +138,7 @@ int main(void){
         .arg(&obj)
         .output()
         .unwrap();
-    if !cc.status.success() {
-        eprintln!("skipping: gcc lacks -mcmodel=large");
-        return;
-    }
+    skip_unless!(cc.status.success(), "skipping: gcc lacks -mcmodel=large");
     let exe = t.path("lg.out");
     output_ok(with_bald("gcc", &t).args(["-mcmodel=large", "-no-pie", "-o"]).arg(&exe).arg(&src), "large-model link");
     let res = run(&exe);
@@ -170,10 +165,10 @@ const GOT_WORDS: &str = ".globl _start\n_start:\n  lea w1(%rip), %rcx\n  mov w1(
 #[test]
 fn protected_visibility_symbols_are_exported() {
     // STV_PROTECTED symbols are exported, keep their visibility, and bind.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     std::fs::write(
         t.path("p.c"),

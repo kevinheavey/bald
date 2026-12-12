@@ -92,9 +92,7 @@ fn save_temps_combines_with_emit_llvm_and_emit_asm() {
 /// the visibility upgrade, so the call stayed indirect.
 #[test]
 fn shared_whole_program_visibility_devirtualizes() {
-    if !tools_available(&["clang++", "llvm-objdump"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&["clang++", "llvm-objdump"]));
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     std::fs::write(

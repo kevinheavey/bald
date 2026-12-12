@@ -150,9 +150,7 @@ fn current_providers_and_archive_selection_trace() {
 
 #[test]
 fn versioned_ir_and_repeated_trace_requests() {
-    if !ready() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(ready());
     let Some(gold) = clang_llvmgold_path() else {
         eprintln!("skipping: clang's LLVMgold.so is not available");
         return;

@@ -4,6 +4,7 @@
 //! `__real_` symbol.
 
 use crate::support::{cc_for, clang_tools, exit_code};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, readobj};
 use std::path::{Path, PathBuf};
@@ -172,14 +173,9 @@ fn imports_and_alternate_names_are_wrapped() {
 /// The MinGW driver's `--wrap` wraps as lld-link's `/wrap:` does.
 #[test]
 fn mingw_wrap_matches_ld_lld() {
-    if !ready() {
-        return;
-    }
+    skip_unless!(ready());
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
     let object = cc_for(
         &t,

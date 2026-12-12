@@ -371,9 +371,7 @@ fn member_extracted_first_leaves_other_providers_lazy() {
 #[test]
 fn weak_native_definition_wins_over_mismatched_bitcode() {
     let Some(w) = W::new() else { return };
-    if !lto_helper() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(lto_helper());
     let bitcode = w.obj(
         "weak_sig_bitcode",
         "__attribute__((weak)) int f(int x){return x+1;} int narrow(void){return f(1);}",

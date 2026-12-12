@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::Path;
 use std::process::Command;
@@ -30,16 +31,13 @@ fn stamps(image: &Path) -> (String, String) {
 /// CodeView debug directory entry's stamp at 0.
 #[test]
 fn insert_timestamp_stamps_the_export_directory_not_the_debug_directory() {
-    if !has("x86_64-w64-mingw32-gcc") || !has("x86_64-w64-mingw32-objdump") || !has("llvm-readobj") {
-        eprintln!("skipping: MinGW gcc/objdump or llvm-readobj unavailable");
-        return;
-    }
+    skip_unless!(
+        has("x86_64-w64-mingw32-gcc") && has("x86_64-w64-mingw32-objdump") && has("llvm-readobj"),
+        "skipping: MinGW gcc/objdump or llvm-readobj unavailable"
+    );
     let reference_ld = std::env::var_os("BALD_REFERENCE_MINGW_LD")
         .map_or_else(|| std::path::PathBuf::from(GNU_PE_LD), std::path::PathBuf::from);
-    if !reference_ld.exists() {
-        eprintln!("skipping: {GNU_PE_LD} unavailable");
-        return;
-    }
+    skip_unless!(reference_ld.exists(), "skipping: {GNU_PE_LD} unavailable");
     let t = P::new();
     let source = t.path("t.c");
     std::fs::write(

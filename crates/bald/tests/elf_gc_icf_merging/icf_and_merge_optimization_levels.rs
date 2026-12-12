@@ -10,10 +10,10 @@ use bald_test_support_host_tools::have;
 
 #[test]
 fn icf_merges_constants_only_above_o0() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["clang"]),
+        "skipping: needs clang on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     let lld = t.bald("ld.lld");
     let obj = t.obj(

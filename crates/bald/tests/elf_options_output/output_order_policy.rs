@@ -61,10 +61,10 @@ fn link(dir: &Path, threads: Option<usize>, out: &str) -> Vec<u8> {
 
 #[test]
 fn ld_lld_output_is_identical_at_every_thread_count() {
-    if !cfg!(target_arch = "x86_64") || !available("gcc") || !available("ar") {
-        eprintln!("skipping: needs an x86-64 host with gcc and ar");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(target_arch = "x86_64") && available("gcc") && available("ar"),
+        "skipping: needs an x86-64 host with gcc and ar"
+    );
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     build_inputs(dir);

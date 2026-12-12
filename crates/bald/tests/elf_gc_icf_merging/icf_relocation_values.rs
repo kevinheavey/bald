@@ -1,6 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, sym_addr};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, segments};
 use bald_test_support_macho::macho::{Md, sym_addr as macho_symbol};
 use std::path::Path;
@@ -168,10 +169,7 @@ fn sparc_size_relocations(path: &Path, size_type: u32) {
 
 #[test]
 fn sparc_size_relocations_compare_sizes_instead_of_alias_addresses() {
-    if !available("clang") || !available(readelf()) {
-        eprintln!("skipping: clang or readelf unavailable");
-        return;
-    }
+    skip_unless!(available("clang") && available(readelf()), "skipping: clang or readelf unavailable");
     let t = tempfile::tempdir().unwrap();
     let source = t.path().join("sizes.s");
     let object = t.path().join("sizes.o");
@@ -185,10 +183,7 @@ fn sparc_size_relocations_compare_sizes_instead_of_alias_addresses() {
             .output()
             .unwrap()
     };
-    if !compile().status.success() {
-        eprintln!("skipping: clang SPARC assembler unavailable");
-        return;
-    }
+    skip_unless!(compile().status.success(), "skipping: clang SPARC assembler unavailable");
     for (word, kind, width) in [(".word", 86, 4), (".xword", 87, 8)] {
         for globals in ["", ".globl a,b\n"] {
             for size in [1, 2] {

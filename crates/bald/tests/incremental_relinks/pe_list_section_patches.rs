@@ -7,10 +7,10 @@ use std::process::Command;
 
 #[test]
 fn pe_patch_removing_a_linker_set_entry_leaves_no_null_slot() {
-    if !available("clang") || !available("wine") {
-        eprintln!("skipping: clang or wine not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("wine"),
+        "skipping: clang or wine not available"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::create_dir(dir.join("scratch")).unwrap();

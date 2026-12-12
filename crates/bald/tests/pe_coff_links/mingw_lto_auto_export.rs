@@ -27,15 +27,12 @@ fn mingw_clang(t: &P, linker: &Path, args: &[&str]) {
 /// exactly as for the native build.
 #[test]
 fn lld_mingw_lto_weak_aliases_are_not_auto_exported() {
-    if !has("clang") || !has("llvm-readobj") || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: clang, llvm-readobj or the MinGW toolchain is unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has("clang") && has("llvm-readobj") && has("x86_64-w64-mingw32-gcc"),
+        "skipping: clang, llvm-readobj or the MinGW toolchain is unavailable"
+    );
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
     std::fs::write(
         t.path("al.c"),
@@ -81,10 +78,10 @@ fn lld_mingw_lto_weak_aliases_are_not_auto_exported() {
 /// `x86_64-w64-mingw32-dlltool -d` rejects (`Syntax error in def file`).
 #[test]
 fn gnu_mingw_auto_export_skips_gcc_refptr_symbols() {
-    if !has("x86_64-w64-mingw32-gcc") || !has("llvm-readobj") {
-        eprintln!("skipping: the MinGW toolchain or llvm-readobj is unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has("x86_64-w64-mingw32-gcc") && has("llvm-readobj"),
+        "skipping: the MinGW toolchain or llvm-readobj is unavailable"
+    );
     let t = P::new();
     std::fs::write(
         t.path("a.c"),
@@ -136,15 +133,12 @@ fn gnu_mingw_auto_export_skips_gcc_refptr_symbols() {
 /// prevails (exit 43); MinGW ld.lld agrees.
 #[test]
 fn lld_lto_later_bitcode_weak_default_prevails_over_earlier_one_next_to_a_native_weak_copy() {
-    if !has("clang") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang or llvm-dlltool missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has("clang") && has("llvm-dlltool"),
+        "skipping: clang or llvm-dlltool missing"
+    );
     let reference = reference_lld_path(Flavor::LldLink);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference lld-link");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(reference.is_file(), "skipping: no reference lld-link");
     let t = P::new();
     let cc = |name: &str, source: &str, flags: &[&str]| {
         let path = t.path(name);
@@ -229,10 +223,10 @@ fn macho_dylib_loads(image: &Path) -> Vec<(bool, String)> {
 #[cfg(unix)]
 #[test]
 fn macho_incremental_patch_recomputes_library_weakness_for_new_dead_only_references() {
-    if !bald_test_support_macho::macho::have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_macho::macho::have_tools(),
+        "skipping: clang/llvm tools for Mach-O are missing"
+    );
     let t = bald_test_support_macho::macho::Md::new();
     let targets = "[ arm64-macos, x86_64-macos ]";
     let root = t.path("sdk");

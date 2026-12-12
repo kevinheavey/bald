@@ -28,10 +28,7 @@ fn link(t: &P, program: &str, extra: &[&str], args: &[String]) -> Output {
 
 #[test]
 fn mingw_links_report_plugins_bald_does_not_run() {
-    if !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: MinGW gcc not installed");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("x86_64-w64-mingw32-gcc"), "skipping: MinGW gcc not installed");
     let t = P::new();
     std::fs::write(t.path("main.c"), "int main(void) { return 0; }\n").unwrap();
     let compiled = Command::new("x86_64-w64-mingw32-gcc").current_dir(t.dir.path()).args(["-c", "main.c"]).status();

@@ -13,10 +13,7 @@ use std::path::Path;
 #[test]
 fn lld_output_format_script_keeps_system_v_osabi() {
     let libc = Path::new("/lib/x86_64-linux-gnu/libc.so.6");
-    if !libc.is_file() {
-        eprintln!("skipping: no {}", libc.display());
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(libc.is_file(), "skipping: no {}", libc.display());
     let Some(w) = Work::new(&["llvm-mc"]) else {
         return;
     };

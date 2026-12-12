@@ -15,10 +15,10 @@ const LIBRARY: &str = "int zero[0]; int *lib_zero(void){return zero;}";
 
 #[test]
 fn non_pic_references_to_zero_sized_shared_data_need_no_copy() {
-    if !elf_x86_64_host() || !have(&["gcc", "readelf", "nm"]) {
-        eprintln!("skipping: needs gcc, readelf and nm on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["gcc", "readelf", "nm"]),
+        "skipping: needs gcc, readelf and nm on an x86-64 Linux ELF host"
+    );
     let t = GccLinks::new();
     t.write("lib.c", LIBRARY);
     t.run("gcc", &["-shared", "-fPIC", "lib.c", "-o", "libl.so"]);

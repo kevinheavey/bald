@@ -165,10 +165,10 @@ fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
 /// Check the canonical address contract without requiring a RISC-V runtime.
 #[test]
 fn riscv64_nonpie_canonical_ifunc_has_a_distinct_address_got_word() {
-    if !bald_test_support_base::elf_tools::available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_base::elf_tools::available("llvm-mc"),
+        "skipping: llvm-mc not available"
+    );
     let t = TestDir::new();
     let source = t.path("canonical.s");
     std::fs::write(&source,

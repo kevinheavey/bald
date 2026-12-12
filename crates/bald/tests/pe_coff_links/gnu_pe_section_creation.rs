@@ -9,9 +9,7 @@ fn flags(path: &Path, name: &[u8]) -> u32 {
 
 #[test]
 fn section_creation_and_known_names() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for (target, emulation) in [("x86_64-windows-gnu", "i386pep"), ("i686-windows-gnu", "i386pe")] {
         check_creation(target, emulation);
     }

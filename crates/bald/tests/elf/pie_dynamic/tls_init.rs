@@ -5,14 +5,15 @@ use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
+use bald_test_support_host_tools::skip_unless;
 use std::{path::PathBuf, process::Command};
 
 #[test]
 fn retained_numbered_preinit_array_runs_before_main() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     std::fs::write(
         t.path("preinit.c"),
@@ -49,10 +50,10 @@ fn retained_numbered_preinit_array_runs_before_main() {
 fn init_array_ordered_by_priority_across_objects() {
     // `.init_array.<N>` sections sort by priority across objects, with the
     // unprioritized `.init_array` last.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     // Input order (a.c then b.c) differs from priority order.
     std::fs::write(
@@ -94,10 +95,10 @@ int main(void){ puts("main"); return 0; }
 fn symver_defines_and_binds_multiple_versions() {
     // A library exports foo@LIBX_1.0 and foo@@LIBX_2.0 from `.symver`; an
     // unversioned client binds v2 and an explicit foo@LIBX_1.0 binds v1.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     std::fs::write(
         t.path("lib.c"),
@@ -163,10 +164,10 @@ int bar(void){ return 42; }
 fn imported_tls_from_shared_library() {
     // The executable reaches a library's __thread variable through a
     // TPOFF64-filled GOT slot, sharing its writes and its address.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = t.path("tlslib.c");
     std::fs::write(

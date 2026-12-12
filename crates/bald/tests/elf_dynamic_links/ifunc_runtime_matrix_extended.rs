@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -88,10 +89,7 @@ void *lib_addr(void) { void *x = (void *)g; __asm__ volatile("" :: "r"(x)); retu
 
 #[test]
 fn a34_ifuncrun2_01_bsymbolic_protected_ifunc_library_address_matches_its_export() {
-    if !available("clang") || !available("llvm-readelf") {
-        eprintln!("skipping: clang/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-readelf"), "skipping: clang/llvm-readelf not found");
     let case = Case::pinned();
     for (target, policy) in [
         ("powerpc-linux-gnu", "-Bsymbolic"),
@@ -132,10 +130,7 @@ fn assert_resolver_word(case: &Case, target: &str, image: &str, name: &str, reso
 
 #[test]
 fn protected_ifunc_native_aliases_keep_local_resolver_records() {
-    if !available("clang") || !available("llvm-readelf") {
-        eprintln!("skipping: clang/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-readelf"), "skipping: clang/llvm-readelf not found");
     let case = Case::pinned();
     // The assembler alias is deliberately IFUNC. A C alias attribute may
     // instead name an LLVM-generated ordinary-function trampoline.
@@ -192,9 +187,7 @@ fn protected_ifunc_native_aliases_keep_local_resolver_records() {
 
 #[test]
 fn compiler_generated_ifunc_addresses_keep_their_input_symbol_types() {
-    if !available("clang") || !available("llvm-readelf") {
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-readelf"));
     let case = Case::pinned();
     std::fs::write(case.path("list"), "{ lib_addr; };\n").unwrap();
     for (target, pic) in

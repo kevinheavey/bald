@@ -7,9 +7,7 @@ fn guid(path: &std::path::Path) -> String {
 }
 #[test]
 fn reordered_import_roots_keep_the_native_guid_equal_to_a_fresh_link() {
-    if !tools() || !has("llvm-dlltool") || !has("llvm-readobj") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-dlltool") && has("llvm-readobj"));
     for (triple, emulation, dll_machine, pointer, decorate) in [
         ("x86_64-w64-windows-gnu", "i386pep", "i386:x86-64", ".quad", ""),
         ("i686-w64-windows-gnu", "i386pe", "i386", ".long", "_"),

@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_verdict::Verdict;
 
 const FLAGS: &[&str] = &["--no-fork", "--stats", "--incremental"];
@@ -23,9 +24,7 @@ fn check(t: &TestDir, flags: &[&str], exit: i32) {
 
 #[test]
 fn overlapping_old_fields_cannot_be_transplanted_independently() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for partial in [false, true] {
         let mut t = TestDir::new();
         for (step, second) in [32, 40, 32, 40].into_iter().enumerate() {
@@ -100,9 +99,7 @@ fn unchanged_branch_chains_keep_ordinary_body_patches() {
 
 #[test]
 fn moved_jump_edges_and_small_target_eligibility_refresh_callers() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for resized_symbol in [false, true] {
         let mut t = TestDir::new();
         t.compile("start.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
@@ -153,9 +150,7 @@ fn archive_branch_changes_are_combined_across_members() {
 
 #[test]
 fn unrelocated_jump_edits_recheck_the_branch_planners_fast_gate() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for incremental in [false, true] {
         let mut t = TestDir::new();
         t.compile("start.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);

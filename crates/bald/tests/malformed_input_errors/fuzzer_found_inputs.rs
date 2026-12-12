@@ -129,9 +129,7 @@ fn elf_emitted_debug_relocation_past_the_symbol_table_is_rejected() {
 /// as ELF arithmetic does, but debug builds panicked on the overflow.
 #[test]
 fn elf_relocation_sums_wrap_instead_of_overflowing() {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(cfg!(all(target_os = "linux", target_arch = "x86_64")));
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("wrap.s");
     std::fs::write(

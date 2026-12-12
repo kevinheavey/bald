@@ -1,5 +1,6 @@
 use crate::support::{bald_as, exports};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
@@ -39,15 +40,12 @@ fn mingw_clang(t: &P, target: &str, linker: &Path, args: &[&str]) -> String {
 /// linker.
 #[test]
 fn lld_mingw_lto_weak_definition_is_auto_exported() {
-    if !has("clang") || !has("llvm-readobj") || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: clang, llvm-readobj or the MinGW toolchain is unavailable");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-readobj") && has("x86_64-w64-mingw32-gcc"),
+        "skipping: clang, llvm-readobj or the MinGW toolchain is unavailable"
+    );
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
     std::fs::write(
         t.path("c.c"),
@@ -188,10 +186,7 @@ fn macho_pick(image: &Path) -> u32 {
 /// constructor order) is runtime-visible.
 #[test]
 fn lld_macho_lazily_loaded_member_precedes_later_inputs_with_bitcode() {
-    if !have_tools() || !has("llvm-ar") {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    skip_unless!(have_tools() && has("llvm-ar"), "skipping: clang/llvm tools for Mach-O are missing");
     let t = Md::new();
     let root = macho_sdk(&t);
     let target = ["clang", "-target", "arm64-apple-macos11"];
@@ -255,15 +250,9 @@ fn wasm_exports(module: &Path) -> Vec<String> {
 /// iteration report.
 #[test]
 fn lld_wasm_bitcode_lazy_member_keeps_its_symbol_rank_for_export_order() {
-    if !has("clang") || !has("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-ar"), "skipping: clang or llvm-ar missing");
     let reference = reference_lld_path(Flavor::WasmLd);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference wasm-ld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference wasm-ld");
     let t = P::new();
     let cc = |name: &str, source: &str, flags: &[&str]| {
         let path = t.path(name);

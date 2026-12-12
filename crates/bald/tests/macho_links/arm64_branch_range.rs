@@ -87,10 +87,7 @@ _far: ret
 
 #[test]
 fn a_large_section_reaches_thunks_in_both_directions() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 Mach-O tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: arm64 Mach-O tools unavailable");
     let t = LldPairs::new();
     let obj = t.asm(
         "arm64",

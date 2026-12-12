@@ -1,6 +1,7 @@
 use crate::harness::{
     BALD, LLD, W, execute, lto_helper, p, read, replace_bytes, tool, tool_in, wasm_sections, word, yaml_values,
 };
+use bald_test_support_host_tools::skip_unless;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
@@ -236,9 +237,7 @@ fn why_extract_names_bitcode_referrers_and_roots() {
             );
         }
     }
-    if !lto_helper() {
-        return;
-    }
+    skip_unless!(lto_helper());
     let caller = w.obj("why_caller", "int foo(void); int run(void){return foo();}", &["-flto"]);
     let foo = w.obj("why_foo", "int bar(void); int foo(void){return bar()+1;}", &["-flto"]);
     let bar = w.obj("why_bar", "int bar(void){return 2;}", &[]);
@@ -335,9 +334,7 @@ fn archive_member_names_match_wasm_ld() {
 #[test]
 fn trace_names_bitcode_inputs_like_wasm_ld() {
     let Some(w) = W::new() else { return };
-    if !lto_helper() {
-        return;
-    }
+    skip_unless!(lto_helper());
     for mode in ["-flto=full", "-flto=thin"] {
         w.obj(
             "entry",

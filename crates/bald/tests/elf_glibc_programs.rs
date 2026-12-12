@@ -193,9 +193,7 @@ fn tst_pie_address() {
 #[test]
 fn tst_pie_address_static() {
     // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
-    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     pie_layout(true, false);
 }
 

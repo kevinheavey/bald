@@ -3,6 +3,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -231,10 +232,7 @@ pf:\t.long wf
 /// glibc 2.39).
 #[test]
 fn a34_backendopts_01_non_pie_called_weak_function_data_word_stays_zero() {
-    if !available("llvm-mc") || !available("readelf") {
-        eprintln!("skipping: llvm-mc or readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("readelf"), "skipping: llvm-mc or readelf not found");
     let mut failures = Vec::new();
     let mut ran = Vec::new();
     for target in &NON_PIE_WEAK_TARGETS {
@@ -287,10 +285,7 @@ fn a34_backendopts_01_non_pie_called_weak_function_data_word_stays_zero() {
 /// defines `wd = 7` (qemu-ppc, glibc 2.39), and 1 without the option.
 #[test]
 fn a34_backendopts_02_ppc32_dynamic_undefined_weak_binds_absolute_code_references() {
-    if !available("llvm-mc") || !available("readelf") {
-        eprintln!("skipping: llvm-mc or readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("readelf"), "skipping: llvm-mc or readelf not found");
     let case = Case::new();
     let triple = "powerpc-linux-gnu";
     let o = case.asm(triple, "o", "\t.text\n\t.globl other\n\t.type other,@function\nother:\n\tblr\n");

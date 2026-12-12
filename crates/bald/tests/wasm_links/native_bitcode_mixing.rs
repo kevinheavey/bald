@@ -205,10 +205,7 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
 #[test]
 fn lld_archive_member_extracted_while_reading_keeps_its_comdat_for_a_later_object() {
     let Some(temp) = setup_with_ar() else { return };
-    if !available("clang++") {
-        eprintln!("skipping: clang++ not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("clang++"), "skipping: clang++ not available");
     let dir = temp.path();
     let pr = "extern \"C\" __attribute__((import_module(\"env\"), import_name(\"pr\"))) void pr(const char *);\n";
     let flags = ["-O1"];

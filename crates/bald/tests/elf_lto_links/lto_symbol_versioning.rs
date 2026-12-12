@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -77,10 +78,7 @@ impl Case {
 /// native members bald agrees. GNU mode hides them as GNU ld does.
 #[test]
 fn lld_exclude_libs_hides_versioned_definitions_from_bitcode_members() {
-    if !have_llvm_lto() {
-        eprintln!("skipping: needs clang, llvm-ar, llvm-readelf and LLVMgold");
-        return;
-    }
+    skip_unless!(have_llvm_lto(), "skipping: needs clang, llvm-ar, llvm-readelf and LLVMgold");
     let t = Case::new();
     t.write("v.map", "V1 { global: callall; fd; };\n");
     let member = "int api(void) { return 1; }\n\
@@ -172,10 +170,7 @@ impl Gnu {
 /// does for the same objects built without `-flto`.
 #[test]
 fn gnu_no_undefined_version_counts_internalized_ir_definitions() {
-    if !have_gcc_lto() {
-        eprintln!("skipping: needs gcc with the LTO plugin, llvm-readelf and GNU ld 2.44");
-        return;
-    }
+    skip_unless!(have_gcc_lto(), "skipping: needs gcc with the LTO plugin, llvm-readelf and GNU ld 2.44");
     let t = Gnu::new();
     t.write(
         "h.c",
@@ -215,10 +210,10 @@ fn gnu_no_undefined_version_counts_internalized_ir_definitions() {
 /// definitions instead.)
 #[test]
 fn gnu_exclude_libs_hides_triple_at_versions_from_gcc_bitcode_members() {
-    if !have_gcc_lto() || !available("gcc-ar") {
-        eprintln!("skipping: needs gcc with the LTO plugin, gcc-ar, llvm-readelf and GNU ld 2.44");
-        return;
-    }
+    skip_unless!(
+        have_gcc_lto() && available("gcc-ar"),
+        "skipping: needs gcc with the LTO plugin, gcc-ar, llvm-readelf and GNU ld 2.44"
+    );
     let t = Gnu::new();
     let member = "__asm__(\".symver f, f@@@V2\");\nint f(void) { return 153; }\nint p(void) { return 2; }\n";
     t.write("m.c", member);

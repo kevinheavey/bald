@@ -110,10 +110,7 @@ int main(void){
 
 #[test]
 fn arm64_linker_optimization_hints_relax_and_can_be_disabled() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let object = t.cc_with(
@@ -128,10 +125,10 @@ int main(void) { return *addr() + load() - 40; }
     );
 
     let hints = link_opt_hints(&object);
-    if !hints.contains("AdrpAdd") || !hints.contains("AdrpLdr") {
-        eprintln!("skipping: clang did not emit the expected ARM64 LOHs\n{hints}");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        hints.contains("AdrpAdd") && hints.contains("AdrpLdr"),
+        "skipping: clang did not emit the expected ARM64 LOHs\n{hints}"
+    );
 
     let (optimized, unoptimized) = link_with_and_without_hints(&t, &sdk, "", &[&object]);
 
@@ -160,10 +157,7 @@ int main(void) { return *addr() + load() - 40; }
 
 #[test]
 fn arm64_local_got_hints_remove_indirection() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let uses_object = t.cc_with(
@@ -198,10 +192,10 @@ int main(void) {
     );
 
     let hints = link_opt_hints(&uses_object);
-    if !hints.contains("AdrpLdrGotLdr") || !hints.contains("AdrpLdrGotStr") || !hints.contains("AdrpLdrGot") {
-        eprintln!("skipping: clang did not emit the expected GOT LOHs\n{hints}");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        hints.contains("AdrpLdrGotLdr") && hints.contains("AdrpLdrGotStr") && hints.contains("AdrpLdrGot"),
+        "skipping: clang did not emit the expected GOT LOHs\n{hints}"
+    );
 
     let (optimized, unoptimized) = link_with_and_without_hints(&t, &sdk, "got-", &[&uses_object, &main_object]);
 
@@ -229,10 +223,7 @@ int main(void) {
 /// the slid image address instead.
 #[test]
 fn arm64_got_hints_keep_absolute_symbol_loads() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let object = t.cc_with(
@@ -266,10 +257,7 @@ _absval = 0x1234
 
 #[test]
 fn arm64_remaining_linker_hints_relax() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: arm64 toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let object = t.cc_with(
@@ -644,10 +632,7 @@ fn x86_64_executable_runs() {
     };
     let rosetta =
         Command::new("arch").args(["-x86_64", "/usr/bin/true"]).status().map(|s| s.success()).unwrap_or(false);
-    if !rosetta {
-        eprintln!("skipping: no Rosetta to execute x86-64");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(rosetta, "skipping: no Rosetta to execute x86-64");
     let t = Md::new();
     let h = t.cc_for("x86_64-apple-macos11", "h.c", "int helper(int x){ return x * 7; }");
     let m = t.cc_for("x86_64-apple-macos11", "m.c", "extern int helper(int); int main(void){ return helper(6); }");
@@ -667,10 +652,7 @@ fn x86_64_rip_relative_stores_with_immediates_hit_their_symbols() {
     };
     let rosetta =
         Command::new("arch").args(["-x86_64", "/usr/bin/true"]).status().map(|s| s.success()).unwrap_or(false);
-    if !rosetta {
-        eprintln!("skipping: no Rosetta to execute x86-64");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(rosetta, "skipping: no Rosetta to execute x86-64");
     let t = Md::new();
     let target = "x86_64-apple-macos11";
     let c = t.cc_for(

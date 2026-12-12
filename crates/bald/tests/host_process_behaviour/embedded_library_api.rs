@@ -555,9 +555,7 @@ fn isolated_elf_lto_reports_completion_after_publishing_side_outputs() {
     }
     let (bin, library) = llvm_toolchain();
     let plugin = library.with_file_name("LLVMgold.so");
-    if !plugin.is_file() || !bin.join("clang").is_file() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(plugin.is_file() && bin.join("clang").is_file());
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let source = root.join("entry.c");

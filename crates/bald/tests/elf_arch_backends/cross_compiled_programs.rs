@@ -2,6 +2,7 @@
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::bald;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -26,9 +27,7 @@ fn clang_object(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&st
 /// LTO shared library for ppc64le); other targets are fine.
 #[test]
 fn ppc64_libraries_added_after_inputs_do_not_overflow_the_scan_rank() {
-    if !tools_available(&["clang", "llvm-ar", "llvm-readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-ar", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let triple = "powerpc64le-linux-gnu";
     let user = clang_object(
@@ -69,9 +68,7 @@ fn ppc64_libraries_added_after_inputs_do_not_overflow_the_scan_rank() {
 /// linked by bald).
 #[test]
 fn arm_gnu_attribute_merge_keeps_hardfp_use_and_optimization_goals_as_gnu_ld() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let triple = "armv7a-linux-gnueabihf";
     let head = ".syntax unified\n.arch armv7-a\n.fpu vfpv3-d16\n.eabi_attribute 28, 1\n";

@@ -6,17 +6,12 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 
 #[test]
 fn link_order_metadata_follows_the_live_owner_across_gc_partial_links_and_edits() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let t = AsmLinks::new();
     let names = ["a", "b", "dead"];
     let owners: String = names

@@ -81,9 +81,7 @@ fn gnu_defsym_over_an_ir_object_definition_keeps_the_script_provide_inactive() {
     let Some(case) = Case::new() else {
         return;
     };
-    if !case.lto() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(case.lto());
     case.write(
         "main.c",
         "#include <stdio.h>\nextern char heap_base[], big_heap[], small_heap[];\n\
@@ -162,9 +160,7 @@ fn gnu_lto_provide_after_a_native_definition_stays_inactive_when_an_ir_file_foll
     let Some(case) = Case::new() else {
         return;
     };
-    if !case.lto() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(case.lto());
     case.write("main.c", "extern void p1(void);\nint main(void) { p1(); return 0; }\n");
     case.write("ir1.c", "#include <stdio.h>\nvoid t2(void) { puts(\"t2 default\"); }\n");
     case.write("native.c", "#include <stdio.h>\nvoid p1(void) { puts(\"p1 native\"); }\n");
@@ -193,9 +189,7 @@ fn gnu_provide_taken_for_an_ir_reference_keeps_a_later_archive_member_out() {
     let Some(case) = Case::new() else {
         return;
     };
-    if !case.lto() || !have(&["ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(case.lto() && have(&["ar"]));
     case.write(
         "main.c",
         "#include <stdio.h>\nextern void t3(void);\nint main(void) { puts(\"main\"); t3(); return 0; }\n",

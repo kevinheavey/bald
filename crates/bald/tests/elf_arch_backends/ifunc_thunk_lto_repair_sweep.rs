@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -94,9 +95,7 @@ fn ifunc_word_and_got(target: &Target, flags: &[&str]) -> (String, bool) {
 /// `eq=1`.
 #[test]
 fn arm_lld_fixed_executable_ifunc_got_slot_matches_its_canonical_data_word() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     for mode in ["-no-pie", "-static"] {
         let (stdout, ok) = ifunc_word_and_got(&ARM, &["-fuse-ld=lld", mode]);
         assert!(
@@ -115,9 +114,7 @@ fn arm_lld_fixed_executable_ifunc_got_slot_matches_its_canonical_data_word() {
 /// holds the `.iplt` stub, so `p != tab[0]` and the program prints `eq=0`.
 #[test]
 fn x86_64_gnu_static_ifunc_data_word_matches_its_got_slot() {
-    if !X86_64.usable() {
-        return;
-    }
+    skip_unless!(X86_64.usable());
     let (stdout, ok) = ifunc_word_and_got(&X86_64, &["-static", "-no-pie"]);
     assert!(
         ok && stdout == "eq=1\nimpl\nimpl\n",
@@ -137,9 +134,7 @@ fn x86_64_gnu_static_ifunc_data_word_matches_its_got_slot() {
 fn ppc64le_lld_pie_pcrel_got_load_of_ifunc_matches_its_data_word() {
     const PPC64LE: Target =
         Target { gcc: "powerpc64le-linux-gnu-gcc", qemu: Some(("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu")) };
-    if !PPC64LE.usable() {
-        return;
-    }
+    skip_unless!(PPC64LE.usable());
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     std::fs::write(
@@ -198,14 +193,9 @@ fn ppc64le_lld_pie_pcrel_got_load_of_ifunc_matches_its_data_word() {
 /// exits with 24 (`-static`) or crashes (`-static-libstdc++`).
 #[test]
 fn aarch64_lld_static_lto_keeps_linkonce_helpers_shared_with_libstdcxx_archive() {
-    if !tools_available(&["clang++", "qemu-aarch64-static", "aarch64-linux-gnu-g++"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang++", "qemu-aarch64-static", "aarch64-linux-gnu-g++"]));
     let sysroot = sysroot_path("/usr/aarch64-linux-gnu");
-    if !sysroot.join("lib").exists() {
-        eprintln!("skipping: no aarch64 sysroot");
-        return;
-    }
+    skip_unless!(sysroot.join("lib").exists(), "skipping: no aarch64 sysroot");
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     std::fs::write(

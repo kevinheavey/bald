@@ -7,9 +7,7 @@ use std::process::Command;
 
 #[test]
 fn metadata_outside_a_comdat_follows_its_winning_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for flags in ["o", "ao"] {
         let mut t = TestDir::new();
         t.compile("start.s", ".text\n.globl _start\n_start: call item\n ret\n", &[]);

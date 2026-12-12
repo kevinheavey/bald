@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{LC_ID_DYLIB, LC_LOAD_WEAK_DYLIB, load_commands, section_size};
 use bald_test_support_macho::macho::{
     Md, Sdk, assert_success, can_execute_macho, exit_code, fixups_text, have_clangxx, ld64, llvm_tool, nm, nm_has,
@@ -55,10 +56,7 @@ fn sysroot_libs(sdk: &Sdk) -> Vec<&str> {
 /// plain object calls while letting a bitcode-only function go.
 #[test]
 fn lto_links_and_preserves_exactly_what_is_needed() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     let stage = t.linker_stage("ltostage");
     let lto_o = xcrun_cc(
@@ -114,14 +112,8 @@ fn lto_links_and_preserves_exactly_what_is_needed() {
 /// names it. This throws through frames that must still find their handlers.
 #[test]
 fn a_stripped_function_takes_its_exception_table_with_it() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
-    if !have_clangxx() {
-        eprintln!("skipping: clang++ unavailable");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
+    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -168,10 +160,7 @@ fn a_stripped_function_takes_its_exception_table_with_it() {
 /// `-flto=thin` links and optimises, through the same path as full LTO.
 #[test]
 fn thin_lto_bitcode_links_and_optimises() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     let stage = t.linker_stage("thinstage");
     let thin = |name: &str, src: &str| xcrun_cc(&t, &["-flto=thin"], name, src);
@@ -204,10 +193,7 @@ fn thin_lto_bitcode_links_and_optimises() {
 /// may need another.
 #[test]
 fn bitcode_archive_members_link_and_only_the_needed_ones_are_taken() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     let stage = t.linker_stage("bcstage");
     let bc = |name: &str, src: &str| xcrun_cc(&t, &["-flto"], name, src);
@@ -248,10 +234,7 @@ fn bitcode_archive_members_link_and_only_the_needed_ones_are_taken() {
 /// in-image) link, sign and run; arm64e chains stride 8 bytes, not 4.
 #[test]
 fn arm64e_authenticated_pointers_link_and_run() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     let stage = t.linker_stage("pacstage");
     let src = t.path("pac.c");
@@ -432,10 +415,7 @@ fn discard_all_omits_local_symbols() {
 /// oracle: if adding it changes what ld64 produces, it is not.
 #[test]
 fn ignored_flags_are_actually_inert() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -700,10 +680,7 @@ fn chained_imports_preserve_wide_and_negative_addends() {
 #[test]
 fn thinlto_cache_and_retained_objects_support_incremental_debug_builds() {
     use bald_test_support_lto::cache_snapshot;
-    if !can_execute_macho() {
-        eprintln!("skipping: requires a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     for mixed in [false, true] {
         let t = Md::new();
         let run = |c: &mut Command| {
@@ -797,10 +774,7 @@ fn thinlto_cache_and_retained_objects_support_incremental_debug_builds() {
 
 #[test]
 fn mixed_lto_weak_definitions_follow_native_link_order() {
-    if !can_execute_macho() {
-        eprintln!("skipping: requires a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     let t = Md::new();
     let stage = t.linker_stage("linker");
     let run = |c: &mut Command| {
@@ -851,10 +825,7 @@ fn mixed_lto_weak_definitions_follow_native_link_order() {
 
 #[test]
 fn lto_backend_options_change_macho_codegen() {
-    if !can_execute_macho() {
-        eprintln!("skipping: requires a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     let t = Md::new();
     let sdk = Command::new("xcrun").arg("--show-sdk-path").output().unwrap();
     assert!(sdk.status.success(), "{sdk:?}");
@@ -887,10 +858,7 @@ fn lto_backend_options_change_macho_codegen() {
 
 #[test]
 fn lto_archives_supply_executable_entry_points_only_when_needed() {
-    if !can_execute_macho() {
-        eprintln!("skipping: requires a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     let Some(sdk) = sdk_path() else {
         eprintln!("skipping: no SDK (xcrun --show-sdk-path)");
         return;
@@ -957,10 +925,7 @@ fn lto_archives_supply_executable_entry_points_only_when_needed() {
 
 #[test]
 fn lto_archive_metadata_keeps_dylib_exports_and_lazy_members() {
-    if !can_execute_macho() {
-        eprintln!("skipping: requires a macOS arm64 host");
-        return;
-    }
+    skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     let Some(sdk) = sdk_path() else {
         eprintln!("skipping: no SDK (xcrun --show-sdk-path)");
         return;

@@ -42,9 +42,7 @@ fn stub_dylib_filetype_links_like_a_dylib() {
 
 #[test]
 fn archives_skip_unselected_members_that_are_not_objects() {
-    if !macho_tools() || !tools_available(&["llvm-ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(macho_tools() && tools_available(&["llvm-ar"]));
     let t = LldPairs::new();
     let obj = t.asm("arm64", ".text\n.globl _foo\n_foo: ret\n");
     let text = t.write("lib.rmeta", "metadata, not an object\n");

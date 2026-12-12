@@ -166,9 +166,7 @@ fn pr_10429_assignment_before_empty_output_section_stays_with_it() {
 /// ones calls each used IFUNC's own implementation.
 #[test]
 fn pr_10433_static_unused_ifuncs_do_not_shift_used_ones() {
-    if !elf_x86_64_host() || !have(&["gcc"]) || !glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["gcc"]) && glibc_static_available());
     let t = TestDir::new();
     let object = cc(
         &t,

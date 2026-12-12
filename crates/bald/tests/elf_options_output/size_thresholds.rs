@@ -53,10 +53,10 @@ fn run_with_limit(t: &TestDir, linker: &Path, args: &[&str], limit: Duration) ->
 /// progresses. Smaller merge sections build the radix serially and never hang.
 #[test]
 fn large_string_merge_section_with_local_labels_does_not_deadlock() {
-    if !cfg!(target_arch = "x86_64") || !available("as") {
-        eprintln!("skipping: needs an x86-64 host with GNU as");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(target_arch = "x86_64") && available("as"),
+        "skipping: needs an x86-64 host with GNU as"
+    );
     let t = TestDir::new();
     let mut asm = String::from(".section .rodata.str1.1,\"aMS\",@progbits,1\n");
     let count = 300_000;

@@ -3,6 +3,7 @@ use crate::support::{have_all, run_ok_uncached, write};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::driver_dir;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -24,9 +25,7 @@ fn objdump_disassembly(image: &Path) -> String {
 /// `Breakpoint 1 at ...` and stops in the library.
 #[test]
 fn gnu_ibt_plt_lets_gdb_break_on_library_function_before_run() {
-    if !have_all(&["gcc", "gdb"]) || !bald_test_support_base::elf_core::elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(have_all(&["gcc", "gdb"]) && bald_test_support_base::elf_core::elf_x86_64_host());
     let t = TestDir::new();
     let bin = format!("-B{}/", driver_dir(&t, &["ld", "ld.lld"]).display());
     let lib = write(&t, "l.c", LIB);
@@ -113,9 +112,7 @@ fn gnu_i386_ibt_plt_stubs_are_recognised_by_binutils() {
 /// lib_work` before `run`.
 #[test]
 fn lld_ibt_plt_stubs_are_recognised_by_binutils() {
-    if !have_all(&["clang", "objdump"]) || !bald_test_support_base::elf_core::elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(have_all(&["clang", "objdump"]) && bald_test_support_base::elf_core::elf_x86_64_host());
     let t = TestDir::new();
     let ld_path = format!("--ld-path={}", driver_dir(&t, &["ld", "ld.lld"]).join("ld.lld").display());
     let lib = write(&t, "l.c", LIB);

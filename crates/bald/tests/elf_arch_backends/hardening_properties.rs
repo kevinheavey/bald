@@ -11,10 +11,7 @@ use std::process::Command;
 /// GNU_PROPERTY_AARCH64_FEATURE_1_GCS property"), and `=error` fails the link.
 #[test]
 fn lld_gcs_report_checks_objects_without_z_gcs_always() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let dir = tempfile::tempdir().expect("tempdir");
     let obj = dir.path().join("s.o");
     let mut mc = Command::new("llvm-mc")

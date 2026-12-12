@@ -8,10 +8,10 @@ use bald_test_support_host_tools::gnu_ld;
 
 #[test]
 fn i386_nocopyreloc_text_references_become_text_relocations() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && gnu_ld().is_file(),
+        "skipping: needs an x86-64 Linux ELF host and GNU ld 2.44"
+    );
     let t = AsmLinks::new();
     let target = "i386-linux-gnu";
     let shared = t.obj_for(

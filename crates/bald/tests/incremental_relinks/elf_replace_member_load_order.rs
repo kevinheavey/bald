@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{checked, scratch, stdout_of};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 
 fn sorted_lines(text: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = text.lines().collect();
@@ -17,10 +18,7 @@ fn sorted_lines(text: &str) -> Vec<&str> {
 /// run them in a fresh link's order under either driver.
 #[test]
 fn patch_follows_the_archive_member_load_order_an_edit_changes() {
-    if !available("gcc") || !available("ar") {
-        eprintln!("skipping: gcc or ar not available");
-        return;
-    }
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
     for (personality, driver, flags) in
         [("GNU", "gcc", vec!["-B", "-fuse-ld=bfd"]), ("ld.lld", "clang", vec!["-fuse-ld=lld", "--ld-path="])]
     {
@@ -97,10 +95,7 @@ fn patch_follows_the_archive_member_load_order_an_edit_changes() {
 /// `five`'s new body.
 #[test]
 fn lld_icf_patch_repoints_a_table_at_a_changed_function_others_were_folded_into() {
-    if !available("gcc") || !available("clang") {
-        eprintln!("skipping: gcc or clang not available");
-        return;
-    }
+    skip_unless!(available("gcc") && available("clang"), "skipping: gcc or clang not available");
     let temp = scratch(&["ld", "ld.lld"]);
     let dir = temp.path();
     let cache = dir.join("cache");

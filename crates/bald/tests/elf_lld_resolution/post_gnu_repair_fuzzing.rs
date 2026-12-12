@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::Case;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 
 /// LLD 23 handles `--undefined-glob` after reading every input: it snapshots
 /// the matching symbols in symbol-table insertion order and then extracts each
@@ -12,10 +13,7 @@ use bald_test_support_base::elf_tools::available;
 /// globs (`m_a01`, `m_a1*`), with `--gc-sections`, and for bitcode members.
 #[test]
 fn lld_undefined_glob_weak_reference_from_extracted_member_keeps_insertion_order() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: needs clang and llvm-ar");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: needs clang and llvm-ar");
     let t = Case::new();
     for member in ["a10", "a13"] {
         t.cc(
@@ -54,10 +52,7 @@ fn lld_undefined_glob_weak_reference_from_extracted_member_keeps_insertion_order
 /// already match LLD.
 #[test]
 fn lld_expression_reads_extract_after_undefined_glob() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: needs clang and llvm-ar");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: needs clang and llvm-ar");
     let t = Case::new();
     for member in ["a02", "b01"] {
         t.cc(

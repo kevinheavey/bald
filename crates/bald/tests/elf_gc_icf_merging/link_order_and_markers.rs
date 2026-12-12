@@ -7,6 +7,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -198,10 +199,7 @@ fn lld_wrap_redirects_references_to_a_files_own_definition() {
 #[test]
 fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
     let clang = |args: &[&str]| Command::new("clang").args(args).output();
-    if !clang(&["--version"]).is_ok_and(|output| output.status.success()) {
-        eprintln!("skipping: clang required");
-        return;
-    }
+    skip_unless!(clang(&["--version"]).is_ok_and(|output| output.status.success()), "skipping: clang required");
     let t = TestDir::new();
     let source = t.path("m.c");
     std::fs::write(
@@ -215,10 +213,7 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
     let target = "--target=armv7a-linux-gnueabi";
     let flags = ["-ffreestanding", "-nostdlib", "-O2", "-ffunction-sections", "-funwind-tables", "-c"];
     let built = clang(&[&[target][..], &flags, &[source.to_str().unwrap(), "-o", object.to_str().unwrap()]].concat());
-    if !built.is_ok_and(|output| output.status.success()) {
-        eprintln!("skipping: clang cannot target armv7a");
-        return;
-    }
+    skip_unless!(built.is_ok_and(|output| output.status.success()), "skipping: clang cannot target armv7a");
     let size = |icf: &str| {
         let output = t.path(&format!("out{icf}"));
         output_ok(

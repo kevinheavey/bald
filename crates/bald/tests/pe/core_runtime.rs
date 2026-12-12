@@ -1,5 +1,6 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::fuse_ld_lld;
 use bald_test_support_pe::pe::gcc_bald_command;
 use bald_test_support_pe::pe::has;
@@ -800,10 +801,7 @@ fn mingw_header_defaults_are_gnu_lds() {
 #[test]
 fn mingw_base_file_lists_the_base_relocations() {
     let gcc = "x86_64-w64-mingw32-gcc";
-    if !has(gcc) || !tools() {
-        eprintln!("skipping: mingw-w64 or LLVM tools not installed");
-        return;
-    }
+    skip_unless!(has(gcc) && tools(), "skipping: mingw-w64 or LLVM tools not installed");
     let t = P::new();
     std::fs::write(
         t.path("r.c"),
@@ -978,10 +976,7 @@ fn mingw_i386_references_take_the_stdcall_fixup() {
 #[test]
 fn mingw_def_exports_find_fastcall_definitions() {
     let gcc = "i686-w64-mingw32-gcc";
-    if !has(gcc) {
-        eprintln!("skipping: i686 mingw-w64 not installed");
-        return;
-    }
+    skip_unless!(has(gcc), "skipping: i686 mingw-w64 not installed");
     let t = P::new();
     std::fs::write(t.path("l.c"), "int __fastcall fadd(int a, int b) { return a + b; }\n").unwrap();
     std::fs::write(t.path("f.def"), "LIBRARY f.dll\nEXPORTS\nfadd\n").unwrap();
@@ -1008,10 +1003,7 @@ fn mingw_library_search_skips_other_machines() {
         eprintln!("skipping: no PE runner");
         return;
     }
-    if !has("x86_64-w64-mingw32-gcc") || !has("i686-w64-mingw32-gcc") {
-        eprintln!("skipping: mingw-w64 not installed");
-        return;
-    }
+    skip_unless!(has("x86_64-w64-mingw32-gcc") && has("i686-w64-mingw32-gcc"), "skipping: mingw-w64 not installed");
     let t = P::new();
     std::fs::write(t.path("foo.c"), "int foo(void) { return 7; }\n").unwrap();
     std::fs::write(t.path("main.c"), "int foo(void);\nint main(void) { return foo(); }\n").unwrap();
@@ -1065,10 +1057,7 @@ fn mingw_library_search_skips_other_machines() {
 fn mingw_dwarf_of_discarded_comdats_is_dropped() {
     let gxx = "x86_64-w64-mingw32-g++";
     let objdump = mingw_tool("x86_64", "objdump");
-    if !has(gxx) || !has(&objdump) {
-        eprintln!("skipping: x86_64 mingw-w64 not installed");
-        return;
-    }
+    skip_unless!(has(gxx) && has(&objdump), "skipping: x86_64 mingw-w64 not installed");
     let t = P::new();
     std::fs::write(t.path("a.cc"), "inline int f(int x) { return x * 3; }\nint a(int x) { return f(x); }\n").unwrap();
     std::fs::write(

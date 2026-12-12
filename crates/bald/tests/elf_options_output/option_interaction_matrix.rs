@@ -212,10 +212,7 @@ fn gnu_partial_lto_link_lets_llvm_localize_an_omittable_inline_copy() {
         .current_dir(&dir)
         .status()
         .is_ok_and(|status| status.success());
-    if !compiled {
-        eprintln!("skipping: clang -flto / LLVMgold unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(compiled, "skipping: clang -flto / LLVMgold unavailable");
     let ld = bald_as(&dir, "ld");
     let out = Command::new("clang++")
         .args(["-flto", "-r", "-nostdlib", "t.o", "-o", "tr.o"])

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -32,14 +33,9 @@ fn clangxx_object(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&
 /// does too.
 #[test]
 fn lld_lto_winning_comdat_discards_native_link_order_members() {
-    if !tools_available(&["clang++"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang++"]));
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: reference LLD is not available");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: reference LLD is not available");
     let dir = tempfile::tempdir().expect("temp dir");
     let triple = "armv7a-linux-gnueabihf";
     let inline = "inline __attribute__((noinline)) int shared_inline(int x) { return x * 3 + 1; }\n";
@@ -78,14 +74,9 @@ fn lld_lto_winning_comdat_discards_native_link_order_members() {
 /// Check both winner directions and lazy native extraction with full/ThinLTO.
 #[test]
 fn lld_lto_comdat_link_order_metadata_follows_winners_and_archive_extraction() {
-    if !tools_available(&["clang++", "llvm-ar"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang++", "llvm-ar"]));
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: reference LLD is not available");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: reference LLD is not available");
     let dir = tempfile::tempdir().expect("temp dir");
     let inline = "inline __attribute__((noinline)) int shared_inline(int x) { return x * 3 + 1; }\n";
     for triple in ["armv7a-linux-gnueabihf", "x86_64-linux-gnu"] {

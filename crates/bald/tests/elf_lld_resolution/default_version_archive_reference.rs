@@ -39,10 +39,10 @@ fn data_word_and_foo(path: &std::path::Path) -> (String, String) {
 /// and must not be reused for the renamed reference.
 #[test]
 fn lld_archive_member_default_version_reference_binds_the_plain_name() {
-    if !["clang", "llvm-ar", "llvm-nm", "llvm-objdump"].into_iter().all(available) {
-        eprintln!("skipping: clang/llvm-ar/llvm-nm/llvm-objdump missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        ["clang", "llvm-ar", "llvm-nm", "llvm-objdump"].into_iter().all(available),
+        "skipping: clang/llvm-ar/llvm-nm/llvm-objdump missing"
+    );
     let t = TestDir::new();
     assemble(&t, "main", ".globl _start, foo\n.text\n_start: call bar\nfoo: ret\n");
     assemble(&t, "member", ".globl bar\n.text\nbar: ret\n.data\n.quad \"foo@@V1\"\n");

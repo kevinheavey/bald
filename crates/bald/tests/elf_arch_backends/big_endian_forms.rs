@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -38,9 +39,7 @@ fn clang(dir: &Path, target: &str, flags: &[&str], name: &str, source: &str) -> 
 /// to executables and shared libraries fine.
 #[test]
 fn aarch64_be_relocatable_link_keeps_the_gnu_property_note() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("tempdir");
     let dir = dir.path();
     let obj = clang(
@@ -51,10 +50,10 @@ fn aarch64_be_relocatable_link_keeps_the_gnu_property_note() {
         "int f(int x) { return x + 1; }\nint g(int (*p)(int)) { return p(2); }\n",
     );
     let notes = run_ok(Command::new("llvm-readelf").arg("-n").arg(&obj), "llvm-readelf");
-    if !String::from_utf8_lossy(&notes.stdout).contains("aarch64 feature: BTI") {
-        eprintln!("skipping: clang emitted no BTI property note");
-        return;
-    }
+    skip_unless!(
+        String::from_utf8_lossy(&notes.stdout).contains("aarch64 feature: BTI"),
+        "skipping: clang emitted no BTI property note"
+    );
     for personality in ["ld.lld", "ld"] {
         let out = dir.join(format!("r-{personality}.o"));
         let mut command = Command::new(bald_as(dir, personality));

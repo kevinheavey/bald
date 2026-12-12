@@ -126,9 +126,7 @@ fn arm_data_in_code_transitions() {
 /// contents, exactly as in a fresh link.
 #[test]
 fn unchanged_readers_of_moved_text_data_read_the_data() {
-    if !bald_test_support_macho::macho::have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_macho::macho::have_tools());
     let table = [10u32, 20, 30, 40].iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
     for arm in [true, false] {
         let t = bald_test_support_macho::macho::Md::new();

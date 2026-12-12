@@ -11,9 +11,7 @@ use bald_test_support_host_tools::{gnu_ld, have};
 /// second, default-placed `.got` beside the inserted one.
 #[test]
 fn insert_brackets_linker_generated_sections() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["gcc"]));
     let t = GccLinks::new();
     t.write("main.c", "extern char begin[],end[]; int exported=5; int main(void){return end>begin?0:1;}");
     let linkers = [t.linker_dir("gnu", "ld.bfd", Some(&gnu_ld())), t.linker_dir("bald", "ld.bfd", None)];

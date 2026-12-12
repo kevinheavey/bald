@@ -10,10 +10,10 @@ use bald_test_support_host_tools::{gnu_ld, have};
 
 #[test]
 fn bss_boundary_symbols_ignore_a_relocated_orphan() {
-    if !elf_x86_64_host() || !have(&["as"]) || !gnu_ld().is_file() {
-        eprintln!("skipping: needs as and GNU ld 2.44 on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["as"]) && gnu_ld().is_file(),
+        "skipping: needs as and GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     t.write(
         "m.s",

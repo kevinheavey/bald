@@ -4,10 +4,7 @@ use bald_test_support_host_tools::elf_image::Image;
 
 #[test]
 fn retained_links_drop_permissions_an_edited_contributor_no_longer_asks_for() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
     let t = AsmLinks::new();
     let read = t.obj("read", ".section .aggregate,\"a\",@progbits\n.quad 7\n");
     for personality in ["bald", "ld.lld"] {

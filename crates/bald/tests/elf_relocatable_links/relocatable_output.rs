@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -76,10 +77,7 @@ impl Case {
 /// `STT_FILE` precedes them, i.e. to the previous input's source file.
 #[test]
 fn gnu_partial_link_names_inputs_without_a_file_symbol() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     case.assemble("x86_64", "c", ".file \"c.c\"\n.text\n.globl c\nc: ret\nlc: ret\n");
     case.assemble("x86_64", "a", ".text\n.globl a\na: ret\nla: ret\n");
@@ -103,10 +101,7 @@ fn gnu_partial_link_names_inputs_without_a_file_symbol() {
 /// `.debug_str`/`.debug_line_str`).
 #[test]
 fn lld_partial_link_merges_mergeable_strings() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     let section = ".section .rodata.str1.1,\"aMS\",@progbits,1\n";
     case.assemble("x86_64", "m1", &format!("{section}.asciz \"dup\"\n"));
@@ -124,10 +119,7 @@ fn lld_partial_link_merges_mergeable_strings() {
 /// or the original object, both are exported).
 #[test]
 fn ppc64_elfv1_partial_link_adds_no_synthetic_dot_symbols() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     case.assemble(
         "powerpc64",
@@ -258,10 +250,7 @@ fn rela_to_crel(path: &std::path::Path) {
 /// keeps `.rela.*`).
 #[test]
 fn lld_partial_link_keeps_crel_relocation_tables() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     case.assemble("x86_64", "c", ".text\n.globl _start\n_start: call f\n call g\n.data\n.quad _start\n");
     rela_to_crel(&case.dir.join("c.o"));
@@ -278,10 +267,7 @@ fn lld_partial_link_keeps_crel_relocation_tables() {
 /// NOPs (`66 2e 0f 1f 84 00 00 00 00 00 0f 1f 40 00`), LLD writes `0xcc` traps.
 #[test]
 fn partial_link_fills_trailing_script_gaps_in_code_sections() {
-    if !available("llvm-mc") || !available("llvm-objcopy") {
-        eprintln!("skip: llvm-mc or llvm-objcopy unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-objcopy"), "skip: llvm-mc or llvm-objcopy unavailable");
     let case = Case::new();
     case.assemble("x86_64", "c", ".text\nnop\nret\n");
     std::fs::write(case.dir.join("v.ld"), "SECTIONS { .text : { *(.text) . = ALIGN(16); } }\n").unwrap();
@@ -306,10 +292,7 @@ fn partial_link_fills_trailing_script_gaps_in_code_sections() {
 /// and an aligned file offset, in `-r` output exactly as in final links.
 #[test]
 fn gnu_partial_link_aligns_compressed_debug_sections() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     case.assemble(
         "x86_64",
@@ -336,10 +319,7 @@ fn gnu_partial_link_aligns_compressed_debug_sections() {
 /// (other suffixed names such as `.debug_line.foo` stay separate under `-r`).
 #[test]
 fn gnu_partial_link_renames_stub_and_gnu_extab_inputs() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     case.assemble(
         "x86_64",
@@ -356,10 +336,7 @@ fn gnu_partial_link_renames_stub_and_gnu_extab_inputs() {
 
 #[test]
 fn lld_partial_merge_preserves_named_and_section_references() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let case = Case::new();
     case.assemble("x86_64", "m1", ".section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"dup\"\n");
     case.assemble(

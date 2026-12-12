@@ -11,6 +11,7 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::u32_at;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::reference_mingw_ld;
 use std::path::Path;
 use std::path::PathBuf;
@@ -171,9 +172,7 @@ fn gnu_link(f: &Fixture, gnu: Option<&Path>, emulation: &str, entry: &str, input
 /// pointer width; lld-link keeps the input alignment and an exact directory.
 #[test]
 fn traditional_table_alignment_follows_the_frontend() {
-    if !available(&[]) {
-        return;
-    }
+    skip_unless!(available(&[]));
     let Some(gnu) = gnu_ld(&["i386pe", "i386pep"]) else { return };
     let f = Fixture::new();
     for arch in [Arch::X64, Arch::I386] {
@@ -212,9 +211,7 @@ fn traditional_table_alignment_follows_the_frontend() {
 
 #[test]
 fn split_lookup_words_from_separate_objects_stay_adjacent() {
-    if !available(&[]) {
-        return;
-    }
+    skip_unless!(available(&[]));
     let Some(gnu) = gnu_ld(&["i386pep"]) else { return };
     let f = Fixture::new();
     let entry = f.entry(Arch::X64, "");

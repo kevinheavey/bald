@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -40,10 +41,7 @@ impl Case {
 /// program prints `-1` (the weak reference is null).
 #[test]
 fn gnu_strip_all_non_pie_with_an_undefined_weak_reference_links_and_runs() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc not found");
-        return;
-    }
+    skip_unless!(available("gcc"), "skipping: gcc not found");
     let case = Case::new();
     std::fs::write(
         case.dir.join("a.c"),
@@ -85,10 +83,10 @@ fn gnu_lto_partitions_untyped_reference_to_a_tls_variable_links() {
     let llvm_gold = std::env::var_os("BALD_TEST_LLVM_GOLD")
         .map(PathBuf::from)
         .or_else(bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path);
-    if !available("clang") || !llvm_gold.is_some_and(|path| path.is_file()) {
-        eprintln!("skipping: clang or LLVMgold 18 not found");
-        return;
-    }
+    skip_unless!(
+        available("clang") && llvm_gold.is_some_and(|path| path.is_file()),
+        "skipping: clang or LLVMgold 18 not found"
+    );
     let case = Case::new();
     std::fs::write(
         case.dir.join("a.c"),

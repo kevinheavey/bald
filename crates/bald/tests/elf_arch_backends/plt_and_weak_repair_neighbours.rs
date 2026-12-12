@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use crate::support::Case;
@@ -435,9 +436,7 @@ fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
     };
     let main = "#include <stdio.h>\nextern int d0[];\nint u3(void) __attribute__((weak));\n\
                 int main(void) { printf(\"%d %d\\n\", d0[0], u3 ? u3() : -1); return 0; }\n";
-    if !gcc(&[], "main", main) || !gcc(&["-fcommon"], "common", "int d0[6];\n") {
-        return;
-    }
+    skip_unless!(gcc(&[], "main", main) && gcc(&["-fcommon"], "common", "int d0[6];\n"));
     for decl in ["__attribute__((weak)) int d0[5] = {9};", "__attribute__((common)) int d0[5];"] {
         let member = format!(
             "#include <stdio.h>\n{decl}\nint u3(void) {{ return 3; }}\n\
@@ -558,9 +557,7 @@ fn gnu_pinned_reference_beside_a_script_versioned_definition_binds_the_library()
 
 #[test]
 fn gnu_pe_crt_tables_stay_in_rdata_as_in_binutils_2_44() {
-    if !tools() || !available("llvm-readobj") {
-        return;
-    }
+    skip_unless!(tools() && available("llvm-readobj"));
     let case = Case::new();
     let obj = case.asm(
         "x86_64-w64-windows-gnu",
@@ -674,9 +671,7 @@ fn version_script_beside_an_implicit_script_version_block_links() {
 /// --hash-style=sysv consumer.o libb.so`.
 #[test]
 fn lld_imported_ifunc_keeps_lld_dynamic_relocation_order() {
-    if !tools() || !available("clang") {
-        return;
-    }
+    skip_unless!(tools() && available("clang"));
     let case = Case::new();
     let cc = |name: &str, source: &str| {
         std::fs::write(case.path(&format!("{name}.c")), source).unwrap();

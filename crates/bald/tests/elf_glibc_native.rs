@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -92,10 +93,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn tst_linkall_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping static linkall: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(glibc_static_available(), "skipping static linkall: static glibc development files unavailable");
     let mut t = TestDir::new();
     let exe = app(
         &mut t,
@@ -124,10 +122,7 @@ int main(void) {
 
 #[test]
 fn tst_dl_printf_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping loader format check: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(glibc_static_available(), "skipping loader format check: static glibc development files unavailable");
     let mut t = TestDir::new();
     let mut source = String::from("#include <limits.h>\nvoid _dl_dprintf(int, const char *, ...);\nint main(void) {\n");
     let mut expected = String::new();
@@ -400,10 +395,10 @@ fn tst_rseq_tls_range_4096_static() {
 
 #[test]
 fn tst_dst_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping static dynamic string tokens: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available(),
+        "skipping static dynamic string tokens: static glibc development files unavailable"
+    );
     let mut t = TestDir::new();
     let exe = app(&mut t, "int main(void) {return 0;}", &[], &["-static", "-no-pie"]);
     output_ok(Command::new(exe).env("LD_LIBRARY_PATH", "$ORIGIN"), "start static ELF with an ORIGIN search token");
@@ -411,10 +406,10 @@ fn tst_dst_static() {
 
 #[test]
 fn tst_create_format1() {
-    if !glibc_static_available() {
-        eprintln!("skipping static loader exception formatting: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available(),
+        "skipping static loader exception formatting: static glibc development files unavailable"
+    );
     let mut t = TestDir::new();
     let source = r#"
 #include <stdio.h>
@@ -734,10 +729,10 @@ int main(void) {
 }
 
 fn static_tls_allocation(limited: bool) {
-    if !glibc_static_available() {
-        eprintln!("skipping static TLS allocation: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available(),
+        "skipping static TLS allocation: static glibc development files unavailable"
+    );
     let mut t = TestDir::new();
     let image = app(
         &mut t,

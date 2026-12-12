@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::fuse_ld_lld;
 
 /// The compilers and LTO modes to try: GCC's plugin, then LLVMgold in
@@ -109,10 +110,7 @@ fn wrap_redirects_calls_llvm_resolved_inside_the_merged_module() {
 
 #[test]
 fn thin_lto_keeps_same_named_archive_members_apart() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     let t = TestDir::new();
     let mut members = Vec::new();
     for (directory, source) in [("d1", "int foo(void){return 31;}\n"), ("d2", "int bar(void){return 41;}\n")] {
@@ -133,10 +131,7 @@ fn thin_lto_keeps_same_named_archive_members_apart() {
 
 #[test]
 fn plugin_messages_are_formatted_and_fatal_ones_fail_the_link() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     let t = TestDir::new();
     let main = compile_with(&t, "clang", &["-O2", "-flto"], "main.c", "int main(void){return 0;}\n");
     let out = t.path("message.out");

@@ -699,9 +699,7 @@ fn a_named_section_below_the_image_carries_the_headers() {
 /// rather than stay at the base out of the code's reach.
 #[test]
 fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     // With a GOT, and without one, which leaves only the text to place.
     for load in ["movq d@GOTPCREL(%rip), %rax\nmovl (%rax), %edi", "movl $40, %edi"] {
         let mut t = TestDir::new();

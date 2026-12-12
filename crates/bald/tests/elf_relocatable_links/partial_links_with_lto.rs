@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
 use bald_test_support_macho::macho::{Md, assert_success};
@@ -105,9 +106,7 @@ const MIXED_MAIN: &str = "#include <stdio.h>\n\
 /// object, so the non-LTO code survives.
 #[test]
 fn partial_link_of_mixed_ir_and_native_objects_keeps_native_code_for_lto() {
-    if !have(&["gcc"]) || !have_gcc_lto() || !have_gnu_ld() {
-        return;
-    }
+    skip_unless!(have(&["gcc"]) && have_gcc_lto() && have_gnu_ld());
     let dir = scratch("object-only-write");
     cc(&dir, "native", &[], "int native_part(void) { return 6; }\n");
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], "int lto_part(void) { return 5; }\n");
@@ -139,9 +138,7 @@ fn partial_link_of_mixed_ir_and_native_objects_keeps_native_code_for_lto() {
 /// plugin claims the file's IR, so `gcc -flto main.o combined.o` prints `6 5`.
 #[test]
 fn lto_link_uses_the_object_only_section_of_a_gnu_partial_link() {
-    if !have(&["gcc"]) || !have_gcc_lto() || !have_gnu_ld() {
-        return;
-    }
+    skip_unless!(have(&["gcc"]) && have_gcc_lto() && have_gnu_ld());
     let dir = scratch("object-only-read");
     cc(&dir, "native", &[], "int native_part(void) { return 6; }\n");
     cc(&dir, "slim", &["-flto"], "int lto_part(void) { return 5; }\n");
@@ -171,9 +168,7 @@ fn lto_link_uses_the_object_only_section_of_a_gnu_partial_link() {
 /// nested payloads, and advertise native-only archive providers before LTO.
 #[test]
 fn mixed_partial_keeps_constructor_ownership_and_native_archive_providers() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() || !have_gnu_ld() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto() && have_gnu_ld());
     let dir = scratch("nested-native-archive");
     cc(
         &dir,

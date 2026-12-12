@@ -1,6 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{c_str, load_commands};
 use bald_test_support_macho::macho::{Md, have_tools};
@@ -69,10 +70,7 @@ fn dependencies(image: &Path) -> Vec<String> {
 #[test]
 fn ld64_repeated_framework_keeps_later_library_options_on_their_own_libraries() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang, llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang, llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let root = sdk(&t);
     let main = t.cc(
@@ -115,10 +113,7 @@ fn ld64_repeated_framework_keeps_later_library_options_on_their_own_libraries() 
 #[test]
 fn ld64_later_weak_occurrence_weak_imports_symbols_of_a_reexported_public_library() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang, llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang, llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let root = t.path("sdk");
     stub(&root.join("usr/lib/libSystem.tbd"), "/usr/lib/libSystem.B.dylib", "dyld_stub_binder");

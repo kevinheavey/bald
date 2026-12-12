@@ -1,5 +1,6 @@
 use bald_test_support_base::elf_tools::{AARCH64_PIC, bald_ok, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_elf::aarch64::{A, objdump, tools};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
@@ -62,10 +63,7 @@ b: ret
 
 #[test]
 fn static_executable_is_valid_aarch64_elf() {
-    if !tools() {
-        eprintln!("skipping: llvm/clang tools not available");
-        return;
-    }
+    skip_unless!(tools(), "skipping: llvm/clang tools not available");
     let t = A::new();
     let o = t.cc(
         "m.c",
@@ -97,10 +95,7 @@ void _start(void) {
 
 #[test]
 fn relocations_resolve_to_correct_addresses() {
-    if !tools() {
-        eprintln!("skipping: llvm/clang tools not available");
-        return;
-    }
+    skip_unless!(tools(), "skipping: llvm/clang tools not available");
     let t = A::new();
     // Exercises ADRP+ADD (address of data), ADRP+LDST_LO12 (load), CALL26
     // (cross-object call), CONDBR19 (loop branch), ABS64 (function pointer).

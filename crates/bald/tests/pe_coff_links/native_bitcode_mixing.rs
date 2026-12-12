@@ -1,5 +1,6 @@
 use crate::support::exit_code;
 use crate::support::lto_link_both;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, run, tools};
 use std::path::PathBuf;
 use std::process::Command;
@@ -72,10 +73,7 @@ fn msvc_cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 /// kind).
 #[test]
 fn lld_lto_discarded_inline_thread_local_initializer_is_not_kept_as_used() {
-    if !super_tools() {
-        eprintln!("skipping: clang, clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = msvc_cc(&t, "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -125,10 +123,7 @@ fn lld_lto_discarded_inline_thread_local_initializer_is_not_kept_as_used() {
 /// 40 + 2 = 42, in every input order and with either LTO kind.
 #[test]
 fn lld_lto_weak_default_and_strong_override_next_to_a_native_inline_copy_link() {
-    if !super_tools() {
-        eprintln!("skipping: clang, clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = msvc_cc(&t, "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();

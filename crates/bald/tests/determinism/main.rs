@@ -8,6 +8,7 @@ mod corpus;
 mod harness;
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::macho::{Sdk, have_tools};
 use corpus::{Size, compile, driver_link_line};
 use harness::{Findings, Link, Mode, Threads, check, strings};
@@ -68,10 +69,10 @@ fn run_all(links: &[Link], mode: &Mode) {
 /// x86-64 ELF, natively: PIE, a shared library, -r, and a linker script.
 #[test]
 fn elf_x86_64() {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) || !available("gcc") || !available("g++") {
-        eprintln!("skipping: not an x86-64 Linux host with gcc and g++");
-        return;
-    }
+    skip_unless!(
+        cfg!(all(target_os = "linux", target_arch = "x86_64")) && available("gcc") && available("g++"),
+        "skipping: not an x86-64 Linux host with gcc and g++"
+    );
     let mode = Mode::from_env();
     let size = size(&mode);
     let work = work_dir();
@@ -158,10 +159,7 @@ fn elf_x86_64() {
 /// A PIE for a GNU cross target, linked as its compiler driver links.
 fn elf_cross(prefix: &str, extra: &[&str]) {
     let (gcc, gxx) = (format!("{prefix}gcc"), format!("{prefix}g++"));
-    if !available(&gcc) || !available(&gxx) {
-        eprintln!("skipping: {gcc} or {gxx} not installed");
-        return;
-    }
+    skip_unless!(available(&gcc) && available(&gxx), "skipping: {gcc} or {gxx} not installed");
     let mode = Mode::from_env();
     let work = work_dir();
     let dir = work.path();
@@ -203,10 +201,7 @@ fn elf_s390x() {
 #[test]
 fn pe_mingw() {
     let (gcc, gxx) = ("x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-g++");
-    if !available(gcc) || !available(gxx) {
-        eprintln!("skipping: {gcc} or {gxx} not installed");
-        return;
-    }
+    skip_unless!(available(gcc) && available(gxx), "skipping: {gcc} or {gxx} not installed");
     let mode = Mode::from_env();
     let work = work_dir();
     let dir = work.path();
@@ -233,10 +228,7 @@ fn pe_lld_link() {
         .arg(std::env::temp_dir().join(format!("bald-determinism-probe-{}.obj", std::process::id())))
         .stdin(std::process::Stdio::null())
         .output();
-    if !probe.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: clang cannot target x86_64-pc-windows-msvc");
-        return;
-    }
+    skip_unless!(probe.is_ok_and(|out| out.status.success()), "skipping: clang cannot target x86_64-pc-windows-msvc");
     let mode = Mode::from_env();
     let work = work_dir();
     let dir = work.path();
@@ -283,10 +275,7 @@ fn wasm32() {
         .arg(std::env::temp_dir().join(format!("bald-determinism-probe-{}.wasm.o", std::process::id())))
         .stdin(std::process::Stdio::null())
         .output();
-    if !probe.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: clang cannot target wasm32");
-        return;
-    }
+    skip_unless!(probe.is_ok_and(|out| out.status.success()), "skipping: clang cannot target wasm32");
     let mode = Mode::from_env();
     let work = work_dir();
     let dir = work.path();
@@ -317,10 +306,7 @@ fn wasm32() {
 /// arm64 Mach-O: an executable and a dylib against the SDK, or a stand-in.
 #[test]
 fn macho_arm64() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 Mach-O toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 Mach-O toolchain unavailable");
     let mode = Mode::from_env();
     let work = work_dir();
     let dir = work.path();

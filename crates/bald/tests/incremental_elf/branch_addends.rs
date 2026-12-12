@@ -6,9 +6,7 @@ use bald_test_support_verdict::Verdict;
 
 #[test]
 fn named_branch_addends_follow_current_chain_destinations() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     for addend in [0, 5, -5] {
         let mut t = TestDir::new();
         // Some assemblers choose PC32 for `call foo+offset`. Request the

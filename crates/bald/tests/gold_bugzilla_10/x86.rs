@@ -260,10 +260,10 @@ int main(void) {
 fn pr_20308_i386_tls_get_addr_through_got() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let probe = f.write("probe.c", "int main(void) { return 0; }\n");
-    if !f.command("gcc").arg("-m32").arg(&probe).arg("-o").arg(f.path("probe")).status().is_ok_and(|s| s.success()) {
-        eprintln!("skipping: gcc -m32 cannot link");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        f.command("gcc").arg("-m32").arg(&probe).arg("-o").arg(f.path("probe")).status().is_ok_and(|s| s.success()),
+        "skipping: gcc -m32 cannot link"
+    );
     f.gas("as", "gd", I386_TLS_GD, &["--32"]);
     f.gas("as", "ld", I386_TLS_LD, &["--32"]);
     f.cc("gcc", "main.c", I386_TLS_MAIN, &["-m32", "-fPIE"]);

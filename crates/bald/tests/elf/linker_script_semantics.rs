@@ -6,6 +6,7 @@ use bald_test_support_elf::elf_harness::{assert_success, driver, readelf_ok, wri
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
 use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -208,9 +209,7 @@ fn only_if_constraints_decide_the_whole_description() {
 /// A shared library under a script with no room gets no PT_PHDR at all.
 #[test]
 fn program_headers_are_loaded_below_a_script_that_leaves_no_room() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to take the default script from");
         return;
@@ -1004,9 +1003,7 @@ fn memory_region_redeclared_through_an_alias_moves_the_region() {
 }
 
 fn check_relocatable_object_reference(source: &str, expected: i32) {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -1057,9 +1054,7 @@ fn relocatable_scripts_keep_section_relative_object_references() {
 /// section, producing an executable that reads an unmapped address.
 #[test]
 fn scripts_read_object_symbols_with_extended_section_indices() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -1109,9 +1104,7 @@ fn scripts_read_object_symbols_with_extended_section_indices() {
 }
 
 fn check_common_script(script: &str, reads_common: bool, partial: bool) {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -1351,9 +1344,7 @@ fn partial_script_data_commands_read_script_and_object_symbols() {
 
 #[test]
 fn common_symbols_count_as_writable_for_script_constraints() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else { return };
     for (name, source) in [("common", ".comm datum,8,8\n"), ("empty", ""), ("overridden", ".comm datum,8,8\n")] {
         let mut t = TestDir::new();
@@ -1490,9 +1481,7 @@ fn input_section_flags_prefix_filters_ordinary_sections() {
 
 #[test]
 fn scripts_discard_allocated_common_symbols() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else { return };
     for (source, args, accepted, tentative) in [
         ("", &[][..], true, false),
@@ -1652,9 +1641,7 @@ fn discarded_common_does_not_satisfy_later_script_constraints() {
 
 #[test]
 fn common_discard_ignores_flag_filters_and_keeps_strong_overrides() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else { return };
     for overridden in [false, true] {
         let mut t = TestDir::new();
@@ -3294,9 +3281,7 @@ fn insert_addresses_are_validated_after_input_allocation_is_known() {
 
 #[test]
 fn file_selected_common_preserves_ownership_and_each_script_position() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3362,9 +3347,7 @@ fn file_selected_common_preserves_ownership_and_each_script_position() {
 
 #[test]
 fn equal_size_common_owners_keep_the_first_input_declaration() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3415,9 +3398,7 @@ fn equal_size_common_owners_keep_the_first_input_declaration() {
 
 #[test]
 fn file_selected_common_survives_gc_and_relocation_rewriting() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3465,9 +3446,7 @@ fn file_selected_common_survives_gc_and_relocation_rewriting() {
 
 #[test]
 fn outer_exclude_file_prefix_applies_to_the_following_input_spec() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3519,9 +3498,7 @@ fn outer_exclude_file_prefix_applies_to_the_following_input_spec() {
 
 #[test]
 fn partial_subalign_retains_natural_section_header_alignment() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3578,9 +3555,7 @@ fn partial_subalign_retains_natural_section_header_alignment() {
 
 #[test]
 fn parallel_binning_keeps_file_selected_common_and_fallback_groups_distinct() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3631,9 +3606,7 @@ fn parallel_binning_keeps_file_selected_common_and_fallback_groups_distinct() {
 
 #[test]
 fn common_file_selectors_match_archive_member_owners() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3682,9 +3655,7 @@ fn common_file_selectors_match_archive_member_owners() {
 
 #[test]
 fn bare_file_specs_route_their_common_symbols() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3748,9 +3719,7 @@ fn rejected_symbol_view(image: &Path, name: &str, dynamic: bool) -> Option<(u64,
 
 #[test]
 fn rejected_constraints_evaluate_body_assignments_and_temporary_counters() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3805,9 +3774,7 @@ fn rejected_constraints_evaluate_body_assignments_and_temporary_counters() {
 
 #[test]
 fn rejected_constraints_reject_dot_assignments_and_evaluate_data_expressions() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3851,9 +3818,7 @@ fn rejected_constraints_reject_dot_assignments_and_evaluate_data_expressions() {
 
 #[test]
 fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3914,9 +3879,7 @@ fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
 
 #[test]
 fn rejected_temporary_counters_resume_before_outputs_and_outer_dot_assignments() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -3956,9 +3919,7 @@ fn rejected_temporary_counters_resume_before_outputs_and_outer_dot_assignments()
 
 #[test]
 fn rejected_self_aliases_converge_when_gc_collects_the_original_definition() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -5594,9 +5555,7 @@ fn absent_property_padding_preserves_following_section_addresses() {
 
 #[test]
 fn rebuilt_riscv_attributes_follow_script_patterns() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     if std::process::Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
         return;
     }
@@ -5966,9 +5925,7 @@ fn ordinary_typed_inputs_obey_script_section_kinds() {
 
 #[test]
 fn attribute_section_kinds_preserve_types_and_following_addresses() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     if std::process::Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
         return;
     }
@@ -6097,9 +6054,7 @@ fn readonly_noload_blocks_do_not_capture_writable_orphans() {
 
 #[test]
 fn attribute_hosts_preserve_ordinary_input_permissions() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     if std::process::Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
         return;
     }
@@ -6191,9 +6146,7 @@ fn attribute_hosts_preserve_ordinary_input_permissions() {
 
 #[test]
 fn rebuilt_notes_honor_subalignment() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6392,9 +6345,7 @@ fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
 
 #[test]
 fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6567,9 +6518,7 @@ fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
 
 #[test]
 fn explicit_script_addresses_keep_compatible_header_alignment() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6614,9 +6563,7 @@ fn explicit_script_addresses_keep_compatible_header_alignment() {
 
 #[test]
 fn rebuilt_notes_obey_wildcard_sort_modes() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6711,9 +6658,7 @@ fn rebuilt_notes_obey_wildcard_sort_modes() {
 
 #[test]
 fn metadata_hosts_retain_natural_alignment_and_body_boundaries() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6764,9 +6709,7 @@ fn metadata_hosts_retain_natural_alignment_and_body_boundaries() {
 
 #[test]
 fn loaded_note_orphans_form_alignment_groups() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6860,9 +6803,7 @@ fn loaded_note_orphans_form_alignment_groups() {
 
 #[test]
 fn reserved_section_names_do_not_create_phantom_backend_storage() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -6946,9 +6887,7 @@ fn reserved_section_names_do_not_create_phantom_backend_storage() {
 
 #[test]
 fn rebuilt_input_sorts_preserve_merged_blocks_and_scope_boundaries() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -7157,9 +7096,7 @@ fn file_sort_uses_archive_provenance_instead_of_parentheses(elf32: bool, case: u
 
 #[test]
 fn virtual_common_blocks_keep_the_merged_property_note() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // `*(.bss COMMON)` places each file's COMMON after its own .bss, through
     // a virtual block per owning file. Those blocks carry no notes and must
     // not count as objects lacking the IBT/SHSTK property, as GNU ld keeps it.
@@ -7474,9 +7411,7 @@ fn later_of_script_and_defsym_assignment_wins() {
 /// ld and lld, while a weak one stays zero for glibc's static startup.
 #[test]
 fn dynamic_is_undefined_without_a_dynamic_section() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let source = |weak: &str| format!("{weak}.text\n.globl _start\n_start: lea _DYNAMIC(%rip), %rax\nret\n");
     let mut strong = TestDir::new();
     strong.compile("s.s", &source(""), &[]);
@@ -7495,9 +7430,7 @@ fn dynamic_is_undefined_without_a_dynamic_section() {
 
 #[test]
 fn insert_groups_can_own_their_anchor() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -7700,9 +7633,7 @@ mod correctness_batch;
 
 #[test]
 fn low_data_does_not_rewind_readonly_layout() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for elf32 in [false, true] {
         let mut t = TestDir::new();
         t.compile("low-data.s", OBJECT, if elf32 { &["-m32"] } else { &[] });
@@ -7831,9 +7762,7 @@ fn unpaged_explicit_sections_keep_kernel_mappings_and_sparse_gaps() {
 
 #[test]
 fn gc_empty_x86_data_uses_the_default_script_cursor() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -7864,9 +7793,7 @@ fn gc_empty_x86_data_uses_the_default_script_cursor() {
 #[test]
 fn gc_empty_cross_target_data_uses_its_emulation_cursor() {
     let clang = std::env::var("BALD_TEST_CLANG").unwrap_or_else(|_| "clang".into());
-    if !available(&clang) {
-        return;
-    }
+    skip_unless!(available(&clang));
     for (target, emulation, instruction, nmagic, separate) in [
         ("aarch64-linux-gnu", "aarch64linux", "adrp x0,k", 0x410088, 0x430008),
         ("riscv64-linux-gnu", "elf64lriscv", "lui a0,%hi(k)", 0x110c0, 0x13008),
@@ -8031,9 +7958,7 @@ fn gnu_provide_ordered_retries_follow_expression_activation() {
 /// and change a later DEFINED branch (script-exact seed 107783).
 #[test]
 fn gnu_dead_conditional_arms_do_not_activate_provides() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(reference) = system_ld() else { return };
     let mut t = TestDir::new();
     t.compile("entry.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
@@ -8090,9 +8015,7 @@ fn gnu_dead_conditional_arms_do_not_activate_provides() {
 /// Reduced from exact-script seed273230.
 #[test]
 fn gnu_absent_defined_guard_does_not_activate_a_provide() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(reference) = system_ld() else { return };
     let entry = ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n";
     let script = "SECTIONS { .text 0x400000 : { *(.text) } .marker : { known = ABSOLUTE(.); } \

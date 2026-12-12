@@ -184,10 +184,10 @@ fn lld_link_delay_import_hints_are_zero() {
         .arg(format!("/def:{}", def.display()))
         .arg(format!("/out:{}", lib.display()))
         .status();
-    if !status.is_ok_and(|status| status.success()) {
-        eprintln!("skipping: llvm-lib missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        status.is_ok_and(|status| status.success()),
+        "skipping: llvm-lib missing"
+    );
     let object = x64(
         &t,
         "m",

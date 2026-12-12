@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_elf::elf_fixtures::{CXX_SHARED, EXIT_HELPERS, PLAIN, TLS_SETUP, text_size};
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -174,10 +175,7 @@ fn references_into_a_discarded_comdat_copy_are_errors() {
 
 #[test]
 fn comdat_duplicate_copies_are_dropped_not_just_tolerated() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // x.cpp and y.cpp hold only the same COMDAT function, so adding y.cpp
     // must not grow .text.
     const PURE_COMDAT: &str = r"
@@ -283,10 +281,10 @@ tv: .zero 8
     )
     .unwrap();
     let object = t.path("apx.o");
-    if !Command::new("as").arg("-o").arg(&object).arg(&source).status().is_ok_and(|status| status.success()) {
-        eprintln!("skipping: assembler without APX support");
-        return;
-    }
+    skip_unless!(
+        Command::new("as").arg("-o").arg(&object).arg(&source).status().is_ok_and(|status| status.success()),
+        "skipping: assembler without APX support"
+    );
     let descriptor_source = t.path("descriptor-only.s");
     std::fs::write(
         &descriptor_source,
@@ -396,10 +394,7 @@ fn reference_to_a_symbol_only_in_a_discarded_comdat_copy_is_an_error() {
 /// copy is no error.
 #[test]
 fn weak_reference_to_a_discarded_comdat_copy_binds_to_zero() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let link = |user: &str| {
         let mut t = TestDir::new();
         t.compile(

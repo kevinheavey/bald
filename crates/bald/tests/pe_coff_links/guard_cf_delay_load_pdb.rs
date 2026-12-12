@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
@@ -50,15 +51,12 @@ fn guard_fids(image: &Path) -> Vec<u64> {
 /// bitmap admits exactly those addresses.
 #[test]
 fn lld_link_guard_cf_aligns_address_taken_delay_load_thunks() {
-    if !has("clang") || !has("llvm-dlltool") || !has("llvm-readobj") {
-        eprintln!("skipping: clang, llvm-dlltool or llvm-readobj missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-dlltool") && has("llvm-readobj"),
+        "skipping: clang, llvm-dlltool or llvm-readobj missing"
+    );
     let lld_link = reference_lld_path(Flavor::LldLink);
-    if !lld_link.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld_link.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let (Some(kernel32), Some(mylib)) = (
         t.import_lib("kernel32", &["ExitProcess", "LoadLibraryA", "GetProcAddress"]),
@@ -116,15 +114,12 @@ fn lld_link_guard_cf_aligns_address_taken_delay_load_thunks() {
 /// `/work/main.o` and `/work/lib/kernel32.lib`.
 #[test]
 fn lld_link_pdb_module_names_resolve_parent_directory_components() {
-    if !has("clang") || !has("llvm-dlltool") || !has("llvm-pdbutil") {
-        eprintln!("skipping: clang, llvm-dlltool or llvm-pdbutil missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-dlltool") && has("llvm-pdbutil"),
+        "skipping: clang, llvm-dlltool or llvm-pdbutil missing"
+    );
     let lld_link = reference_lld_path(Flavor::LldLink);
-    if !lld_link.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld_link.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool missing");
@@ -175,15 +170,12 @@ fn lld_link_pdb_module_names_resolve_parent_directory_components() {
 /// `out.exe.lto.<input>.obj`).
 #[test]
 fn lld_link_lto_pdb_modules_are_the_lto_objects_lld_names() {
-    if !has("clang") || !has("llvm-dlltool") || !has("llvm-pdbutil") {
-        eprintln!("skipping: clang, llvm-dlltool or llvm-pdbutil missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-dlltool") && has("llvm-pdbutil"),
+        "skipping: clang, llvm-dlltool or llvm-pdbutil missing"
+    );
     let lld_link = reference_lld_path(Flavor::LldLink);
-    if !lld_link.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld_link.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool missing");

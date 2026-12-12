@@ -14,10 +14,10 @@ const MH_WEAK_DEFINES: u32 = 0x8000;
 /// address).
 #[test]
 fn bitcode_auto_hidden_copy_does_not_hide_a_native_exported_copy() {
-    if !have_tools() || !have_clangxx() {
-        eprintln!("skipping: clang++/llvm tools for Mach-O are missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        have_tools() && have_clangxx(),
+        "skipping: clang++/llvm tools for Mach-O are missing"
+    );
     let t = Md::new();
     let header = "__attribute__((noinline)) inline int inl(int x) { return x * 13 + 1; }\n";
     for arch in ["arm64", "x86_64"] {

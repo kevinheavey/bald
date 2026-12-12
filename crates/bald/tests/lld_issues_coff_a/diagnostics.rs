@@ -41,10 +41,7 @@ fn lld_35449_directive_include_error_names_the_object() {
 #[test]
 fn lld_38313_wrong_machine_library_is_diagnosed() {
     let Some(t) = ready() else { return };
-    if !has("llvm-dlltool") {
-        eprintln!("skipping: llvm-dlltool unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("llvm-dlltool"), "skipping: llvm-dlltool unavailable");
     let def = t.path("adv.def");
     std::fs::write(&def, "LIBRARY adv.dll\nEXPORTS\n  RegFoo\n").unwrap();
     let library = t.path("adv64.lib");
