@@ -314,7 +314,7 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 
 /// A shard's candidates in input order.
 fn shard_order(buckets: &[Vec<Vec<u32>>], index: usize) -> Vec<u32> {
-    buckets.iter().flat_map(|part| part[index].iter().copied()).collect()
+    include!("index/order.rs")
 }
 
 /// For each candidate, the index of the first candidate with equal bytes,
