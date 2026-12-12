@@ -20,38 +20,9 @@ use std::process::Command;
 #[test]
 fn gnu_post_plugin_rescan_weak_reference_skips_a_later_member_of_the_same_archive() {
     let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &["-O1"]) else { return };
-    case.compile(
-        &["-fPIC"],
-        "l.c",
-        "const char *h(void) { return \"L:h\"; }\nconst char *k(void) { return \"L:k\"; }\n",
-    );
-    case.shared("l.o", "libL.so");
-    case.compile(
-        &[],
-        "h.c",
-        "#include <stdio.h>\nconst char *h(void) { return \"A:h\"; }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor h\"); }\n",
-    );
-    case.compile(
-        &[],
-        "g.c",
-        "#include <stdio.h>\nextern const char *h(void) __attribute__((weak));\nconst char *k(void);\n\
-         const char *g(void) { return h ? h() : k(); }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor g\"); }\n",
-    );
-    case.ar("libA.a", &["g.o", "h.o"]);
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *g(void);\nint main(void) { puts(g()); return 0; }\n",
-    );
+    case.weak_hook_inputs(Some(&["g.o", "h.o"]));
     let args = ["-no-pie", "-flto", "m.o", "-L.", "-lA", "-lL"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "ctor g\nL:h\n", "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "ctor g\nL:h\n", "h.o follows g.o in libA.a: the rescan leaves it out");
+    case.check_run(&args, "ctor g\nL:h\n", "h.o follows g.o in libA.a: the rescan leaves it out");
     case.ar("libBefore.a", &["h.o", "g.o"]);
     case.ar("libAfter.a", &["g.o", "h.o"]);
     case.ar("libH.a", &["h.o"]);
@@ -73,35 +44,6 @@ fn gnu_post_plugin_rescan_weak_reference_skips_a_later_member_of_the_same_archiv
     }
 }
 
-/// The common inputs of the weak-hook cases: `libL.so` defines `h` and `k`,
-/// `g.o` (native, constructor `ctor g`) weakly references `h` and calls
-/// `k`, `h.c` defines `h` (constructor `ctor h`), IR `m.o` calls `g`.
-fn weak_hook_inputs(case: &Case) {
-    case.compile(
-        &["-fPIC"],
-        "l.c",
-        "const char *h(void) { return \"L:h\"; }\nconst char *k(void) { return \"L:k\"; }\n",
-    );
-    case.shared("l.o", "libL.so");
-    case.write(
-        "h.c",
-        "#include <stdio.h>\nconst char *h(void) { return \"A:h\"; }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor h\"); }\n",
-    );
-    case.compile(
-        &[],
-        "g.c",
-        "#include <stdio.h>\nextern const char *h(void) __attribute__((weak));\nconst char *k(void);\n\
-         const char *g(void) { return h ? h() : k(); }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor g\"); }\n",
-    );
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *g(void);\nint main(void) { puts(g()); return 0; }\n",
-    );
-}
-
 /// GNU ld's post-plugin rescan treats a weak reference from a `--whole-archive`
 /// member like one from a member extracted for a reference: in `gcc -flto m.o
 /// -L. -lH -Wl,--whole-archive -lA -Wl,--no-whole-archive -lL` (`libH.a` =
@@ -111,10 +53,7 @@ fn weak_hook_inputs(case: &Case) {
 #[test]
 fn gnu_post_plugin_rescan_honours_a_weak_reference_from_a_whole_archive_member() {
     let Some(case) = Case::with_lto(&["gcc", "ar"], &["-O1"]) else { return };
-    weak_hook_inputs(&case);
-    case.compile(&[], "h.c", &std::fs::read_to_string(case.dir.join("h.c")).unwrap());
-    case.ar("libH.a", &["h.o"]);
-    case.ar("libA.a", &["g.o"]);
+    case.weak_hook_archives(&[]);
     let plain = ["-flto", "m.o", "-L.", "-lH", "-lA", "-lL"];
     let whole = ["-flto", "m.o", "-L.", "-lH", "-Wl,--whole-archive", "-lA", "-Wl,--no-whole-archive", "-lL"];
     if case.reference() {
@@ -161,17 +100,9 @@ fn gnu_post_plugin_rescan_honours_a_weak_reference_from_a_whole_archive_member()
 #[test]
 fn gnu_post_plugin_rescan_extracts_a_fat_lto_member_for_a_weak_reference_to_a_shared_definition() {
     let Some(case) = Case::with_lto(&["gcc", "ar"], &["-O1"]) else { return };
-    weak_hook_inputs(&case);
-    case.compile(&["-flto", "-ffat-lto-objects"], "h.c", &std::fs::read_to_string(case.dir.join("h.c")).unwrap());
-    case.ar("libH.a", &["h.o"]);
-    case.ar("libA.a", &["g.o"]);
+    case.weak_hook_archives(&["-flto", "-ffat-lto-objects"]);
     let args = ["-no-pie", "-flto", "m.o", "-L.", "-lH", "-lA", "-lL"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "ctor g\nctor h\nA:h\n", "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "ctor g\nctor h\nA:h\n", "the fat h.o is extracted on the rescan");
+    case.check_run(&args, "ctor g\nctor h\nA:h\n", "the fat h.o is extracted on the rescan");
 }
 
 /// Inside a group GNU ld also extracts an LTO member for the weak hook a later
@@ -184,17 +115,9 @@ fn gnu_post_plugin_rescan_extracts_a_fat_lto_member_for_a_weak_reference_to_a_sh
 #[test]
 fn gnu_group_extracts_an_ir_member_for_a_weak_reference_to_a_shared_definition() {
     let Some(case) = Case::with_lto(&["gcc", "ar"], &["-O1"]) else { return };
-    weak_hook_inputs(&case);
-    case.compile(&["-flto"], "h.c", &std::fs::read_to_string(case.dir.join("h.c")).unwrap());
-    case.ar("libH.a", &["h.o"]);
-    case.ar("libA.a", &["g.o"]);
+    case.weak_hook_archives(&["-flto"]);
     let args = ["-flto", "m.o", "-L.", "-Wl,--start-group", "-lH", "-lA", "-lL", "-Wl,--end-group"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "ctor h\nctor g\nA:h\n", "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "ctor h\nctor g\nA:h\n", "the group supplies the IR h.o for the weak hook");
+    case.check_run(&args, "ctor h\nctor g\nA:h\n", "the group supplies the IR h.o for the weak hook");
     for (tag, libraries) in [("later-member", ["-lA", "-lH", "-lL"]), ("earlier-shared", ["-lL", "-lH", "-lA"])] {
         let args =
             ["-flto", "m.o", "-L.", "-Wl,--start-group", libraries[0], libraries[1], libraries[2], "-Wl,--end-group"];
@@ -252,12 +175,7 @@ fn gnu_post_plugin_rescan_members_follow_archive_order() {
     case.ar("libL0.a", &["a01.o"]);
     let args = ["-flto", "o0.o", "libL2.a", "libL0.a"];
     let expected = "ctor a20\nctor a22\nctor a21\nctor a01\n";
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), expected, "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), expected, "rescanned members keep libL2.a's member order");
+    case.check_run(&args, expected, "rescanned members keep libL2.a's member order");
 }
 
 /// GNU ld scans an archive only for references read before it, and the
@@ -327,24 +245,15 @@ fn gnu_undefined_root_keeps_an_unversioned_library_for_a_later_native_member_def
          __attribute__((constructor)) static void c(void) { puts(\"ctor L\"); }\n",
     );
     case.shared("l.o", "libL.so");
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *f(void);\nint main(void) { puts(f()); return 0; }\n",
-    );
+    case.ir_caller(&["-flto"], "m.c", "f");
     case.compile(&[], "n.c", "const char *f(void) { return \"N\"; }\n");
     case.ar("libN.a", &["n.o"]);
     let args = ["-flto", "-Wl,-u,f", "m.o", "-L.", "-Wl,--as-needed", "-lL", "libN.a", "-Wl,--no-as-needed"];
-    let expected = ("ctor L\nN\n".to_owned(), vec!["libL.so".to_owned()]);
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), case.needed("ref.out")), expected, "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(
-        (case.run("bald.out"), case.needed("bald.out")),
-        expected,
-        "the native libN.a(n.o) keeps libL.so needed for the -u root"
+    case.check_needed(
+        &args,
+        "ctor L\nN\n",
+        &["libL.so"],
+        "the native libN.a(n.o) keeps libL.so needed for the -u root",
     );
 }
 
@@ -376,13 +285,7 @@ fn gnu_unneeded_as_needed_library_reference_does_not_keep_an_ir_callback() {
     );
     case.compile(&["-flto"], "main.c", "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
     let args = ["-flto", "main.o", "-L.", "-Wl,--as-needed", "-lL2", "a00.o", "-Wl,--no-as-needed"];
-    let expected = ("ctor a00\nmain\n".to_owned(), Vec::<String>::new());
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), case.needed("ref.out")), expected, "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!((case.run("bald.out"), case.needed("bald.out")), expected, "libL2.so stays unneeded");
+    case.check_needed(&args, "ctor a00\nmain\n", &[], "libL2.so stays unneeded");
     // A real root keeps the callback independently of the library's own
     // reference, so its f6 call must still retain the earlier provider.
     let mut rooted = args.to_vec();

@@ -84,13 +84,11 @@ case!(pr_12975, 348, "PR ld/12975", [], |case, check| {
 });
 
 case!(pr_13229, 351, "PR ld/13229", [], |case, check| {
-    case.link_ok(
-        "g++",
+    case.gxx_link(
         "-O2 -finline -fno-early-inlining -flto",
         "pr13229.cc",
         "-shared -O2 -fPIC -flto -fuse-linker-plugin -nostdlib",
         "tmpdir/pr13229.so",
-        "",
     )
     .compare_if(check, "readelf", "-s --wide", "pr13229.d");
 });
@@ -165,14 +163,7 @@ case!(build_pr21382_so, 387, "Build pr21382.so", [], |case, _| {
 });
 
 case!(build_pr22220lib_so, 390, "Build pr22220lib.so", [], |case, _| {
-    case.link_ok(
-        "g++",
-        "-fPIC",
-        "pr22220lib.cc",
-        "-shared -Wl,--version-script=pr22220lib.ver",
-        "tmpdir/pr22220lib.so",
-        "",
-    );
+    case.gxx_link("-fPIC", "pr22220lib.cc", "-shared -Wl,--version-script=pr22220lib.ver", "tmpdir/pr22220lib.so");
 });
 
 case!(build_pr22220main_o, 393, "Build pr22220main.o", [], |case, _| {
@@ -290,13 +281,11 @@ case!(build_pr25618_a, 449, "Build pr25618.a", [], |case, _| {
 });
 
 case!(build_pr25618_so, 452, "Build pr25618.so", [build_pr25618a_o::STEP, build_pr25618_a::STEP], |case, check| {
-    case.link_ok(
-        "g++",
+    case.gxx_link(
         "-fpic",
         "dummy.c",
         "-shared -Wl,--exclude-libs,ALL tmpdir/pr25618a.o tmpdir/pr25618.a",
         "tmpdir/pr25618.so",
-        "",
     )
     .compare_if(check, "readelf", "--dyn-syms --wide", "pr25618.d");
 });
@@ -399,7 +388,7 @@ case!(pr27441c_so, 510, "pr27441c.so", [pr27441c_o::STEP, pr27441b_so::STEP, pr2
 });
 
 case!(build_libpr28879a_so, 513, "Build libpr28879a.so", [], |case, _| {
-    case.link_ok("g++", "-O0 -fpic", "pr28879a.cc", "-shared", "tmpdir/libpr28879a.so", "");
+    case.gxx_link("-O0 -fpic", "pr28879a.cc", "-shared", "tmpdir/libpr28879a.so");
 });
 
 case!(build_libpr28879b_so, 522, "Build libpr28879b.so", [build_libpr28879a_so::STEP], |case, _| {
@@ -407,13 +396,11 @@ case!(build_libpr28879b_so, 522, "Build libpr28879b.so", [build_libpr28879a_so::
 });
 
 case!(build_pr28879, 530, "Build pr28879", [build_libpr28879b_so::STEP, build_libpr28879a_so::STEP], |case, _| {
-    case.link_ok(
-        "g++",
+    case.gxx_link(
         "-O0 -flto -D_GLIBCXX_ASSERTIONS",
         "pr28879b.cc",
         "-Wl,--no-as-needed tmpdir/libpr28879b.so -Wl,-rpath-link,.",
         "tmpdir/pr28879",
-        "",
     );
 });
 

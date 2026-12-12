@@ -19,23 +19,10 @@ fn gnu_undefined_root_beside_ir_reference_drops_an_unversioned_library_for_a_lat
          __attribute__((constructor)) static void c(void) { puts(\"ctor L\"); }\n",
     );
     case.shared("l.o", "libL.so");
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *f(void);\nint main(void) { puts(f()); return 0; }\n",
-    );
+    case.ir_caller(&["-flto"], "m.c", "f");
     case.compile(&["-flto"], "n.c", "const char *f(void) { return \"N\"; }\n");
     let args = ["-flto", "-Wl,-u,f", "m.o", "-L.", "-Wl,--as-needed", "-lL", "n.o", "-Wl,--no-as-needed"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), case.needed("ref.out")), ("N\n".to_owned(), Vec::new()), "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(
-        (case.run("bald.out"), case.needed("bald.out")),
-        ("N\n".to_owned(), Vec::new()),
-        "the later IR n.o settles the -u root: libL.so is not needed"
-    );
+    case.check_needed(&args, "N\n", &[], "the later IR n.o settles the -u root: libL.so is not needed");
     // A native definition contributes regular flags at its original read;
     // the same root must still retain the library in this case.
     case.compile(&[], "n.c", "const char *f(void) { return \"N\"; }\n");
@@ -65,11 +52,7 @@ fn gnu_undefined_root_beside_ir_reference_leaves_a_later_ir_reference_to_the_arc
         "#include <stdio.h>\nint v = 2;\n__attribute__((constructor)) static void c(void) { puts(\"ctor A\"); }\n",
     );
     case.ar("libA.a", &["a.o"]);
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *f(void);\nint main(void) { puts(f()); return 0; }\n",
-    );
+    case.ir_caller(&["-flto"], "m.c", "f");
     case.compile(
         &["-flto"],
         "n.c",
@@ -77,16 +60,11 @@ fn gnu_undefined_root_beside_ir_reference_leaves_a_later_ir_reference_to_the_arc
          __attribute__((constructor)) static void c(void) { puts(\"ctor N\"); }\n",
     );
     let args = ["-flto", "-Wl,-u,f", "m.o", "-L.", "-lA", "-Wl,--as-needed", "-lL", "n.o", "-Wl,--no-as-needed"];
-    let expected = ("ctor N\nctor A\nL\n".to_owned(), vec!["libL.so".to_owned()]);
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), case.needed("ref.out")), expected, "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(
-        (case.run("bald.out"), case.needed("bald.out")),
-        expected,
-        "the post-plugin rescan of libA.a extracts a.o for n.o's v"
+    case.check_needed(
+        &args,
+        "ctor N\nctor A\nL\n",
+        &["libL.so"],
+        "the post-plugin rescan of libA.a extracts a.o for n.o's v",
     );
 }
 
@@ -103,38 +81,9 @@ fn gnu_undefined_root_beside_ir_reference_leaves_a_later_ir_reference_to_the_arc
 #[test]
 fn gnu_post_plugin_rescan_extracts_a_member_for_a_weak_reference_to_a_shared_definition() {
     let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &["-O1"]) else { return };
-    case.compile(
-        &["-fPIC"],
-        "l.c",
-        "const char *h(void) { return \"L:h\"; }\nconst char *k(void) { return \"L:k\"; }\n",
-    );
-    case.shared("l.o", "libL.so");
-    case.compile(
-        &[],
-        "h.c",
-        "#include <stdio.h>\nconst char *h(void) { return \"A:h\"; }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor h\"); }\n",
-    );
-    case.compile(
-        &[],
-        "g.c",
-        "#include <stdio.h>\nextern const char *h(void) __attribute__((weak));\nconst char *k(void);\n\
-         const char *g(void) { return h ? h() : k(); }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor g\"); }\n",
-    );
-    case.ar("libA.a", &["h.o", "g.o"]);
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *g(void);\nint main(void) { puts(g()); return 0; }\n",
-    );
+    case.weak_hook_inputs(Some(&["h.o", "g.o"]));
     let args = ["-flto", "m.o", "-L.", "-Wl,--as-needed", "-lA", "-lL", "-Wl,--no-as-needed"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "ctor g\nctor h\nA:h\n", "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "ctor g\nctor h\nA:h\n", "the post-plugin rescan of libA.a extracts h.o");
+    case.check_run(&args, "ctor g\nctor h\nA:h\n", "the post-plugin rescan of libA.a extracts h.o");
     let direct = ["-flto", "m.o", "g.o", "-L.", "-Wl,--as-needed", "-lA", "-lL", "-Wl,--no-as-needed"];
     if case.reference() {
         case.link("ref", "direct-ref.out", &direct);

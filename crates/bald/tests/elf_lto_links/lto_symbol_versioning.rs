@@ -14,6 +14,19 @@ fn have_llvm_lto() -> bool {
         && Path::new("/usr/lib/llvm-18/lib/LLVMgold.so").exists()
 }
 
+fn exported_names(stdout: &[u8]) -> Vec<String> {
+    let mut names: Vec<String> = String::from_utf8_lossy(stdout)
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            (fields.len() == 8 && fields[0].ends_with(':') && fields[0] != "Num:" && fields[6] != "UND")
+                .then(|| fields[7].to_string())
+        })
+        .collect();
+    names.sort();
+    names
+}
+
 struct Case {
     dir: ScratchDir,
 }
@@ -50,16 +63,7 @@ impl Case {
     /// Defined `.dynsym` names with their versions, sorted.
     fn exports(&self, image: &str) -> Vec<String> {
         let out = self.run(Command::new("llvm-readelf").args(["--dyn-syms", "-W", image]), "llvm-readelf");
-        let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|line| {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                (fields.len() == 8 && fields[0].ends_with(':') && fields[0] != "Num:" && fields[6] != "UND")
-                    .then(|| fields[7].to_string())
-            })
-            .collect();
-        names.sort();
-        names
+        exported_names(&out.stdout)
     }
 }
 
@@ -131,16 +135,7 @@ impl Gnu {
     fn exports(&self, image: &str) -> Vec<String> {
         let out =
             Command::new("llvm-readelf").args(["--dyn-syms", "-W", image]).current_dir(&self.dir).output().unwrap();
-        let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|line| {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                (fields.len() == 8 && fields[0].ends_with(':') && fields[0] != "Num:" && fields[6] != "UND")
-                    .then(|| fields[7].to_string())
-            })
-            .collect();
-        names.sort();
-        names
+        exported_names(&out.stdout)
     }
 }
 

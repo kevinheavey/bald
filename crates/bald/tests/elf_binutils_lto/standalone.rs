@@ -129,82 +129,57 @@ case!(pr_23460, 1122, "PR binutils/23460", [build_pr23460_o::STEP], |case, _| {
     case.ok(&mut case.command("ranlib", "--plugin=PLUGIN tmpdir/libpr23460.a"));
 });
 
-fn check_relocatable(case: &Case, check: bool, args: &str, target: &str, dump: (&str, &str, &str)) {
-    let dummy = case.compile("gcc", "", "dummy.s");
-    case.direct_link(args, target, &dummy);
-    if check {
-        let (tool, flags, expected) = dump;
-        case.compare(expected, &case.dump(tool, flags, target));
-    }
-}
-
 case!(lto_3r, 1136, "lto-3r", [build_liblto_3_a::STEP], |case, check| {
-    check_relocatable(
-        case,
-        check,
-        "-r tmpdir/lto-3b.o --no-error-execstack",
-        "tmpdir/lto-3.o",
-        ("nm", "-p", "lto-3r.d"),
-    );
+    case.relocatable("-r tmpdir/lto-3b.o --no-error-execstack", "tmpdir/lto-3.o")
+        .compare_if(check, "nm", "-p", "lto-3r.d");
 });
 
 case!(lto_4r_a, 1138, "lto-4r-a", [compile_4a::STEP, compile_4b::STEP, compile_4c::STEP], |case, check| {
-    check_relocatable(
-        case,
+    case.relocatable("-r tmpdir/lto-4a.o tmpdir/lto-4b.o tmpdir/lto-4c.o", "tmpdir/lto-4r-a.o").compare_if(
         check,
-        "-r tmpdir/lto-4a.o tmpdir/lto-4b.o tmpdir/lto-4c.o",
-        "tmpdir/lto-4r-a.o",
-        ("objdump", "-h", "lto-4r-a.d"),
+        "objdump",
+        "-h",
+        "lto-4r-a.d",
     );
 });
 
 case!(lto_4r_b, 1140, "lto-4r-b", [compile_4a::STEP, compile_4b::STEP], |case, check| {
-    check_relocatable(
-        case,
+    case.relocatable("-r tmpdir/lto-4a.o tmpdir/lto-4b.o", "tmpdir/lto-4r-b.o").compare_if(
         check,
-        "-r tmpdir/lto-4a.o tmpdir/lto-4b.o",
-        "tmpdir/lto-4r-b.o",
-        ("objdump", "-h", "lto-4r-b.d"),
+        "objdump",
+        "-h",
+        "lto-4r-b.d",
     );
 });
 
 case!(lto_4r_c, 1142, "lto-4r-c", [lto_4r_b::STEP, compile_4c::STEP], |case, check| {
-    check_relocatable(
-        case,
-        check,
+    case.relocatable(
         "-r tmpdir/lto-4r-b.o tmpdir/lto-4c.o --no-warn-execstack --no-error-execstack",
         "tmpdir/lto-4r-c.o",
-        ("objdump", "-h", "lto-4r-c.d"),
-    );
+    )
+    .compare_if(check, "objdump", "-h", "lto-4r-c.d");
 });
 
 case!(lto_4r_d, 1144, "lto-4r-d", [build_liblto_4_a::STEP], |case, check| {
-    check_relocatable(
-        case,
+    case.relocatable("-r --whole-archive tmpdir/liblto-4.a", "tmpdir/lto-4r-d.o").compare_if(
         check,
-        "-r --whole-archive tmpdir/liblto-4.a",
-        "tmpdir/lto-4r-d.o",
-        ("objdump", "-h", "lto-4r-d.d"),
+        "objdump",
+        "-h",
+        "lto-4r-d.d",
     );
 });
 
 case!(lto_5r, 1146, "lto-5r", [compile_5a::STEP, compile_5b::STEP], |case, check| {
-    check_relocatable(
-        case,
-        check,
-        "-r tmpdir/lto-5a.o tmpdir/lto-5b.o --no-error-execstack",
-        "tmpdir/lto-5.o",
-        ("nm", "-p", "lto-5r.d"),
-    );
+    case.relocatable("-r tmpdir/lto-5a.o tmpdir/lto-5b.o --no-error-execstack", "tmpdir/lto-5.o")
+        .compare_if(check, "nm", "-p", "lto-5r.d");
 });
 
 case!(lto_10r, 1148, "lto-10r", [compile_10a::STEP, compile_10b::STEP], |case, check| {
-    check_relocatable(
-        case,
+    case.relocatable("-r tmpdir/lto-10a.o tmpdir/lto-10b.o", "tmpdir/lto-10.o").compare_if(
         check,
-        "-r tmpdir/lto-10a.o tmpdir/lto-10b.o",
-        "tmpdir/lto-10.o",
-        ("objdump", "-h", "lto-10r.d"),
+        "objdump",
+        "-h",
+        "lto-10r.d",
     );
 });
 
@@ -261,26 +236,12 @@ case!(build_pr23460_o, 1102, "Build pr23460*.o", [], |case, _| {
 });
 
 case!(pr_19317_2, 1166, "PR ld/19317 (2)", [crate::basic::pr_19317_1::STEP], |case, _| {
-    let objects = case.compile("gcc", "", "dummy.s");
-    case.direct_link("-r tmpdir/pr19317.o --no-error-execstack", "tmpdir/pr19317-r.o", &objects);
+    case.relocatable("-r tmpdir/pr19317.o --no-error-execstack", "tmpdir/pr19317-r.o");
 });
 
 case!(build_pr22983, 1189, "Build pr22983", [], |case, check| {
-    case.gcc_link("-flto", "pr22983a.c pr22983b.c", "-Wl,--dynamic-list,pr22983.t", "tmpdir/pr22983").compare_if(
-        check,
-        "readelf",
-        "--dyn-syms --wide",
-        "pr22983.1.d",
-    );
-    if check {
-        case.compare("pr22983.2.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr22983"));
-    }
-    if check {
-        case.compare("pr22983.3.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr22983"));
-    }
-    if check {
-        case.compare("pr22983.4.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr22983"));
-    }
+    case.gcc_link("-flto", "pr22983a.c pr22983b.c", "-Wl,--dynamic-list,pr22983.t", "tmpdir/pr22983")
+        .compare_dynsyms(check, &["pr22983.1.d", "pr22983.2.d", "pr22983.3.d", "pr22983.4.d"]);
 });
 
 case!(build_fatpr20103a_a, 1237, "Build fatpr20103a.a", [], |case, _| {
@@ -307,13 +268,18 @@ case!(build_thinpr20103c_a, 1262, "Build thinpr20103c.a", [], |case, _| {
     case.gcc_archive("-flto -fno-fat-lto-objects", "pr20103c.c", "--plugin=PLUGIN", "tmpdir/thinpr20103c.a");
 });
 
+fn pr20103_group(case: &Case, flags: &str, archives: &str, target: &str) {
+    let group = format!("{flags} -Wl,--start-group {archives} -Wl,--end-group");
+    case.gcc_link(flags, "dummy.c", &group, target);
+}
+
 case!(
     build_pr20103a,
     1267,
     "Build pr20103a",
     [build_thinpr20103a_a::STEP, build_thinpr20103b_a::STEP, build_thinpr20103c_a::STEP],
     |case, _| {
-        case.gcc_link("-O2 -flto", "dummy.c", "-O2 -flto -Wl,--start-group tmpdir/thinpr20103a.a tmpdir/thinpr20103b.a tmpdir/thinpr20103c.a -Wl,--end-group", "tmpdir/pr20103a");
+        pr20103_group(case, "-O2 -flto", PR20103_SLIM, "tmpdir/pr20103a");
     }
 );
 
@@ -323,7 +289,7 @@ case!(
     "Build pr20103b",
     [build_fatpr20103a_a::STEP, build_fatpr20103b_a::STEP, build_fatpr20103c_a::STEP],
     |case, _| {
-        case.gcc_link("-O2 -flto", "dummy.c", "-O2 -flto -Wl,--start-group tmpdir/fatpr20103a.a tmpdir/fatpr20103b.a tmpdir/fatpr20103c.a -Wl,--end-group", "tmpdir/pr20103b");
+        pr20103_group(case, "-O2 -flto", PR20103_FAT, "tmpdir/pr20103b");
     }
 );
 
@@ -333,12 +299,7 @@ case!(
     "Build pr20103c",
     [build_fatpr20103a_a::STEP, build_fatpr20103b_a::STEP, build_fatpr20103c_a::STEP],
     |case, _| {
-        case.gcc_link(
-            "-O2",
-            "dummy.c",
-            "-O2 -Wl,--start-group tmpdir/fatpr20103a.a tmpdir/fatpr20103b.a tmpdir/fatpr20103c.a -Wl,--end-group",
-            "tmpdir/pr20103c",
-        );
+        pr20103_group(case, "-O2", PR20103_FAT, "tmpdir/pr20103c");
     }
 );
 
@@ -365,12 +326,7 @@ case!(
     "Build pr20103d",
     [build_thinpr20103a_a::STEP, build_thinpr20103b_a::STEP, build_thinpr20103c_a::STEP],
     |case, _| {
-        case.gcc_link(
-            "-O2",
-            "dummy.c",
-            "-O2 -Wl,--start-group tmpdir/thinpr20103a.a tmpdir/thinpr20103b.a tmpdir/thinpr20103c.a -Wl,--end-group",
-            "tmpdir/pr20103d",
-        );
+        pr20103_group(case, "-O2", PR20103_SLIM, "tmpdir/pr20103d");
     }
 );
 

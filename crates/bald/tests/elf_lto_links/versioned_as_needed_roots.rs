@@ -16,23 +16,14 @@ fn gnu_undefined_root_beside_ir_reference_binds_a_later_needed_library() {
     case.compile(&["-fPIC"], "l1.c", "const char *f(void) { return \"L1\"; }\n");
     case.compile(&["-fPIC"], "l0.c", "const char *f(void) { return \"L0\"; }\n");
     case.shared_with(&["l1.o", "-Wl,--version-script=L1.map", "-Wl,-soname,libL1.so", "-o", "libL1.so"]);
-    case.shared_with(&["l0.o", "-Wl,-soname,libL0.so", "-o", "libL0.so"]);
-    case.compile(
-        &["-flto"],
-        "m.c",
-        "#include <stdio.h>\nconst char *f(void);\nint main(void) { puts(f()); return 0; }\n",
-    );
+    case.shared("l0.o", "libL0.so");
+    case.ir_caller(&["-flto"], "m.c", "f");
     let args = ["-flto", "-Wl,-u,f", "m.o", "-L.", "-Wl,--as-needed", "-lL1", "-Wl,--no-as-needed", "-lL0"];
-    let expected = ("L0\n".to_owned(), vec!["libL0.so".to_owned()]);
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), case.needed("ref.out")), expected, "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(
-        (case.run("bald.out"), case.needed("bald.out")),
-        expected,
-        "the needed libL0.so supplies f; the -u root does not retain libL1.so"
+    case.check_needed(
+        &args,
+        "L0\n",
+        &["libL0.so"],
+        "the needed libL0.so supplies f; the -u root does not retain libL1.so",
     );
 }
 
@@ -48,7 +39,7 @@ fn gnu_undefined_root_beside_ir_reference_binds_a_later_needed_library() {
 fn gnu_undefined_root_is_settled_by_a_library_needed_for_other_ir_demand() {
     let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\nconst char *g(void) { return \"Lg\"; }\n");
-    case.shared_with(&["l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]);
+    case.shared("l.o", "libL.so");
     case.compile(
         &[],
         "a.c",
@@ -63,12 +54,7 @@ fn gnu_undefined_root_is_settled_by_a_library_needed_for_other_ir_demand() {
          int main(void) { puts(f()); puts(g()); return 0; }\n",
     );
     let args = ["-flto", "-Wl,-u,f", "m.o", "-L.", "-Wl,--as-needed", "-lL", "-lA", "-Wl,--no-as-needed"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "L\nLg\n", "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "L\nLg\n", "libL.so, needed for g, settles the -u root before libA.a");
+    case.check_run(&args, "L\nLg\n", "libL.so, needed for g, settles the -u root before libA.a");
 }
 
 /// Without LTO GNU ld refuses this link (the reference is read after both
@@ -83,7 +69,7 @@ fn gnu_undefined_root_is_settled_by_a_library_needed_for_other_ir_demand() {
 fn gnu_post_plugin_rescan_reopens_an_as_needed_library_before_a_later_archive() {
     let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\n");
-    case.shared_with(&["l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]);
+    case.shared("l.o", "libL.so");
     case.compile(
         &[],
         "a.c",
@@ -94,15 +80,5 @@ fn gnu_post_plugin_rescan_reopens_an_as_needed_library_before_a_later_archive() 
     case.compile(&[], "n.c", "#include <stdio.h>\nconst char *f(void);\nvoid n(void) { puts(f()); }\n");
     case.compile(&["-flto"], "m.c", "void n(void);\nint main(void) { n(); return 0; }\n");
     let args = ["-flto", "m.o", "-L.", "-Wl,--as-needed", "-lL", "-lA", "n.o", "-Wl,--no-as-needed"];
-    let expected = ("L\n".to_owned(), vec!["libL.so".to_owned()]);
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), case.needed("ref.out")), expected, "GNU ld 2.44");
-    }
-    case.link("bald", "bald.out", &args);
-    assert_eq!(
-        (case.run("bald.out"), case.needed("bald.out")),
-        expected,
-        "the post-plugin rescan reopens libL.so before libA.a"
-    );
+    case.check_needed(&args, "L\n", &["libL.so"], "the post-plugin rescan reopens libL.so before libA.a");
 }

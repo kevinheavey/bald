@@ -84,7 +84,82 @@ impl GnuCase {
     /// Write `file` and compile it with `gcc [-O1] <flags> -c`.
     pub(crate) fn compile(&self, flags: &[&str], file: &str, text: &str) {
         self.write(file, text);
+        self.compile_file(flags, file);
+    }
+
+    fn compile_file(&self, flags: &[&str], file: &str) {
         Command::new("gcc").args(self.cflags).args(flags).args(["-c", file]).current_dir(&self.dir).checked_output();
+    }
+
+    /// Compile an IR main that prints the result of a call to `function`.
+    pub(crate) fn ir_caller(&self, flags: &[&str], file: &str, function: &str) {
+        let source = format!(
+            "#include <stdio.h>\nconst char *{function}(void);\nint main(void) {{ puts({function}()); return 0; }}\n"
+        );
+        self.compile(flags, file, &source);
+    }
+
+    /// The common inputs of the weak-hook cases: `libL.so` defines `h` and `k`,
+    /// `g.o` (native, constructor `ctor g`) weakly references `h` and calls
+    /// `k`, `h.c` defines `h` (constructor `ctor h`), IR `m.o` calls `g`.
+    pub(crate) fn weak_hook_inputs(&self, archive: Option<&[&str]>) {
+        self.compile(
+            &["-fPIC"],
+            "l.c",
+            "const char *h(void) { return \"L:h\"; }\nconst char *k(void) { return \"L:k\"; }\n",
+        );
+        self.shared("l.o", "libL.so");
+        let hook = "#include <stdio.h>\nconst char *h(void) { return \"A:h\"; }\n\
+         __attribute__((constructor)) static void c(void) { puts(\"ctor h\"); }\n";
+        self.write("h.c", hook);
+        // Separate archives build h.c later with their own LTO flags.
+        if archive.is_some() {
+            self.compile_file(&[], "h.c");
+        }
+        self.compile(
+            &[],
+            "g.c",
+            "#include <stdio.h>\nextern const char *h(void) __attribute__((weak));\nconst char *k(void);\n\
+         const char *g(void) { return h ? h() : k(); }\n\
+         __attribute__((constructor)) static void c(void) { puts(\"ctor g\"); }\n",
+        );
+        if let Some(members) = archive {
+            self.ar("libA.a", members);
+        }
+        self.ir_caller(&["-flto"], "m.c", "g");
+    }
+
+    pub(crate) fn weak_hook_archives(&self, flags: &[&str]) {
+        self.weak_hook_inputs(None);
+        self.compile_file(flags, "h.c");
+        self.ar("libH.a", &["h.o"]);
+        self.ar("libA.a", &["g.o"]);
+    }
+
+    #[track_caller]
+    pub(crate) fn check_run(&self, args: &[&str], expected: &str, why: &str) {
+        self.check_run_as(args, expected, "GNU ld 2.44", why);
+    }
+
+    #[track_caller]
+    pub(crate) fn check_run_as(&self, args: &[&str], expected: &str, reference: &str, why: &str) {
+        if self.reference() {
+            self.link("ref", "ref.out", args);
+            assert_eq!(self.run("ref.out"), expected, "{reference}");
+        }
+        self.link("bald", "bald.out", args);
+        assert_eq!(self.run("bald.out"), expected, "{why}");
+    }
+
+    #[track_caller]
+    pub(crate) fn check_needed(&self, args: &[&str], output: &str, needed: &[&str], why: &str) {
+        let expected = (output.to_owned(), needed.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
+        if self.reference() {
+            self.link("ref", "ref.out", args);
+            assert_eq!((self.run("ref.out"), self.needed("ref.out")), expected, "GNU ld 2.44");
+        }
+        self.link("bald", "bald.out", args);
+        assert_eq!((self.run("bald.out"), self.needed("bald.out")), expected, "{why}");
     }
 
     /// `gcc -shared <object> -o <library>` with the system linker.
@@ -94,6 +169,13 @@ impl GnuCase {
 
     pub(crate) fn shared_with(&self, args: &[&str]) {
         Command::new("gcc").arg("-shared").args(args).current_dir(&self.dir).checked_output();
+    }
+
+    /// Return only the named libraries mentioned by readelf, in the caller's order.
+    pub(crate) fn dynamic_libraries<'a>(&self, out: &str, names: &[&'a str]) -> Vec<&'a str> {
+        let dynamic = Command::new("readelf").args(["-dW", out]).current_dir(&self.dir).checked_output();
+        let text = String::from_utf8_lossy(&dynamic.stdout);
+        names.iter().copied().filter(|lib| text.contains(lib)).collect()
     }
 
     /// The `libL*.so` entries of `out`'s `DT_NEEDED`, in order.

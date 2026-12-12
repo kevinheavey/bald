@@ -112,14 +112,7 @@ case!(build_liblto_15_a, 132, "Build liblto-15.a", [], |case, _| {
 });
 
 case!(pr_12696, 135, "PR ld/12696", [], |case, _| {
-    case.link_ok(
-        "g++",
-        "-O2 -flto",
-        "pr12696-1.cc",
-        "-O2 -flto -fuse-linker-plugin -r -nostdlib",
-        "tmpdir/pr12696-1r.o",
-        "",
-    );
+    case.gxx_link("-O2 -flto", "pr12696-1.cc", "-O2 -flto -fuse-linker-plugin -r -nostdlib", "tmpdir/pr12696-1r.o");
 });
 
 case!(compile_pr_ld_12758, 138, "Compile PR ld/12758", [], |case, _| {
@@ -147,9 +140,7 @@ case!(compile_pr_ld_13201, 154, "Compile PR ld/13201", [], |case, _| {
 });
 
 case!(pr_13287, 157, "PR ld/13287", [], |case, _| {
-    let (command, output) =
-        case.link("g++", "-flto", "pr13287.cc", "-flto -fuse-linker-plugin -Wl,--as-needed", "tmpdir/pr13287.exe", "");
-    case.status(&command, &output, true);
+    case.gxx_link("-flto", "pr13287.cc", "-flto -fuse-linker-plugin -Wl,--as-needed", "tmpdir/pr13287.exe");
 });
 
 case!(pr_15323_1, 160, "PR ld/15323 (1)", [], |case, _| {
@@ -157,9 +148,7 @@ case!(pr_15323_1, 160, "PR ld/15323 (1)", [], |case, _| {
 });
 
 case!(pr_15323_2, 163, "PR ld/15323 (2)", [], |case, _| {
-    let (command, output) =
-        case.link("gcc", "-O2 -flto", "pr15323a.c", "-O2 -flto -r -nostdlib", "tmpdir/pr15323a-r.o", "");
-    case.status(&command, &output, true);
+    case.gcc_link("-O2 -flto", "pr15323a.c", "-O2 -flto -r -nostdlib", "tmpdir/pr15323a-r.o");
 });
 
 case!(compile_1_pr_ld_pr16846, 166, "Compile(1) PR ld/pr16846", [], |case, _| {
@@ -272,26 +261,23 @@ case!(build_pr26267a_object, 230, "Build pr26267a", [], |case, _| {
     case.compile("gcc", "-O2", "pr26267a.c");
 });
 
+fn check_duplicate_bar(case: &Case, flags: &str, target: &str) {
+    let (command, output) = case.link("gcc", "-flto -fno-fat-lto-objects", "dummy.c", flags, target, "");
+    case.status(&command, &output, false);
+    let diagnostics = messages(&output);
+    case.pattern(r"duplicate symbol: bar\b", &diagnostics);
+    for object in ["pr26267a.o", "pr26267b.o"] {
+        assert!(diagnostics.contains(object), "{diagnostics}");
+    }
+}
+
 case!(
     build_pr26267a_duplicate_symbol,
     233,
     "Build pr26267a",
     [build_pr26267a_object::STEP, build_pr26267b_o::STEP, build_pr26267c_o::STEP],
     |case, _| {
-        let (command, output) = case.link(
-            "gcc",
-            "-flto -fno-fat-lto-objects",
-            "dummy.c",
-            "-flto tmpdir/pr26267a.o tmpdir/pr26267b.o tmpdir/pr26267c.o",
-            "tmpdir/pr26267a",
-            "",
-        );
-        case.status(&command, &output, false);
-        let diagnostics = messages(&output);
-        case.pattern(r"duplicate symbol: bar\b", &diagnostics);
-        for object in ["pr26267a.o", "pr26267b.o"] {
-            assert!(diagnostics.contains(object), "{diagnostics}");
-        }
+        check_duplicate_bar(case, "-flto tmpdir/pr26267a.o tmpdir/pr26267b.o tmpdir/pr26267c.o", "tmpdir/pr26267a");
     }
 );
 
@@ -301,20 +287,7 @@ case!(
     "Build pr26267b",
     [build_pr26267b_o::STEP, build_pr26267c_o::STEP, build_pr26267a_object::STEP],
     |case, _| {
-        let (command, output) = case.link(
-            "gcc",
-            "-flto -fno-fat-lto-objects",
-            "dummy.c",
-            "-flto tmpdir/pr26267b.o tmpdir/pr26267c.o tmpdir/pr26267a.o",
-            "tmpdir/pr26267b",
-            "",
-        );
-        case.status(&command, &output, false);
-        let diagnostics = messages(&output);
-        case.pattern(r"duplicate symbol: bar\b", &diagnostics);
-        for object in ["pr26267a.o", "pr26267b.o"] {
-            assert!(diagnostics.contains(object), "{diagnostics}");
-        }
+        check_duplicate_bar(case, "-flto tmpdir/pr26267b.o tmpdir/pr26267c.o tmpdir/pr26267a.o", "tmpdir/pr26267b");
     }
 );
 
@@ -359,27 +332,13 @@ case!(nm_pr25355, 281, "nm", [pr25355_o::STEP], |case, _| {
 });
 
 case!(pr28264_so, 282, "pr28264.so", [], |case, check| {
-    let (command, output) = case.link(
-        "gcc",
+    case.gcc_link(
         "-flto -fno-fat-lto-objects -fPIC",
         "pr28264.c",
         "-shared -Wl,--version-script=pr28264.ver",
         "tmpdir/pr28264.so",
-        "",
-    );
-    case.status(&command, &output, true);
-    if check {
-        case.compare("pr28264-1.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr28264.so"));
-    }
-    if check {
-        case.compare("pr28264-2.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr28264.so"));
-    }
-    if check {
-        case.compare("pr28264-3.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr28264.so"));
-    }
-    if check {
-        case.compare("pr28264-4.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr28264.so"));
-    }
+    )
+    .compare_dynsyms(check, &["pr28264-1.d", "pr28264-2.d", "pr28264-3.d", "pr28264-4.d"]);
 });
 
 case!(compile_pr_ld_12942_1, 296, "Compile PR ld/12942 (1)", [], |case, _| {

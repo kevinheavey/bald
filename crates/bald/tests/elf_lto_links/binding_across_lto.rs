@@ -65,8 +65,12 @@ impl Case {
         Ok(String::from_utf8_lossy(&run.stdout).into_owned())
     }
 
-    fn reference_gnu(&self) -> bool {
-        gnu_ld().is_file()
+    #[track_caller]
+    fn check_gnu(&self, driver: &str, args: &[&str], expected: &str, why: &str) {
+        if gnu_ld().is_file() {
+            assert_eq!(self.link_and_run(driver, "ref", false, args).as_deref(), Ok(expected), "GNU ld 2.44");
+        }
+        assert_eq!(self.link_and_run(driver, "bald", false, args).as_deref(), Ok(expected), "{why}");
     }
 }
 
@@ -111,13 +115,11 @@ fn gnu_lto_link_keeps_native_archive_members_in_extraction_order() {
     case.compile("gcc", &["-flto"], "main.c", "long m_a13(void);\nint main(void) { return m_a13() != 13; }\n");
     let args = ["-flto", "main.o", "libC.a"];
     let expected = "ctor a13\nctor a12\n";
-    if case.reference_gnu() {
-        assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok(expected), "GNU ld 2.44");
-    }
-    assert_eq!(
-        case.link_and_run("gcc", "bald", false, &args).as_deref(),
-        Ok(expected),
-        "archive members must keep their extraction order (a13.o, then a12.o) beside LTO output"
+    case.check_gnu(
+        "gcc",
+        &args,
+        expected,
+        "archive members must keep their extraction order (a13.o, then a12.o) beside LTO output",
     );
 }
 
@@ -158,14 +160,7 @@ fn gnu_group_rescan_ir_member_does_not_take_an_earlier_objects_comdat_group() {
     case.ar("libL1.a", &["a12.o"]);
     case.ar("libL0.a", &["a00.o"]);
     let args = ["-flto", "main.o", "-Wl,--start-group", "libL1.a", "libL0.a", "o1.o", "-Wl,--end-group"];
-    if case.reference_gnu() {
-        assert_eq!(case.link_and_run("g++", "ref", false, &args).as_deref(), Ok("1\n"), "GNU ld 2.44");
-    }
-    assert_eq!(
-        case.link_and_run("g++", "bald", false, &args).as_deref(),
-        Ok("1\n"),
-        "o1.o's Tab<1>::v group was loaded before the rescan extracted the IR member"
-    );
+    case.check_gnu("g++", &args, "1\n", "o1.o's Tab<1>::v group was loaded before the rescan extracted the IR member");
 }
 
 /// GNU ld folds a positional PROVIDE while it opens the inputs, but the
@@ -195,13 +190,11 @@ fn gnu_provide_with_a_later_defined_value_still_lets_the_archive_member_load() {
     case.ar("libz.a", &["a00.o"]);
     case.dir.write("alias.ld", "PROVIDE(f0 = m_a13);\n");
     let args = ["main.o", "alias.ld", "m.o", "libz.a"];
-    if case.reference_gnu() {
-        assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok("ctor a00\nm_a13\n"), "GNU ld 2.44");
-    }
-    assert_eq!(
-        case.link_and_run("gcc", "bald", false, &args).as_deref(),
-        Ok("ctor a00\nm_a13\n"),
-        "f0 is still undefined when libz.a is scanned, so a00.o must be loaded"
+    case.check_gnu(
+        "gcc",
+        &args,
+        "ctor a00\nm_a13\n",
+        "f0 is still undefined when libz.a is scanned, so a00.o must be loaded",
     );
 }
 
@@ -250,14 +243,7 @@ fn gnu_dropped_as_needed_library_reference_does_not_activate_a_provide() {
     command_in("gcc", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();
     case.dir.write("defaults.ld", "PROVIDE(hook = board_hook);\n");
     let args = ["main.o", "defaults.ld", "-L.", "-Wl,--as-needed", "-ls0", "-Wl,--no-as-needed"];
-    if case.reference_gnu() {
-        assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok(""), "GNU ld 2.44");
-    }
-    assert_eq!(
-        case.link_and_run("gcc", "bald", false, &args).as_deref(),
-        Ok(""),
-        "only the dropped libs0.so references hook, so the PROVIDE must stay inactive"
-    );
+    case.check_gnu("gcc", &args, "", "only the dropped libs0.so references hook, so the PROVIDE must stay inactive");
 }
 
 /// LLD 23 only reports a shared library's undefined reference when the symbol
