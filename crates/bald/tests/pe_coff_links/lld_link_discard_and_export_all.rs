@@ -6,7 +6,6 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use std::path::PathBuf;
 use std::process::Output;
 
@@ -44,10 +43,7 @@ fn fails(f: &Fixture, linker: Linker, inputs: &[&PathBuf], flags: &[&str], symbo
 /// only bald links that reference; it must diagnose it.
 #[test]
 fn discarded_comdat_has_no_leader() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = compile(
         &f,
         "discard",
@@ -65,10 +61,7 @@ fn discarded_comdat_has_no_leader() {
 
 #[test]
 fn plain_discard_keeps_the_undefined_global_policy() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = compile(
         &f,
         "plain-discard",
@@ -84,10 +77,7 @@ fn plain_discard_keeps_the_undefined_global_policy() {
 
 #[test]
 fn export_all_symbols_requires_mingw_in_either_option_order() {
-    if !available(&["llvm-readobj"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-readobj"]) else { return };
     let object = compile(
         &f,
         "exports",

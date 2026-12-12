@@ -8,7 +8,6 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use std::path::PathBuf;
 
 fn spellings(arch: Arch) -> (&'static str, &'static str) {
@@ -44,10 +43,7 @@ fn three(f: &mut Fixture, name: &str, inputs: &[&PathBuf], flags: &[&str]) -> [(
 
 #[test]
 fn load_config_root_extent_and_replacement() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let (good, wrong) = spellings(arch);
         let entry = f.entry(arch, "");

@@ -84,10 +84,7 @@ fn assert_terminated(image: &Image, count: usize, exact: bool, context: &str) {
 
 #[test]
 fn import_insertions_preserve_descriptor_and_table_alignment() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let width = arch.width();
         for (null, mixed) in [(false, false), (true, false), (true, true), (false, true)] {
@@ -264,10 +261,7 @@ fn split_lookup_words_from_separate_objects_stay_adjacent() {
 
 #[test]
 fn traditional_descriptors_may_be_local_or_in_code() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, "");
     let local = traditional(&f, Arch::X64, Descriptor { external: false, ..DESCRIPTOR });
     for linker in LINKERS {
@@ -279,10 +273,7 @@ fn traditional_descriptors_may_be_local_or_in_code() {
 
 #[test]
 fn section_relative_import_relocations_use_image_coordinates() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let width = arch.width();
         let entry = f.entry(
@@ -304,10 +295,7 @@ fn section_relative_import_relocations_use_image_coordinates() {
 
 #[test]
 fn import_names_may_start_with_the_imp_prefix() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     let entry = f.entry(Arch::X64, ".data\n.quad __imp_api\n");
     let import = f.imp("__imp_api", "sample.dll", Arch::X64, 0);
     for linker in LINKERS {

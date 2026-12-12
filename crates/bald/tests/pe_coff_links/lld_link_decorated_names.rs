@@ -4,14 +4,10 @@ use crate::lld_link_fixture::ARCHES;
 use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
-use crate::lld_link_fixture::available;
 
 #[test]
 fn order_file_diagnostics_use_the_same_i386_names_as_layout() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     std::fs::write(f.path("order.txt"), "bar\nfoo\n@fast@4\n?cpp@@YAXXZ\nvec@@4\nabsent\n").unwrap();
     for arch in [Arch::I386, Arch::X64] {
         let prefix = arch.prefix();
@@ -52,10 +48,7 @@ fn bitcode(f: &Fixture, name: &str, source: &str, arch: Arch, mode: &str) -> std
 
 #[test]
 fn lto_exports_keep_decorated_definitions() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     std::fs::write(f.path("exports.def"), "EXPORTS\n  foo\n").unwrap();
     for arch in ARCHES {
         let entry = f.entry(arch, "");
@@ -108,10 +101,7 @@ fn lto_exports_keep_decorated_definitions() {
 
 #[test]
 fn lto_force_multiple_keeps_the_first_strong_definition() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in [Arch::I386, Arch::X64] {
         let entry = f.entry(arch, "");
         for mode in ["-flto", "-flto=thin"] {
@@ -140,10 +130,7 @@ fn lto_force_multiple_keeps_the_first_strong_definition() {
 /// command line's first, then the library's.
 #[test]
 fn entry_takes_a_cpp_function_of_its_name() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let function = |name: &str, value: u8| {
         format!(
             ".globl \"{name}\"

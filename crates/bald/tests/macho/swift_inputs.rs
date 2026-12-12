@@ -3,7 +3,7 @@
 //! relocations, and put metadata address points inside their records as
 //! alternate entries.
 
-use bald_test_support_macho::macho::{Md, exit_code, make_archive, native_sdk};
+use bald_test_support_macho::macho::{Md, exit_code, make_archive};
 
 const WEAK_WITH_DWARF_FRAME: &str = "    .section __TEXT,__text,regular,pure_instructions
     .globl _shared
@@ -27,10 +27,7 @@ _shared:
 /// `-filelist path,dirname` names inputs one per line, under `dirname`.
 #[test]
 fn filelist_inputs_are_linked_in_place() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     t.cc("main.c", "int helper(void); int main(void){ return helper(); }");
     t.cc("helper.c", "int helper(void){ return 23; }");
     let list = t.path("inputs.LinkFileList");
@@ -45,10 +42,7 @@ fn filelist_inputs_are_linked_in_place() {
 /// command line.
 #[test]
 fn autolinked_static_archive_supplies_definitions() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let archive = make_archive(&t, "libauto.a", &[("auto.c", "int auto_fn(void){ return 31; }")]);
     let main = t.cc(
         "main.c",
@@ -66,10 +60,7 @@ fn autolinked_static_archive_supplies_definitions() {
 /// chosen copy left the other's compact-unwind entry without an FDE.
 #[test]
 fn weak_copies_keep_their_own_frame_descriptions() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let first = t.cc("first.S", WEAK_WITH_DWARF_FRAME);
     let second = t.cc("second.S", WEAK_WITH_DWARF_FRAME);
     let main = t.cc("main.c", "int shared(void); int main(void){ return shared(); }");
@@ -82,10 +73,7 @@ fn weak_copies_keep_their_own_frame_descriptions() {
 /// address point, and the runtime reads the words before it.
 #[test]
 fn alt_entry_keeps_its_enclosing_record() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let record = t.cc(
         "record.S",
         "    .section __DATA,__const\n    .globl _record\n    .p2align 3\n_record:\n\

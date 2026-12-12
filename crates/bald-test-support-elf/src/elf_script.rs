@@ -3,6 +3,14 @@ use std::process::Command;
 
 use crate::elf_tools::{readelf, readelf_stdout};
 
+pub fn x86_64_script_fixture() -> Option<(crate::elf_core::TestDir, &'static str)> {
+    if !crate::elf_harness::x86_64_host() {
+        return None;
+    }
+    let ld = system_ld()?;
+    Some((crate::elf_core::TestDir::new(), ld))
+}
+
 /// The freestanding fixture the script tests link: a program with its own
 /// syscall stubs (no libc), several function and data sections, a table
 /// gathered by the script, and one function nothing calls.

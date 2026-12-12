@@ -4,15 +4,11 @@ use crate::lld_link_fixture::ARCHES;
 use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::le;
 
 #[test]
 fn force_multiple_warns_of_conflicting_absolute_values_and_keeps_the_first() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, ".data\n.quad foo\n");
     let providers =
         [42, 43].map(|value| f.cc(&format!("abs-{value}"), &format!(".globl foo\n.set foo,{value}\n"), Arch::X64));
@@ -26,10 +22,7 @@ fn force_multiple_warns_of_conflicting_absolute_values_and_keeps_the_first() {
 
 #[test]
 fn force_unresolved_entry_is_address_zero() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let entry = f.entry(arch, "");
         for linker in LINKERS {

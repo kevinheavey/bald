@@ -7,16 +7,12 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::u32_at;
 
 #[test]
 fn absolute_and_alias_delay_load_helpers_are_called() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, "call api\ncall unused\n");
     let first = f.imp("api", "a.dll", Arch::X64, 0);
     let second = f.imp("unused", "b.dll", Arch::X64, 0);
@@ -61,10 +57,7 @@ fn arm64_calls(image: &Image) -> Vec<u32> {
 
 #[test]
 fn delay_load_helper_kinds_keep_decoration_guards_and_thunks() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let helper = if arch == Arch::I386 { "___delayLoadHelper2@8" } else { "__delayLoadHelper2" };

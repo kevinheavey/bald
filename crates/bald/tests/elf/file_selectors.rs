@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_elf::elf_harness::{assert_success, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
+use bald_test_support_elf::elf_script::x86_64_script_fixture;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -718,11 +719,7 @@ fn literal_file_selectors_load_missing_inputs_and_reuse_existing_input_modes() {
 
 #[test]
 fn file_literals_and_archive_delimiters_follow_gnu_spelling() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let mut cases = 0;
     for elf32 in [false, true] {
         let f = Fixture::new(&mut t, elf32, 4, false);

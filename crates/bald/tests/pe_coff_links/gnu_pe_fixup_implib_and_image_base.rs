@@ -6,7 +6,6 @@ use crate::lld_link_discard_and_export_all::lld_link;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use bald_test_support_base::bald_executable;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -28,10 +27,7 @@ fn gnu(f: &Fixture, inputs: &[&PathBuf], flags: &[&str]) {
 
 #[test]
 fn fixup_exports_offer_decorated_imports() {
-    if !available(&["llvm-nm"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-nm"]) else { return };
     let object = compile(
         &f,
         "stdcall",
@@ -63,10 +59,7 @@ fn fixup_exports_offer_decorated_imports() {
 
 #[test]
 fn text_segment_does_not_set_the_pe_image_base() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let source = f.path("pe.s");
     std::fs::write(&source, ".globl start\nstart: ret\n").unwrap();
     let object = f.path("pe.o");

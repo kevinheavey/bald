@@ -5,7 +5,6 @@
 use crate::lld_link_fixture::ARCHES;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -67,10 +66,7 @@ fn decode(f: &Fixture, linker: Linker, name: &str, inputs: &[&PathBuf], incremen
 
 #[test]
 fn retained_pdb_source_lists_follow_header_edits() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     for arch in ARCHES {
         let target = format!("{}-windows-msvc", arch.name());
         let objects = [f.path("one.obj"), f.path("two.obj")];

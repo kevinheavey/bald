@@ -257,6 +257,16 @@ impl LtoCase {
         Self { _tmp: tmp, dir, style }
     }
 
+    pub(crate) fn lto_drivers(&self) -> impl Iterator<Item = &'static str> + '_ {
+        ["gcc", "clang"].into_iter().filter(|driver| {
+            let available = self.lto(driver);
+            if !available {
+                eprintln!("skipping {driver}: no -flto support");
+            }
+            available
+        })
+    }
+
     /// Whether `driver -flto` objects can be built and linked here (for
     /// clang: the LLVM gold plugin is installed).
     pub(crate) fn lto(&self, driver: &str) -> bool {

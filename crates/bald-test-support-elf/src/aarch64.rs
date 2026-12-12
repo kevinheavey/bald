@@ -27,6 +27,10 @@ impl Default for A {
     }
 }
 impl A {
+    pub fn with_tools() -> Option<Self> {
+        tools().then(Self::new).or_else(|| bald_test_support_base::skip("tools unavailable"))
+    }
+
     pub fn new() -> Self {
         A { dir: tempfile::tempdir().unwrap() }
     }

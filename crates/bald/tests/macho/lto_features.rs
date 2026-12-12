@@ -1,8 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{LC_ID_DYLIB, LC_LOAD_WEAK_DYLIB, load_commands, section_size};
 use bald_test_support_macho::macho::{
-    Md, Sdk, assert_success, can_execute_macho, exit_code, fixups_text, have_clangxx, ld64, llvm_tool, native_sdk, nm,
-    nm_has, nm_with, run, sdk_path,
+    Md, Sdk, assert_success, can_execute_macho, exit_code, fixups_text, have_clangxx, ld64, llvm_tool, nm, nm_has,
+    nm_with, run, sdk_path,
 };
 use std::{
     path::{Path, PathBuf},
@@ -304,10 +304,7 @@ fn arm64e_authenticated_pointers_link_and_run() {
 /// `-bundle` produces an MH_BUNDLE, with no LC_ID_DYLIB, that dlopen loads.
 #[test]
 fn bundle_output_loads_through_dlopen() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("bun.c", "int plugin_entry(void){ return 42; }\n");
     let bundle = t.link_to_ok("pl.bundle", &[&o], &sdk.with(&["-bundle"]));
 
@@ -336,10 +333,7 @@ fn bundle_output_loads_through_dlopen() {
 /// first input is an archive still routes to the Mach-O backend.
 #[test]
 fn whole_archive_flags_pull_every_member() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let used = t.cc("wa_used.c", "int used(void){ return 40; }\n");
     // Nothing references this member, so only a whole-archive flag pulls it.
     let extra = t.cc("wa_extra.c", "int never_referenced(void){ return 7; }\n");
@@ -366,10 +360,7 @@ fn whole_archive_flags_pull_every_member() {
 /// section since a category has no referenced symbol.
 #[test]
 fn objc_flag_pulls_category_members_from_an_archive() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let objc = |name: &str, src: &str| t.cc_with(name, src, &["-isysroot", &sdk.path, "-fobjc-arc", "-O1"]);
     let cat = objc(
         "oc_cat.m",
@@ -405,10 +396,7 @@ fn objc_flag_pulls_category_members_from_an_archive() {
 /// `-x` omits local symbols; without it they stay.
 #[test]
 fn discard_all_omits_local_symbols() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "dl.c",
         "static int helper(int x){ return x*3; }\n\
@@ -509,10 +497,7 @@ fn ignored_flags_are_actually_inert() {
 /// failing to load; the fallback path runs instead.
 #[test]
 fn weak_import_tolerates_a_missing_symbol() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let full = t.cc("wi_full.c", "int maybe_gone(void){ return 5; }\nint always_here(void){ return 37; }\n");
     let slim = t.cc("wi_slim.c", "int always_here(void){ return 37; }\n");
     let m = t.cc(
@@ -558,10 +543,7 @@ fn weak_import_tolerates_a_missing_symbol() {
 /// absent at runtime.
 #[test]
 fn weak_library_tolerates_a_missing_dylib() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("wl_lib.c", "int opt_fn(void){ return 5; }\n");
     let m = t.cc(
         "wl_main.c",
@@ -597,10 +579,7 @@ fn weak_library_tolerates_a_missing_dylib() {
 /// and works from a second thread too.
 #[test]
 fn thread_local_imported_from_a_dylib_works() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let lib = t.cc(
         "tls_lib.c",
         "_Thread_local int lib_tls = 7;\n\
@@ -657,10 +636,7 @@ fn thread_local_imported_from_a_dylib_works() {
 /// class metadata stores `rodata + 2`).
 #[test]
 fn extern_unsigned_relocation_keeps_its_addend() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let a = t.cc("ad_a.c", "long target[4] = {10, 20, 30, 40};\n");
     let b = t.cc(
         "ad_b.c",
@@ -688,10 +664,7 @@ fn extern_unsigned_relocation_keeps_its_addend() {
 /// with +300 and -8 needs two import records carrying the addends.
 #[test]
 fn chained_imports_preserve_wide_and_negative_addends() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let library = t.cc("wide-lib.c", "char target[1024] = { 7 };\n");
     let dylib =
         t.link_to_ok("libwide.dylib", &[&library], &sdk.with(&["-dylib", "-install_name", "@rpath/libwide.dylib"]));

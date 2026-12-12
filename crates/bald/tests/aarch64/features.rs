@@ -10,11 +10,7 @@ fn icf_folds_identical_aarch64_functions() {
     // the CALL26/FDE paths); a function calling a DIFFERENT target stays
     // separate. Validated structurally (llvm-nm addresses + valid ELF), as
     // the rest of this file, since aarch64 binaries can't run here.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = clang_object(
         &t.path("icf.c"),
         r"
@@ -313,11 +309,7 @@ fn lld_memtag_spellings_match_lld() {
 /// reuse the `adrp` register keeps its slot, for every reference.
 #[test]
 fn got_loads_of_image_addresses_relax_to_adrp_add() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let obj = clang_object(
         &t.path("relax.s"),
         ".text\n.globl _start\n_start:\n\

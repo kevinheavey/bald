@@ -5,7 +5,6 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::u32_at;
 use std::path::Path;
 use std::path::PathBuf;
@@ -52,10 +51,7 @@ fn sentinel(image: &Image, width: usize) -> usize {
 
 #[test]
 fn absolute_section_sentinel_includes_generated_relocations() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let object = f.cc(
@@ -91,10 +87,7 @@ fn absolute_section_sentinel_includes_generated_relocations() {
 
 #[test]
 fn arm64_relative_relocation_accepts_absolute_targets() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.cc("relative", ".text\n.globl entry\nentry:ret\n.data\n.long absolute-.\n", Arch::Arm64);
     let absolute = f.cc("absolute", ".globl absolute\n.set absolute,42\n", Arch::Arm64);
     for flags in [&[][..], &["/incremental"]] {
@@ -111,10 +104,7 @@ fn arm64_relative_relocation_accepts_absolute_targets() {
 /// The same root resolver must select and address a code import.
 #[test]
 fn entry_accepts_absolute_symbols_and_import_thunks() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let object = f.cc(
@@ -149,10 +139,7 @@ fn entry_accepts_absolute_symbols_and_import_thunks() {
 
 #[test]
 fn section_addends_wrap_as_unsigned_sixteen_bit_fields() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let object = f.cc(
@@ -173,10 +160,7 @@ fn section_addends_wrap_as_unsigned_sixteen_bit_fields() {
 
 #[test]
 fn pdb_section_relative_addends_wrap_at_thirty_two_bits() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let object = f.cc(
@@ -205,10 +189,7 @@ fn export_rva(image: &Image) -> u32 {
 /// representable export RVA. PE32+ must not wrap it.
 #[test]
 fn exact_absolute_export_precedes_cpp_mangling() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let exports = |name: &str, absolute: u64| -> PathBuf {
         f.cc(
             name,

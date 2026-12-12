@@ -52,10 +52,7 @@ fn archive_relocations_are_validated_when_the_member_is_selected() {
 /// pass); and a name too long for the ar header round-trips (BSD `#1/<len>`).
 #[test]
 fn static_archive_members_are_pulled_lazily() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let archive = make_archive(
         &t,
         "libstuff.a",
@@ -84,10 +81,7 @@ fn static_archive_members_are_pulled_lazily() {
 /// `-l<name>` finds `lib<name>.a` in a -L directory, not just dylibs/stubs.
 #[test]
 fn dash_l_finds_a_static_archive() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     make_archive(&t, "libhelper.a", &[("h.c", "int helper(int x){ return x * 7; }")]);
     let m = t.cc("mm.c", "extern int helper(int);\nint main(void){ return helper(6); }");
     let dir = t.dir.path().to_str().unwrap().to_string();

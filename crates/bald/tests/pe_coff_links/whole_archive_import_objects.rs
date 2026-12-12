@@ -7,17 +7,13 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::byte_object;
 use crate::lld_link_fixture::le;
 use std::ffi::OsStr;
 
 #[test]
 fn whole_archive_import_objects_follow_scope_and_gc_for_every_kind() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let name = format!("{}api", arch.prefix());
         for kind in [0, 1, 2] {
@@ -40,10 +36,7 @@ fn whole_archive_import_objects_follow_scope_and_gc_for_every_kind() {
 
 #[test]
 fn mixed_lto_archives_keep_import_policy_when_warm() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     std::fs::write(f.path("ir.c"), "int ir_value(void) { return 42; }").unwrap();
     for arch in ARCHES {
         let prefix = arch.prefix();
@@ -88,10 +81,7 @@ fn mixed_lto_archives_keep_import_policy_when_warm() {
 /// pull a real data definition from another archive.
 #[test]
 fn whole_archive_data_imports_leave_bare_names_to_other_archives() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let data = f.imp("item", "data.dll", Arch::X64, 1);
     let provider = f.cc("data-provider", ".data\n.globl item\nitem:.quad 42\n", Arch::X64);
     let archive = f.path("data-provider.lib");
@@ -109,10 +99,7 @@ fn whole_archive_data_imports_leave_bare_names_to_other_archives() {
 /// `/opt:noref`, fresh and retained.
 #[test]
 fn whole_import_libraries_keep_byte_identities_under_ref_and_noref() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     let provider = f.path("p.obj");
     byte_object(&provider, &[(b"foo", 17)], None, false);
     let entry = f.path("c.obj");

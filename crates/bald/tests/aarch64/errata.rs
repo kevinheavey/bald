@@ -107,11 +107,7 @@ value2: .quad 2
 
 #[test]
 fn erratum_843419_moves_relocated_loads_to_stubs() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = assemble(&t, "e843419.s", SEQUENCES);
     let plain = link(&t, "plain", &[&o], &[], None);
     let fixed = link(&t, "fixed", &[&o], &["--fix-cortex-a53-843419=adrp"], None);

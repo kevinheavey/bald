@@ -6,16 +6,12 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::record;
 use crate::lld_link_fixture::u32_at;
 
 #[test]
 fn merged_import_debug_records_use_image_coordinates() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     let import = f.imp("api", "sample.dll", Arch::X64, 0);
     for symbol in ["api", "__imp_api"] {
         let entry = f.entry(Arch::X64, &format!(".data\n.quad {symbol}\n{}", Fixture::debug(symbol)));
@@ -38,10 +34,7 @@ enum Coordinate {
 
 #[test]
 fn synthetic_debug_targets_agree_across_edited_merged_pdbs() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     let absolute = ".globl absolute\nabsolute=42\n";
     let cases = [
         ("api", ""),
@@ -118,10 +111,7 @@ fn synthetic_debug_targets_agree_across_edited_merged_pdbs() {
 
 #[test]
 fn edited_import_debug_records_patch_in_place() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     let absolute = f.cc("absolute", ".globl absolute\nabsolute=42\n", Arch::X64);
     let import = f.imp("api", "sample.dll", Arch::X64, 0);
     for symbol in ["api", "__imp_api", "absolute"] {
@@ -148,10 +138,7 @@ fn edited_import_debug_records_patch_in_place() {
 /// Discarded debug data must not crash a non-PDB incremental link.
 #[test]
 fn discarded_debug_relocations_to_missing_symbols_are_ignored() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, &Fixture::debug("entry"));
     let mut data = std::fs::read(&entry).unwrap();
     for i in 0..usize::from(u16::from_le_bytes([data[2], data[3]])) {
@@ -167,10 +154,7 @@ fn discarded_debug_relocations_to_missing_symbols_are_ignored() {
 
 #[test]
 fn import_publics_use_merged_section_coordinates() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     let entry = f.entry(Arch::X64, ".data\n.quad __imp_api\n");
     let import = f.imp("api", "sample.dll", Arch::X64, 0);
     let (image, dump, _) = f.pdb(Linker::Bald, "merged-public", &[&entry, &import], &["/merge:.idata=.rdata"]);

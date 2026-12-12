@@ -8,7 +8,6 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::u32_at;
 use std::collections::BTreeMap;
@@ -88,10 +87,7 @@ fn warm_and_fresh(f: &mut Fixture, name: &str, inputs: &[&PathBuf], flags: &[&st
 
 #[test]
 fn retained_imports_track_owner_edits_beside_a_traditional_descriptor() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         for names in [&["api"][..], &["api", "other"], &["other"], &["api"]] {
@@ -118,10 +114,7 @@ fn retained_imports_track_owner_edits_beside_a_traditional_descriptor() {
 
 #[test]
 fn zero_ranges_survive_merge_alignment_and_retained_growth() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     for arch in ARCHES {
         let width = arch.width();
         for size in [8, 129, 1, 4097, 8] {

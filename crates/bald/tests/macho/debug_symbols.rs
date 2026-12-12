@@ -4,7 +4,7 @@ use bald_test_support_macho::image::{
     section_size, segments, symbol_table,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, have_clangxx, native_sdk, nm, run,
+    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, have_clangxx, nm, run,
 };
 use std::collections::HashMap;
 use std::{
@@ -16,10 +16,7 @@ use std::{
 /// copy of the DWARF, and lldb and dsymutil can both follow it.
 #[test]
 fn a_debug_build_gets_a_debug_map_instead_of_embedded_dwarf() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let obj = t.cc_with(
         "dbg.c",
         "int helper(int x){ return x*3; }\nint main(void){ return helper(14); }\n",
@@ -127,10 +124,7 @@ fn the_debug_map_names_static_data() {
 
 #[test]
 fn dead_strip_prunes_eh_frame_and_the_survivors_still_point_at_their_functions() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // main calls the LAST functions of each object so the live FDEs move,
     // and two objects' __eh_frame sections are concatenated so padding after
     // a pruned section cannot truncate the second.
@@ -235,10 +229,7 @@ fn dead_strip_prunes_eh_frame_and_the_survivors_still_point_at_their_functions()
 /// and in a dylib's export trie.
 #[test]
 fn unexported_symbols_list_hides_what_it_names() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
 
     // 1. An executable's symbol table.
     let o = t.cc(
@@ -288,10 +279,7 @@ fn unexported_symbols_list_hides_what_it_names() {
 /// unnamed ones behind them in input order.
 #[test]
 fn order_file_lays_out_functions_in_the_order_it_names() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "ord.c",
         "int alpha(int x){ return x+1; }\n\
@@ -344,10 +332,7 @@ fn order_file_lays_out_functions_in_the_order_it_names() {
 /// and a thread-local and a libc call still work with the split segments.
 #[test]
 fn const_data_goes_in_a_read_only_segment() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "dc.c",
         // printf is declared by hand: `cc` passes no -isysroot. The call puts
@@ -388,10 +373,7 @@ fn const_data_goes_in_a_read_only_segment() {
 /// address in the symbol table, and a name dlsym resolves.
 #[test]
 fn alias_adds_a_second_name_for_the_same_symbol() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
 
     // 1. Every name in a reverse-order chain has one address.
     let real_o = t.cc("al_real.c", "int real_fn(void){ return 42; }\n");
@@ -559,10 +541,7 @@ fn unwind_info_is_sized_for_the_functions_that_survive() {
 /// every reference still prints the right text.
 #[test]
 fn identical_c_strings_are_merged_across_objects() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let a = t.cc(
         "cs_a.c",
         "int puts(const char*);\n\
@@ -603,10 +582,7 @@ fn identical_c_strings_are_merged_across_objects() {
 /// for a dylib, and from the FIRST document of a multi-document .tbd.
 #[test]
 fn load_commands_record_each_dependency_s_own_versions() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
 
     let core = t.cc("dv_core.c", "int core_calc(int x){ return x + 22; }\n");
     let dylib = t.link_to_ok(

@@ -1,15 +1,11 @@
 use crate::absolute_symbol_relocations::bald;
 use crate::lld_link_fixture::ARCHES;
 use crate::lld_link_fixture::Fixture;
-use crate::lld_link_fixture::available;
 
 /// LLD-style layouts may merge zero fill into `.data`'s virtual tail.
 #[test]
 fn subpage_alignment_keeps_raw_file_offsets_equal_to_rvas() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let object = f.cc(

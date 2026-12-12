@@ -5,7 +5,6 @@
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use bald_test_support_pe::coff_object::DATA;
 use bald_test_support_pe::coff_object::READ;
 use bald_test_support_pe::coff_object::TEXT;
@@ -53,10 +52,7 @@ fn weak_pair(f: &Fixture, searches: [u32; 2], storage: u8) -> [PathBuf; 2] {
 
 #[test]
 fn weak_search_kinds_choose_the_alias_fallback() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
     for first in 1..5 {
@@ -78,10 +74,7 @@ fn weak_search_kinds_choose_the_alias_fallback() {
 
 #[test]
 fn warm_links_follow_weak_search_kind_edits() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     f.cache = Some(f.path("bald.exe.cache"));
     let entry = f.raw_entry();
     let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
@@ -94,10 +87,7 @@ fn warm_links_follow_weak_search_kind_edits() {
 
 #[test]
 fn absolute_definition_suppresses_duplicate_weak_diagnostics() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
     let strong = f.object("strong", &[], &[sym("value", 42, -1, 2)], 0x8664);
@@ -123,10 +113,7 @@ fn absolute_definition_suppresses_duplicate_weak_diagnostics() {
 
 #[test]
 fn object_local_fallbacks_of_one_name_are_distinct_duplicates() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     for section_number in [-1, 1] {
         let a = weak(&f, "weak1", "local", 0, section_number, b"A", false);
@@ -140,10 +127,7 @@ fn object_local_fallbacks_of_one_name_are_distinct_duplicates() {
 
 #[test]
 fn real_weak_definition_replaces_optional_zero() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
     for comdat in [false, true] {
@@ -177,10 +161,7 @@ fn real_weak_definition_replaces_optional_zero() {
 /// definitions. Both phases must use the selected identity.
 #[test]
 fn many_optional_zero_weak_slots_take_real_definitions() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let count = 256u32;
     for old_class in [2, 3] {
@@ -218,10 +199,7 @@ fn many_optional_zero_weak_slots_take_real_definitions() {
 
 #[test]
 fn shadowed_absolute_values_do_not_conflict() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
     let data = [section(".data", &[0; 8], DATA, &[])];
@@ -248,10 +226,7 @@ fn shadowed_absolute_values_do_not_conflict() {
 
 #[test]
 fn user_definitions_of_image_base_and_msvc_constructor_lists_win() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let data = [section(".data", &[0; 8], DATA, &[])];
     for name in ["__ImageBase", "__CTOR_LIST__", "__DTOR_LIST__"] {
