@@ -1,8 +1,8 @@
 #![cfg(unix)]
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, compile_asm, fixture, read_output};
 use std::path::Path;
-use std::process::Command;
 
 const ARGS: &[&str] = &[
     "--no-fork",
@@ -26,8 +26,7 @@ const ARGS: &[&str] = &[
 /// `--no-incremental`).
 fn link(dir: &Path, mode: &str, cached: bool) -> String {
     checked(
-        Command::new(bald_test_support_base::bald_executable())
-            .current_dir(dir)
+        command_in(bald_test_support_base::bald_executable(), dir)
             .args(ARGS)
             .arg(mode)
             .args(["-o", if cached { "out" } else { "scratch/out" }])

@@ -2,8 +2,8 @@
 use crate::support::bald_bin;
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -74,16 +74,7 @@ fn a34_fixregress13_01_replaced_object_reading_data_bounds_sees_its_own_data() {
         link(&dir, &[flags[0]], &[&main, &lib], &fresh, false);
         assert_eq!(exit_code(&fresh), Some(42), "{kind}: a full bald link keeps the data inside its bounds");
         let gnu = dir.join("gnu");
-        if Command::new("gcc")
-            .current_dir(&dir)
-            .arg(flags[0])
-            .args([&main, &lib])
-            .arg("-o")
-            .arg(&gnu)
-            .status()
-            .unwrap()
-            .success()
-        {
+        if command_in("gcc", &dir).arg(flags[0]).args([&main, &lib]).arg("-o").arg(&gnu).status().unwrap().success() {
             assert_eq!(exit_code(&gnu), Some(42), "{kind}: GNU ld");
         }
         let code = exit_code(&exe);
@@ -129,15 +120,7 @@ fn a34_fixregress13_02_eh_frame_hdr_input_payload_survives_the_header_writer() {
         ("lld-pie", "clang", vec![format!("-fuse-ld={}", lld.display()), "-pie".into()]),
     ] {
         let exe = dir.join(kind);
-        let out = Command::new(driver)
-            .env("BALD_CACHE", "0")
-            .args(&flags)
-            .arg(&main)
-            .arg(&payload)
-            .arg("-o")
-            .arg(&exe)
-            .output()
-            .unwrap();
+        let out = uncached(driver).args(&flags).arg(&main).arg(&payload).arg("-o").arg(&exe).output().unwrap();
         assert!(out.status.success(), "{kind}: {}", String::from_utf8_lossy(&out.stderr));
         let run = Command::new(&exe).output().unwrap();
         let printed = String::from_utf8_lossy(&run.stdout).into_owned();

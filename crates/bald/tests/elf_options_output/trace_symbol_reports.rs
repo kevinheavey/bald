@@ -2,12 +2,12 @@
 //! versioned references GNU ld 2.44 and LLD report, fresh and retained.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn ready() -> bool {
     if !elf_x86_64_host() || !have(&["clang", "llvm-ar"]) {
@@ -103,9 +103,7 @@ fn current_providers_and_archive_selection_trace() {
     let weak = t.obj("trace-weak", ".text\n.weak provider\nprovider:ret\n");
     let weak_entry =
         t.obj("trace-weak-entry", ".text\n.globl _start\n.weak provider\n_start:lea provider(%rip),%rax\nret\n");
-    let pack = || {
-        Command::new("llvm-ar").current_dir(t.path("")).args(["rcs", "trace.a", &provider, &unused]).checked_output()
-    };
+    let pack = || command_in("llvm-ar", t.path("")).args(["rcs", "trace.a", &provider, &unused]).checked_output();
     pack();
     t.link_to_ok(&gnu_ld(), "image-1", &["-shared", "-soname", "provider.so", &provider], false);
     let rows: [&[&str]; 8] = [

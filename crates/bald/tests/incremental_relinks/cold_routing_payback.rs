@@ -3,6 +3,7 @@
 #![cfg(unix)]
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
@@ -162,7 +163,7 @@ fn corrupt_or_wrong_scope_advice_prepares_and_unknown_inputs_abstain() {
             stage(dir, "base");
         }
         if mode == "archive" {
-            checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "replacement.a", "base.o"]));
+            checked(command_in("llvm-ar", dir).args(["rcs", "replacement.a", "base.o"]));
             std::fs::copy(dir.join("replacement.a"), dir.join("input-0.o")).unwrap();
         } else if mode == "timestamp-only" {
             stage(dir, "resize");
@@ -479,8 +480,7 @@ fn forked_cold_publication_and_repeated_nulls_keep_the_content_seal() {
     let original = link_command(dir, false);
     let forked = || {
         checked(
-            Command::new(original.get_program())
-                .current_dir(dir)
+            command_in(original.get_program(), dir)
                 .env("BALD_CACHE", "cache")
                 .args(original.get_args().filter(|arg| *arg != "--no-fork")),
         )
@@ -739,8 +739,7 @@ fn a_touched_output_costs_one_full_link_not_every_later_one() {
         let incremental = link_command(dir, false);
         let arguments = incremental.get_args().filter(|a| *a != "--incremental");
         checked(
-            Command::new(incremental.get_program())
-                .current_dir(dir)
+            command_in(incremental.get_program(), dir)
                 .env_remove("BALD_CACHE")
                 .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
                 .args(arguments),
@@ -774,7 +773,7 @@ fn lazy_data_patch_keeps_the_words_crel_relocations_apply() {
             ),
         )
         .unwrap();
-        checked(Command::new("clang-22").current_dir(dir).args([
+        checked(command_in("clang-22", dir).args([
             "--target=x86_64-linux-gnu",
             "-Wa,--allow-experimental-crel,--crel",
             "-c",

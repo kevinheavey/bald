@@ -6,9 +6,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::{CheckedCommand, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::fmt::Write as _;
-use std::process::Command;
 
 const FUNCTIONS: usize = 6000;
 const CALLS: usize = 25;
@@ -54,7 +53,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> 
 fn parallel_gc_scan_matches_one_worker() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     t.write("big.s", source());
-    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
+    command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     for personality in ["gnu", "lld"] {
         let whole = link(&t, personality, "1", "whole");
         let shared = link(&t, personality, "8", "shared");

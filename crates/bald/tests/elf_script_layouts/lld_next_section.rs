@@ -5,8 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn both_personalities_align_dot_to_the_next_section() {
@@ -20,12 +19,7 @@ fn both_personalities_align_dot_to_the_next_section() {
         let driver = t.path(personality);
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &driver).unwrap();
         let image = t.path(&format!("{personality}.out"));
-        Command::new(&driver)
-            .env("BALD_CACHE", "0")
-            .arg("-T")
-            .arg(&script)
-            .input_output(&object, &image)
-            .checked_as(personality);
+        uncached(&driver).arg("-T").arg(&script).input_output(&object, &image).checked_as(personality);
         assert_eq!(sym_addr(&image, "x"), 0x10040, "{personality}");
     }
 }

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 #[test]
@@ -24,9 +25,7 @@ fn tls_relocation_in_non_alloc_section_is_malformed_input() {
                 .success()
         );
         for personality in ["ld.bfd", "ld.lld"] {
-            let out = Command::new(bald_executable())
-                .current_dir(&dir)
-                .env("BALD_CACHE", "0")
+            let out = uncached_in(bald_executable(), &dir)
                 .args(["-flavor", personality, "-static", &object, "-o", "out"])
                 .output()
                 .unwrap();

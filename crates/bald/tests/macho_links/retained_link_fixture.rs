@@ -5,14 +5,14 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_host_tools::asm_links::warm_and_fresh;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{Md, ld64};
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// `LC_LOAD_DYLIB`, `LC_LOAD_WEAK_DYLIB`, `LC_REEXPORT_DYLIB` and
 /// `LC_LOAD_UPWARD_DYLIB`.
@@ -84,8 +84,7 @@ impl RetainedLinks {
         cache: bool,
     ) -> Output {
         let store = if cache { self.path("cache").into_os_string() } else { "0".into() };
-        Command::new(linker)
-            .current_dir(self.md.dir.path())
+        command_in(linker, self.md.dir.path())
             .env("BALD_CACHE", store)
             .args(process)
             .args(flags)

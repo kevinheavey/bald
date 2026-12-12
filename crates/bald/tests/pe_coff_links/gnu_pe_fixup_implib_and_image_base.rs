@@ -7,15 +7,12 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::Linker;
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached_in, write_fixture};
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn gnu(f: &Fixture, inputs: &[&PathBuf], flags: &[&str]) {
-    let output = Command::new(bald_executable())
-        .current_dir(f.t.dir.path())
-        .env("BALD_CACHE", "0")
+    let output = uncached_in(bald_executable(), f.t.dir.path())
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(inputs)

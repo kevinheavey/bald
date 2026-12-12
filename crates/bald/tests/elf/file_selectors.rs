@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_elf::elf_harness::{bald_ld, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
@@ -728,8 +728,7 @@ fn file_literals_and_archive_delimiters_follow_gnu_spelling() {
                     if path.exists() {
                         std::fs::remove_file(&path).unwrap();
                     }
-                    Command::new("ar")
-                        .current_dir(t.path("."))
+                    command_in("ar", t.path("."))
                         .arg(if thin { "rcsT" } else { "rcs" })
                         .args([archive, member])
                         .checked_output();

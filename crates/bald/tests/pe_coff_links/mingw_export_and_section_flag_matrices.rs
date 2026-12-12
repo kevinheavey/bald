@@ -9,14 +9,13 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::support::bald_as;
 use crate::support::gnu_ld;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::has;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn machine(arch: Arch) -> &'static str {
     match arch {
@@ -196,9 +195,7 @@ fn gnu_user_exclusions_keep_stdcall_and_fastcall_identity() {
         for exclusion in ["user", "_user", "user_std@4", "_user_std@4", "@user_fast@4"] {
             let exports = [(&reference, "gnu-reference.dll"), (&bald, "gnu-candidate.dll")].map(|(linker, name)| {
                 let image = t.f.path(name);
-                let output = Command::new(linker)
-                    .current_dir(t.f.path(""))
-                    .env("BALD_CACHE", "0")
+                let output = uncached_in(linker, t.f.path(""))
                     .args(["-m", if arch == Arch::I386 { "i386pe" } else { "i386pep" }, "-shared", "-e"])
                     .arg(format!("{prefix}user"))
                     .arg(format!("--exclude-symbols={exclusion}"))

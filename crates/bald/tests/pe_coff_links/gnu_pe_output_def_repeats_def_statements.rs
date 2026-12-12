@@ -2,15 +2,14 @@
 //! VERSION, STACKSIZE/HEAPSIZE and SECTIONS statements in pe-dll.c's
 //! format, between the LIBRARY line and EXPORTS.
 
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_pe::pe::P;
-use std::process::Command;
 
 #[test]
 fn gnu_pe_output_def_repeats_def_statements() {
     let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as"]) else { return };
     std::fs::write(t.path("e.s"), ".text\n.globl f1\nf1: ret\n.data\n.long 1\n").unwrap();
-    let assembled = Command::new("x86_64-w64-mingw32-as").current_dir(t.dir.path()).args(["e.s", "-o", "e.o"]).status();
+    let assembled = command_in("x86_64-w64-mingw32-as", t.dir.path()).args(["e.s", "-o", "e.o"]).status();
     assert!(assembled.unwrap().success());
     std::fs::write(
         t.path("e.def"),
@@ -18,9 +17,7 @@ fn gnu_pe_output_def_repeats_def_statements() {
          \".text\" EXECUTE READ\nEXPORTS\n  f1\n",
     )
     .unwrap();
-    Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_test_support_base::bald_executable(), t.dir.path())
         .args(["-flavor", "ld.bfd", "--no-fork", "-m", "i386pep", "--shared", "e.o", "e.def"])
         .args(["-o", "e.dll", "--output-def", "out.def"])
         .checked_output();

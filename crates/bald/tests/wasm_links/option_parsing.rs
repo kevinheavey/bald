@@ -2,9 +2,8 @@
 //! names `=out.wasm`) and warns that -Bsymbolic needs -shared.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::uncached;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 
 #[test]
 fn joined_short_options_and_bsymbolic_follow_wasm_ld() {
@@ -12,8 +11,7 @@ fn joined_short_options_and_bsymbolic_follow_wasm_ld() {
         return;
     };
     std::fs::write(t.path("a.c"), "int foo(void) { return 1; }\n").unwrap();
-    let compiled = Command::new("clang")
-        .current_dir(t.dir.path())
+    let compiled = command_in("clang", t.dir.path())
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c", "a.c", "-o", "a.o"])
         .output()
         .unwrap();

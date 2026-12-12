@@ -253,7 +253,7 @@ impl ClangDir {
     }
 
     pub(crate) fn tool(&self, tool: &str, args: &[&str], file: &str) -> String {
-        Command::new(tool).current_dir(self.dir.path()).args(args).arg(self.path(file)).checked_stdout()
+        command_in(tool, self.dir.path()).args(args).arg(self.path(file)).checked_stdout()
     }
 }
 
@@ -320,18 +320,15 @@ impl Target {
 
     pub(crate) fn run(&self, dir: &Path, exe: &str) -> String {
         let out = match self.qemu {
-            Some((qemu, sysroot)) => Command::new(qemu)
-                .current_dir(dir)
-                .arg("-L")
-                .arg(sysroot_path(sysroot))
-                .arg(format!("./{exe}"))
-                .checked_as(qemu),
+            Some((qemu, sysroot)) => {
+                command_in(qemu, dir).arg("-L").arg(sysroot_path(sysroot)).arg(format!("./{exe}")).checked_as(qemu)
+            }
             None if self.cflags.contains(&"-m32") && std::env::var_os("BALD_TEST_I386_RUNNER").is_some() => {
                 command_in(std::env::var_os("BALD_TEST_I386_RUNNER").unwrap(), dir)
                     .arg(format!("./{exe}"))
                     .checked_as(exe)
             }
-            None => Command::new(format!("./{exe}")).current_dir(dir).checked_as(exe),
+            None => command_in(format!("./{exe}"), dir).checked_as(exe),
         };
         String::from_utf8_lossy(&out.stdout).into_owned()
     }

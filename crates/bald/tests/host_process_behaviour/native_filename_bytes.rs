@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::ffi::OsStr;
@@ -24,8 +24,7 @@ fn assemble(dir: &Path, name: &[u8], source: &str) {
 }
 
 fn archive(dir: &Path, name: &[u8], members: &[&[u8]]) {
-    Command::new("ar")
-        .current_dir(dir)
+    command_in("ar", dir)
         .arg("rcs")
         .arg(native(name))
         .args(members.iter().map(|member| native(member)))
@@ -96,14 +95,14 @@ fn relink_rechecks_native_negative_library_probes() {
             assert_eq!(link("fresh", false), 2);
         }
         if let Some(ld) = system_ld() {
-            run(Command::new(ld).current_dir(dir).args(args).arg("gnu"));
+            run(command_in(ld, dir).args(args).arg("gnu"));
             assert_eq!(exit_code(&dir.join("gnu")), 2);
         }
     }
 }
 
 fn needed(dir: &Path, image: &str) -> Vec<Vec<u8>> {
-    let output = run(Command::new("readelf").current_dir(dir).args(["-dW", image]));
+    let output = run(command_in("readelf", dir).args(["-dW", image]));
     (output.stdout.split(|&b| b == b'\n'))
         .filter(|line| count(line, b"(NEEDED)") == 1)
         .filter_map(|line| {
@@ -136,7 +135,7 @@ fn copied_needed_entries_name_native_libraries_by_their_bytes() {
     let expected = [b"liba.so".to_vec(), b"b\xff.so".to_vec()];
     assert_eq!(needed(dir, "bald"), expected);
     if let Some(ld) = system_ld() {
-        run(Command::new(ld).current_dir(dir).args(args).arg("gnu"));
+        run(command_in(ld, dir).args(args).arg("gnu"));
         assert_eq!(needed(dir, "gnu"), expected);
     }
 }
@@ -173,7 +172,7 @@ fn trace_and_archive_reports_split_members_by_provenance() {
     let out = run(bald(dir).args(REPORT_ARGS).args(["-o", "gnu", "-Map", "gnu.map"]));
     assert_eq!(out.stdout, gnu_trace, "{}", out.stdout.escape_ascii());
     if let Some(ld) = system_ld() {
-        let reference = run(Command::new(ld).current_dir(dir).args(REPORT_ARGS).args(["-o", "ref"]));
+        let reference = run(command_in(ld, dir).args(REPORT_ARGS).args(["-o", "ref"]));
         assert_eq!(out.stdout, reference.stdout);
     }
     let map = std::fs::read(dir.join("gnu.map")).unwrap();

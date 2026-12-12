@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -14,15 +14,7 @@ fn link(t: &TestDir, objects: &[&Path], flags: &[&str]) -> (PathBuf, Output) {
 
 fn link_with(t: &TestDir, linker: &Path, objects: &[&Path], flags: &[&str]) -> (PathBuf, Output) {
     let output = t.path("linked");
-    let result = Command::new(linker)
-        .env("BALD_CACHE", "0")
-        .arg("--no-fork")
-        .args(flags)
-        .args(objects)
-        .arg("-o")
-        .arg(&output)
-        .output()
-        .unwrap();
+    let result = uncached(linker).arg("--no-fork").args(flags).args(objects).arg("-o").arg(&output).output().unwrap();
     (output, result)
 }
 

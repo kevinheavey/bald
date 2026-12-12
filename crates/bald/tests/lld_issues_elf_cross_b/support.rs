@@ -5,7 +5,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -83,13 +83,7 @@ impl Case {
 
     /// Run Bald as `ld.lld` in the test directory.
     pub fn link(&self, args: &[&str], inputs: &[&Path]) -> Output {
-        Command::new(&self.lld)
-            .current_dir(self.t.dir.path())
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .args(inputs)
-            .output()
-            .unwrap()
+        uncached_in(&self.lld, self.t.dir.path()).args(args).args(inputs).output().unwrap()
     }
 
     /// [`Case::link`] to `out`, which must succeed.

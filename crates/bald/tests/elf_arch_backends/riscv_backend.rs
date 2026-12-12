@@ -2,9 +2,8 @@
 use crate::support::{link, linked, tool};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::{available, read_at_va};
-use bald_test_support_drivers::{ScratchDir, llvm_mc_file, scratch_dir};
+use bald_test_support_drivers::{ScratchDir, command_in, llvm_mc_file, scratch_dir};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn setup() -> Option<ScratchDir> {
     (available("llvm-mc") && available("llvm-readelf") && available("llvm-objdump")).then(scratch_dir)
@@ -259,7 +258,7 @@ fn a34_riscv_08_tlsdesc_hi20_addends_follow_each_personality() {
     );
     for name in ["gnu", "lld"] {
         let linker = bald_as(dir, &format!("ld.{}", if name == "gnu" { "bfd" } else { "lld" }));
-        let out = Command::new(&linker).current_dir(dir).args(["-shared", "main.o", "-o", "lib.so"]).output().unwrap();
+        let out = command_in(&linker, dir).args(["-shared", "main.o", "-o", "lib.so"]).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.code() == Some(1) && stderr.contains("non-zero addend"), "{name}: {stderr}");
         let mut previous = None;
@@ -268,8 +267,7 @@ fn a34_riscv_08_tlsdesc_hi20_addends_follow_each_personality() {
         for cache in [PathBuf::from("0"), dir.join(format!("{name}-cache"))] {
             for _ in 0..2 {
                 let run = |args: &[&str]| {
-                    let out =
-                        Command::new(&linker).current_dir(dir).env("BALD_CACHE", &cache).args(args).output().unwrap();
+                    let out = command_in(&linker, dir).env("BALD_CACHE", &cache).args(args).output().unwrap();
                     assert!(out.status.success(), "{name} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
                 };
                 run(&["-shared", "ext.o", "-o", &library]);

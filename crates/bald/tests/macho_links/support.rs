@@ -6,9 +6,9 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_macho::image::{MachoSection, c_str};
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
 use bald_test_support_macho::macho::Md;
@@ -239,13 +239,7 @@ impl Ld64Pairs {
     /// and no panic; its stderr.
     pub(crate) fn run(&self, reference: bool, args: &[&OsStr], success: bool) -> String {
         let linker = if reference { bald_test_support_macho::macho::ld64() } else { self.path("ld64.lld") };
-        let out = Command::new(&linker)
-            .current_dir(self.md.dir.path())
-            .env("BALD_CACHE", "0")
-            .env("BALD_THREADS", "1")
-            .args(args)
-            .output()
-            .unwrap();
+        let out = uncached_in(&linker, self.md.dir.path()).env("BALD_THREADS", "1").args(args).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         assert_eq!(out.status.success(), success, "{} {args:?}:\n{stderr}", linker.display());
         assert!(!stderr.contains("panicked at"), "{args:?}:\n{stderr}");

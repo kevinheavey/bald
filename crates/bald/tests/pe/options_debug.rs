@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::uncached;
 mod auto_import;
 mod lld_link_driver;
 mod lld_link_options;
@@ -191,14 +192,15 @@ fn cyclic_codeview_types_link() {
 #[cfg(windows)]
 #[test]
 fn msvc_precompiled_types_survive_archive_relocation() {
+    use bald_test_support_drivers::command_in;
+
     let t = P::new();
     fs::write(t.path("pch.h"), "struct PchValue { int number; };\n").unwrap();
     fs::write(t.path("pch.cpp"), "#include \"pch.h\"\nextern \"C\" int helper(PchValue* p){return p->number+1;}\n")
         .unwrap();
     fs::write(t.path("consumer.cpp"), "#include \"pch.h\"\nextern \"C\" int helper(PchValue*);\nextern \"C\" int entry(){PchValue local={41};return helper(&local);}\n").unwrap();
     for (stem, mode) in [("pch", "/Ycpch.h"), ("consumer", "/Yupch.h")] {
-        run(Command::new("cl.exe")
-            .current_dir(t.dir.path())
+        run(command_in("cl.exe", t.dir.path())
             .args(["/nologo", "/c", "/Z7", "/Od", "/GS-", "/GR-", "/Fppch.pch", mode])
             .arg(format!("/Fo{stem}.obj"))
             .arg(format!("{stem}.cpp")));
@@ -379,8 +381,7 @@ fn uncached_links_still_reproduce_compiler_pdbs() {
         .arg(cpp));
     let image = t.path("repro.exe");
     let tar = t.path("repro.tar");
-    run(Command::new(env!("CARGO_BIN_EXE_bald"))
-        .env("BALD_CACHE", "0")
+    run(uncached(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
         .path_arg("/out", image)
         .path_arg("/pdb", &t.path("repro.pdb"))
@@ -468,8 +469,7 @@ fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
     // `/reproduce` ships the compiler PDB it read, as lld-link does, also
     // without a relink cache (which records it otherwise).
     let tar = t.path("repro.tar");
-    run(Command::new(env!("CARGO_BIN_EXE_bald"))
-        .env("BALD_CACHE", "0")
+    run(uncached(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug"])
         .path_arg("/out", &t.path("repro.exe"))
         .path_arg("/pdb", &t.path("repro.pdb"))

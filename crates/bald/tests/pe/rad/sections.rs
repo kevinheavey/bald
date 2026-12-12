@@ -1,5 +1,5 @@
+use bald_test_support_drivers::uncached_in;
 use std::fs;
-use std::process::Command;
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
@@ -167,9 +167,7 @@ fn function_pad_min() {
     assert_eq!(pe_section_bytes(&image, b".text"), [0xc3, 0xcc, 0xcc, 0xcc, 0xc3, 0xc3]);
 
     let native = bald_as(t.dir.path(), "bald-pe");
-    run(Command::new(native)
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    run(uncached_in(native, t.dir.path())
         .env_remove("LIB")
         .args([
             "--no-fork",

@@ -1,8 +1,8 @@
 //! Associative contributions need identities for both sibling order and ancestry.
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, compile, fixture};
 use bald_test_support_pe::pe::{export_rva, read_at_rva};
 use std::path::Path;
-use std::process::Command;
 
 fn duplicate_names(path: &Path) {
     let mut bytes = std::fs::read(path).unwrap();
@@ -57,7 +57,7 @@ fn exercise(forward: bool, archive: bool) {
         );
         duplicate_names(&dir.join("edit.o"));
         if archive {
-            checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "input.lib", "edit.o"]));
+            checked(command_in("llvm-ar", dir).args(["rcs", "input.lib", "edit.o"]));
         }
         let args = [
             "--no-fork",
@@ -75,8 +75,7 @@ fn exercise(forward: bool, archive: bool) {
         let mut log = String::new();
         for fresh in [false, true] {
             let result = checked(
-                Command::new(bald_test_support_base::bald_executable())
-                    .current_dir(dir)
+                command_in(bald_test_support_base::bald_executable(), dir)
                     .args(args)
                     .args(["-o", if fresh { "scratch/out.exe" } else { "out.exe" }])
                     .env("BALD_CACHE", bald_test_support_incremental::cache(dir, fresh)),

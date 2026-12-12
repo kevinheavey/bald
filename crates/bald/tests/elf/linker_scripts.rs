@@ -4,7 +4,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, readelf_ok, x86_64_host};
 use bald_test_support_elf::elf_metadata::note_segments;
 use bald_test_support_elf::elf_script::{
@@ -2443,13 +2443,7 @@ fn a_script_ahead_of_its_inputs_loads_the_files_it_names_first() {
     let data = |args: &[&str]| {
         output_ok(bald_ld().current_dir(t.path(".")).args(args), "bald");
         output_ok(
-            Command::new("objcopy").current_dir(t.path(".")).args([
-                "-O",
-                "binary",
-                "--only-section=.data",
-                "out",
-                "data.bin",
-            ]),
+            command_in("objcopy", t.path(".")).args(["-O", "binary", "--only-section=.data", "out", "data.bin"]),
             "objcopy",
         );
         std::fs::read(t.path("data.bin")).unwrap()
@@ -2525,8 +2519,8 @@ fn archive_member_patterns_match_thin_members_by_their_path() {
     std::fs::create_dir_all(t.path("sub/deep")).unwrap();
     std::fs::rename(t.path("f.o"), t.path("sub/deep/f.o")).unwrap();
     std::fs::rename(t.path("g.o"), t.path("sub/g.o")).unwrap();
-    output_ok(Command::new("ar").current_dir(t.path("sub")).args(["rcT", "libt.a", "deep/f.o"]), "ar");
-    output_ok(Command::new("ar").current_dir(t.path(".")).args(["rc", "sub/libr.a", "sub/g.o"]), "ar");
+    output_ok(command_in("ar", t.path("sub")).args(["rcT", "libt.a", "deep/f.o"]), "ar");
+    output_ok(command_in("ar", t.path(".")).args(["rc", "sub/libr.a", "sub/g.o"]), "ar");
     for (pattern, symbol, matched) in [
         ("*libt.a:sub/deep/f.o", "f", true),
         ("*libt.a:*/deep/f.o", "f", true),

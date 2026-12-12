@@ -6,9 +6,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::{CheckedCommand, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::fmt::Write as _;
-use std::process::Command;
 
 const FUNCTIONS: usize = 100_000;
 
@@ -50,7 +49,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, gc: bool, output: &str) -
 fn shared_debug_section_matches_one_writer() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     t.write("big.s", source());
-    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
+    command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     // Collected functions take the tombstone paths, live ones the direct word.
     for (personality, gc) in [("gnu", true), ("lld", true), ("gnu", false), ("lld", false)] {
         let whole = link(&t, personality, "1", gc, "whole");

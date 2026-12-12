@@ -4,9 +4,8 @@
 
 use crate::lld_link_fixture::Image;
 use crate::support::assemble;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_pe::pe::P;
-use std::process::Command;
 
 #[test]
 fn lld_link_aligncomm_skips_a_replaced_common() {
@@ -17,9 +16,7 @@ fn lld_link_aligncomm_skips_a_replaced_common() {
         ".text\n.globl start\nstart:\nmovq x(%rip), %rax\nmovq y(%rip), %rax\nret\n.comm x, 4, 2\n.comm y, 4, 2\n",
     );
     assemble(&t, "b", ".data\n.globl x\nx: .quad 1\n");
-    Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_test_support_base::bald_executable(), t.dir.path())
         .args(["-flavor", "link", "--no-fork", "/entry:start", "/subsystem:console", "/nodefaultlib"])
         .args(["a.obj", "b.obj", "/aligncomm:x,12", "/out:out.exe"])
         .checked_output();

@@ -3,9 +3,8 @@
 
 use crate::support::word;
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bald-{name}-{}", std::process::id()));
@@ -17,7 +16,7 @@ fn dir(name: &str) -> PathBuf {
 fn cc(dir: &Path, name: &str, source: &str, args: &[&str]) -> PathBuf {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
     let output = dir.join(format!("{name}.o"));
-    let out = Command::new("cc").current_dir(dir).args(args).arg(format!("{name}.c")).arg("-o").arg(&output).output();
+    let out = command_in("cc", dir).args(args).arg(format!("{name}.c")).arg("-o").arg(&output).output();
     assert!(out.unwrap().status.success());
     output
 }
@@ -46,9 +45,7 @@ fn find(bytes: &[u8], name: &str) -> (usize, usize, usize) {
 
 #[track_caller]
 fn fails_cleanly(dir: &Path, args: &[&str]) {
-    let out = Command::new(bald_executable())
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(bald_executable(), dir)
         .env("RUST_BACKTRACE", "0")
         .args(["-flavor", "ld.bfd", "--no-fork", "-o", "out"])
         .args(args)
@@ -64,10 +61,7 @@ fn fails_cleanly(dir: &Path, args: &[&str]) {
 fn a_library_whose_hash_table_misses_a_listed_name() {
     let dir = dir("gnuhash-mismatch");
     std::fs::write(dir.join("l.c"), "int libfn(void) { return 1; }\nint libdata = 2;\n").unwrap();
-    Command::new("cc")
-        .current_dir(&dir)
-        .args(["-shared", "-fPIC", "-Wl,--hash-style=gnu", "l.c", "-o", "libl.so"])
-        .checked_output();
+    command_in("cc", &dir).args(["-shared", "-fPIC", "-Wl,--hash-style=gnu", "l.c", "-o", "libl.so"]).checked_output();
     let mut bytes = std::fs::read(dir.join("libl.so")).unwrap();
     let (_, dynstr, size) = find(&bytes, ".dynstr");
     let strings = &bytes[dynstr..dynstr + size];
@@ -85,9 +79,7 @@ fn a_library_whose_hash_table_misses_a_listed_name() {
         "int data = 3;\nextern int libdata;\nint _start(void) { return libdata + data; }\n",
         &["-c", "-fPIC"],
     );
-    let out = Command::new(bald_executable())
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(bald_executable(), &dir)
         .env("RUST_BACKTRACE", "0")
         .args(["-flavor", "ld.bfd", "--no-fork", "-pie", "-e", "_start", "-o", "out", "m.o", "libl.so"])
         .output()

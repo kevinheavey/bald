@@ -8,9 +8,8 @@
 //!   statements alone (the ctor lists in `.rdata`) do not give.
 
 use crate::lld_link_fixture::{Image, u32_at};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_pe::pe::{P, has, tools};
-use std::process::Command;
 
 const SCRIPT: &str = "SECTIONS
 {
@@ -38,7 +37,7 @@ fn available() -> bool {
 }
 
 fn run(t: &P, program: &str, args: &[&str]) {
-    let output = Command::new(program).current_dir(t.dir.path()).args(args).output().unwrap();
+    let output = command_in(program, t.dir.path()).args(args).output().unwrap();
     assert!(output.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -51,7 +50,7 @@ fn gnu_ld(t: &P, args: &[&str]) {
     let bald = bald_test_support_base::bald_executable();
     let mut all = vec!["-flavor", "ld.bfd", "--no-fork", "-m", "i386pep"];
     all.extend_from_slice(args);
-    Command::new(bald).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(&all).checked_output();
+    uncached_in(bald, t.dir.path()).args(&all).checked_output();
 }
 
 /// SizeOfInitializedData.

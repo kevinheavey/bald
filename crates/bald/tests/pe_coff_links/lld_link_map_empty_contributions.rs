@@ -4,9 +4,8 @@
 //! extra runs, as every link against MinGW import libraries does.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 #[test]
 fn empty_contributions_do_not_split_map_runs() {
@@ -16,14 +15,11 @@ fn empty_contributions_do_not_split_map_runs() {
     write_fixture(t.path("a.s"), ".text\n.globl mainx\nmainx: ret\n.data\n.long 1\n.bss\n.zero 16\n");
     write_fixture(t.path("b.s"), ".text\n.globl f\nf: ret\n.data\n.bss\n");
     for name in ["a", "b"] {
-        Command::new("clang")
-            .current_dir(t.dir.path())
+        command_in("clang", t.dir.path())
             .args(["--target=x86_64-pc-windows-msvc", "-c", &format!("{name}.s"), "-o", &format!("{name}.obj")])
             .checked_output();
     }
-    Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_executable(), t.dir.path())
         .args(["-flavor", "link", "/entry:mainx", "/subsystem:console", "a.obj", "b.obj", "/out:b.exe", "/map:b.map"])
         .checked_output();
     let map = std::fs::read_to_string(t.path("b.map")).unwrap();

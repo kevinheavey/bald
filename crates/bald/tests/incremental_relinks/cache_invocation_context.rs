@@ -2,6 +2,7 @@
 
 use crate::support::success;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, x86_64_object};
 use std::io::Write as _;
 use std::os::unix::fs::MetadataExt as _;
@@ -48,15 +49,13 @@ fn changed_directory_rechecks_origin_dependencies() {
             assemble(cwd, "dep", ".text\n.globl other\nother: ret\n");
         }
         checked(
-            Command::new(&binary)
-                .current_dir(cwd)
+            command_in(&binary, cwd)
                 .args(["--no-fork", "-shared", "-soname", "libdep.so", "dep.o", "-o", "libdep.so"])
                 .env("BALD_CACHE", "0"),
         );
     }
     checked(
-        Command::new(&binary)
-            .current_dir(&a)
+        command_in(&binary, &a)
             .args([
                 "--no-fork",
                 "-shared",

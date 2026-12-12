@@ -2,9 +2,8 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::fmt::Write as _;
-use std::process::Command;
 
 const FUNCTIONS: usize = 1200;
 const CALLS: usize = 60;
@@ -63,9 +62,7 @@ fn refusal(t: &TestDir, object: &[u8], threads: &str) -> String {
 
 fn refusal_with(t: &TestDir, object: &[u8], threads: &str, extra: &[&str]) -> String {
     std::fs::write(t.path("bad.o"), object).unwrap();
-    let result = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    let result = uncached_in(bald_executable(), t.dir.path())
         .args(["-flavor", "ld.bfd", &format!("--threads={threads}"), "--no-fork", "-o", "out"])
         .args(extra)
         .arg("bad.o")
@@ -79,7 +76,7 @@ fn refusal_with(t: &TestDir, object: &[u8], threads: &str, extra: &[&str]) -> St
 fn first_broken_table_is_reported() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
-    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
+    command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     let object = std::fs::read(t.path("big.o")).unwrap();
     let symbol = "relocation references symbol 16777215";
     let unlinked = "does not link to the object's symbol table";
@@ -113,7 +110,7 @@ fn first_broken_table_is_reported() {
 fn gc_links_refuse_broken_tables() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
-    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
+    command_in("gcc", t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     let object = std::fs::read(t.path("big.o")).unwrap();
     let mut broken = object.clone();
     break_symbol(&mut broken, 700);

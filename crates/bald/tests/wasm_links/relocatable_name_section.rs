@@ -4,9 +4,8 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_wasm_reader::function_names;
-use std::process::Command;
 
 #[test]
 fn wasm_relocatable_names_every_function() {
@@ -19,8 +18,7 @@ fn wasm_relocatable_names_every_function() {
     .unwrap();
     std::fs::write(dir.join("u.c"), "int wk(void) { return 2; }\n").unwrap();
     for name in ["t", "u"] {
-        let cc = Command::new("clang")
-            .current_dir(dir)
+        let cc = command_in("clang", dir)
             .args(["--target=wasm32", "-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
             .status();
         if !cc.is_ok_and(|status| status.success()) {
@@ -28,11 +26,7 @@ fn wasm_relocatable_names_every_function() {
             return;
         }
     }
-    Command::new(bald_executable())
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(["-flavor", "wasm", "-r", "t.o", "u.o", "-o", "r.o"])
-        .checked_output();
+    uncached_in(bald_executable(), dir).args(["-flavor", "wasm", "-r", "t.o", "u.o", "-o", "r.o"]).checked_output();
     let names = function_names(&std::fs::read(dir.join("r.o")).unwrap());
     assert_eq!(names.iter().filter(|(_, name)| name == "wk").count(), 2, "{names:?}");
 }

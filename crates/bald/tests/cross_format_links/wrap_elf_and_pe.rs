@@ -2,7 +2,7 @@
 
 use crate::support::{bald_as, exports};
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
@@ -12,8 +12,7 @@ use std::time::Duration;
 
 /// `clang --target=x86_64-w64-mingw32` driving `linker` (MinGW ld.lld).
 fn mingw_clang(t: &P, linker: &Path, args: &[&str]) -> String {
-    run(Command::new("clang")
-        .current_dir(t.path(""))
+    run(command_in("clang", t.path(""))
         .arg("--target=x86_64-w64-mingw32")
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
@@ -86,10 +85,10 @@ fn lld_mingw_wrap_extracts_the_real_member_before_the_wrapper_member() {
     ];
     for (name, source) in sources {
         write_fixture(t.path(name), source);
-        run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.path("")).args(["-O0", "-c", name]));
+        run(command_in("x86_64-w64-mingw32-gcc", t.path("")).args(["-O0", "-c", name]));
     }
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.path("")).args(["rc", "libmock.a", "w.o"]));
-    run(Command::new("x86_64-w64-mingw32-ar").current_dir(t.path("")).args(["rc", "libreal.a", "f.o"]));
+    run(command_in("x86_64-w64-mingw32-ar", t.path("")).args(["rc", "libmock.a", "w.o"]));
+    run(command_in("x86_64-w64-mingw32-ar", t.path("")).args(["rc", "libreal.a", "f.o"]));
     let link = |linker: &Path, out: &str| -> Option<String> {
         mingw_clang(&t, linker, &["-o", out, "u.o", "-L.", "-lmock", "-lreal", "-Wl,--wrap=f"]);
         let mut command = pe_command(&t.path(out))?;
@@ -144,7 +143,7 @@ fn gnu_lto_wrapped_ir_reference_keeps_the_as_needed_wrapper_library() {
     for (name, source) in sources {
         write_fixture(t.path(name), source);
     }
-    let gcc = |args: &[&str]| run(Command::new("gcc").current_dir(t.path("")).args(args).env("BALD_CACHE", "0"));
+    let gcc = |args: &[&str]| run(command_in("gcc", t.path("")).args(args).env("BALD_CACHE", "0"));
     gcc(&["-O2", "-flto", "-c", "m.c", "a.c"]);
     gcc(&["-fPIC", "-shared", "-o", "libw.so", "w.c"]);
     let reference = gnu_dir(&t, "ref-bin", &gnu_ld());

@@ -1,6 +1,6 @@
 use crate::support::imported_dlls;
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached, write_fixture};
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::PathBuf;
 use std::process::Command;
@@ -33,8 +33,7 @@ fn gnu_short_import_descriptors_follow_archive_name_order() {
     bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
     for (out, libraries) in [("one.exe", [&alpha, &zeta]), ("two.exe", [&zeta, &alpha])] {
         let image = t.path(out);
-        run(Command::new(t.path("x86_64-w64-mingw32-ld"))
-            .env("BALD_CACHE", "0")
+        run(uncached(t.path("x86_64-w64-mingw32-ld"))
             .args(["-m", "i386pep", "-e", "start", "-o"])
             .arg(&image)
             .arg(&object)
@@ -54,8 +53,7 @@ fn gnu_short_import_descriptors_follow_archive_name_order() {
         let native = alpha.parent().unwrap().join(std::ffi::OsString::from_vec(b"\xffalpha.a".to_vec()));
         std::fs::rename(&alpha, &native).unwrap();
         let image = t.path("native.exe");
-        run(Command::new(t.path("x86_64-w64-mingw32-ld"))
-            .env("BALD_CACHE", "0")
+        run(uncached(t.path("x86_64-w64-mingw32-ld"))
             .args(["-e", "start", "-o"])
             .arg(&image)
             .arg(&object)
@@ -81,8 +79,7 @@ fn gnu_mixed_import_descriptors_follow_archive_name_order() {
         ".text\n.def beta_v; .scl 2; .type 32; .endef\n.globl beta_v\nbeta_v:\nretq\n",
     );
     let beta = t.path("libmmm.dll.a");
-    run(Command::new(&linker)
-        .env("BALD_CACHE", "0")
+    run(uncached(&linker)
         .args(["--shared", "-e0", "-o"])
         .arg(t.path("beta.dll"))
         .arg("--out-implib")
@@ -95,12 +92,7 @@ fn gnu_mixed_import_descriptors_follow_archive_name_order() {
     );
     for (out, libraries) in [("one.exe", [&alpha, &beta, &zeta]), ("two.exe", [&zeta, &beta, &alpha])] {
         let image = t.path(out);
-        run(Command::new(&linker)
-            .env("BALD_CACHE", "0")
-            .args(["-e", "start", "-o"])
-            .arg(&image)
-            .arg(&object)
-            .args(libraries));
+        run(uncached(&linker).args(["-e", "start", "-o"]).arg(&image).arg(&object).args(libraries));
         assert_eq!(imported_dlls(&image), ["zeta.dll", "beta.dll", "alpha.dll"]);
     }
 }

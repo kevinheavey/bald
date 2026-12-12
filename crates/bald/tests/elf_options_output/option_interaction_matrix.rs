@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 fn link(dir: &Path, personality: &str, args: &[&str]) -> Output {
-    Command::new(bald_as(dir, personality)).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap()
+    uncached_in(bald_as(dir, personality), dir).args(args).output().unwrap()
 }
 
 fn linked(dir: &Path, personality: &str, args: &[&str]) -> String {
@@ -138,8 +138,7 @@ fn partial_entry_clears_the_thumb_bit_of_an_implicit_arm_start() {
     let dir = &scratch_dir();
     let object = |name: &str, source: &str| {
         std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
-        let built =
-            Command::new(assembler).current_dir(dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status();
+        let built = command_in(assembler, dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status();
         assert!(built.unwrap().success());
         format!("{name}.o")
     };

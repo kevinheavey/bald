@@ -5,7 +5,7 @@
 //! link with an internal error, and the previous output was gone.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 #[test]
@@ -23,12 +23,7 @@ fn relinking_over_an_output_with_a_copy_slot_past_its_end_works() {
     let exe = t.path("out");
     for pass in ["fresh", "relink"] {
         output_ok(
-            Command::new(bald_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-flavor", "ld.bfd"])
-                .args([&start, &bss, &library])
-                .arg("-o")
-                .arg(&exe),
+            uncached(bald_executable()).args(["-flavor", "ld.bfd"]).args([&start, &bss, &library]).arg("-o").arg(&exe),
             pass,
         );
         assert!(exe.exists(), "{pass}");

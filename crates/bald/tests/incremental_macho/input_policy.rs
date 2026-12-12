@@ -1,11 +1,10 @@
 #![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_incremental::{cache, checked, compile_asm, fixture, link};
 use bald_test_support_macho::image::{c_str, load_commands, read_at_vmaddr, symbol_table};
 use std::path::Path;
-use std::process::Command;
 
 const ARGS: &[&str] = &[
     "--no-fork",
@@ -131,7 +130,7 @@ fn hidden_archive_definitions_stay_private_in_patches() {
             "hidden",
             &format!(".text\n.globl _hidden\n_hidden:mov w0,#{value};ret\n.subsections_via_symbols\n"),
         );
-        checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "libhidden.a", "hidden.o"]));
+        checked(command_in("llvm-ar", dir).args(["rcs", "libhidden.a", "hidden.o"]));
         let log = link(dir, &args, false);
         if value != 7 {
             assert!(log.contains("patch-link:"), "{log}");
@@ -141,8 +140,7 @@ fn hidden_archive_definitions_stay_private_in_patches() {
             let symbols = symbol_table(&image(dir, fresh));
             let hidden = symbols.iter().find(|s| s.name == "_hidden").unwrap();
             assert_eq!(hidden.n_type & 1, 0, "private definition became external");
-            let output = Command::new("llvm-objdump")
-                .current_dir(dir)
+            let output = command_in("llvm-objdump", dir)
                 .args(["--macho", "--exports-trie", if fresh { "scratch/out" } else { "out" }])
                 .checked_output();
             assert!(!String::from_utf8_lossy(&output.stdout).contains("_hidden"));
@@ -165,8 +163,7 @@ fn no_inits_checks_even_non_emitted_sections() {
         ".text\n.globl _foo\n_foo:ret\n.section __LLVM,__init,mod_init_funcs\n.quad _foo\n.subsections_via_symbols\n",
     );
     for fresh in [false, true] {
-        let result = Command::new(bald_test_support_base::bald_executable())
-            .current_dir(dir)
+        let result = command_in(bald_test_support_base::bald_executable(), dir)
             .args(&args)
             .args(["-o", if fresh { "scratch/out" } else { "out" }])
             .env("BALD_CACHE", cache(dir, fresh))

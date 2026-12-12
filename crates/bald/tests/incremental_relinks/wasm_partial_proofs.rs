@@ -1,6 +1,6 @@
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
-use std::process::Command;
 
 fn compile(dir: &Path, wide: bool, name: &str, source: &str) {
     bald_test_support_incremental::compile_asm(dir, if wide { "wasm64" } else { "wasm32" }, name, source);
@@ -10,8 +10,7 @@ fn link(dir: &Path, fresh: bool) -> String {
 }
 fn link_order(dir: &Path, fresh: bool, padding_first: bool) -> String {
     checked(
-        Command::new(bald_test_support_base::bald_executable())
-            .current_dir(dir)
+        command_in(bald_test_support_base::bald_executable(), dir)
             .args([
                 "-flavor",
                 "wasm",

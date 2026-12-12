@@ -5,8 +5,9 @@
 //! with nothing more, whichever side of the warning it is given on.
 
 use crate::support::assemble;
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_pe::pe::P;
-use std::process::{Command, Output};
+use std::process::Output;
 
 const GOOD: &str = r#".text
 .globl __guard_check_icall
@@ -105,9 +106,7 @@ _load_config_used:
 "#;
 
 fn lld_link(t: &P, args: &[&str]) -> Output {
-    Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_test_support_base::bald_executable(), t.dir.path())
         .args(["-flavor", "link", "--no-fork", "/entry:start", "/subsystem:console", "/nodefaultlib", "s.obj"])
         .args(args)
         .args(["/out:out.exe"])

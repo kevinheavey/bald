@@ -1,3 +1,5 @@
+mod common;
+
 use bald_archive_extract::IdState;
 use bald_archive_providers::Symbols;
 use bald_pe_extract_scan::{events::Reads, providers::Providers, walk};
@@ -15,27 +17,9 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
     ];
     let slots = [0, local_slot];
     let index = [None, Some((2, 10))];
-    let archives = [(
-        2,
-        bald_pe_extract_types::CachedArchive {
-            index: vec![(b"__imp_value".as_slice(), 10)].into(),
-            index_ids: vec![indirect].into(),
-            members: Default::default(),
-            lazy_object: false,
-            sorted_index: Default::default(),
-        },
-    )]
-    .into_iter()
-    .collect();
-    let mut providers = Providers::new(
-        &paths,
-        &Default::default(),
-        std::sync::Arc::new(Providers::candidates(&archives, &index)),
-        &names,
-        &summaries,
-        &slots,
-    )
-    .unwrap();
+    let archives = [(2, common::archive(vec![(b"__imp_value", 10)], vec![indirect]))].into_iter().collect();
+    let candidates = Arc::new(Providers::candidates(&archives, &index));
+    let mut providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries, &slots).unwrap();
     if enabled {
         providers.auto_imports(
             &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
@@ -86,29 +70,14 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
     let archives = archives
         .into_iter()
         .map(|(slot, index)| {
-            (
-                slot,
-                bald_pe_extract_types::CachedArchive {
-                    index_ids: std::sync::Arc::new(index.iter().map(|(name, _)| names.lookup(name).unwrap()).collect()),
-                    index: index.into(),
-                    members: Default::default(),
-                    lazy_object: false,
-                    sorted_index: Default::default(),
-                },
-            )
+            let ids = index.iter().map(|(name, _)| names.lookup(name).unwrap()).collect();
+            (slot, common::archive(index, ids))
         })
         .collect();
     let summaries = [Arc::new(ArchiveSymbols { undefined: vec![public], ..Default::default() })];
     let slots = [reference_slot];
-    let mut providers = Providers::new(
-        &paths,
-        &Default::default(),
-        std::sync::Arc::new(Providers::candidates(&archives, &index)),
-        &names,
-        &summaries,
-        &slots,
-    )
-    .unwrap();
+    let candidates = Arc::new(Providers::candidates(&archives, &index));
+    let mut providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries, &slots).unwrap();
     providers.auto_imports(
         &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
         &index,

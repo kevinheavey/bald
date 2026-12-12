@@ -6,23 +6,19 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 #[test]
 fn macho_dependency_info_names_dev_null() {
     let t = TestDir::new();
     let dir = t.dir.path();
     std::fs::write(dir.join("a.s"), ".globl _f\n_f: ret\n").unwrap();
-    let mc = Command::new("llvm-mc")
-        .current_dir(dir)
+    let mc = command_in("llvm-mc", dir)
         .args(["-triple=arm64-apple-macos13", "-filetype=obj", "a.s", "-o", "a.o"])
         .status()
         .unwrap();
     assert!(mc.success());
-    Command::new(bald_executable())
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_executable(), dir)
         .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13", "13", "-r", "a.o"])
         .args(["-o", "/dev/null", "-dependency_info", "dep.bin"])
         .checked_output();

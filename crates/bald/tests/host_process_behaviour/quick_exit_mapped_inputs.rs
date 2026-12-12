@@ -2,8 +2,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn large_inputs_produce_the_same_image_across_exit_paths() {
@@ -15,8 +14,7 @@ fn large_inputs_produce_the_same_image_across_exit_paths() {
     for threads in ["--threads=1", "--threads=8"] {
         for exit in ["--quick-exit", "--no-quick-exit"] {
             let image = t.path("image");
-            Command::new(bald_executable())
-                .env("BALD_CACHE", "0")
+            uncached(bald_executable())
                 .args(["--no-fork", "--strip-debug", "--build-id=none", threads, exit, "-o"])
                 .arg(&image)
                 .arg(&first)

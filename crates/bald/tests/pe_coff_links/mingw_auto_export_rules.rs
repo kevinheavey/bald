@@ -1,8 +1,7 @@
 use crate::support::{bald_as, exports};
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, write_fixture};
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// GNU ld 2.44 (`-m i386pe`) matches the script's patterns against the
 /// undecorated-underscore names as plain names, so `local: *` hides
@@ -25,7 +24,7 @@ fn gnu_i386_version_script_local_star_hides_stdcall_decorated_auto_exports() {
          int internal_helper(int x) { return x * 2; }\n",
     );
     write_fixture(t.path("api.map"), "LIBAPI_1 {\n  global: api_*;\n  local: *;\n};\n");
-    run(Command::new("i686-w64-mingw32-gcc").current_dir(t.path("")).args(["-O2", "-c", "api.c"]));
+    run(command_in("i686-w64-mingw32-gcc", t.path("")).args(["-O2", "-c", "api.c"]));
     let reference = std::env::var_os("BALD_REFERENCE_MINGW_LD").map_or_else(
         || PathBuf::from("/opt/bald-test/binutils-2.44-x86_64-w64-mingw32/bin/x86_64-w64-mingw32-ld"),
         PathBuf::from,
@@ -34,8 +33,7 @@ fn gnu_i386_version_script_local_star_hides_stdcall_decorated_auto_exports() {
     for (extra, expected) in [(&[][..], ["api_close@4", "api_open@4"]), (&["--kill-at"][..], ["api_close", "api_open"])]
     {
         let link = |linker: &Path, out: &str| {
-            run(Command::new(linker)
-                .current_dir(t.path(""))
+            run(command_in(linker, t.path(""))
                 .args(["-m", "i386pe", "--shared", "-e", "_DllMainCRTStartup@12", "api.o"])
                 .args(["--version-script", "api.map"])
                 .args(extra)

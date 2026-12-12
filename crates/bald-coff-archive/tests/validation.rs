@@ -3,6 +3,10 @@ use bald_coff_archive::{Archive, Member, parse_short_import};
 
 use bald_test_support_codecs::fixtures::archive_member as member;
 
+fn parse(bytes: &[u8]) -> anyhow::Result<Archive<'_>> {
+    bald_test_support_par::par(|par| Archive::parse(par, bytes))
+}
+
 #[test]
 fn bsd_ranlib_indices_support_both_widths_and_byte_orders() {
     for wide in [false, true] {
@@ -25,13 +29,13 @@ fn bsd_ranlib_indices_support_both_widths_and_byte_orders() {
             let mut bytes = b"!<arch>\n".to_vec();
             member(&mut bytes, if wide { "__.SYMDEF_64" } else { "__.SYMDEF" }, &table);
             member(&mut bytes, "foo.obj/", b"object");
-            let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+            let archive = parse(&bytes).unwrap();
             assert!(matches!(archive.members[0].1, Member::Meta));
             assert_eq!(archive.index, [(b"foo".as_slice(), offset)]);
             assert_eq!(archive.names[1], "foo.obj");
             // A ranlib name cannot escape the declared string pool.
             bytes[68 + width as usize..68 + 2 * width as usize].copy_from_slice(&word(u64::MAX));
-            assert!(bald_test_support_par::par(|par| Archive::parse(par, &bytes)).is_err());
+            assert!(parse(&bytes).is_err());
         }
     }
 }
@@ -59,7 +63,7 @@ fn long_name_offsets_must_resolve() {
         let mut bytes = b"!<arch>\n".to_vec();
         member(&mut bytes, "//", b"long.o/\n");
         member(&mut bytes, name, b"object");
-        assert!(bald_test_support_par::par(|par| Archive::parse(par, &bytes)).is_err(), "accepted {name}");
+        assert!(parse(&bytes).is_err(), "accepted {name}");
     }
 }
 
@@ -68,7 +72,7 @@ fn long_names_must_be_terminated() {
     let mut bytes = b"!<arch>\n".to_vec();
     member(&mut bytes, "//", b"unterminated.o");
     member(&mut bytes, "/0", b"object");
-    assert!(bald_test_support_par::par(|par| Archive::parse(par, &bytes)).is_err());
+    assert!(parse(&bytes).is_err());
 }
 
 #[test]
@@ -78,7 +82,7 @@ fn symbol_indices_cannot_select_metadata_members() {
     index.extend_from_slice(&8u32.to_be_bytes());
     index.extend_from_slice(b"foo\0");
     member(&mut bytes, "/", &index);
-    assert!(bald_test_support_par::par(|par| Archive::parse(par, &bytes)).is_err());
+    assert!(parse(&bytes).is_err());
 }
 
 #[test]
@@ -89,7 +93,7 @@ fn gnu_64_bit_symbol_indices_are_metadata_and_resolve_members() {
     index.extend_from_slice(b"foo\0");
     member(&mut bytes, "/SYM64/", &index);
     member(&mut bytes, "foo.o/", b"object");
-    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    let archive = parse(&bytes).unwrap();
     assert!(matches!(archive.members[0].1, Member::Meta));
     assert_eq!(archive.index, [(b"foo".as_slice(), 88)]);
 }
@@ -120,7 +124,7 @@ fn arm64x_libraries_keep_their_native_imports() {
     let native = bytes.len() as u32;
     member(&mut bytes, "k32.dll/", &short_import(0xAA64));
     Be::put_at::<u32>(&mut bytes, 72, native);
-    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    let archive = parse(&bytes).unwrap();
     let machines: Vec<_> = archive
         .members
         .iter()
@@ -134,22 +138,27 @@ fn arm64x_libraries_keep_their_native_imports() {
     assert_eq!(archive.index, [(b"__imp_FooFn".as_slice(), u64::from(native))]);
 }
 
-#[test]
-fn mixed_long_name_terminators_preserve_names_and_member_order() {
-    let expected = ["first.obj", "dir/new\nline.o", "last/part.obj", "final.o"];
+fn long_name_archive(expected: &[impl AsRef<str>], mixed_terminators: bool) -> Vec<u8> {
     let mut names = Vec::new();
-    let mut offsets = Vec::new();
+    let mut offsets = Vec::with_capacity(expected.len());
     for (i, name) in expected.iter().enumerate() {
         offsets.push(names.len());
-        names.extend_from_slice(name.as_bytes());
-        names.extend_from_slice(if i % 2 == 0 { b"\0" } else { b"/\n" });
+        names.extend_from_slice(name.as_ref().as_bytes());
+        names.extend_from_slice(if mixed_terminators && i % 2 == 0 { b"\0" } else { b"/\n" });
     }
     let mut bytes = b"!<arch>\n".to_vec();
     member(&mut bytes, "//", &names);
-    for &offset in &offsets {
+    for offset in offsets {
         member(&mut bytes, &format!("/{offset}"), b"object");
     }
-    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    bytes
+}
+
+#[test]
+fn mixed_long_name_terminators_preserve_names_and_member_order() {
+    let expected = ["first.obj", "dir/new\nline.o", "last/part.obj", "final.o"];
+    let bytes = long_name_archive(&expected, true);
+    let archive = parse(&bytes).unwrap();
     assert_eq!(&archive.names[1..], expected);
     assert!(archive.members[1..].iter().all(|(_, body)| { matches!(body, Member::Coff(data) if *data == b"object") }));
 }
@@ -157,19 +166,8 @@ fn mixed_long_name_terminators_preserve_names_and_member_order() {
 #[test]
 fn large_gnu_long_name_table_resolves_each_member() {
     let expected: Vec<_> = (0..2048).map(|i| format!("directory/subdirectory/object_{i:08}.obj")).collect();
-    let mut names = Vec::new();
-    let mut offsets = Vec::new();
-    for name in &expected {
-        offsets.push(names.len());
-        names.extend_from_slice(name.as_bytes());
-        names.extend_from_slice(b"/\n");
-    }
-    let mut bytes = b"!<arch>\n".to_vec();
-    member(&mut bytes, "//", &names);
-    for &offset in &offsets {
-        member(&mut bytes, &format!("/{offset}"), b"object");
-    }
-    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    let bytes = long_name_archive(&expected, false);
+    let archive = parse(&bytes).unwrap();
     assert_eq!(&archive.names[1..], expected);
     assert_eq!(archive.members.len(), expected.len() + 1);
 }
@@ -179,11 +177,11 @@ fn final_odd_member_may_end_without_an_alignment_byte() {
     let mut bytes = b"!<arch>\n".to_vec();
     member(&mut bytes, "last.obj/", b"object!");
     bytes.pop();
-    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    let archive = parse(&bytes).unwrap();
     assert_eq!(archive.members.len(), 1);
     assert!(matches!(archive.members[0].1, Member::Coff(b"object!")));
     bytes.pop();
-    assert!(bald_test_support_par::par(|par| Archive::parse(par, &bytes)).is_err());
+    assert!(parse(&bytes).is_err());
 }
 
 /// A GNU archive of `count` one-symbol members whose index lists them in
@@ -229,7 +227,7 @@ fn symbol_index_order_need_not_follow_member_order() {
     let scattered: Vec<usize> = (0..count).map(|i| (i * 37) % count).chain([count - 1, 0, count / 2]).collect();
     for order in [&forward, &backward, &scattered] {
         let bytes = indexed_archive(count, order, None);
-        let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+        let archive = parse(&bytes).unwrap();
         assert_eq!(archive.members.len(), count + 1);
         assert_eq!(archive.index.len(), order.len());
     }
@@ -237,7 +235,7 @@ fn symbol_index_order_need_not_follow_member_order() {
     let archive = indexed_archive(count, &scattered, None);
     let inside = u32::try_from(archive.len() - 30).unwrap();
     let inside = indexed_archive(count, &scattered, Some(inside));
-    assert!(bald_test_support_par::par(|par| Archive::parse(par, &inside)).is_err());
+    assert!(parse(&inside).is_err());
     let backward = indexed_archive(count, &backward, Some(u32::MAX));
-    assert!(bald_test_support_par::par(|par| Archive::parse(par, &backward)).is_err());
+    assert!(parse(&backward).is_err());
 }

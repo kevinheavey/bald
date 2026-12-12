@@ -5,8 +5,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 #[test]
 fn macho_relocatable_keeps_optimization_hints() {
@@ -20,21 +19,17 @@ fn macho_relocatable_keeps_optimization_hints() {
     )
     .unwrap();
     for name in ["a", "b"] {
-        let mc = Command::new("llvm-mc")
-            .current_dir(dir)
+        let mc = command_in("llvm-mc", dir)
             .args(["-triple=arm64-apple-macos13", "-filetype=obj", &format!("{name}.s"), "-o", &format!("{name}.o")])
             .status()
             .unwrap();
         assert!(mc.success());
     }
-    Command::new(bald_executable())
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_executable(), dir)
         .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13", "13", "-r", "a.o", "b.o"])
         .args(["-o", "r.o"])
         .checked_output();
-    let hints =
-        Command::new("llvm-objdump").current_dir(dir).args(["--macho", "--link-opt-hints", "r.o"]).output().unwrap();
+    let hints = command_in("llvm-objdump", dir).args(["--macho", "--link-opt-hints", "r.o"]).output().unwrap();
     let hints = String::from_utf8(hints.stdout).unwrap();
     // _main follows a.o's 8 bytes of code.
     assert!(hints.contains("AdrpLdrGotLdr"), "{hints}");

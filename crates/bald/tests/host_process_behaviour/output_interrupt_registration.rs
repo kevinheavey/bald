@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
 
@@ -126,8 +126,7 @@ fn interrupts_between_working_file_mutation_and_registration_leave_no_files() {
                     if operation == "rename" {
                         // Let the linker create a reusable mode under this
                         // process's umask; a hard-coded 0755 can force replacement.
-                        Command::new(&binary)
-                            .env("BALD_CACHE", "0")
+                        uncached(&binary)
                             .args(["--no-fork", "--threads=1", "-o"])
                             .arg(&output)
                             .arg(&start)

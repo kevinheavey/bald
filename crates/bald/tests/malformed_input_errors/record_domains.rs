@@ -2,8 +2,8 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 fn notes(path: &std::path::Path) -> String {
@@ -28,12 +28,7 @@ fn eight_aligned_property_sections_frame_foreign_notes_by_eight() {
         &[],
     );
     let exe = t.path("image");
-    Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .arg("-o")
-        .arg(&exe)
-        .arg(&object)
-        .checked_as("link 8-aligned property notes");
+    uncached(bald_executable()).arg("-o").arg(&exe).arg(&object).checked_as("link 8-aligned property notes");
     let text = notes(&exe);
     assert!(text.contains("x86 feature: IBT, SHSTK"), "{text}");
 }

@@ -1,3 +1,5 @@
+mod common;
+
 use bald_archive_providers::Symbols;
 use bald_pe_extract_scan::{events::Reads, providers::Providers};
 use bald_pe_extract_types::{ArchiveSymbols, names::ArchiveNames};
@@ -26,18 +28,7 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
     ];
     let slots = [0, 1];
     let index = [Some((2, 10))];
-    let archives = [(
-        2,
-        bald_pe_extract_types::CachedArchive {
-            index: vec![(b"value".as_slice(), 10)].into(),
-            index_ids: vec![value].into(),
-            members: Default::default(),
-            lazy_object: false,
-            sorted_index: Default::default(),
-        },
-    )]
-    .into_iter()
-    .collect();
+    let archives = [(2, common::archive(vec![(b"value", 10)], vec![value]))].into_iter().collect();
     let candidates = Arc::new(Providers::candidates(&archives, &index));
     let providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries[..2], &slots).unwrap();
     // The member arrived in an earlier pass, at its archive's event.

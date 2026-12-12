@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 
 use std::process::Command;
 
@@ -15,8 +15,7 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", ENTRY, &["-g"]);
     let link = |flags: &[&str]| {
-        Command::new(bald_executable())
-            .current_dir(t.dir.path())
+        command_in(bald_executable(), t.dir.path())
             .args(["--no-fork", "-o", "out", "entry.o"])
             .args(flags)
             .env("BALD_CACHE", "0")
@@ -50,8 +49,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
     t.compile("release.s", ENTRY, &[]);
     t.compile("crt1.s", ".text\n.globl helper\nhelper: ret\n", &["-g"]);
     let link = |inputs: &[&str], flags: &[&str]| {
-        Command::new(bald_executable())
-            .current_dir(t.dir.path())
+        command_in(bald_executable(), t.dir.path())
             .args(["--no-fork", "-o", "out"])
             .args(inputs)
             .args(flags)
@@ -99,8 +97,7 @@ fn incremental_variable_stands_for_the_options() {
     assert_eq!(link(&["--no-incremental"], Some("1")), full);
     assert_eq!(link(&["--incremental"], Some("0")), incremental);
     for refused in ["", "yes", "on", "2"] {
-        let output = Command::new(bald_executable())
-            .current_dir(t.dir.path())
+        let output = command_in(bald_executable(), t.dir.path())
             .args(["--no-fork", "-o", "refused", "entry.o"])
             .env("BALD_INCREMENTAL", refused)
             .output()

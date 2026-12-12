@@ -1,4 +1,5 @@
 #![cfg(unix)]
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::checked;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
@@ -8,12 +9,7 @@ use std::process::Command;
 
 fn compile(dir: &Path, output: &Path, source: &str) {
     std::fs::write(dir.join("source.s"), source).unwrap();
-    checked(
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-target", "arm64-apple-macos11", "-c", "source.s", "-o"])
-            .arg(output),
-    );
+    checked(command_in("clang", dir).args(["-target", "arm64-apple-macos11", "-c", "source.s", "-o"]).arg(output));
 }
 fn link(dir: &Path, objects: &[&Path], flags: &[String], fresh: bool) -> String {
     let mut command = bald_test_support_macho::macho::link_command();
@@ -33,7 +29,7 @@ fn instruction(image: &Path, name: &str) -> u32 {
     u32::from_le_bytes(read_at_vmaddr(&bytes, symbol.n_value, 4).unwrap().try_into().unwrap())
 }
 fn archive(dir: &Path) {
-    checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "libvalue.a", "value.o"]));
+    checked(command_in("llvm-ar", dir).args(["rcs", "libvalue.a", "value.o"]));
 }
 fn value(value: u32) -> String {
     format!(".text\n.globl _value\n_value: mov w0,#{value}\nret\n")

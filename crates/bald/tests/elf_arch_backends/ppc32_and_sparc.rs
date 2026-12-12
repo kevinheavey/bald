@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -182,11 +182,10 @@ fn ppc32_rel16_distance_wraps_across_the_address_space_as_gnu_ld() {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("a.s"), ".globl _start\n.text\n_start:\n.short target-.\n").unwrap();
     let assembler = format!("{prefix}as");
-    Command::new(&assembler).current_dir(dir.path()).args(["-a32", "-mbig", "a.s", "-o", "a.o"]).checked_as(&assembler);
+    command_in(&assembler, dir.path()).args(["-a32", "-mbig", "a.s", "-o", "a.o"]).checked_as(&assembler);
     let args = ["-m", "elf32ppc", "a.o", "--defsym", "target=0xfffff800", "-Ttext=0x1000"];
     let text = |image: &str| {
-        let dump =
-            Command::new("llvm-objdump").current_dir(dir.path()).args(["-s", "-j", ".text", image]).checked_output();
+        let dump = command_in("llvm-objdump", dir.path()).args(["-s", "-j", ".text", image]).checked_output();
         String::from_utf8_lossy(&dump.stdout)
             .lines()
             .last()
@@ -200,7 +199,7 @@ fn ppc32_rel16_distance_wraps_across_the_address_space_as_gnu_ld() {
     assert_eq!(text("bald.out"), "1000 e800");
     let gnu = format!("{prefix}ld");
     if available(&gnu) {
-        Command::new(&gnu).current_dir(dir.path()).args(args).args(["-o", "gnu.out"]).checked_as(&gnu);
+        command_in(&gnu, dir.path()).args(args).args(["-o", "gnu.out"]).checked_as(&gnu);
         assert_eq!(text("gnu.out"), "1000 e800");
     }
 }

@@ -3,8 +3,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::uncached;
-use std::process::Command;
+use bald_test_support_drivers::{uncached, uncached_in};
 
 #[test]
 fn macho_icf_safe_thunks_is_refused_off_arm64() {
@@ -29,9 +28,7 @@ fn macho_sectcreate_into_linker_segments_is_refused() {
     let dir = t.dir.path();
     std::fs::write(dir.join("blob"), b"data").unwrap();
     for segment in ["__LINKEDIT", "__PAGEZERO"] {
-        let out = Command::new(bald_executable())
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_executable(), dir)
             .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13", "13"])
             .args(["-sectcreate", segment, "__blob", "blob", "missing.o", "-o", "/dev/null"])
             .output()

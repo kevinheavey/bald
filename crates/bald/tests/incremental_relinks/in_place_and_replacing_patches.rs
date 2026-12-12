@@ -2,8 +2,8 @@
 use crate::support::{command_stderr, wine_exit};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::command_in;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use std::process::Command;
 
 /// The re-placing patch's output must match a full link in behaviour. Here an
 /// edit turns `u1_base = 5` into `u1_base = compute(5)`: `u1.o` gains its first
@@ -34,7 +34,7 @@ fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
     .unwrap();
     let compile = |source: &str, object: &str| {
         let cxx = source.ends_with(".cpp");
-        command_stderr(Command::new(if cxx { "clang++" } else { "clang" }).current_dir(dir).args([
+        command_stderr(command_in(if cxx { "clang++" } else { "clang" }, dir).args([
             "--target=x86_64-pc-windows-msvc",
             "-O1",
             "-c",
@@ -70,9 +70,7 @@ fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
         "main.o",
     ];
     let link = |out: &str, cache: &str| {
-        command_stderr(
-            Command::new(&lld_link).current_dir(dir).args(args).arg(format!("/out:{out}")).env("BALD_CACHE", cache),
-        )
+        command_stderr(command_in(&lld_link, dir).args(args).arg(format!("/out:{out}")).env("BALD_CACHE", cache))
     };
     std::fs::copy(dir.join("v1.o"), dir.join("u1.o")).unwrap();
     link("out.exe", "cache");
@@ -85,12 +83,7 @@ fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
     assert_eq!(wine_exit(dir, "scratch/out.exe"), Some(15), "fresh link");
     let reference = reference_lld_path(Flavor::LldLink);
     if reference.exists() {
-        command_stderr(Command::new(reference).current_dir(dir).args(&args[..4]).args([
-            "crt.o",
-            "u1.o",
-            "main.o",
-            "/out:ref.exe",
-        ]));
+        command_stderr(command_in(reference, dir).args(&args[..4]).args(["crt.o", "u1.o", "main.o", "/out:ref.exe"]));
         assert_eq!(wine_exit(dir, "ref.exe"), Some(15), "reference lld-link");
     }
     assert_eq!(wine_exit(dir, "out.exe"), Some(15), "patched output runs initializers out of input order: {log}");

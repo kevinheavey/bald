@@ -1,10 +1,9 @@
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{cache, checked};
 use std::path::Path;
-use std::process::Command;
 fn link(dir: &Path, fresh: bool) -> String {
     checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
+        command_in(env!("CARGO_BIN_EXE_bald"), dir)
             .args(bald_test_support_incremental::SERIAL_STATS)
             .args([
                 "--icf=all",
@@ -66,8 +65,7 @@ fn lld_cached_candidates_merge_after_code_edits() {
         }
         for fresh in [false, true] {
             checked(
-                Command::new(&linker)
-                    .current_dir(dir)
+                command_in(&linker, dir)
                     .args(args)
                     .args(["-o", if fresh { "scratch/out" } else { "out" }])
                     .env("BALD_CACHE", cache(dir, fresh)),

@@ -1,4 +1,5 @@
 use crate::support::{bald_as, exports};
+use bald_test_support_drivers::command_in;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, reference_mingw_ld, run};
 use std::path::{Path, PathBuf};
@@ -90,7 +91,7 @@ fn gnu_mingw_auto_export_skips_gcc_refptr_symbols() {
     )
     .unwrap();
     std::fs::write(t.path("b.c"), "int counter = 3;\n").unwrap();
-    run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.path("")).args(["-O2", "-c", "a.c", "b.c"]));
+    run(command_in("x86_64-w64-mingw32-gcc", t.path("")).args(["-O2", "-c", "a.c", "b.c"]));
     let Some(reference) = reference_mingw_ld() else {
         eprintln!("skipping: no GNU MinGW reference linker");
         return;
@@ -98,8 +99,7 @@ fn gnu_mingw_auto_export_skips_gcc_refptr_symbols() {
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
     for extra in [&[][..], &["--export-all-symbols"][..], &["--export-all-symbols", "--no-default-excludes"][..]] {
         let link = |linker: &Path, out: &str| {
-            run(Command::new(linker)
-                .current_dir(t.path(""))
+            run(command_in(linker, t.path(""))
                 .args(["--shared", "-e", "DllMainCRTStartup"])
                 .args(extra)
                 .arg(format!("--output-def={out}.def"))
@@ -107,7 +107,7 @@ fn gnu_mingw_auto_export_skips_gcc_refptr_symbols() {
                 .args(["a.o", "b.o", "-o", out])
                 .env("BALD_CACHE", "0"));
             if !extra.contains(&"--no-default-excludes") {
-                run(Command::new("x86_64-w64-mingw32-dlltool").current_dir(t.path("")).args([
+                run(command_in("x86_64-w64-mingw32-dlltool", t.path("")).args([
                     "-d",
                     &format!("{out}.def"),
                     "-l",
@@ -177,8 +177,7 @@ fn lld_lto_later_bitcode_weak_default_prevails_over_earlier_one_next_to_a_native
         let mut codes = Vec::new();
         for (linker, who) in [(&reference, "ref"), (&bald, "bald")] {
             let image = t.path(&format!("{label}.{who}.exe"));
-            let output = Command::new(linker)
-                .current_dir(t.path(""))
+            let output = command_in(linker, t.path(""))
                 .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
                 .arg(format!("/out:{}", image.display()))
                 .args([&runtime, &main])

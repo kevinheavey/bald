@@ -2,7 +2,7 @@
 
 use crate::support::word;
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::process::Command;
 
 #[test]
@@ -15,8 +15,7 @@ fn bad_symbol_index_in_non_alloc_input_is_reported() {
         ".text\n.globl f\nf: adrp x0, :got:v\nldr x0, [x0, :got_lo12:v]\nret\n.data\n.globl v\nv: .quad 1\n",
     )
     .unwrap();
-    Command::new("llvm-mc")
-        .current_dir(&dir)
+    command_in("llvm-mc", &dir)
         .args(["-triple=aarch64-linux-gnu", "-filetype=obj", "a.s", "-o", "a.o"])
         .checked_output();
     let mut bytes = std::fs::read(dir.join("a.o")).unwrap();
@@ -42,9 +41,7 @@ fn bad_symbol_index_in_non_alloc_input_is_reported() {
             .success()
     );
     for personality in ["ld.bfd", "ld.lld"] {
-        let out = Command::new(bald_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_executable(), &dir)
             .env("RUST_BACKTRACE", "0")
             .args(["-flavor", personality, "-shared", "b.o", "bad.o", "-o", "out.so"])
             .output()

@@ -4,8 +4,8 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use crate::lld_link_fixture::Image;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld;
 use bald_test_support_pe::pe::P;
@@ -38,8 +38,7 @@ pub(crate) fn bald_command(t: &P, name: &str) -> Command {
 
 pub(crate) fn assemble(t: &P, name: &str, source: &str) {
     std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
-    Command::new("llvm-mc")
-        .current_dir(t.dir.path())
+    command_in("llvm-mc", t.dir.path())
         .args(["-filetype=obj", "-triple", "x86_64-pc-windows-msvc", &format!("{name}.s")])
         .args(["-o", &format!("{name}.obj")])
         .checked_output();
@@ -224,7 +223,7 @@ pub(crate) fn exports(dll: &Path) -> Vec<String> {
 
 pub(crate) fn gcc(t: &P, name: &str, source: &str) {
     write_fixture(t.path(&format!("{name}.c")), source);
-    run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.path("")).args(["-O1", "-c", &format!("{name}.c")]));
+    run(command_in("x86_64-w64-mingw32-gcc", t.path("")).args(["-O1", "-c", &format!("{name}.c")]));
 }
 
 pub(crate) fn gnu_ld() -> PathBuf {
@@ -299,7 +298,7 @@ pub(crate) fn imported_dlls(image: &Path) -> Vec<String> {
 }
 
 pub(crate) fn link(t: &P, linker: &Path, args: &[&str]) {
-    run(Command::new(linker).current_dir(t.path("")).args(args).env("BALD_CACHE", "0"));
+    run(command_in(linker, t.path("")).args(args).env("BALD_CACHE", "0"));
 }
 
 /// Link with `linker` (lld-link) as a console program entered at `mainCRTStartup`.

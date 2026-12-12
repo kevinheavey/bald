@@ -1,3 +1,4 @@
+use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::compile_asm as compile;
 use bald_test_support_incremental::{linked_output, scratch_output};
 use std::path::Path;
@@ -11,8 +12,7 @@ fn checked(command: &mut Command) -> String {
 }
 fn link(dir: &Path, args: &[&str], scratch: bool) -> String {
     checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
+        command_in(env!("CARGO_BIN_EXE_bald"), dir)
             .args(args)
             .args(["-o", if scratch { "scratch/out" } else { "out" }])
             .env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() }),
@@ -58,8 +58,7 @@ fn chroot_rename_checks_the_actual_input_kind() {
     };
     std::fs::create_dir_all(rooted(&old).parent().unwrap()).unwrap();
     checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
+        command_in(env!("CARGO_BIN_EXE_bald"), dir)
             .args(["--no-fork", "-shared", "start.o", "-o"])
             .arg(rooted(&old))
             .env("BALD_CACHE", "0"),
@@ -178,7 +177,7 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
         "-lvalue",
     ];
     compile(&root, "x86_64-linux-gnu", "member", ".data\n.globl value\nvalue: .quad 7\n");
-    checked(Command::new("llvm-ar").current_dir(&root).args(["rcs", "second/libvalue.a", "member.o"]));
+    checked(command_in("llvm-ar", &root).args(["rcs", "second/libvalue.a", "member.o"]));
     for (i, add) in [0, 0, 1, 2].into_iter().enumerate() {
         if i != 1 {
             compile(
@@ -189,8 +188,7 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
             );
         }
         let log = checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
+            command_in(env!("CARGO_BIN_EXE_bald"), dir)
                 .args(args)
                 .args(["-o", "/out"])
                 .env("BALD_CACHE", dir.join("cache")),
@@ -207,32 +205,21 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
             "{deps}"
         );
         checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .args(args)
-                .args(["-o", "/scratch/out"])
-                .env("BALD_CACHE", "0"),
+            command_in(env!("CARGO_BIN_EXE_bald"), dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"),
         );
         assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
     }
     // A formerly missing higher-priority library must invalidate the null proof.
     compile(&root, "x86_64-linux-gnu", "member", ".data\n.globl value\nvalue: .quad 19\n");
-    checked(Command::new("llvm-ar").current_dir(&root).args(["rcs", "first/libvalue.a", "member.o"]));
+    checked(command_in("llvm-ar", &root).args(["rcs", "first/libvalue.a", "member.o"]));
     let log = checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
+        command_in(env!("CARGO_BIN_EXE_bald"), dir)
             .args(args)
             .args(["-o", "/out"])
             .env("BALD_CACHE", dir.join("cache")),
     );
     assert!(!log.contains("null-link:"), "{log}");
-    checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
-            .args(args)
-            .args(["-o", "/scratch/out"])
-            .env("BALD_CACHE", "0"),
-    );
+    checked(command_in(env!("CARGO_BIN_EXE_bald"), dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
     assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
 }
 
@@ -270,8 +257,7 @@ fn chroot_reuses_native_foreign_formats() {
                 compile(&root, triple, "input", &format!(".text\n.globl {name}\n{name}: mov ${value},%eax; ret\n"));
             }
             let log = checked(
-                Command::new(env!("CARGO_BIN_EXE_bald"))
-                    .current_dir(dir)
+                command_in(env!("CARGO_BIN_EXE_bald"), dir)
                     .args(&args)
                     .args(["-o", "/out"])
                     .env("BALD_CACHE", dir.join("cache")),
@@ -283,8 +269,7 @@ fn chroot_reuses_native_foreign_formats() {
                 assert!(log.contains("patch-link:") || log.contains("incremental replan:"), "{triple}: {log}");
             }
             checked(
-                Command::new(env!("CARGO_BIN_EXE_bald"))
-                    .current_dir(dir)
+                command_in(env!("CARGO_BIN_EXE_bald"), dir)
                     .args(&args)
                     .args(["-o", "/scratch/out"])
                     .env("BALD_CACHE", "0"),
@@ -320,7 +305,7 @@ fn pe_archive_body_growth_reselects_and_materializes_current_members() {
     for (i, size) in [8, 96, 32, 8].into_iter().enumerate() {
         let body = if i == 3 { "call third".to_string() } else { format!("mov ${},%eax", 7 + i) };
         compile(dir, triple, "first", &format!(".text\n.globl first\nfirst: {body}; ret\n.space {size}\n"));
-        checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "first.o", "second.o", "third.o"]));
+        checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "first.o", "second.o", "third.o"]));
         let log = link(dir, &args, false);
         assert!(!log.contains("pe-archive-reuse:"), "{log}");
         fresh_equal(dir, &args);
@@ -597,7 +582,7 @@ fn pe_archive_proof_does_not_dereference_an_unused_invalid_weak_fallback() {
     }
     assert!(changed, "fixture has no weak auxiliary record");
     std::fs::write(dir.join("unused.o"), bytes).unwrap();
-    checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "unused.o"]));
+    checked(command_in("llvm-ar", dir).args(["rcs", "lib.a", "unused.o"]));
     let args = [
         "--no-fork",
         "--stats",

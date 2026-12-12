@@ -7,6 +7,7 @@
 
 use super::*;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::command_in;
 use bald_test_support_lld::fuse_ld_lld;
 use bald_test_support_pe::pe::stderr;
 
@@ -74,9 +75,7 @@ fn library(t: &TestDir, dir: &str, name: &str, source: &str, extra: &[&str]) -> 
     std::fs::create_dir_all(t.path(dir)).unwrap();
     let src = t.write(&format!("{dir}/{name}.c"), source);
     let out = t.path(&format!("{dir}/lib{name}.so"));
-    checked(
-        Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "-fPIC", "-o"]).arg(&out).arg(&src).args(extra),
-    );
+    checked(command_in("gcc", t.dir.path()).args(["-shared", "-fPIC", "-o"]).arg(&out).arg(&src).args(extra));
     out
 }
 
@@ -425,8 +424,8 @@ fn a_needed_librarys_reference_to_an_excluded_definition_is_refused() {
     let Some(t) = setup() else { return };
     callback_chain(&t);
     t.write("cb.c", "int cb(void) { return 42; }\n");
-    checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "-fPIC", "cb.c"]));
-    checked(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libcb.a", "cb.o"]));
+    checked(command_in("gcc", t.dir.path()).args(["-c", "-fPIC", "cb.c"]));
+    checked(command_in("ar", t.dir.path()).args(["rcs", "libcb.a", "cb.o"]));
     t.write("main3.c", "extern int afun(void), cb(void);\nint main(void) { return afun() + cb() - 42; }\n");
     let base = ["main3.c", "-o", "out", "-Ldep", "-la", "-L.", "-lcb", "-Wl,-rpath-link,dep", "-Wl,--exclude-libs,ALL"];
     for linker in gnu_linkers() {
@@ -527,8 +526,8 @@ fn a_referrer_with_unseen_dependencies_keeps_an_as_needed_library() {
     library(&t, "alt-dep", "a", liba, &["-Wl,--no-as-needed", "-Lalt", "-lb", "-Wl,-rpath,$ORIGIN/../alt"]);
     std::fs::create_dir_all(t.path("z")).unwrap();
     t.write("z/z.c", "int z(void) { return 41; }\n");
-    checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "-fPIC", "z/z.c", "-o", "z/z.o"]));
-    checked(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "z/libz.a", "z/z.o"]));
+    checked(command_in("gcc", t.dir.path()).args(["-c", "-fPIC", "z/z.c", "-o", "z/z.o"]));
+    checked(command_in("ar", t.dir.path()).args(["rcs", "z/libz.a", "z/z.o"]));
     t.write("main.c", "extern int afun(void);\nint main(void) { return afun(); }\n");
     library(&t, "plain-dep", "a", liba, &[]);
     // (where liba.so is, the warning GNU ld gives)
@@ -591,7 +590,7 @@ fn a_missing_needed_library_is_warned_of_first_and_on_every_link() {
         // Linked, linked again unchanged, and with main.o rebuilt.
         for (value, relink) in [(1, "full"), (1, "null"), (2, "patch")] {
             t.write("main.c", main("default", value));
-            checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]));
+            checked(command_in("gcc", t.dir.path()).args(["-c", "main.c", "-o", "main.o"]));
             let mut args = vec!["main.o", "-o", "out", "-Ldep", "-ln"];
             if linker == Linker::Bald {
                 args.extend(["-Wl,--stats", "-Wl,--no-fork"]);
@@ -634,14 +633,7 @@ fn a_collected_hidden_definition_is_not_referenced_by_a_library() {
         "extern int nfun(void);\n__attribute__((visibility(\"hidden\"))) int cb = 7;\n\
          int main(void) { return nfun(); }\n",
     );
-    checked(Command::new("gcc").current_dir(t.dir.path()).args([
-        "-c",
-        "-fPIC",
-        "-fdata-sections",
-        "main.c",
-        "-o",
-        "main.o",
-    ]));
+    checked(command_in("gcc", t.dir.path()).args(["-c", "-fPIC", "-fdata-sections", "main.c", "-o", "main.o"]));
     for linker in gnu_linkers() {
         let base = ["main.o", "-o", "out", "-Wl,--as-needed", "-Ldep", "-ln"];
         let out = link(&t, linker, &[&base[..], &["-Wl,--gc-sections"]].concat(), &[]);
@@ -674,7 +666,7 @@ fn a_failed_link_with_ld_lld_options_suggests_ld_lld() {
     );
     t.write("ok.c", "extern int nfun(void);\nint main(void) { return nfun(); }\n");
     for source in ["main", "ok"] {
-        checked(Command::new("gcc").current_dir(t.dir.path()).args([
+        checked(command_in("gcc", t.dir.path()).args([
             "-c",
             "-fPIC",
             &format!("{source}.c"),
@@ -704,7 +696,7 @@ fn no_warnings_keeps_a_relink_from_repeating_the_missing_library_warning() {
     library(&t, "stub", "gone", "int g(void) { return 0; }\n", &[]);
     library(&t, "dep", "n", "int nfun(void) { return 0; }\n", &["-Wl,--no-as-needed", "-Lstub", "-lgone"]);
     t.write("main.c", "extern int nfun(void);\nint main(void) { return nfun(); }\n");
-    checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]));
+    checked(command_in("gcc", t.dir.path()).args(["-c", "main.c", "-o", "main.o"]));
     for linker in gnu_linkers() {
         for relink in ["full", "null"] {
             let mut args = vec!["main.o", "-o", "out", "-Ldep", "-ln", "-Wl,-w"];
@@ -743,8 +735,7 @@ fn a_relaxed_tls_call_keeps_its_import_under_gc_sections() {
     let Some(t) = setup() else { return };
     t.write("tls.c", "__thread int tv;\nint get(void) { return tv; }\nint main(void) { return get(); }\n");
     let mut targets = vec![("-m64", "__tls_get_addr")];
-    let m32 = Command::new("gcc")
-        .current_dir(t.dir.path())
+    let m32 = command_in("gcc", t.dir.path())
         // The check below links an executable, so object-only support is
         // insufficient on hosts missing the 32-bit startup files or libc.
         .args(["-m32", "-fPIC", "tls.c", "-pie", "-o", "tls32-probe"])
@@ -784,7 +775,7 @@ fn standard_bounds_a_library_names_are_defined_and_exported() {
          _edata: _end: __bss_start: end: edata: etext: .long 0\n\
          .text\n.globl libfn\nlibfn: ret\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    checked(Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "old.s", "-o", "dep/libold.so"]));
+    checked(command_in("gcc", t.dir.path()).args(["-shared", "old.s", "-o", "dep/libold.so"]));
     t.write("main.c", "extern void libfn(void);\nint main(void) { libfn(); return 0; }\n");
     t.write(
         "refs.c",
@@ -831,7 +822,7 @@ fn an_unresolved_weak_imports_type_follows_the_linker() {
          .weak nosuch\n.type nosuch,@function\n.data\n.quad nosuch\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    checked(Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "ur.s", "-o", "dep/libur.so"]));
+    checked(command_in("gcc", t.dir.path()).args(["-shared", "ur.s", "-o", "dep/libur.so"]));
     t.write(
         "main.c",
         "extern int nosuch(void) __attribute__((weak));\nextern int useit(void);\n\
@@ -886,16 +877,8 @@ fn a_cross_link_loads_needed_libraries_like_a_cross_gnu_ld() {
         for (name, source) in [("l", LIBL), ("a", LIBA), ("main", MAIN)] {
             t.write(&format!("{name}.c"), source);
         }
-        checked(Command::new(&gcc).current_dir(t.dir.path()).args(["-shared", "-fPIC", "l.c", "-o", "dep/libl.so"]));
-        checked(Command::new(&gcc).current_dir(t.dir.path()).args([
-            "-shared",
-            "-fPIC",
-            "a.c",
-            "-o",
-            "dep/liba.so",
-            "-Ldep",
-            "-ll",
-        ]));
+        checked(command_in(&gcc, t.dir.path()).args(["-shared", "-fPIC", "l.c", "-o", "dep/libl.so"]));
+        checked(command_in(&gcc, t.dir.path()).args(["-shared", "-fPIC", "a.c", "-o", "dep/liba.so", "-Ldep", "-ll"]));
         let dep = t.path("dep").display().to_string();
         let rpath = format!("-Wl,-rpath,{dep}");
         let cases: [(&[&str], Env, bool); 4] = [
@@ -921,8 +904,7 @@ fn a_cross_link_loads_needed_libraries_like_a_cross_gnu_ld() {
                     continue;
                 }
                 assert!(exported(&t.path("out")).contains(&"cb".to_string()));
-                let run = Command::new(qemu)
-                    .current_dir(t.dir.path())
+                let run = command_in(qemu, t.dir.path())
                     .args(["-L", &sysroot, "-E", &format!("LD_LIBRARY_PATH={dep}"), "./out"])
                     .output()
                     .unwrap();

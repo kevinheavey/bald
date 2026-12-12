@@ -5,6 +5,7 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks, binding_program, body, defined_address, returning};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::uncached;
 use bald_test_support_macho::lld_pairs::Image;
 #[cfg(unix)]
 use bald_test_support_macho::macho::have_tools;
@@ -106,13 +107,7 @@ fn activated_members_and_dylib_providers_order_as_in_ld64_lld() {
                     common.extend(mode.iter().map(AsRef::<OsStr>::as_ref));
                     common.extend(inputs.iter().map(AsRef::<OsStr>::as_ref));
                     let what = (arch, weak, &inputs, mode);
-                    let output = Command::new(ld64())
-                        .env("BALD_CACHE", "0")
-                        .args(&common)
-                        .arg("-o")
-                        .arg(&expected)
-                        .output()
-                        .unwrap();
+                    let output = uncached(ld64()).args(&common).arg("-o").arg(&expected).output().unwrap();
                     if !output.status.success() {
                         assert!(String::from_utf8_lossy(&output.stderr).contains("duplicate symbol"), "{what:?}");
                         let rejected = t.path("provider-rejected.dylib");

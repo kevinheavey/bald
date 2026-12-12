@@ -1,6 +1,6 @@
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_pe::pe::{P, has, tools};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,9 +37,7 @@ fn dlltool(t: &P, arch: &str, name: &str, exports: &[&str]) -> PathBuf {
 }
 
 fn gnu_ld(t: &P, arch: &str, args: &[&str]) -> std::process::Output {
-    Command::new(bald_test_support_base::bald_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    uncached_in(bald_test_support_base::bald_executable(), t.dir.path())
         .args(["--no-fork", "-m", if x64(arch) { "i386pep" } else { "i386pe" }])
         .args(args)
         .output()
@@ -53,12 +51,7 @@ fn gnu_link(t: &P, arch: &str, args: &[&str]) {
 
 fn ld_lld(t: &P, args: &[&str]) {
     let link = bald_as(t.dir.path(), "ld.lld");
-    Command::new(&link)
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
-        .args(["--no-fork", "-m", "i386pep"])
-        .args(args)
-        .checked_output();
+    uncached_in(&link, t.dir.path()).args(["--no-fork", "-m", "i386pep"]).args(args).checked_output();
 }
 
 #[derive(Debug)]
@@ -678,10 +671,7 @@ fn gnu_pe_xdata_keeps_input_order() {
 fn gnu_pe_auto_import_references_the_runtime_relocator() {
     let Some(t) = mingw() else { return };
     write_fixture(t.path("v.def"), "LIBRARY v.dll\nEXPORTS\nvar DATA\n");
-    Command::new("x86_64-w64-mingw32-dlltool")
-        .current_dir(t.dir.path())
-        .args(["-d", "v.def", "-l", "libv.a"])
-        .checked_output();
+    command_in("x86_64-w64-mingw32-dlltool", t.dir.path()).args(["-d", "v.def", "-l", "libv.a"]).checked_output();
     gas(
         &t,
         "x86_64",

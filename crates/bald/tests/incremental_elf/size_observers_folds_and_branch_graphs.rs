@@ -4,6 +4,7 @@
 //! identical code folding with compressed debug and merged strings; and
 //! branch-to-branch graphs across archive members.
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
@@ -42,7 +43,7 @@ fn stored(dir: &Path, name: &str, members: &[&str], storage: &str) -> String {
     let archive = format!("{name}.a");
     std::fs::remove_file(dir.join(&archive)).ok();
     let flags = if storage == "thin" { "rcsT" } else { "rcs" };
-    checked(Command::new("llvm-ar").current_dir(dir).args([flags, &archive]).args(members));
+    checked(command_in("llvm-ar", dir).args([flags, &archive]).args(members));
     archive
 }
 
@@ -70,8 +71,7 @@ fn size_observers_in_thin_archives_and_oversized_inputs_follow_extent_edits() {
                      .section .debug_info,\"\"\n.space 2048\n.quad foo\n",
                 );
                 checked(
-                    Command::new("llvm-objcopy")
-                        .current_dir(dir)
+                    command_in("llvm-objcopy", dir)
                         .args([&format!("--compress-debug-sections={compression}"), "ref.o"]),
                 );
                 if oversized {
@@ -169,13 +169,11 @@ fn folded_comdats_with_compressed_debug_and_merged_strings_follow_edits() {
                         ),
                     );
                     checked(
-                        Command::new("llvm-objcopy")
-                            .current_dir(dir)
-                            .args(["--compress-debug-sections=zlib", &format!("{name}.o")]),
+                        command_in("llvm-objcopy", dir).args(["--compress-debug-sections=zlib", &format!("{name}.o")]),
                     );
                 }
                 let inputs: &[&str] = if archived {
-                    checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "code.a", "a.o", "b.o"]));
+                    checked(command_in("llvm-ar", dir).args(["rcs", "code.a", "a.o", "b.o"]));
                     &["entry.o", "code.a", "stable.o"]
                 } else {
                     &["entry.o", "a.o", "b.o", "stable.o"]
@@ -236,7 +234,7 @@ fn branch_to_branch_graphs_across_members_follow_edits_cycles_and_data() {
         );
         if storage != "direct" {
             let flags = if storage == "thin" { "rcsT" } else { "rcs" };
-            checked(Command::new("llvm-ar").current_dir(dir).args([flags, "chain.a"]).args(members));
+            checked(command_in("llvm-ar", dir).args([flags, "chain.a"]).args(members));
         }
         let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
         warm(dir, &inputs, &flags, Some(31), false);

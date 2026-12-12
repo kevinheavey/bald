@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -65,10 +65,7 @@ fn link_both(
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write input");
         if let Some(stem) = name.strip_suffix(".c") {
-            run_ok(
-                Command::new(target.gcc).current_dir(dir).args(["-O1", "-c", name, "-o"]).arg(format!("{stem}.o")),
-                "gcc -c",
-            );
+            run_ok(command_in(target.gcc, dir).args(["-O1", "-c", name, "-o"]).arg(format!("{stem}.o")), "gcc -c");
         }
     }
     let ref_dir = linker_dir(dir, "ref", reference);
@@ -193,9 +190,9 @@ fn gnu_clang_lto_hidden_common_does_not_keep_an_as_needed_library() {
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write input");
     }
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O2", "-fPIC", "-shared", "d.c", "-o", "libd.so"]), "libd.so");
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O2", "-c", "m.c"]), "m.o");
-    run_ok(Command::new("clang").current_dir(dir).args(["-O2", "-flto", "-c", "h.c", "-o", "h_ir.o"]), "h_ir.o");
+    run_ok(command_in("gcc", dir).args(["-O2", "-fPIC", "-shared", "d.c", "-o", "libd.so"]), "libd.so");
+    run_ok(command_in("gcc", dir).args(["-O2", "-c", "m.c"]), "m.o");
+    run_ok(command_in("clang", dir).args(["-O2", "-flto", "-c", "h.c", "-o", "h_ir.o"]), "h_ir.o");
     let mut outputs = Vec::new();
     for (side, target) in [("ref", reference), ("bald", bald_bfd_executable())] {
         let ld_dir = linker_dir(dir, side, &target);
@@ -249,7 +246,7 @@ fn gnu_lto_hidden_weak_definition_after_a_common_and_a_library_definition_wins()
             "__attribute__((weak, visibility(\"hidden\"))) int var1[1] = { 202 };\nint get_weak(void) { return var1[0]; }\n",
         )
         .expect("write w.c");
-        let gcc = |args: &[&str]| run_ok(Command::new(target.gcc).current_dir(dir).args(args), "gcc");
+        let gcc = |args: &[&str]| run_ok(command_in(target.gcc, dir).args(args), "gcc");
         gcc(&["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
         gcc(&["-O1", "-fPIE", "-c", "m.c", "c.c"]);
         gcc(&["-O1", "-fPIE", "-flto", "-c", "w.c", "-o", "w_ir.o"]);

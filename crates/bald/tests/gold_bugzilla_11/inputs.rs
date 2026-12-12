@@ -3,6 +3,7 @@
 //! --threads` with more sections than `SHN_LORESERVE`.
 
 use super::*;
+use bald_test_support_drivers::command_in;
 
 /// Gold PR 20693 (and its duplicate 20767): `ld -r -T script` where the
 /// script only holds `EXTERN(...)` and the only input is an empty archive
@@ -37,9 +38,7 @@ fn pr_20942_parallel_links_into_one_output() {
         .map(|_| {
             let (gold, dir) = (gold.clone(), dir.clone());
             std::thread::spawn(move || {
-                (0..15)
-                    .map(|_| std::process::Command::new(&gold).current_dir(&dir).args(["x.o", "a"]).output().unwrap())
-                    .collect::<Vec<_>>()
+                (0..15).map(|_| command_in(&gold, &dir).args(["x.o", "a"]).output().unwrap()).collect::<Vec<_>>()
             })
         })
         .collect();
