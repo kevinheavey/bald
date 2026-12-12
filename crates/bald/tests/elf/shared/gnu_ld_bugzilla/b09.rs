@@ -33,10 +33,7 @@ fn b09_tool(tool: &str, args: &[&str], file: &Path) -> String {
 /// with a text relocation flagged by `DT_TEXTREL`) and the program runs.
 #[test]
 fn pr_10365_arm_pc24_call_from_shared_library_reaches_import() {
-    if !have(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let g = cc(&t, "arm-linux-gnueabihf-gcc", &["-fPIC"], "g.c", "int g(void) { return 41; }\n");
     let libg = t.path("libg.so");
     assert_success(&ld(&["-shared"], &[&g], &libg));
@@ -80,10 +77,7 @@ fn pr_10365_arm_pc24_call_from_shared_library_reaches_import() {
 /// Checks the relaxed link of the reporter's testcase has no `bsr`.
 #[test]
 fn pr_10373_sh_relax_never_turns_jmp_into_bsr() {
-    if !have(&["sh4-linux-gnu-as", "sh4-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as", "sh4-linux-gnu-objdump"]) else { return };
     let object = gas(
         &t,
         "sh4-linux-gnu-as",
@@ -105,10 +99,7 @@ fn pr_10373_sh_relax_never_turns_jmp_into_bsr() {
 /// Checks each table byte equals the final distance between its labels.
 #[test]
 fn pr_10378_sh_relax_switch8_entries_match_label_distances() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "sh4-linux-gnu-as",
@@ -203,10 +194,7 @@ fn pr_10433_static_unused_ifuncs_do_not_shift_used_ones() {
 /// Checks `test_new` gets `TEST_1.0.1` and `test` gets `TEST_1.0`.
 #[test]
 fn pr_10518_version_script_global_star_is_the_fallback() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object =
         cc(&t, "gcc", &["-fPIC"], "test.c", "int test(void) { return 1; }\nint test_new(void) { return 2; }\n");
     write(&t, "test.version", "TEST_1.0.1 {\n  *new*;\n};\n\nTEST_1.0 {\n  global: *;\n};\n");
@@ -223,10 +211,9 @@ fn pr_10518_version_script_global_star_is_the_fallback() {
 /// holds no absolute address of the target.
 #[test]
 fn pr_10576_pic_veneer_from_thumb_to_far_arm_code() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump", "qemu-arm-static"]) {
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump", "qemu-arm-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -257,10 +244,7 @@ fn pr_10576_pic_veneer_from_thumb_to_far_arm_code() {
 /// the library's IFUNCs work at run time.
 #[test]
 fn pr_11012_ppc64_relative_relocs_precede_irelative_with_nocombreloc() {
-    if !have(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
     let object = cc(
         &t,
         "powerpc64-linux-gnu-gcc",
@@ -420,10 +404,7 @@ fn pr_10957_relocation_errors_report_section_and_offset() {
 /// Checks executables and a shared library have no undefined IFUNC symbol.
 #[test]
 fn pr_10426_undefined_symbols_are_never_ifunc() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let lib = cc(
         &t,
         "gcc",

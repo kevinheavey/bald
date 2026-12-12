@@ -64,10 +64,7 @@ fn pr_29851_ibt_plt_has_no_bnd_prefix() {
 /// Checks the link succeeds and the header holds the executable's addresses.
 #[test]
 fn pr_29852_arm_just_symbols_of_executable_with_tls() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let flags = ["-mthumb", "-mcpu=cortex-m7", "-mfpu=fpv5-d16", "-mfloat-abi=hard", "-O1"];
     let app = cc(
         &t,
@@ -180,10 +177,7 @@ fn pr_30155_insert_before_first_section_of_later_script() {
 /// Checks the link fails with a diagnostic naming the COFF object.
 #[test]
 fn pr_30198_coff_object_in_elf_link_is_rejected() {
-    if !elf_x86_64_host() || !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let coff = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -201,10 +195,7 @@ fn pr_30198_coff_object_in_elf_link_is_rejected() {
 /// Checks the link ends without a crash.
 #[test]
 fn pr_30259_riscv_got_reference_in_non_alloc_section() {
-    if !have(&["riscv64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -251,10 +242,7 @@ fn pr_30281_lto_symver_alias_with_version_script() {
 /// Checks the link succeeds and the calls reach `___chkstk_ms` and `test1`.
 #[test]
 fn pr_29998_pe_lto_pulls_chkstk_from_libgcc_late() {
-    if !have(&["clang", "llvm-ar", "x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang", "llvm-ar", "x86_64-w64-mingw32-gcc"]) else { return };
     let target = ["-target", "x86_64-w64-mingw32", "-flto"];
     let test1 = cc(&t, "clang", &target, "test1.c", "void test1(void) {}\n");
     let test2 = cc(&t, "clang", &target, "test2.c", "void test1(void);\nvoid test2(void) { char a[4096]; test1(); }\n");
@@ -277,10 +265,7 @@ fn pr_29998_pe_lto_pulls_chkstk_from_libgcc_late() {
 /// Checks the entry point is the default entry function.
 #[test]
 fn pr_30300_pe_lto_keeps_default_entry_point() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     let cases = [
         ("cui", "mainCRTStartup", "int mainCRTStartup(void) { return 0; }\n", &[][..], "cui.exe"),
         (
@@ -316,10 +301,7 @@ fn pr_30300_pe_lto_keeps_default_entry_point() {
 /// Checks the secure gateway section, the callee and its DWARF unit survive.
 #[test]
 fn pr_30354_cmse_entry_callee_keeps_debug_info_under_gc() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let flags =
         ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft", "-g", "-mcmse", "-ffunction-sections", "-fdata-sections"];
     let gcc = "arm-linux-gnueabihf-gcc";
@@ -351,10 +333,7 @@ fn pr_30354_cmse_entry_callee_keeps_debug_info_under_gc() {
 /// Checks the image has no `.edata` and a zero export directory.
 #[test]
 fn pr_30004_pe_exclude_all_symbols_writes_no_export_table() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let object = cc(&t, "x86_64-w64-mingw32-gcc", &[], "e.c", "int empty(void) { return 0; }\n");
     let sys = t.path("e.sys");
     let args = ["-m", "i386pep", "-pie", "-e", "empty", "--subsystem", "native", "--exclude-all-symbols"];
@@ -372,10 +351,7 @@ fn pr_30004_pe_exclude_all_symbols_writes_no_export_table() {
 /// Checks the link fails cleanly and the diagnostic names the bad member.
 #[test]
 fn pr_30063_archive_of_foreign_objects_names_the_member() {
-    if !have(&["x86_64-w64-mingw32-as", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as", "ar"]) else { return };
     write(&t, "acos.s", ".text\n.globl _acos\n_acos: call __errno\nret\n");
     let member = t.path("acos.O");
     checked(Command::new("x86_64-w64-mingw32-as").arg("--32").arg(t.path("acos.s")).arg("-o").arg(&member));
@@ -394,10 +370,7 @@ fn pr_30063_archive_of_foreign_objects_names_the_member() {
 /// Checks the link succeeds, keeping the relocator and a pseudo-reloc list.
 #[test]
 fn pr_30343_pe_lto_keeps_pseudo_reloc_runtime_relocator() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang"]) else { return };
     let target = ["-target", "x86_64-w64-mingw32"];
     let arr = cc(&t, "clang", &target, "arr.c", "int arr[2] = { 1, 2 };\n");
     let dll = t.path("arr.dll");

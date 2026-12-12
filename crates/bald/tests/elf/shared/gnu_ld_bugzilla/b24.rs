@@ -250,10 +250,7 @@ fn b24_thumb_alu_prel(t: &TestDir) -> String {
 /// bit set) and the ARM function's plain address.
 #[test]
 fn pr_21458_thumb_alu_prel_sets_thumb_bit_of_function_address() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let report = b24_thumb_alu_prel(&t);
     assert!(report.contains("fwd=ok"), "{report}");
     assert!(report.contains("arm=ok"), "{report}");
@@ -266,10 +263,7 @@ fn pr_21458_thumb_alu_prel_sets_thumb_bit_of_function_address() {
 /// instruction yields its exact function pointer.
 #[test]
 fn pr_21523_thumb_alu_prel_reaches_target_before_instruction() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let report = b24_thumb_alu_prel(&t);
     assert!(report.contains("back=ok"), "{report}");
 }
@@ -280,10 +274,7 @@ fn pr_21523_thumb_alu_prel_reaches_target_before_instruction() {
 /// Checks every section of a `-m i386pep` image lies inside the image.
 #[test]
 fn pr_21459_pe_orphan_debug_sections_stay_inside_the_image() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let object = cc(
         &t,
         "x86_64-w64-mingw32-gcc",
@@ -324,10 +315,7 @@ fn pr_21459_pe_orphan_debug_sections_stay_inside_the_image() {
 /// addresses.
 #[test]
 fn pr_21532_aarch64_data_address_agrees_between_executable_and_library() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     let gcc = "aarch64-linux-gnu-gcc";
     let lib = cc(
         &t,
@@ -467,10 +455,7 @@ fn pr_21803_unknown_relocation_type_is_a_clean_diagnostic() {
 /// needs the TOC.
 #[test]
 fn pr_21847_ppc64le_localentry0_call_survives_library_update() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     let gcc = "powerpc64le-linux-gnu-gcc";
     let leaf = cc(&t, gcc, &["-O2", "-fPIC"], "l.c", "int leaf (int x) { return x + 1; }\n");
     let toc = cc(&t, gcc, &["-O2", "-fPIC"], "l2.c", "extern int g;\nint leaf (int x) { return x + g; }\nint g = 1;\n");
@@ -637,10 +622,7 @@ fn pr_21970_subalign_belongs_to_its_own_overlay() {
 /// data reference to undefined `fn2` gets a dynamic ADDR64 against it.
 #[test]
 fn pr_21988_ppc64le_undefined_function_in_pie_is_clean_error() {
-    if !have(&["powerpc64le-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc"]) else { return };
     let gcc = "powerpc64le-linux-gnu-gcc";
     let object = cc(
         &t,
@@ -768,10 +750,7 @@ fn pr_22067_binary_output_script_with_binary_input() {
 /// absolute address has an emitted relocation.
 #[test]
 fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",

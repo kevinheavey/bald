@@ -15,10 +15,7 @@ fn b16_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
 /// same link without the option still fails on `bar`.
 #[test]
 fn pr_14915_copy_dt_needed_entries_applies_to_shared_links() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let bar = cc(&t, "gcc", &["-fPIC"], "bar.c", "void bar (void) {}\n");
     let bla = cc(&t, "gcc", &["-fPIC"], "bla.c", "extern void bar (void);\nvoid f (void) { bar (); }\n");
     let bla2 = cc(
@@ -51,10 +48,7 @@ fn pr_14915_copy_dt_needed_entries_applies_to_shared_links() {
 /// DT_TEXTREL or dynamic TLS relocations and returns the right sum (qemu).
 #[test]
 fn pr_14940_s390x_pie_resolves_every_tls_model_at_link_time() {
-    if !have(&["s390x-linux-gnu-gcc", "qemu-s390x-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-gcc", "qemu-s390x-static"]) else { return };
     let object = cc(
         &t,
         "s390x-linux-gnu-gcc",
@@ -83,10 +77,7 @@ fn pr_14940_s390x_pie_resolves_every_tls_model_at_link_time() {
 /// implementation at run time.
 #[test]
 fn pr_14968_pointer_to_hidden_ifunc_alias_in_dso_is_relocated() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(
         &t,
         "gcc",
@@ -127,10 +118,7 @@ fn pr_14968_pointer_to_hidden_ifunc_alias_in_dso_is_relocated() {
 /// with overlapping exports, imports every referenced function.
 #[test]
 fn pr_15013_pe_two_import_libraries_for_one_dll() {
-    if !have(&["x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-as"]) else { return };
     let mut libs = Vec::new();
     for (name, second) in [("a", "f2"), ("b", "f3")] {
         let def = t.path(&format!("{name}.def"));
@@ -162,10 +150,7 @@ fn pr_15013_pe_two_import_libraries_for_one_dll() {
 /// TLS imports `__tls_get_addr` and works from a program (qemu).
 #[test]
 fn pr_15056_sparc64_gc_sections_keeps_implicit_tls_get_addr() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let object = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -204,10 +189,7 @@ fn pr_15056_sparc64_gc_sections_keeps_implicit_tls_get_addr() {
 /// foo.o's definition.
 #[test]
 fn pr_15141_trace_symbol_reports_lto_ir_symbols() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(&t, "gcc", &["-O2", "-flto"], "foo.c", "int foo (void) { return 3; }\n");
     let main = cc(&t, "gcc", &["-O2", "-flto"], "main.c", "int foo (void);\nint main (void) { return foo (); }\n");
     let exe = t.path("m");
@@ -225,10 +207,7 @@ fn pr_15141_trace_symbol_reports_lto_ir_symbols() {
 /// real reference to `xxx` from IR is still an undefined-symbol error.
 #[test]
 fn pr_15146_dead_ir_reference_adds_no_indirect_dt_needed() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let a = cc(
         &t,
         "gcc",
@@ -261,10 +240,7 @@ fn pr_15146_dead_ir_reference_adds_no_indirect_dt_needed() {
 /// in each personality.
 #[test]
 fn pr_15217_thumb_call_to_untyped_arm_label_interworks() {
-    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let caller = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -300,10 +276,7 @@ fn pr_15217_thumb_call_to_untyped_arm_label_interworks() {
 /// rgn-at7 (separate LMA region: LMA only follows the script's ALIGN(16)).
 #[test]
 fn pr_15222_lma_in_other_region_is_not_aligned_like_vma() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "rgn-at6.s", " .text\n .long 0\n\n .data\n .p2align 8\n .long 0\n");
     let script = |name: &str, lma: &str, memory: &str| {
         write(
@@ -344,10 +317,7 @@ fn pr_15222_lma_in_other_region_is_not_aligned_like_vma() {
 /// construction vtables (`_ZTC*`) and runs.
 #[test]
 fn pr_15270_lto_dead_references_leave_no_dynamic_symbols() {
-    if !elf_x86_64_host() || !have(&["gcc", "g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "g++"]) else { return };
     let lib_object =
         cc(&t, "gcc", &["-fPIC"], "lib.c", "int used_fn (void) { return 1; }\nint unused_fn (void) { return 2; }\n");
     let lib = t.path("libl.so");
@@ -380,10 +350,7 @@ fn pr_15270_lto_dead_references_leave_no_dynamic_symbols() {
 /// `b.w` straight to 0x1000.
 #[test]
 fn pr_15302_thumb_only_branch_to_script_symbol_stays_thumb() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
     write(&t, "branch-lks-sym.ld", "extFunc = 0x1000 + 1;\n");
     let script = t.path("branch-lks-sym.ld");
     let head = "\t.syntax unified\n\t.cpu cortex-m3\n\t.fpu softvfp\n\t.thumb\n\t.text\n\t.align 2\n\
@@ -410,10 +377,7 @@ fn pr_15302_thumb_only_branch_to_script_symbol_stays_thumb() {
 /// link with pr15323b's strong `foobar` and print "OK".
 #[test]
 fn pr_15323_lto_strong_definition_overrides_weak_one() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = "#include <stdio.h>\n\nint x;\nint y;\n\n__attribute__((weak))\nvoid foobar (void) { y++; x++; }\n\n\
                   int main (void)\n{\n  foobar ();\n  if (y == 0)\n    {\n      if (x == -1)\n\tprintf (\"OK\\n\");\n\
                   \x20   }\n  else\n    {\n      if (x == 1)\n\tprintf (\"OK\\n\");\n    }\n  return 0;\n}\n";
@@ -435,10 +399,7 @@ fn pr_15323_lto_strong_definition_overrides_weak_one() {
 /// and the call both reach the implementation at run time.
 #[test]
 fn pr_15371_dso_data_pointer_to_called_ifunc_is_relocated() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -474,10 +435,7 @@ fn pr_15371_dso_data_pointer_to_called_ifunc_is_relocated() {
 /// print the warning.
 #[test]
 fn pr_15762_shared_library_keeps_gnu_warning_section() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let begin = cc(
         &t,
         "gcc",

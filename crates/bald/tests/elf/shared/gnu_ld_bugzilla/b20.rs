@@ -38,10 +38,7 @@ fn pr_18452_bss_overlapping_text_is_rejected() {
 /// and lists it, and that a `.def` naming an undefined one is a clean error.
 #[test]
 fn pr_18466_def_file_export_with_very_long_name() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let name = "A".repeat(10000);
     write(&t, "test.def", &format!("EXPORTS\n{name}\n"));
     let def = t.path("test.def");
@@ -69,10 +66,7 @@ fn pr_18466_def_file_export_with_very_long_name() {
 /// library's own function under qemu.
 #[test]
 fn pr_18646_arm_bsymbolic_functions_binds_function_pointer_values() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     write(
         &t,
         "dep.c",
@@ -109,10 +103,9 @@ fn pr_18646_arm_bsymbolic_functions_binds_function_pointer_values() {
 /// a call to code placed at 0x80000000 runs under qemu.
 #[test]
 fn pr_18668_aarch64_call_to_far_function_gets_veneer() {
-    if !have(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-objdump", "qemu-aarch64-static"]) {
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-objdump", "qemu-aarch64-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let source = "void foo(void);\nint main(void) { foo(); return 0; }\n";
     let main = cc(&t, "aarch64-linux-gnu-gcc", &["-O2"], "m.c", source);
     let exe = t.path("abs");
@@ -180,10 +173,7 @@ fn pr_18735_relocatable_link_keeps_versioned_symbols() {
 /// Checks the `-pie -z notext` program runs and returns the IFUNC's value.
 #[test]
 fn pr_18801_x86_64_pie_ifunc_with_text_relocation_runs() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "x.S",
@@ -207,10 +197,7 @@ fn pr_18801_x86_64_pie_ifunc_with_text_relocation_runs() {
 /// r12 points, under qemu.
 #[test]
 fn pr_18878_ppc64le_far_call_to_savegpr_keeps_r12() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     let far = cc(
         &t,
         "powerpc64le-linux-gnu-gcc",
@@ -296,10 +283,7 @@ fn pr_18992_relative_runpath_is_not_prefixed_with_sysroot() {
 /// Checks a plain `-m i386pep` executable has all of these.
 #[test]
 fn pr_19011_mingw_executables_default_to_aslr_and_nx() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -327,10 +311,7 @@ fn pr_19011_mingw_executables_default_to_aslr_and_nx() {
 /// GOTENT load still reads the variable, in PIE, non-PIE and static PIE.
 #[test]
 fn pr_19083_s390x_gc_of_gotoff_users_keeps_got_slot() {
-    if !have(&["s390x-linux-gnu-gcc", "qemu-s390x-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-gcc", "qemu-s390x-static"]) else { return };
     let get = cc(
         &t,
         "s390x-linux-gnu-gcc",
@@ -476,10 +457,7 @@ fn pr_19175_got_load_of_script_symbol_relaxes_under_bsymbolic() {
 /// executables read the library's variable under qemu.
 #[test]
 fn pr_19188_aarch64_tls_relaxation_without_tls_segment() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     write(&t, "l.c", "__thread int x = 5;\n");
     let main = "#include <stdio.h>\nextern __thread int x;\nint main(void) { printf(\"%d\\n\", x); return 0; }\n";
     write(&t, "m.c", main);
@@ -529,10 +507,7 @@ fn pr_19249_as_needed_library_satisfies_shlib_undefined_check() {
 /// with one `.text` section and a handful of others.
 #[test]
 fn pr_19254_pe_link_with_more_input_sections_than_coff_limit() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let mut objects = Vec::new();
     for unit in ["a", "b"] {
         let mut source = String::new();
@@ -564,10 +539,7 @@ fn pr_19254_pe_link_with_more_input_sections_than_coff_limit() {
 /// does by default, fit a region sized for the merged table.
 #[test]
 fn pr_19106_arm_region_check_uses_merged_exidx_size() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let mut source = String::from(".syntax unified\n.arm\n");
     for i in 1..=6 {
         source.push_str(&format!(

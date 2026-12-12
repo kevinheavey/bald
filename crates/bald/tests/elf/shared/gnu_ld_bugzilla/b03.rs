@@ -178,10 +178,7 @@ fn pr_996_many_objects_link_under_low_fd_limit() {
 /// Checks the link succeeds and PT_DYNAMIC covers exactly `.dynamic`.
 #[test]
 fn pr_1042_ppc32_script_pt_dynamic_starts_with_dynamic() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -250,10 +247,9 @@ fn pr_1066_export_dynamic_without_shared_inputs() {
 /// Checks the link succeeds and the program prints the blob under qemu.
 #[test]
 fn pr_1147_arm_objcopy_binary_blob_links() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objcopy", "qemu-arm-static"]) {
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objcopy", "qemu-arm-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(t.path("data"), "data\n").unwrap();
     checked(
         Command::new("arm-linux-gnueabihf-objcopy")
@@ -278,10 +274,7 @@ fn pr_1147_arm_objcopy_binary_blob_links() {
 /// archive (no DT_NEEDED, `logger` defined) and `-Bdynamic` takes the `.so`.
 #[test]
 fn pr_1157_shared_with_bstatic_uses_archive() {
-    if !elf_x86_64_host() || !have(&["ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["ar"]) else { return };
     let logger = cc(&t, "gcc", &["-fPIC"], "l.c", "int logger(void) { return 42; }\n");
     let mylib = cc(&t, "gcc", &["-fPIC"], "m.c", "extern int logger(void);\nint mylib(void) { return logger(); }\n");
     std::fs::create_dir(t.path("lib")).unwrap();
@@ -333,10 +326,7 @@ fn pr_1208_hidden_undefined_defined_only_in_dso_is_refused() {
 /// for `-r` and `-shared`, keeping `foo` a global TLS symbol.
 #[test]
 fn pr_1301_undefined_option_naming_tls_symbol() {
-    if !elf_x86_64_host() || !have(&["ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["ar"]) else { return };
     let object = cc(&t, "gcc", &["-fPIC"], "x.c", "__thread int foo;\n");
     let archive = t.path("libx.a");
     checked(Command::new("ar").arg("rc").arg(&archive).arg(&object));

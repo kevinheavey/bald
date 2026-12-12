@@ -56,10 +56,7 @@ fn b25_bytes_at(image: &Path, at: u64, len: u64) -> Vec<u8> {
 /// program using it runs.
 #[test]
 fn pr_22071_local_dynamic_tlsdesc_library_has_lazy_tlsdesc_entries() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let lib_obj = cc(
         &t,
         "gcc",
@@ -91,10 +88,7 @@ fn pr_22071_local_dynamic_tlsdesc_library_has_lazy_tlsdesc_entries() {
 /// Checks x86-64 and i386 `mov foo@GOT` become `lea` of foo.
 #[test]
 fn pr_22135_got_load_conversion_with_no_keep_memory() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let body = ".text\n.globl foo\n.type foo, @function\nfoo: ret\n.size foo, .-foo\n\
                 .globl _start\n.type _start, @function\n_start:\n";
     let obj = gas(&t, "as", &["--64"], "x64.s", &format!("{body}movl foo@GOTPCREL(%rip), %eax\n"));
@@ -154,10 +148,7 @@ fn pr_22274_riscv_relaxation_with_many_sections_is_not_quadratic() {
 /// Checks `nm -u` lists it.
 #[test]
 fn pr_22319_command_line_undefined_symbol_stays_in_output() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let obj = gas(&t, "as", &[], "a.s", ".data\n.dc.b 0\n");
     let exe = t.path("a");
     assert_success(&ld(&["-u", "undefined_symbol", "-e", "0"], &[&obj], &exe));
@@ -171,10 +162,7 @@ fn pr_22319_command_line_undefined_symbol_stays_in_output() {
 /// member still resolves the reference.
 #[test]
 fn pr_22369_pe_link_with_elf_archive_members_does_not_crash() {
-    if !elf_x86_64_host() || !have(&["x86_64-w64-mingw32-as", "as", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["x86_64-w64-mingw32-as", "as", "ar"]) else { return };
     let main = gas(&t, "x86_64-w64-mingw32-as", &[], "t.s", ".globl mainCRTStartup\nmainCRTStartup: call cosf\n ret\n");
     let elf_cosf = gas(&t, "as", &[], "e.s", ".globl cosf\ncosf: ret\n");
     let elf_other = gas(&t, "as", &[], "o.s", ".globl other\nother: ret\n");
@@ -197,10 +185,7 @@ fn pr_22369_pe_link_with_elf_archive_members_does_not_crash() {
 /// undefined weak and for a call into a shared library.
 #[test]
 fn pr_22431_ppc64_pie_with_discarded_plt_does_not_crash() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let script = t.path("s.t");
     std::fs::write(
         &script,
@@ -271,10 +256,7 @@ fn b25_ungroup_relocations(object: &Path) {
 /// Checks `ld -r` accepts it, keeps the relocation, and the result runs.
 #[test]
 fn pr_22460_relocatable_link_of_group_without_relocation_member() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let old = gas(
         &t,
         "as",
@@ -303,10 +285,7 @@ fn pr_22460_relocatable_link_of_group_without_relocation_member() {
 /// Checks the program links and the strong definition is the one called.
 #[test]
 fn pr_22502_lto_strong_definition_overrides_regular_weak() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let a = cc(
         &t,
         "gcc",
@@ -337,10 +316,7 @@ fn pr_22502_lto_strong_definition_overrides_regular_weak() {
 /// earlier in the alphabet is imported as a function.
 #[test]
 fn pr_22504_dll_function_export_out_of_name_order_is_code() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let dll_obj = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -385,10 +361,7 @@ fn pr_22504_dll_function_export_out_of_name_order_is_code() {
 /// address.
 #[test]
 fn pr_22696_shared_library_honours_rodata_segment() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let obj = gas(&t, "as", &[], "a.s", ".text\n.globl f\nf: ret\n.section .rodata\n.globl r\nr: .long 1\n");
     let lib = t.path("a.so");
     assert_success(&ld(&["-shared", "-z", "separate-code", "-Trodata-segment=0x200000"], &[&obj], &lib));
@@ -404,10 +377,7 @@ fn pr_22696_shared_library_honours_rodata_segment() {
 /// Checks such an object links or is refused without a crash.
 #[test]
 fn pr_22706_sh4_tls_relocations_at_section_start_do_not_crash() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let obj = gas(
         &t,
         "sh4-linux-gnu-as",
@@ -427,10 +397,7 @@ fn pr_22706_sh4_tls_relocations_at_section_start_do_not_crash() {
 /// Checks the upstream pr22721 link succeeds.
 #[test]
 fn pr_22721_lto_tls_with_tls_get_addr_from_shared_library() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "a.t", "SUNWprivate_1.1 {\nglobal:\n  __tls_get_addr;\n  ___tls_get_addr;\nlocal:\n  *;\n};\n");
     write(
         &t,
@@ -513,10 +480,7 @@ fn pr_22727_sparc64_tls_in_pie_and_shared_library() {
 /// Checks the program links and runs.
 #[test]
 fn pr_22751_lto_libgcc_libcall_from_whole_archive() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let obj = cc(
         &t,
         "gcc",
@@ -540,10 +504,9 @@ fn pr_22751_lto_libgcc_libcall_from_whole_archive() {
 /// hidden versioned export still starts at its code.
 #[test]
 fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump", "qemu-riscv64-static"]) {
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump", "qemu-riscv64-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let obj = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -609,10 +572,7 @@ fn b25_loads(headers: &str) -> Vec<(u64, u64, u64, u64)> {
 /// different file pages onto one memory page.
 #[test]
 fn pr_22758_sparc64_segments_sharing_a_page_share_its_file_page() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let lib_obj = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -664,10 +624,9 @@ fn pr_22758_sparc64_segments_sharing_a_page_share_its_file_page() {
 /// archive member also defines it, in .bss or as a common symbol.
 #[test]
 fn pr_22762_mingw_ctor_list_overrides_archive_definition() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-as", "x86_64-w64-mingw32-ar"]) {
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-as", "x86_64-w64-mingw32-ar"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let main = cc(
         &t,
         "x86_64-w64-mingw32-gcc",
@@ -703,10 +662,7 @@ fn pr_22762_mingw_ctor_list_overrides_archive_definition() {
 /// Checks they resolve statically to the symbols' values.
 #[test]
 fn pr_22764_aarch64_narrow_absolute_relocs_against_absolute_symbols() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     let obj = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -737,10 +693,7 @@ fn pr_22764_aarch64_narrow_absolute_relocs_against_absolute_symbols() {
 /// Checks both link orders (and `--as-needed`) give one shared object.
 #[test]
 fn pr_22220_lto_static_shared_with_library_is_exported() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     write(&t, "pr22220.h", "inline int *goo() { static int xyz; return &xyz; }\nint *boo();\n");
     write(&t, "lib.ver", "BAR { global: *; };\n");
     let lib_obj = cc(&t, "g++", &["-fPIC"], "lib.cc", "#include \"pr22220.h\"\nint *boo() { return goo(); }\n");

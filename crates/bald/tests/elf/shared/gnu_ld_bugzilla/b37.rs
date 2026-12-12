@@ -51,10 +51,7 @@ fn b37_aarch64_veneers(disassembly: &str) -> Vec<(String, u64, u64)> {
 /// Checks the members pulled from lib1.a land in `.init-text`.
 #[test]
 fn pr_30590_bare_archive_name_file_pattern_selects_its_members() {
-    if !elf_x86_64_host() || !have(&["ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["ar"]) else { return };
     let flags = ["-O1", "-fno-asynchronous-unwind-tables"];
     let one = cc(&t, "gcc", &flags, "t1.c", "int func3(void);\nint func1(void) { return func3(); }\n");
     let two = cc(&t, "gcc", &flags, "t2.c", "int func1(void);\nint func2(void) { return func1(); }\n");
@@ -86,10 +83,7 @@ fn pr_30590_bare_archive_name_file_pattern_selects_its_members() {
 /// Checks both GOT pairs the code addresses carry R_PPC_DTPMOD32.
 #[test]
 fn pr_30697_ppc32_mixed_ld_and_gd_tls_pairs_get_dtpmod() {
-    if !have(&["powerpc-linux-gnu-as", "powerpc-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as", "powerpc-linux-gnu-objdump"]) else { return };
     let object = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -151,10 +145,7 @@ fn pr_30811_ir_archive_member_with_common_symbol() {
 /// Checks a PIE with such words links with RELR and its pointers work.
 #[test]
 fn pr_30824_ppc64_relr_with_words_on_four_byte_boundaries() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     write(
         &t,
         "main.c",
@@ -221,10 +212,7 @@ fn pr_30865_fill_hex_literal_and_numeric_forms() {
 /// with lazy binding, and both programs run.
 #[test]
 fn pr_30877_riscv_relro_covers_the_got() {
-    if !have(&["riscv64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
     write(&t, "t.c", "#include <stdio.h>\nint main(void) { printf(\"hi %d\\n\", 1); return 0; }\n");
     for (binding, protected) in [("now", &[".got", ".got.plt"][..]), ("lazy", &[".got"][..])] {
         let exe = t.path(binding);
@@ -267,10 +255,7 @@ fn pr_30877_riscv_relro_covers_the_got() {
 /// program exits through its far, BTI-less target.
 #[test]
 fn pr_30930_aarch64_bti_veneer_does_not_branch_to_itself() {
-    if !have(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     let a = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -309,10 +294,7 @@ fn pr_30930_aarch64_bti_veneer_does_not_branch_to_itself() {
 /// Checks both functions are 256-byte aligned and 0x100 apart.
 #[test]
 fn pr_30944_loongarch_relaxation_keeps_balign() {
-    if !have(&["loongarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["loongarch64-linux-gnu-as"]) else { return };
     let body = "la.global $a0,exit\nnop\n.word 0x12345678\n.word 0x0\n";
     let object = gas(
         &t,
@@ -337,10 +319,7 @@ fn pr_30944_loongarch_relaxation_keeps_balign() {
 /// targets directly.
 #[test]
 fn pr_30957_aarch64_no_bti_veneer_for_bti_target() {
-    if !have(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     let note = ".section .note.gnu.property,\"a\"\n.align 3\n.word 4\n.word 16\n.word 5\n.string \"GNU\"\n\
                 .word 3221225472\n.word 4\n.word 1\n.align 3\n";
     let a = gas(

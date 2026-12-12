@@ -403,10 +403,7 @@ fn pr_25022_discard_drops_dependent_link_order_sections() {
 /// Checks both header fields against the section table.
 #[test]
 fn pr_25029_pe_header_sizes_without_rdata_input() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -450,10 +447,7 @@ fn pr_25029_pe_header_sizes_without_rdata_input() {
 /// relocations and runs.
 #[test]
 fn pr_25056_arm_pie_local_tls_needs_no_dynamic_relocs() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     for (name, dialect) in [("gnu", "-mtls-dialect=gnu"), ("gnu2", "-mtls-dialect=gnu2")] {
         let object = cc(
             &t,
@@ -481,10 +475,7 @@ fn pr_25056_arm_pie_local_tls_needs_no_dynamic_relocs() {
 /// address names the descriptor's GOT slot.
 #[test]
 fn pr_25062_arm_tls_gotdesc_negative_addend() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -573,10 +564,7 @@ fn pr_25081_empty_aligned_section_keeps_lma_with_vma() {
 /// Checks the link succeeds with text far from 0 and the guarded call runs.
 #[test]
 fn pr_25205_riscv_weak_undefined_call_export_dynamic() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -602,10 +590,7 @@ fn pr_25205_riscv_weak_undefined_call_export_dynamic() {
 /// multiply-accumulate into a veneer and the program computes the right value.
 #[test]
 fn pr_25210_aarch64_both_cortex_a53_fixes() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     let erratum = gas(
         &t,
         "aarch64-linux-gnu-as",
@@ -640,10 +625,7 @@ fn pr_25210_aarch64_both_cortex_a53_fixes() {
 /// and works.
 #[test]
 fn pr_24753_arm_shared_library_with_interworking_stub() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -675,10 +657,7 @@ fn pr_24753_arm_shared_library_with_interworking_stub() {
 /// (directly or through a movw/movt veneer).
 #[test]
 fn pr_24709_arm_cmse_far_secure_gateway() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -729,10 +708,7 @@ fn pr_24709_arm_cmse_far_secure_gateway() {
 /// now) and the program runs.
 #[test]
 fn pr_24769_riscv_got_inside_relro() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -766,10 +742,7 @@ fn pr_24769_riscv_got_inside_relro() {
 /// Checks `__exidx_start` is the start of `.ARM.exidx` and a throw is caught.
 #[test]
 fn pr_25243_arm_exidx_start_after_unaligned_extab() {
-    if !have(&["arm-linux-gnueabihf-g++", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-g++", "qemu-arm-static"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-g++",

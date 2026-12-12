@@ -69,10 +69,7 @@ fn pr_32787_noload_build_id_note_keeps_symtab_intact() {
 /// property and its PLT header starts with `bti c`.
 #[test]
 fn pr_32818_aarch64_memory_seal_keeps_bti_plt() {
-    if !have(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-objdump"]) else { return };
     let object = cc(
         &t,
         "aarch64-linux-gnu-gcc",
@@ -96,10 +93,7 @@ fn pr_32818_aarch64_memory_seal_keeps_bti_plt() {
 /// Checks the link succeeds and exports every function.
 #[test]
 fn pr_32846_lto_archive_members_resolve_in_shared_link() {
-    if !elf_x86_64_host() || !have(&["gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc-ar"]) else { return };
     let flags = ["-fPIC", "-O2", "-flto", "-fno-fat-lto-objects"];
     let a = cc(&t, "gcc", &flags, "a.c", "extern void mkdir_p(void);\nvoid mkdir_parents(void) { mkdir_p(); }\n");
     let b = cc(&t, "gcc", &flags, "b.c", "void hash_new(void) {}\n");
@@ -179,10 +173,7 @@ fn pr_32896_tls_segment_offset_congruent_with_vaddr() {
 /// to the inlined function's ID.
 #[test]
 fn pr_32942_pdb_keeps_inlinee_lines() {
-    if !have(&["clang", "llvm-pdbutil"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["clang", "llvm-pdbutil"]) else { return };
     let object = cc(
         &t,
         "clang",
@@ -209,10 +200,7 @@ fn pr_32942_pdb_keeps_inlinee_lines() {
 /// Checks no `larl` targets an odd address, in both input orders.
 #[test]
 fn pr_32969_s390x_no_larl_to_misaligned_comdat_symbol() {
-    if !have(&["s390x-linux-gnu-as", "s390x-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as", "s390x-linux-gnu-objdump"]) else { return };
     let a = gas(
         &t,
         "s390x-linux-gnu-as",
@@ -305,10 +293,7 @@ fn pr_33131_sframe_fre_at_function_end() {
 /// Checks the only dynamic relocation is R_390_RELATIVE.
 #[test]
 fn pr_33141_s390x_pie_local_definition_is_relative() {
-    if !have(&["s390x-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["s390x-linux-gnu-as"]) else { return };
     let a = gas(
         &t,
         "s390x-linux-gnu-as",
@@ -343,10 +328,7 @@ fn pr_33141_s390x_pie_local_definition_is_relative() {
 /// `.gnu_object_only`, its object holds one SFrame table with both FDEs.
 #[test]
 fn pr_33146_lto_relocatable_object_only_sframe() {
-    if !elf_x86_64_host() || !have(&["objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["objcopy"]) else { return };
     if !b41_as_has_sframe(&t) {
         return;
     }
@@ -381,10 +363,7 @@ fn pr_33146_lto_relocatable_object_only_sframe() {
 /// Checks the link fails with an ordinary diagnostic naming the type.
 #[test]
 fn pr_33223_ppc64_unknown_relocation_diagnosed() {
-    if !have(&["powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc64le-linux-gnu-as",
@@ -590,10 +569,7 @@ fn pr_32854_lto_prefers_default_versioned_shared_definition() {
 /// Checks both references see the same value with and without a definition.
 #[test]
 fn pr_32983_riscv_weak_undefined_function_consistent() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let gcc = "riscv64-linux-gnu-gcc";
     write(
         &t,
@@ -628,10 +604,7 @@ fn pr_32983_riscv_weak_undefined_function_consistent() {
 /// Checks the link with the archive succeeds (x86-64 PE).
 #[test]
 fn pr_33180_pe_runtime_relocator_from_archive() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) else { return };
     let gcc = "x86_64-w64-mingw32-gcc";
     let lib_obj = cc(&t, gcc, &[], "lib.c", "int var = 47;\n");
     let dll = t.path("lib.dll");
@@ -665,10 +638,10 @@ fn pr_33180_pe_runtime_relocator_from_archive() {
 /// Checks the export directory lists both functions (x86-64 PE).
 #[test]
 fn pr_33187_pe_gc_sections_keeps_export_table() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-objdump"]) {
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-objdump"])
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let gcc = "x86_64-w64-mingw32-gcc";
     let flags = ["-Os", "-ffunction-sections", "-fdata-sections"];
     let start_src = "extern int func1(void);\nint mainCRTStartup(void) { return func1(); }\n";
@@ -696,10 +669,7 @@ fn pr_33187_pe_gc_sections_keeps_export_table() {
 /// link, as in a single-stage link.
 #[test]
 fn pr_33236_riscv_two_stage_link_keeps_norelax_alignment() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let a = gas(
         &t,
         "riscv64-linux-gnu-as",

@@ -29,10 +29,7 @@ fn b30_symbol(file: &Path, name: &str) -> Option<u64> {
 /// header counts around a page's worth.
 #[test]
 fn pr_25354_riscv_page_of_program_headers_keeps_first_load_address() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "r.s", ".text\n.globl _start\n_start: nop\n");
     for count in 66..=76 {
         let mut script = String::from(
@@ -65,10 +62,7 @@ fn pr_25354_riscv_page_of_program_headers_keeps_first_load_address() {
 /// Checks no copy relocation is made and the program runs.
 #[test]
 fn pr_25384_ppc64_elfv1_function_pointer_in_rodata_needs_no_copy() {
-    if !have(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
     write(&t, "like-pthread.c", "void implementation (void) {}\n");
     write(
         &t,
@@ -123,10 +117,7 @@ fn pr_25384_ppc64_elfv1_function_pointer_in_rodata_needs_no_copy() {
 /// resolved function under qemu.
 #[test]
 fn pr_25501_riscv_pie_ifunc_address_in_data() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     write(
         &t,
         "i.c",
@@ -150,10 +141,7 @@ fn pr_25501_riscv_pie_ifunc_address_in_data() {
 /// word gets an R_RISCV_RELATIVE whose addend is the function's address.
 #[test]
 fn pr_25527_riscv_static_pie_keeps_relative_relocations() {
-    if !have(&["riscv64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -205,10 +193,7 @@ fn pr_25540_map_file_same_as_output() {
 /// library is needed before libc and the program runs.
 #[test]
 fn pr_25593_lto_as_needed_keeps_needed_order() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "libt.c", "void foo() {}\n");
     let out = driver(&t, "gcc")
         .args(["-o", "libt.so", "-shared", "libt.c", "-Wl,-soname,libt.so", "-fPIC", "-flto"])
@@ -233,10 +218,7 @@ fn pr_25593_lto_as_needed_keeps_needed_order() {
 /// the archive's function is not exported while the object's is.
 #[test]
 fn pr_25618_lto_exclude_libs_hides_archive_symbols() {
-    if !elf_x86_64_host() || !have(&["g++", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++", "ar"]) else { return };
     let flags = ["-fPIC", "-fvisibility=hidden", "-fvisibility-inlines-hidden", "-flto"];
     let foo = cc(
         &t,
@@ -272,10 +254,7 @@ fn pr_25618_lto_exclude_libs_hides_archive_symbols() {
 /// Checks the link succeeds with the entry at 1 and readable headers.
 #[test]
 fn pr_25681_aarch64_emit_relocs_with_defsym_entry() {
-    if !have(&["aarch64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc"]) else { return };
     write(&t, "a.c", "int main() { return 1; }\n");
     let exe = t.path("a");
     let out = driver(&t, "aarch64-linux-gnu-gcc")
@@ -296,10 +275,7 @@ fn pr_25681_aarch64_emit_relocs_with_defsym_entry() {
 /// has no DT_TEXTREL and runs.
 #[test]
 fn pr_25694_riscv_tprel_in_pie_needs_no_text_relocations() {
-    if !have(&["riscv64-linux-gnu-g++", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-g++", "qemu-riscv64-static"]) else { return };
     write(
         &t,
         "a.cc",
@@ -321,10 +297,7 @@ fn pr_25694_riscv_tprel_in_pie_needs_no_text_relocations() {
 /// beside the script is found with no -L.
 #[test]
 fn pr_25806_script_input_found_next_to_the_script() {
-    if !elf_x86_64_host() || !have(&["ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["ar"]) else { return };
     std::fs::create_dir(t.path("p")).unwrap();
     let member = gas(&t, "as", &["--64"], "p/l.s", ".globl fn\nfn: ret\n");
     checked(Command::new("ar").arg("rcs").arg(t.path("p/libm.a.1")).arg(&member));
@@ -402,10 +375,7 @@ fn pr_26002_unversioned_undefined_symbol_is_global_version() {
 /// is no R_ARM_NONE and the program reads the variable under qemu.
 #[test]
 fn pr_26020_arm_pie_initial_exec_tls_has_no_none_relocation() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let gcc = "arm-linux-gnueabihf-gcc";
     let lib = cc(&t, gcc, &["-O1", "-fPIE"], "tl.c", "__thread int tls = 42;\n");
     let main = cc(
@@ -476,10 +446,7 @@ fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
 /// is diagnosed.
 #[test]
 fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let soft = gas(&t, "powerpc-linux-gnu-as", &[], "ps.s", ".gnu_attribute 4,2\n.globl f\nf: blr\n");
     let hard = gas(&t, "powerpc-linux-gnu-as", &[], "ph.s", ".gnu_attribute 4,1\n.globl _start\n_start: bl f\n");
     let lib = t.path("libps.so");

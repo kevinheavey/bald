@@ -30,10 +30,7 @@ fn b08_driver_ok(t: &TestDir, compiler: &str, args: &[&str]) {
 /// Checks the shared library links and the call reaches the local function.
 #[test]
 fn pr_7027_sparc64_wplt30_against_local_section_symbol() {
-    if !have(&["sparc64-linux-gnu-as", "sparc64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-as", "sparc64-linux-gnu-objdump"]) else { return };
     let object = gas(
         &t,
         "sparc64-linux-gnu-as",
@@ -60,10 +57,7 @@ fn pr_7027_sparc64_wplt30_against_local_section_symbol() {
 /// undefined symbol.
 #[test]
 fn pr_7041_ppc64_pie_reports_undefined_symbols() {
-    if !have(&["powerpc64-linux-gnu-as", "powerpc64le-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-as", "powerpc64le-linux-gnu-as"]) else { return };
     for (tool, emulation, source, name) in [
         ("powerpc64-linux-gnu-as", "elf64ppc", "\t.text\n\t.globl _start\n_start:\n\tbl .foo\n\tnop\n", ".foo"),
         (
@@ -125,10 +119,7 @@ fn pr_7047_version_script_names_beat_earlier_wildcards() {
 /// symbols, and that a program linked with it prints the blob under qemu.
 #[test]
 fn pr_7093_arm_relocatable_from_binary_input() {
-    if !have(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     write(&t, "blob", "hello blob\n");
     let blob = t.path("blob.o");
     let out = gnu()
@@ -193,10 +184,7 @@ fn pr_9679_weak_hidden_definition_hides_the_overriding_one() {
 /// keeps `.rela.text`.
 #[test]
 fn pr_9827_emit_relocs_in_dynamic_executable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "t.c", "int main(void) { return 0; }\n");
     b08_driver_ok(&t, "gcc", &["-no-pie", "t.c", "-Wl,-q", "-Wl,--eh-frame-hdr", "-o", "t"]);
     assert_eq!(run(&t.path("t")).status.code(), Some(0));
@@ -211,10 +199,7 @@ fn pr_9827_emit_relocs_in_dynamic_executable() {
 /// that merging v6T2 with v6K gives v7 with Thumb-2 in either order.
 #[test]
 fn pr_9862_arm_eabi_attribute_merging() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let v4t = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -268,10 +253,7 @@ fn pr_9862_arm_eabi_attribute_merging() {
 /// link is quiet, and its word refers to the library's weak `foo`.
 #[test]
 fn pr_9863_arm_weak_dynamic_symbols_without_data_start_warning() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let support = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -309,10 +291,7 @@ fn pr_9863_arm_weak_dynamic_symbols_without_data_start_warning() {
 /// a referenced one is a clean error, and a definition fills directory 9.
 #[test]
 fn pr_9923_pe_undefined_tls_used_does_not_crash() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let tls_directory = |image: &Path| -> String {
         let headers = objdump(&["-p"], image);
         headers.lines().find(|line| line.starts_with("Entry 9 ")).unwrap_or_else(|| panic!("{headers}")).to_owned()
@@ -363,10 +342,7 @@ fn pr_9923_pe_undefined_tls_used_does_not_crash() {
 /// `--fix-v4bx` its `bx lr` becomes `mov pc, lr`.
 #[test]
 fn pr_9934_arm_stripped_object_with_symbolless_relocations() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-strip"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-strip"]) else { return };
     let crtn =
         gas(&t, "arm-linux-gnueabihf-as", &["-march=armv4t"], "crtn.s", "\t.section .init,\"ax\",%progbits\n\tbx lr\n");
     let stripped = t.path("crtn-stripped.o");
@@ -391,10 +367,7 @@ fn pr_9934_arm_stripped_object_with_symbolless_relocations() {
 /// place, fetch their literals: the program exits with 30 + 12 under qemu.
 #[test]
 fn pr_10073_arm_thm_pc8_relocation() {
-    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -417,10 +390,7 @@ fn pr_10073_arm_thm_pc8_relocation() {
 /// Checks the resolver's choice runs in non-PIE, PIE and static programs.
 #[test]
 fn pr_10205_ifunc_defined_in_executable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "foo.c",
@@ -447,10 +417,7 @@ fn pr_10205_ifunc_defined_in_executable() {
 /// non-PIE, PIE, static and static-PIE programs.
 #[test]
 fn pr_10269_local_ifunc_in_executable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "local.c",
@@ -474,10 +441,7 @@ fn pr_10269_local_ifunc_in_executable() {
 /// sides call the executable's choice, and both see the same address.
 #[test]
 fn pr_10270_executable_ifunc_address_matches_shared_library() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "lib.c",

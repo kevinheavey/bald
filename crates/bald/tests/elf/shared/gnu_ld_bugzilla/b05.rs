@@ -38,10 +38,7 @@ fn b05_pe_field(header: &str, key: &str) -> u64 {
 /// `.ARM.exidx` entry must then point into the kept `.text`.
 #[test]
 fn pr_3206_arm_exidx_for_discarded_exit_text_is_not_kept() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -262,10 +259,7 @@ fn pr_3966_i386_text_at_top_of_address_space() {
 /// name is a clean diagnostic.
 #[test]
 fn pr_4068_very_long_template_symbol() {
-    if !elf_x86_64_host() || !have(&["g++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let params: Vec<_> = (1..50).map(|i| format!("char const* k{i:02} = null, typename T{i:02} = Null")).collect();
     let source = |body: &str| {
         format!(
@@ -330,10 +324,7 @@ fn pr_4090_at_using_addr_of_later_section() {
 /// Checks (on PE32+) SizeOfImage covers the last section after a 0x1000 gap.
 #[test]
 fn pr_4210_pe_size_of_image_covers_section_gaps() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -445,10 +436,7 @@ fn pr_4424_weak_reference_to_library_function_stays_weak() {
 /// 0x20000000.
 #[test]
 fn pr_3223_tdata_on_empty_data_moves_edata() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",

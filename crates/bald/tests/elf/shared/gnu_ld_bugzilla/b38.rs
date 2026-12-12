@@ -7,10 +7,7 @@ use super::*;
 /// Checks each displacement is the variable's offset from the start of `.tls`.
 #[test]
 fn pr_31092_pe_secrel32_into_tls_subsection() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -39,10 +36,7 @@ fn pr_31092_pe_secrel32_into_tls_subsection() {
 /// Checks the program runs under qemu with lazy and `-z now` libraries.
 #[test]
 fn pr_31100_riscv_ifunc_resolver_calls_executable_function() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let main = cc(
         &t,
         "riscv64-linux-gnu-gcc",
@@ -144,10 +138,7 @@ fn pr_31299_fatal_execstack_warning_has_no_deprecation_note() {
 /// Checks both upstream variants link and print PASS.
 #[test]
 fn pr_31615_lto_as_needed_versioned_override_links() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "v.ver", "BAR {\nglobal:\n  bar;\n};\n");
     let version = format!("-Wl,--version-script={}", t.path("v.ver").display());
     let sources = [
@@ -188,10 +179,7 @@ fn pr_31615_lto_as_needed_versioned_override_links() {
 /// Checks the link succeeds and the program runs, with and without --as-needed.
 #[test]
 fn pr_31644_lto_does_not_extract_unreferenced_archive_member() {
-    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
     let member = cc(&t, "gcc", &[], "b.c", "extern void bar (void);\nvoid foo (void) { bar (); }\n");
     let archive = t.path("libmember.a");
     checked(Command::new("ar").arg("rc").arg(&archive).arg(&member));
@@ -224,10 +212,7 @@ fn pr_31644_lto_does_not_extract_unreferenced_archive_member() {
 /// Checks both libraries link and carry no R_AARCH64_NONE relocation.
 #[test]
 fn pr_31847_aarch64_discarded_got_reference() {
-    if !have(&["aarch64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as"]) else { return };
     write(
         &t,
         "bug.ld",
@@ -254,10 +239,7 @@ fn pr_31847_aarch64_discarded_got_reference() {
 /// Checks the link is refused, while values that fit are still accepted.
 #[test]
 fn pr_31318_riscv_abs32_overflow_is_reported() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(&t, "riscv64-linux-gnu-as", &["-march=rv64i", "-mabi=lp64"], "t.s", ".word abs\n");
     let exe = t.path("t.elf");
     let link = |value: &str| {
@@ -277,10 +259,7 @@ fn pr_31318_riscv_abs32_overflow_is_reported() {
 /// Checks the program prints PASS under qemu and the symbol is not exported.
 #[test]
 fn pr_31398_riscv_pie_does_not_export_start_symbol() {
-    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let object = cc(
         &t,
         "riscv64-linux-gnu-gcc",

@@ -39,10 +39,7 @@ fn b34_section_type(image: &Path, name: &str) -> String {
 /// links under `ulimit -n 25` and runs.
 #[test]
 fn pr_28138_lto_members_of_a_thin_archive() {
-    if !elf_x86_64_host() || !have(&["gcc", "gcc-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc", "gcc-ar"]) else { return };
     let mut members = Vec::new();
     for i in 1..=7 {
         let source = format!("extern int a{}(void);\nint a{i}(void) {{ return 1 + a{}(); }}\n", i - 1, i - 1);
@@ -104,10 +101,7 @@ fn pr_28198_hash_comments_in_linker_scripts() {
 /// (and no unversioned `foo`/`bar`).
 #[test]
 fn pr_28264_lto_symver_attributes_with_version_script() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -140,10 +134,7 @@ fn pr_28264_lto_symver_attributes_with_version_script() {
 /// address, and directly, reaches the resolved implementation.
 #[test]
 fn pr_28370_aarch64_adrp_address_of_hidden_ifunc_in_shared_object() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     let flags = ["-fpic", "-O2"];
     let a = cc(
         &t,
@@ -186,10 +177,7 @@ fn pr_28370_aarch64_adrp_address_of_hidden_ifunc_in_shared_object() {
 /// into an executable and a shared object succeed, and the executable runs.
 #[test]
 fn pr_28393_aarch64_tlsdesc_against_weak_undefined() {
-    if !have(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-as", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-as", "qemu-aarch64-static"]) else { return };
     let object = gas(&t, "aarch64-linux-gnu-as", &[], "t.s", ".global _start\n.weak x\n_start:\nadrp x0, :tlsdesc:x\n");
     assert_success(&ld(&["-m", "aarch64linux"], &[&object], &t.path("t")));
     let c = cc(
@@ -217,10 +205,7 @@ fn pr_28393_aarch64_tlsdesc_against_weak_undefined() {
 /// Checks the reporter's 32-byte region link succeeds with `.entry` inside it.
 #[test]
 fn pr_28410_riscv_region_check_after_align_relaxation() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -282,10 +267,7 @@ fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
 /// accepted once `-Bsymbolic` makes the symbol non-preemptible.
 #[test]
 fn pr_28501_arm_gotoff32_against_preemptible_symbol_in_shared_object() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object =
         gas(&t, "arm-linux-gnueabihf-as", &[], "a.s", ".globl _dl_argv\n_dl_argv:\n  nop\n\n.word _dl_argv(GOTOFF)\n");
     let stderr = rejected(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&object], &t.path("a.so")));
@@ -298,10 +280,7 @@ fn pr_28501_arm_gotoff32_against_preemptible_symbol_in_shared_object() {
 /// Checks the link is refused, while a hidden target or `-Bsymbolic` links.
 #[test]
 fn pr_28509_riscv_jal_against_preemptible_symbol_is_rejected() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let source = "j __sigsetjmp\n\n.globl __sigsetjmp\n__sigsetjmp:\n  ret\n";
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "a.s", source);
     let stderr = rejected(&ld(&["-m", "elf64lriscv", "-shared"], &[&object], &t.path("a.so")));
@@ -373,10 +352,7 @@ fn pr_28673_output_named_like_a_dash_l_library() {
 /// time and its PT_LOAD's p_align covers it.
 #[test]
 fn pr_28695_load_alignment_covers_large_section_alignment() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "load.c",
@@ -455,10 +431,7 @@ fn pr_28743_no_page_hole_before_relro() {
 /// Checks every PT_LOAD keeps a 64 KiB p_align and the mbind2 program runs.
 #[test]
 fn pr_28751_common_page_size_alone_keeps_ppc64_max_page_size() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
     write(
         &t,
         "mbind2a.s",
@@ -497,10 +470,7 @@ fn pr_28751_common_page_size_alone_keeps_ppc64_max_page_size() {
 /// `-shared`, while a script-defined one (treated as relative) links.
 #[test]
 fn pr_28789_riscv_pcrel_against_absolute_symbol_in_pic_output() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let flags = ["-march=rv64i", "-mabi=lp64"];
     let user = gas(
         &t,
@@ -569,10 +539,9 @@ fn pr_28824_relro_end_aligned_to_max_page_size() {
 /// time.
 #[test]
 fn pr_28827_ppc64_many_plt_call_stubs_after_eh_frame_editing() {
-    if !have(&["powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-as", "qemu-ppc64le-static"]) {
+    let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-as", "qemu-ppc64le-static"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let caller = gas(
         &t,
         "powerpc64le-linux-gnu-as",

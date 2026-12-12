@@ -34,10 +34,7 @@ fn b26_dynamic_tag(image: &Path, tag: &str) -> u64 {
 /// and that the same object with the symbol present links.
 #[test]
 fn pr_22832_sparc64_tls_call_without_tls_get_addr_symbol_is_diagnosed() {
-    if !have(&["sparc64-linux-gnu-as", "sparc64-linux-gnu-objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-as", "sparc64-linux-gnu-objcopy"]) else { return };
     let object = gas(
         &t,
         "sparc64-linux-gnu-as",
@@ -97,10 +94,7 @@ fn pr_22845_i386_static_separate_code_maps_program_headers() {
 /// targets 0xff00000000 away, for several veneer placements.
 #[test]
 fn pr_22903_aarch64_long_branch_veneer_literal_is_aligned() {
-    if !have(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump"]) else { return };
     for pad in 0..3 {
         let object = gas(
             &t,
@@ -157,10 +151,7 @@ fn pr_22903_aarch64_long_branch_veneer_literal_is_aligned() {
 /// `--warn-textrel`, stays quiet under `--no-warn-textrel`, and runs.
 #[test]
 fn pr_22909_warn_textrel_covers_pie() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = "int value = 7; int *get(void) { return &value; }\n";
     let get = cc(&t, "gcc", &["-fno-pic", "-mcmodel=large"], "get.c", source);
     let main = cc(&t, "gcc", &["-fPIE"], "main.c", "int *get(void); int main(void) { return *get(); }\n");
@@ -180,10 +171,7 @@ fn pr_22909_warn_textrel_covers_pie() {
 /// the script-defined address, with and without relaxation.
 #[test]
 fn pr_22920_riscv_binary_output_with_relaxation() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "main.s", "la t0, addr\n");
     write(&t, "link.ld", "OUTPUT_FORMAT(binary);\nSECTIONS {\n main 0x1000 : { *(.text) }\n addr = ABSOLUTE(42);\n}\n");
     let script = t.path("link.ld");
@@ -215,10 +203,9 @@ fn pr_22920_riscv_binary_output_with_relaxation() {
 /// Checks `-lfoo` picks `libfoo.lib` over `libfoo.dll` in the same directory.
 #[test]
 fn pr_22948_pe_l_option_finds_lib_prefixed_lib_before_dll() {
-    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar", "x86_64-w64-mingw32-objdump"]) {
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar", "x86_64-w64-mingw32-objdump"]) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let foo = cc(&t, "x86_64-w64-mingw32-gcc", &["-O2"], "foo.c", "int foo(void) { return 42; }\n");
     let dll_foo = cc(&t, "x86_64-w64-mingw32-gcc", &["-O2"], "dfoo.c", "int foo(void) { return 7; }\n");
     let main = cc(&t, "x86_64-w64-mingw32-gcc", &["-O2"], "m.c", "int foo(void);\nint start(void) { return foo(); }\n");
@@ -248,10 +235,7 @@ fn pr_22948_pe_l_option_finds_lib_prefixed_lib_before_dll() {
 /// `--no-relax`.
 #[test]
 fn pr_22949_riscv_relocatable_link_with_no_relax() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     write(&t, "blob", "hello");
     let blob = t.path("blob");
     let object = gas(&t, "riscv64-linux-gnu-as", &[], "a.s", ".globl f\nf:\ncall g\nret\n");
@@ -277,10 +261,7 @@ fn pr_22949_riscv_relocatable_link_with_no_relax() {
 /// Checks the upstream gotop-hidden program prints PASS in both link orders.
 #[test]
 fn pr_22972_sparc64_pie_mixed_gotdata_and_got_relocations() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let main = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -314,10 +295,7 @@ fn pr_22972_sparc64_pie_mixed_gotdata_and_got_relocations() {
 /// Checks all four listed symbols are in .dynsym and the program runs.
 #[test]
 fn pr_22983_lto_dynamic_list_exports_listed_symbols() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "list.t",
@@ -359,10 +337,7 @@ fn pr_22983_lto_dynamic_list_exports_listed_symbols() {
 /// through DT_TLSDESC_GOT.
 #[test]
 fn pr_23000_tlsdesc_plt_entry_starts_with_endbr64() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -391,10 +366,7 @@ fn pr_23000_tlsdesc_plt_entry_starts_with_endbr64() {
 /// non-PIC, PIC, PIE and static ppc32 programs.
 #[test]
 fn pr_23123_ppc32_local_ifunc_calls_and_pointers() {
-    if !have(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc", "qemu-ppc-static"]) else { return };
     write(
         &t,
         "k.c",
@@ -418,10 +390,7 @@ fn pr_23123_ppc32_local_ifunc_calls_and_pointers() {
 /// do not export the symbol.
 #[test]
 fn pr_23189_hidden_script_symbol_through_got_has_no_bad_dynamic_reloc() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     write(
         &t,
         "pr23189.t",
@@ -456,10 +425,7 @@ fn pr_23189_hidden_script_symbol_through_got_has_no_bad_dynamic_reloc() {
 /// `foobar@@FOO`, and need no dynamic relocation against `foo`.
 #[test]
 fn pr_23194_relaxed_got_reference_to_versioned_local_symbol() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     write(&t, "pr23194.map", "FOO {\n  global:\n    bar;\n    foobar;\n  local:\n    *;\n};\n");
     let map = t.path("pr23194.map");
     for (arch, emulation, foo_load, bar_jump) in [
@@ -494,10 +460,7 @@ fn pr_23194_relaxed_got_reference_to_versioned_local_symbol() {
 /// object with no dynamic relocations and no export.
 #[test]
 fn pr_23201_hidden_script_symbols_need_no_dynamic_relocs() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = "extern int __hidden_sym;\nint *foo(void) { return &__hidden_sym; }\n";
     let object = cc(&t, "gcc", &["-O2", "-fpic"], "x.c", source);
     for keyword in ["HIDDEN", "PROVIDE_HIDDEN"] {
@@ -523,10 +486,7 @@ fn pr_23201_hidden_script_symbols_need_no_dynamic_relocs() {
 /// Checks the output's EI_OSABI is ELFOSABI_GNU (3) for such an input.
 #[test]
 fn pr_23238_ifunc_output_is_marked_elfosabi_gnu() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -553,10 +513,7 @@ fn pr_23238_ifunc_output_is_marked_elfosabi_gnu() {
 /// `-u` (so the option is what keeps it).
 #[test]
 fn pr_23309_lto_undefined_option_keeps_hidden_symbol() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "pr23309.c", "int\nmain (void)\n{\n  return 0;\n}\n\nvoid\nKeepMe (void)\n{\n}\n");
     let flags = ["-O2", "-flto", "-fuse-linker-plugin", "-fvisibility=hidden", "-ffunction-sections"];
     for (option, kept) in [("-Wl,--gc-sections,-u,KeepMe", true), ("-Wl,--gc-sections", false)] {
@@ -576,10 +533,7 @@ fn pr_23309_lto_undefined_option_keeps_hidden_symbol() {
 /// no DWARF error.
 #[test]
 fn pr_23425_undefined_reference_with_cross_object_abstract_origin() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let code = gas(
         &t,
         "as",

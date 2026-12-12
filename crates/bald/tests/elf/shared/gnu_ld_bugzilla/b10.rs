@@ -42,10 +42,7 @@ fn b10_symbol(image: &Path, symbol: &str) -> u64 {
 /// Checks the link fails naming the unresolved symbol.
 #[test]
 fn pr_11218_gc_sections_still_reports_undefined_symbol() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let so_obj = cc(
         &t,
         "gcc",
@@ -75,10 +72,7 @@ fn pr_11218_gc_sections_still_reports_undefined_symbol() {
 /// nothing from the dropped libraries.
 #[test]
 fn pr_11367_cref_with_unneeded_as_needed_libraries() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     for i in 1..=3 {
         let source = format!("int l{i}f(void) {{ return {i}; }}\nint shared_sym(void) {{ return 0; }}\n");
         let object = cc(&t, "gcc", &["-fPIC"], &format!("l{i}.c"), &source);
@@ -104,10 +98,7 @@ fn pr_11367_cref_with_unneeded_as_needed_libraries() {
 /// Checks the PIE runs and exports neither `foo` nor `VERS_2.0`.
 #[test]
 fn pr_11413_pie_no_export_dynamic_hides_versioned_definition() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -133,10 +124,7 @@ fn pr_11413_pie_no_export_dynamic_hides_versioned_definition() {
 /// Checks the GOT slot of the unique symbol keeps an `R_X86_64_GLOB_DAT`.
 #[test]
 fn pr_11434_unique_symbol_not_bound_locally_by_bsymbolic() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",
@@ -158,10 +146,7 @@ fn pr_11434_unique_symbol_not_bound_locally_by_bsymbolic() {
 /// Checks the link fails with an ordinary diagnostic naming `puts`.
 #[test]
 fn pr_11583_script_alias_of_shared_library_symbol_is_clean_error() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let lib_obj = cc(&t, "gcc", &["-fPIC"], "lp.c", "int puts(const char *s) { return 0; }\n");
     assert_success(&ld(&["-shared"], &[&lib_obj], &t.path("libp.so")));
     let object = cc(
@@ -194,10 +179,7 @@ fn pr_11583_script_alias_of_shared_library_symbol_is_clean_error() {
 /// ordinary export RVA.
 #[test]
 fn pr_11603_pe_export_of_dotted_symbol_is_not_forwarder() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -225,10 +207,7 @@ fn pr_11603_pe_export_of_dotted_symbol_is_not_forwarder() {
 /// applied.
 #[test]
 fn pr_11612_pe_aligncomm_accepts_keyword_and_dotted_names() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -257,10 +236,7 @@ fn pr_11612_pe_aligncomm_accepts_keyword_and_dotted_names() {
 /// executable and a shared library.
 #[test]
 fn pr_11628_text_segment_sets_first_load_vaddr() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &["--64"], "start.s", "_start: .globl _start\n\thlt\n\t.data\n\t.long 0\n");
     let exe = t.path("start64");
     assert_success(&ld(
@@ -284,10 +260,7 @@ fn pr_11628_text_segment_sets_first_load_vaddr() {
 /// Checks both images hold the code (`nop` = 0x4e71).
 #[test]
 fn pr_11675_m68k_oformat_binary_and_srec() {
-    if !have(&["m68k-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["m68k-linux-gnu-as"]) else { return };
     let object = gas(&t, "m68k-linux-gnu-as", &[], "a.s", "\t.globl _start\n_start:\n\tnop\n");
     let bin = t.path("a.bin");
     assert_success(&ld(&["--oformat", "binary"], &[&object], &bin));
@@ -305,10 +278,7 @@ fn pr_11675_m68k_oformat_binary_and_srec() {
 /// Checks the error names the source line from the compressed DWARF.
 #[test]
 fn pr_11817_undefined_reference_line_from_compressed_debug_info() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(
         &t,
         "gcc",
@@ -329,10 +299,7 @@ fn pr_11817_undefined_reference_line_from_compressed_debug_info() {
 /// `--version-script`.
 #[test]
 fn pr_11887_unknown_version_dependency_is_clean_error() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "x.s", "\t.text\n");
     let script = t.path("test.ld");
     std::fs::write(&script, "VERSION {\n    T1 {};\n    T2 {} T_1;\n}\n").unwrap();
@@ -351,10 +318,7 @@ fn pr_11887_unknown_version_dependency_is_clean_error() {
 /// Checks both orders link and keep the attributed object's architecture.
 #[test]
 fn pr_11897_arm_object_without_attributes_links_with_attributed_one() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objcopy"]) else { return };
     let as_ = "arm-linux-gnueabihf-as";
     let plain = gas(
         &t,
@@ -387,10 +351,7 @@ fn pr_11897_arm_object_without_attributes_links_with_attributed_one() {
 /// Checks the link succeeds without creating the section or its symbol.
 #[test]
 fn pr_11931_assignment_in_dropped_only_if_rw_section() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -420,10 +381,7 @@ fn pr_11931_assignment_in_dropped_only_if_rw_section() {
 /// Checks each case fails with a diagnostic naming the i386 object.
 #[test]
 fn pr_11933_i386_object_in_x86_64_link_is_clean_error() {
-    if !elf_x86_64_host() || !have(&["as", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as", "ar"]) else { return };
     let a64 = gas(
         &t,
         "as",
@@ -454,10 +412,7 @@ fn pr_11933_i386_object_in_x86_64_link_is_clean_error() {
 /// `PT_GNU_EH_FRAME`, and that a COFF first input does not crash the link.
 #[test]
 fn pr_11937_build_id_with_non_elf_first_input() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &[], "y.c", "int y(void) { return 1; }\n");
     std::fs::write(t.path("blob.bin"), "hello").unwrap();
     let exe = t.path("foo");
@@ -490,10 +445,7 @@ fn pr_11937_build_id_with_non_elf_first_input() {
 /// symbols.
 #[test]
 fn pr_11939_ppc32_binary_input_with_script() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -528,10 +480,7 @@ fn pr_11939_ppc32_binary_input_with_script() {
 /// symbols and contents.
 #[test]
 fn pr_11946_binary_input_named_binary() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(&t, "as", &[], "x.s", "");
     std::fs::write(t.path("binary"), "abc").unwrap();
     let exe = t.path("a.out");
@@ -549,10 +498,7 @@ fn pr_11946_binary_input_named_binary() {
 /// `R_X86_64_NONE` is harmless and allowed).
 #[test]
 fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let d1 = gas(
         &t,
         "as",
@@ -588,10 +534,7 @@ fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
 /// Checks the warning for an executable and a shared library.
 #[test]
 fn pr_11628_unaligned_text_segment_warns() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object =
         gas(&t, "as", &["--64"], "maxpage1.s", "\t.globl _start\n\t.text\n_start:\n\t.long 0\n\t.data\n\t.long 0\n");
     for (name, shared) in [("textaddr3", false), ("textaddr5.so", true)] {
@@ -611,10 +554,7 @@ fn pr_11628_unaligned_text_segment_warns() {
 /// that holds `x`'s address (rather than pointing at unrelated bytes).
 #[test]
 fn pr_11913_discarded_got_is_not_silently_misresolved() {
-    if !elf_x86_64_host() || !have(&["as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = gas(
         &t,
         "as",

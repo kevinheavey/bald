@@ -112,10 +112,7 @@ fn pr_4643_memory_regions_from_script_symbols() {
 /// Checks every LOAD is congruent and a program using the library runs.
 #[test]
 fn pr_4701_bss_only_segment_is_loadable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(
         &t,
         "bss.t",
@@ -166,10 +163,7 @@ fn pr_4782_sizeof_own_section_as_address() {
 /// naming the import slot and the `.rdata` site, with the addend kept.
 #[test]
 fn pr_4844_auto_import_from_read_only_data() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let provider = cc(&t, "x86_64-w64-mingw32-gcc", &["-O1"], "p.c", "int values[2] = {7, 42};\n");
     let dll = t.path("prov.dll");
     let implib = t.path("libprov.dll.a");
@@ -222,10 +216,7 @@ fn pr_4844_auto_import_from_read_only_data() {
 /// non-PIE, PIE and against a library defining the variable.
 #[test]
 fn pr_4918_tls_gd_call_without_plt_relocation() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let gd = gas(
         &t,
         "as",
@@ -428,10 +419,7 @@ fn pr_5025_build_id_note_discarded_by_script() {
 /// `.plt`.
 #[test]
 fn pr_5149_sparc64_gnu_relro_is_not_executable() {
-    if !have(&["sparc64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc"]) else { return };
     let object = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -460,10 +448,7 @@ fn pr_5149_sparc64_gnu_relro_is_not_executable() {
 /// a LOAD, and the reset vector branches to `.bootpg`.
 #[test]
 fn pr_5205_ppc_sections_at_top_of_address_space() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let start = gas(
         &t,
         "powerpc-linux-gnu-as",
@@ -501,10 +486,7 @@ fn pr_5205_ppc_sections_at_top_of_address_space() {
 /// Checks the link completes and writes an executable.
 #[test]
 fn pr_5398_arm_link_with_only_a_shared_library() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let object = cc(&t, "arm-linux-gnueabihf-gcc", &["-fPIC"], "sq.c", "int sq(int x) { return x * x; }\n");
     let lib = t.path("libsq.so");
     assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&object], &lib));
@@ -558,10 +540,7 @@ fn pr_5522_noload_progbits_does_not_overwrite_file() {
 /// `--gc-sections`, drops the unused thrower and still catches.
 #[test]
 fn pr_5604_ppc64_gc_sections_with_exceptions() {
-    if !have(&["powerpc64-linux-gnu-g++", "qemu-ppc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-g++", "qemu-ppc64-static"]) else { return };
     let object = cc(
         &t,
         "powerpc64-linux-gnu-g++",
@@ -587,10 +566,7 @@ fn pr_5604_ppc64_gc_sections_with_exceptions() {
 /// Checks such an object links and its GOT-addressing code is kept.
 #[test]
 fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
-    if !have(&["powerpc64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "powerpc64-linux-gnu-as",
@@ -627,10 +603,7 @@ fn pr_4437_reports_every_missing_input() {
 /// Checks the link warns about the missing entry symbol.
 #[test]
 fn pr_5533_shared_warns_about_missing_command_line_entry() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = cc(&t, "gcc", &["-fPIC"], "sq.c", "int sq(int x) { return x * x; }\n");
     let stderr = assert_success(&ld(&["-shared", "-e", "b06_no_such_entry"], &[&object], &t.path("libsq.so")));
     assert!(stderr.contains("b06_no_such_entry"), "no warning about the missing entry symbol:\n{stderr}");

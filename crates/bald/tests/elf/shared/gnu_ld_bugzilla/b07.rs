@@ -156,10 +156,7 @@ fn pr_6443_pie_with_all_tls_models_on_powerpc() {
 /// an absolute `.quad` pointer, for an EXE and a DLL.
 #[test]
 fn pr_6502_pe_image_base_above_4gib() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -195,10 +192,7 @@ fn pr_6502_pe_image_base_above_4gib() {
 /// that calls through a PLT stub sits at the field (offset % 4 == 2).
 #[test]
 fn pr_6590_ppc64_emit_relocs_toc16_offsets_name_the_field() {
-    if !have(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
     let src = t.path("hello.c");
     std::fs::write(&src, "#include <stdio.h>\nint main (void) { puts (\"hi\"); return 0; }\n").unwrap();
     let exe = t.path("hello");
@@ -220,10 +214,7 @@ fn pr_6590_ppc64_emit_relocs_toc16_offsets_name_the_field() {
 /// Checks the import directory names `WINSPOOL.DRV`.
 #[test]
 fn pr_6643_def_imports_keep_non_dll_extension() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -251,10 +242,7 @@ fn b07_armv4t(t: &TestDir, name: &str, source: &str) -> PathBuf {
 /// returns the Thumb function's value under qemu.
 #[test]
 fn pr_6726_gc_sections_with_thumb_interworking() {
-    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let arm = b07_armv4t(
         &t,
         "first.s",
@@ -281,10 +269,7 @@ fn pr_6726_gc_sections_with_thumb_interworking() {
 /// referenced code section survives garbage collection.
 #[test]
 fn pr_6727_interworking_stubs_with_section_start_before_ttext() {
-    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let arm = b07_armv4t(
         &t,
         "first.s",
@@ -316,10 +301,7 @@ fn pr_6727_interworking_stubs_with_section_start_before_ttext() {
 /// Checks the relocatable link succeeds and carries the absolute symbols.
 #[test]
 fn pr_6748_arm_relocatable_link_with_assignment_script() {
-    if !have(&["arm-linux-gnueabihf-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let object = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -343,10 +325,7 @@ fn pr_6748_arm_relocatable_link_with_assignment_script() {
 /// Checks the link fails with an ordinary undefined-reference diagnostic.
 #[test]
 fn pr_6888_ppc_eabi_sdata_undefined_reference_is_diagnosed() {
-    if !have(&["powerpc-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-gcc"]) else { return };
     let source = "extern int i;\nvoid f (void) { i = 1; }\n";
     let object = cc(&t, "powerpc-linux-gnu-gcc", &["-meabi", "-msdata=eabi"], "test.c", source);
     assert!(readelf_stdout(&["-rW"], &object).contains("R_PPC_EMB_SDA21"));
@@ -385,10 +364,7 @@ fn pr_6924_undefined_reference_line_from_dwarf3() {
 /// diagnosed, never silently dropped.
 #[test]
 fn pr_6744_pe_export_dynamic_is_not_silently_ignored() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",

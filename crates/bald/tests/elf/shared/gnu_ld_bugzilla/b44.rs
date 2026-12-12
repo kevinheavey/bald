@@ -67,10 +67,7 @@ fn pr_34088_lto_rescan_member_from_script_group_keeps_input_order() {
 /// Checks that the bounds match `.ARM.exidx` after a 2-byte `.ARM.extab`.
 #[test]
 fn pr_34102_exidx_start_is_the_exidx_section_after_odd_extab() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -96,10 +93,7 @@ fn pr_34102_exidx_start_is_the_exidx_section_after_odd_extab() {
 /// `g0` near the top of the GP window, that the program loads both words.
 #[test]
 fn pr_34135_gp_relaxation_keeps_the_hi20_anchor_of_unrelaxed_siblings() {
-    if !have(&["riscv64-linux-gnu-as", "qemu-riscv64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "qemu-riscv64-static"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -188,10 +182,7 @@ fn pr_34165_hidden_weak_undefined_tls_links() {
 /// default-layout RV64 one with a GP-reachable load.
 #[test]
 fn pr_34180_emit_relocs_does_not_leak_internal_relax_relocations() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let rv32 = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -232,10 +223,7 @@ fn pr_34180_emit_relocs_does_not_leak_internal_relax_relocations() {
 /// an in-section `. =` assignment.
 #[test]
 fn pr_34181_call_at_positive_jal_limit_after_relaxation() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -270,10 +258,7 @@ fn pr_34181_call_at_positive_jal_limit_after_relaxation() {
 /// Checks there is no relative relocation and the slot holds 42.
 #[test]
 fn pr_34225_pie_got_slot_of_absolute_symbol_is_not_relative() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -302,10 +287,7 @@ fn pr_34225_pie_got_slot_of_absolute_symbol_is_not_relative() {
 /// library.
 #[test]
 fn pr_34226_discarded_got_and_data_references_link() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -432,10 +414,7 @@ fn pr_34174_relaxation_respects_local_norvc() {
 /// two-stage links.
 #[test]
 fn pr_34175_partial_link_keeps_norelax_alignment_after_relaxation() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let flags = ["-march=rv64imac"];
     let a = gas(
         &t,

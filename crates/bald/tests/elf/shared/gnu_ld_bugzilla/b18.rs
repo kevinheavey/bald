@@ -52,10 +52,7 @@ fn b18_i386_ok(t: &TestDir) -> bool {
 /// Checks every merged leaf is 8-byte aligned and holds its own data.
 #[test]
 fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
-    if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-windres"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-windres"]) else { return };
     let main = gas(&t, "x86_64-w64-mingw32-as", &[], "m.s", "\t.text\n\t.globl start\nstart:\n\tret\n");
     let mut resources = Vec::new();
     for (name, rc) in [
@@ -102,10 +99,7 @@ fn pr_16807_pe_merged_resources_are_aligned_and_intact() {
 /// Checks the values relocated into `.data` keep their high bits.
 #[test]
 fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -168,10 +162,7 @@ fn pr_16833_link_order_and_plain_inputs_mix() {
 /// Checks both symbols equal the image base the `.def` file sets.
 #[test]
 fn pr_16835_def_file_base_sets_image_base_symbols() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -197,10 +188,7 @@ fn pr_16835_def_file_base_sets_image_base_symbols() {
 /// Checks both input orders link and the program reads the variable.
 #[test]
 fn pr_16846_lto_reference_to_regular_tls_definition() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(&t, "gcc", &[], "foo.c", "__thread int foo = 7;\n");
     let bar = cc(&t, "gcc", &["-flto"], "bar.c", "extern __thread int foo;\nint bar(void) { return foo; }\n");
     let main = cc(&t, "gcc", &["-flto"], "main.c", "extern int bar(void);\nint main(void) { return bar(); }\n");
@@ -217,10 +205,7 @@ fn pr_16846_lto_reference_to_regular_tls_definition() {
 /// Checks the link fails with just the undefined-reference diagnostic.
 #[test]
 fn pr_16867_undefined_reference_with_separate_debug_file() {
-    if !elf_x86_64_host() || !have(&["objcopy", "strip"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["objcopy", "strip"]) else { return };
     let start = gas(&t, "as", &["-gdwarf-2"], "start.s", " .text\n .globl _start\n_start:\n .dc.a main\n nop\n");
     let dir = t.dir.path();
     checked(Command::new("objcopy").args(["--only-keep-debug", "start.o", "debug_start.o"]).current_dir(dir));
@@ -237,10 +222,7 @@ fn pr_16867_undefined_reference_with_separate_debug_file() {
 /// Checks 0xfffe0004 and 0xffff0004 are rejected and 0xffff8004 links.
 #[test]
 fn pr_16924_ppc_addr16_overflow_is_signed() {
-    if !have(&["powerpc-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
     let source = "\t.text\n\t.globl _start\n_start:\n\tlwz 3, foo(0)\nfoo:\n";
     let object = gas(&t, "powerpc-linux-gnu-as", &[], "a.s", source);
     for (base, fits) in [("0xFFFE0000", false), ("0xFFFF0000", false), ("0xFFFF8000", true)] {
@@ -264,10 +246,7 @@ fn pr_16924_ppc_addr16_overflow_is_signed() {
 /// Checks the executable's dynamic symbol table leaves the variable out.
 #[test]
 fn pr_16937_aarch64_executable_does_not_export_unreferenced_tls() {
-    if !have(&["aarch64-linux-gnu-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc"]) else { return };
     let lib_object = cc(&t, "aarch64-linux-gnu-gcc", &["-fPIC"], "lib.c", "int lib_fn(void) { return 1; }\n");
     let lib = t.path("libl.so");
     assert_success(&link_with(driver(&t, "aarch64-linux-gnu-gcc"), &["-shared"], &[&lib_object], &lib));
@@ -291,10 +270,7 @@ fn pr_16937_aarch64_executable_does_not_export_unreferenced_tls() {
 /// them.
 #[test]
 fn pr_17057_i386_tlsdesc_shared_libraries_work() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     if !b18_i386_ok(&t) {
         return;
     }
@@ -329,10 +305,7 @@ fn pr_17057_i386_tlsdesc_shared_libraries_work() {
 /// non-LTO build.
 #[test]
 fn pr_17085_lto_hello_world_gets_no_extra_dynamic_deps() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "h.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let mut shapes = Vec::new();
     for (name, flags) in [("plain", &["-O2"][..]), ("lto", &["-O2", "-flto"][..])] {
@@ -355,10 +328,7 @@ fn pr_17085_lto_hello_world_gets_no_extra_dynamic_deps() {
 /// Checks the link fails with ordinary undefined-reference diagnostics.
 #[test]
 fn pr_17110_sh4_relax_undefined_reference_with_line_info() {
-    if !have(&["sh4-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sh4-linux-gnu-as"]) else { return };
     let object = gas(
         &t,
         "sh4-linux-gnu-as",
@@ -382,10 +352,7 @@ fn pr_17110_sh4_relax_undefined_reference_with_line_info() {
 /// `--gc-sections -relax`, drops the unused function and runs.
 #[test]
 fn pr_17226_sparc_gc_sections_with_got_references() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) else { return };
     let object = cc(
         &t,
         "sparc64-linux-gnu-gcc",
@@ -411,10 +378,7 @@ fn pr_17226_sparc_gc_sections_with_got_references() {
 /// computes the symbol's offset.
 #[test]
 fn pr_17277_arm_movw_movt_pcrel_shared_has_no_textrel() {
-    if !have(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
     let object = gas(
         &t,
         "arm-linux-gnueabihf-as",
@@ -446,10 +410,7 @@ fn pr_17277_arm_movw_movt_pcrel_shared_has_no_textrel() {
 /// Checks `-lbar -ldummy -lfoo` links, needs libbar and libfoo, and runs.
 #[test]
 fn pr_17287_as_needed_ignores_needed_entries_of_unneeded_libraries() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let foo = cc(&t, "gcc", &["-fPIC"], "foo.c", "void foo() {}\n");
     let bar = cc(&t, "gcc", &["-fPIC"], "bar.c", "extern void foo();\nvoid bar() { foo (); }\n");
     let dummy = cc(&t, "gcc", &["-fPIC"], "dummy.c", "");
@@ -476,10 +437,7 @@ fn pr_17287_as_needed_ignores_needed_entries_of_unneeded_libraries() {
 /// DYNAMIC_BASE.
 #[test]
 fn pr_17321_pe_enable_reloc_section_for_executables() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = gas(
         &t,
         "x86_64-w64-mingw32-as",
@@ -500,10 +458,7 @@ fn pr_17321_pe_enable_reloc_section_for_executables() {
 /// Checks PT_PHDR is read-only in x86-64 and i386 executables.
 #[test]
 fn pr_17369_phdr_segment_is_not_executable() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let source = t.path("x.c");
     std::fs::write(&source, "int main () { return 0; }\n").unwrap();
     let mut flavors = vec![("x64", &[][..])];
@@ -595,10 +550,7 @@ fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
 /// Checks the DLL links and exports `p`.
 #[test]
 fn pr_17480_pe_dll_exports_weak_data() {
-    if !have(&["x86_64-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["x86_64-w64-mingw32-gcc"]) else { return };
     let object = cc(&t, "x86_64-w64-mingw32-gcc", &[], "t.c", "__attribute__((__dllexport__, weak)) void* p = 0;\n");
     let dll = t.path("t.dll");
     assert_success(&ld(&["-m", "i386pep", "--shared"], &[&object], &dll));
@@ -611,10 +563,7 @@ fn pr_17480_pe_dll_exports_weak_data() {
 /// Checks the link succeeds and the image starts with the text bytes.
 #[test]
 fn pr_17488_ppc64_oformat_binary() {
-    if !have(&["powerpc64-linux-gnu-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["powerpc64-linux-gnu-as"]) else { return };
     let source = "\t.text\n\t.globl _start\n_start:\n\tnop\n\tblr\n";
     let object = gas(&t, "powerpc64-linux-gnu-as", &["-a64"], "l.s", source);
     let image = t.path("x.bin");
@@ -715,10 +664,7 @@ fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
 /// cleanly, never silently wrong).
 #[test]
 fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
-    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     let object = cc(
         &t,
         "aarch64-linux-gnu-gcc",
@@ -746,10 +692,7 @@ fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
 /// as cantunwind.
 #[test]
 fn pr_17323_arm_relocatable_link_adds_cantunwind_entries() {
-    if !have(&["arm-linux-gnueabihf-as"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = fixture(&["arm-linux-gnueabihf-as"]) else { return };
     let unwound = gas(
         &t,
         "arm-linux-gnueabihf-as",
