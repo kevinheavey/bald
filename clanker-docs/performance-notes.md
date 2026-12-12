@@ -1740,7 +1740,8 @@ the wait.
 ### Cargo test binaries: kept on full links
 
 `cargo test` binaries keep rustc's full links: the dev-link exception needs
-`CARGO_BIN_NAME`, which Cargo sets only for binaries and examples. An
+`CARGO_BIN_NAME`, which Cargo sets only for binaries and examples (and for a
+binary target's own unit tests, which therefore take the layout too). An
 experimental build of 28b76aeb6a also gave the layout to Cargo executables
 without it (not build scripts or DLLs). It was measured on ruff 0.14.9's
 whole workspace: `cargo test --workspace`, 87 test executables. The bars,
@@ -1776,6 +1777,83 @@ next build. Recopying the linker binary invalidates every cache. Concurrent
 wrapper processes appending to one log must write each record in one call.
 Cross-linker edit-loop numbers are in
 [BENCHMARKS](BENCHMARKS.md#pecoff-windows).
+
+### Links inside a busy Cargo build: Bald trails LLD
+
+Bald 9227c91d48 linked ruff 0.14.9's 87 workspace test executables with
+`cargo test --workspace --no-run` after their executables, PDBs and caches
+were deleted (Cargo recompiles 42 test crates, then links all 87). At
+`-j 16`, the links overlap rustc. Medians of 3 rounds; link.exe 2 rounds;
+every link exited 0:
+
+| 87 test links | Build wall, `-j 16` | Machine CPU | Summed link time | Summed link time, `-j 1` |
+|---|---:|---:|---:|---:|
+| Bald (follows the jobserver) | 21.3 s | 270 s | 146 s | 43.4 s |
+| Bald, jobserver hidden | 22.7 s | 267 s | 60 s | **15.4 s** |
+| LLD 22.1.8 | **18.5 s** | **218 s** | 119 s | 49.0 s |
+| RAD 0.9.28-alpha | 23.5 s | 300 s | 81 s | 24.7 s |
+| `link.exe` 14.52 | 23.0-23.3 s | | 164-168 s | 65.5 s |
+
+- **The jobserver.** A short link (under 256 MiB of inputs) sizes its pools
+  once, from the tokens it can take as it starts. With `-j 1`, or `-j 16`
+  while rustc holds the tokens, that is one worker: 43.4 s against 15.4 s
+  with the jobserver hidden. Hiding it does not help the busy build (22.7 s;
+  `--threads=4` 21.6 s, `--threads=2` 22.1 s): the links finish sooner but
+  take CPU from rustc.
+- **Extra CPU, not lost time.** Bald's builds burn about 50 s more CPU than
+  LLD's. ETW samples of one build each put it in two places. First, Bald's
+  own processes: 186.7 s against LLD's 170.8. About 18 s of that is the
+  forked worker after release, outside the job of the rustc that started it
+  (`--no-fork` brings it back in). Second, rustc: 68.5 s beside Bald against
+  48.8 s beside LLD, for the same 42 crates. At `-j 1`, where the two do not
+  overlap, rustc costs the same with either (27.9 and 26.9 s). Per crate the
+  extra is broad (median 1.36x), and it is mostly user-mode time, so this is
+  interference, not extra work.
+- **What changes it.** `BALD_LARGE_PAGES=0` with `BALD_INTERNAL_PREFAULT=0`
+  cut rustc's own CPU from about 72 to 65 s (LLD: 47). `BALD_CACHE=0` cut
+  machine CPU by 24 s. Only the 8 executables built from binary targets
+  (ruff's binaries and their unit tests) had caches; library test
+  executables had none, and turning the cache off also drops those 8 links'
+  patching layout. All three together reached 20.1-21.1 s and 240 s of CPU,
+  but made the quiet run 13% slower (48.9 s): large pages pay there.
+  Nothing tried reached LLD's wall time. The rest of rustc's slowdown is
+  unexplained; no priority, timer-resolution or working-set calls are involved.
+
+On a quiet machine Bald stays ahead. rust-analyzer 271bcc0's `dev-rel`
+profile (release, full debug information, no LTO) captured with
+`-C save-temps`: its final link (1.77 GB of inputs, `/OPT:REF,ICF`,
+`/DEBUG`) replayed cold 5 times per linker, every output ran. Medians:
+Bald 0.572 s, RAD 0.864, LLD 1.567, `link.exe` 2.276. PDBs: 560, 531, 555
+and 501 MB.
+
+**Stalled phases.** Some phases run at under 0.2 CPUs for hundreds of
+milliseconds (first phase `pe-relink-probe`, which counts from process
+start, up to 4.4 s). One patch took 10.0 s on 0.98 s of CPU. Stalls cluster
+in the first builds after a scratch rebuild has written 12-16 GB of
+executables and PDBs. With the layout given to test executables:
+- 15 and 60 stalled phases in the first two builds, 0-8 afterwards.
+- Turning off the below-normal priority of the early-map and writer helpers
+  did not reduce them.
+- Waiting 40 s after the rebuild cut them from 27 to 5 in one pair, but only
+  from 26 to 20 in another.
+- Build wall time did not change: the stalls overlap compilation.
+Likely disk write-back, but not proven.
+
+**The patch cost policy.** In the same layout experiment the policy refused
+154 of about 1,500 patches ("a full link is predicted faster than a patch of
+N changed inputs"). Those full links took a median 0.86 s; patches took 0.51.
+The model keeps a single full-link sample and averages each patch's fixed
+cost, so stalled patches raise it: `ruff_python_index` recorded a 922 ms
+patch base against a 1,016 ms full link. By default only the executables
+built from binary targets patch, and ruff's patched at every edit.
+
+**Measuring.** Linker-tree CPU needs a job object that the linker is
+started into suspended. Bald's forked worker outlives the link, so only an
+enclosing job, for example around Cargo, sees all of its CPU. Machine-wide
+CPU (`GetSystemTimes`) with the `System` process's share (about 5 s per
+build for every linker) closes the accounts. Scripts are on the benchmark
+host under `D:\bald-logs\b91` (`test-binaries.py`, `linkwrap`,
+`rustcwrap`, `perfcpu\BaldCpu.cs`, `replay-link.py`).
 
 ## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
 
