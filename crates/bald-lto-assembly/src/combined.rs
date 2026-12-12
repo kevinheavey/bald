@@ -66,7 +66,7 @@ pub fn emit(
     }
     let directory = tempfile::Builder::new().prefix("bald-emit-").tempdir()?;
     let prefix = directory.path().join("stages");
-    let mut results = adapter::compile(
+    let results = adapter::compile_tasks(
         &compiler,
         adapter::Request {
             options: &options,
@@ -84,14 +84,14 @@ pub fn emit(
     let mut files = Vec::new();
     if options.emit_llvm {
         let source = directory.path().join("bitcode");
-        std::fs::write(&source, results.pop().context("missing LTO bitcode")?)?;
+        std::fs::write(&source, results.last_key_value().context("missing LTO bitcode")?.1)?;
         files.push((source, output.to_owned()));
     } else {
-        for (index, result) in results.iter().enumerate() {
-            let (module, bytes) = adapter::split_named(result);
-            let source = directory.path().join(index.to_string());
+        for (task, result) in results {
+            let (module, bytes) = adapter::split_named(&result);
+            let source = directory.path().join(task.0.to_string());
             std::fs::write(&source, bytes)?;
-            files.push((source, temporary_path(output, Path::new(std::str::from_utf8(module)?), index as u32, "s")));
+            files.push((source, temporary_path(output, Path::new(std::str::from_utf8(module)?), task, "s")));
         }
     }
     super::Publication { directory: directory.path().to_owned(), files, sidecars: Some((prefix, output.to_owned())) }

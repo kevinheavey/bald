@@ -12,6 +12,7 @@ mod remote;
 pub mod skipped;
 use anyhow::{Context, Result, bail, ensure};
 use bald_error::implementation::{integer_context as int_context, io_context as io_lit};
+use bald_llvm_lto_types::{TaskId, temporary_path};
 use bald_lto::{InputFdPolicy, LtoPlugin};
 use bald_lto_assembly::combined;
 use bald_lto_control::Control;
@@ -248,7 +249,7 @@ impl<'link> Plan<'link> {
             if task != 0 {
                 source.push(task.to_string());
             }
-            let target = bald_llvm_lto_types::temporary_path(Path::new(&self.output), module, task, "s");
+            let target = temporary_path(Path::new(&self.output), module, TaskId(task), "s");
             files.push((PathBuf::from(source), target));
         };
         for task in 0..partitions {

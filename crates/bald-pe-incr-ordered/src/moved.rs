@@ -6,19 +6,9 @@
 //! say it is.
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::{FIXED_RUN, Resolved};
-use bald_pe_incr_ordered_state::{CALLBACKS, Move, Row, TLS};
+use bald_pe_incr_ordered_state::{CALLBACKS, Move, NewOffset, OldOffset, Row, TLS};
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{DIRECTORY_BASERELOC, Headers};
-
-/// Whether `missing`, unchanged owners of a reflowed callbacks group, can
-/// stay out of the patch: they contribute only CRT table entries to it.
-pub(crate) fn movable(active: u8, previous: &[Row], missing: &[u32]) -> bool {
-    active == 1 << CALLBACKS
-        && previous
-            .iter()
-            .filter(|row| missing.binary_search(&row.owner).is_ok())
-            .all(|row| bald_coff_types::section_family::is_crt_table(&row.name))
-}
 
 fn ranges<'r>(state: &State, rows: impl Iterator<Item = &'r Row>) -> Vec<(u64, u64)> {
     let mut ranges: Vec<_> = rows
@@ -83,7 +73,7 @@ pub(crate) fn commit(state: &mut State) -> Result<(), String> {
         return Ok(());
     };
     let moved = groups.moved.clone();
-    let is_moved = |row: &&Row| moved.binary_search(&row.owner).is_ok();
+    let is_moved = |row: &&Row| moved.contains(row.owner);
     let mut moves = Vec::new();
     let mut rows: Vec<(u32, Row, Row)> = Vec::new();
     for old in groups.previous.iter().filter(is_moved) {
@@ -96,7 +86,13 @@ pub(crate) fn commit(state: &mut State) -> Result<(), String> {
             return Err("a moved table entry changed output section".into());
         }
         // Every row, moved or not: the reflow clears the group's extent.
-        moves.push(Move { owner: old.owner, output: old.output, old: old.offset, new: new.offset, len: old.len });
+        moves.push(Move {
+            owner: old.owner,
+            output: old.output,
+            old: OldOffset(old.offset),
+            new: NewOffset(new.offset),
+            len: old.len,
+        });
         rows.push((old.owner, old.clone(), new.clone()));
     }
     // The extents the group's rows had and have: a cold owner's runs there
@@ -113,7 +109,7 @@ pub(crate) fn commit(state: &mut State) -> Result<(), String> {
     let shifted = |rva: u64| {
         moves.iter().find_map(|m| {
             let base = state.outputs[m.output as usize].rva;
-            (base + m.old..base + m.old + m.len.max(1)).contains(&rva).then(|| rva - m.old + m.new)
+            m.shift(base, rva)
         })
     };
     let names: Vec<_> = names.into_iter().filter_map(|(key, rva, out)| Some((key, shifted(rva)?, out))).collect();
@@ -130,12 +126,12 @@ pub(crate) fn commit(state: &mut State) -> Result<(), String> {
     let pins: Vec<(u128, u64)> = names.iter().map(|&(key, rva, _)| (key, rva)).collect();
     let proof_rows = |owner: u32| -> Result<Vec<Row>, String> {
         match groups.changed_rows.get(&owner) {
-            Some(rows) => Ok(rows[TLS].clone()),
+            Some(rows) => Ok(rows[TLS.index()].clone()),
             None => groups.proof.owner_rows(owner, TLS).ok_or_else(|| "ordered owner proof is unreadable".into()),
         }
     };
     let mut updates = Vec::new();
-    for &owner in &moved {
+    for &owner in moved.ids() {
         let shape = groups.owner(owner).ok_or("ordered owner proof is unreadable")?;
         let callbacks: Vec<Row> = rows.iter().filter(|r| r.0 == owner).map(|r| r.2.clone()).collect();
         updates.push((owner, shape, [proof_rows(owner)?, callbacks]));
@@ -192,7 +188,12 @@ pub(crate) fn commit(state: &mut State) -> Result<(), String> {
 }
 
 /// A moved row: its old RVA, new RVA, bytes and base relocation sites.
-type Entry = (u64, u64, Vec<u8>, Vec<(u64, u16)>);
+struct Entry {
+    old_rva: u64,
+    new_rva: u64,
+    bytes: Vec<u8>,
+    sites: Vec<(u64, u16)>,
+}
 
 /// The moved rows, read before the reflow clears the group.
 pub struct Moved(Vec<Entry>);
@@ -214,22 +215,22 @@ impl Moved {
         let mut moved = Vec::new();
         for m in &groups.moves {
             let base = state.outputs[m.output as usize].rva;
-            let (old, new) = (base + m.old, base + m.new);
+            let (old, new) = (base + m.old.0, base + m.new.0);
             let at = state.file_offset(old, m.len).ok_or("a moved table entry has no file bytes")?;
             let bytes = image.read(at, m.len as usize).ok_or("a moved table entry is outside the image")?.into_owned();
             let from = sites.partition_point(|s| s.0 < old);
             let own =
                 sites[from..].iter().take_while(|s| s.0 < old + m.len).map(|&(rva, kind)| (rva - old + new, kind));
-            moved.push((old, new, bytes, own.collect()));
+            moved.push(Entry { old_rva: old, new_rva: new, bytes, sites: own.collect() });
         }
         Ok(Self(moved))
     }
 
     /// Their old and new ranges, whose base relocations the patch replaces.
     pub fn ranges(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        self.0.iter().flat_map(|(old, new, bytes, _)| {
-            let len = bytes.len() as u64;
-            [(*old, old + len), (*new, new + len)]
+        self.0.iter().flat_map(|entry| {
+            let len = entry.bytes.len() as u64;
+            [entry.old_rva, entry.new_rva].map(|at| (at, at + len))
         })
     }
 
@@ -240,7 +241,7 @@ impl Moved {
     /// Write each row at its new place, after the patch's objects: their
     /// base relocations go to `bases`.
     pub fn write(&self, state: &State, image: &mut Image<'_>, bases: &mut Vec<(u64, u16)>) -> Result<(), String> {
-        for (_, new, bytes, sites) in &self.0 {
+        for Entry { new_rva: new, bytes, sites, .. } in &self.0 {
             let at = state.file_offset(*new, bytes.len() as u64).ok_or("a moved table entry has no file bytes")?;
             image.write(at, bytes)?;
             bases.extend(sites.iter().copied());

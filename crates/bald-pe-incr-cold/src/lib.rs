@@ -375,7 +375,8 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
             fixed_position(object.section_name_at(si))
                 && roles[si].is_none()
                 && !state.ordered.as_ref().is_some_and(|g| {
-                    g.active & (1 << bald_pe_incr_ordered_state::group(object.section_name_at(si)).unwrap_or(7)) != 0
+                    bald_pe_incr_ordered_state::group(object.section_name_at(si))
+                        .is_some_and(|id| g.active.contains(id))
                 })
         })
         .map(|si| (object.section_name_at(si), si))

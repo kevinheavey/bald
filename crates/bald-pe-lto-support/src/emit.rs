@@ -27,7 +27,7 @@ pub fn files(output: &Path, emitted: Vec<Vec<u8>>, asm: bool) -> Vec<(PathBuf, V
             } else {
                 0
             };
-            (bald_llvm_lto_types::temporary_path(output, module, task, "s"), text.to_vec())
+            (bald_llvm_lto_types::ObjectOrdinal(task).assembly_path(output, module), text.to_vec())
         })
         .collect()
 }

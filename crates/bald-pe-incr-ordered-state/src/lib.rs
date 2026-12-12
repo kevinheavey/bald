@@ -2,11 +2,50 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob, write_usize};
 use std::sync::Arc;
 
-pub const TLS: usize = 0;
-pub const CALLBACKS: usize = 1;
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderedGroup {
+    Tls = 0,
+    Callbacks = 1,
+}
+pub const TLS: OrderedGroup = OrderedGroup::Tls;
+pub const CALLBACKS: OrderedGroup = OrderedGroup::Callbacks;
+impl OrderedGroup {
+    pub const ALL: [Self; 2] = [TLS, CALLBACKS];
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn bit(self) -> u8 {
+        1 << self.index()
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct ActiveGroups(u8);
+impl ActiveGroups {
+    pub fn insert(&mut self, group: OrderedGroup) {
+        self.0 |= group.bit();
+    }
+    pub fn contains(self, group: OrderedGroup) -> bool {
+        self.0 & group.bit() != 0
+    }
+    pub fn tls(self) -> bool {
+        self.contains(TLS)
+    }
+    pub fn callbacks_only(self) -> bool {
+        self.0 == CALLBACKS.bit()
+    }
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+    pub fn mask(self) -> u8 {
+        self.0
+    }
+}
+
 const MAGIC: &[u8; 8] = b"BPEORDRD";
 
-pub fn group(name: &[u8]) -> Option<usize> {
+pub fn group(name: &[u8]) -> Option<OrderedGroup> {
     if bald_coff_types::section_family::is_tls(name) {
         Some(TLS)
     } else if bald_coff_types::section_family::is_crt_table(name) {
@@ -23,7 +62,7 @@ pub fn group(name: &[u8]) -> Option<usize> {
 pub fn namespace(name: &[u8]) -> &[u8] {
     name.iter().rposition(|&b| b == b'$').map_or(name, |at| &name[..at])
 }
-pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<usize> {
+pub fn tracked_group(name: &[u8], registries: &[Vec<u8>]) -> Option<OrderedGroup> {
     let id = group(name)?;
     (id == TLS
         || bald_coff_types::section_family::is_crt_table(name)
@@ -82,19 +121,19 @@ impl Proof<'static> {
         assert!(owners.windows(2).all(|w| w[0].id < w[1].id));
         let mut encoded: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
         let mut offsets: [std::collections::BTreeMap<u32, (u64, u64)>; 2] = std::array::from_fn(|_| Default::default());
-        for id in 0..2 {
+        for id in OrderedGroup::ALL {
             let mut by_owner = std::collections::BTreeMap::<u32, Vec<&Row>>::new();
-            for row in groups[id] {
+            for row in groups[id.index()] {
                 assert_eq!(group(&row.name), Some(id));
                 by_owner.entry(row.owner).or_default().push(row);
             }
             for (owner, rows) in by_owner {
-                let start = encoded[id].len() as u64;
-                encoded[id].extend_from_slice(&[0; 16]);
-                let data = encode_rows(rows.iter().copied(), &mut encoded[id]);
-                let digest = hash(&encoded[id][data..]);
-                encoded[id][start as usize..start as usize + 16].copy_from_slice(&digest);
-                offsets[id].insert(owner, (start, encoded[id].len() as u64 - start));
+                let start = encoded[id.index()].len() as u64;
+                encoded[id.index()].extend_from_slice(&[0; 16]);
+                let data = encode_rows(rows.iter().copied(), &mut encoded[id.index()]);
+                let digest = hash(&encoded[id.index()][data..]);
+                encoded[id.index()][start as usize..start as usize + 16].copy_from_slice(&digest);
+                offsets[id.index()].insert(owner, (start, encoded[id.index()].len() as u64 - start));
             }
         }
         let mut directory = Vec::with_capacity(owners.len() * 72);
@@ -162,16 +201,17 @@ impl<'a> Proof<'a> {
         }
         Some(Some(directory_owner(row)?))
     }
-    pub fn rows(&self, wanted: usize) -> Option<Vec<Row>> {
-        if wanted > CALLBACKS {
-            return None;
-        }
+    /// ```compile_fail
+    /// use bald_pe_incr_ordered_state::{Proof, CALLBACKS};
+    /// Proof::default().rows(CALLBACKS.bit());
+    /// ```
+    pub fn rows(&self, wanted: OrderedGroup) -> Option<Vec<Row>> {
         if self.bytes().is_empty() {
             return Some(Vec::new());
         }
         let mut c = Cursor::new(self.bytes().strip_prefix(MAGIC)?);
         c.blob()?;
-        for id in 0..2 {
+        for id in OrderedGroup::ALL {
             let expected = c.array::<16>()?;
             let data = c.blob()?;
             if id == wanted {
@@ -232,10 +272,7 @@ fn encode_rows<'a>(rows: impl ExactSizeIterator<Item = &'a Row> + Clone, bytes: 
     bytes[at..start].copy_from_slice(&len.to_le_bytes());
     start
 }
-pub fn decode_rows(bytes: &[u8], id: usize) -> Option<Vec<Row>> {
-    if id > CALLBACKS {
-        return None;
-    }
+pub fn decode_rows(bytes: &[u8], id: OrderedGroup) -> Option<Vec<Row>> {
     let mut c = Cursor::new(bytes);
     let mut rows = Vec::new();
     for _ in 0..c.count(48)? {
@@ -277,13 +314,13 @@ pub struct Groups<'a> {
     pub updates: std::collections::BTreeMap<u32, Owner>,
     pub extents: [Option<(u32, u64, u64)>; 2],
     pub named_extents: std::collections::BTreeMap<Vec<u8>, (u32, u64, u64)>,
-    pub active: u8,
+    pub active: ActiveGroups,
     pub projected: Vec<Row>,
     pub previous: Vec<Row>,
     pub changed_rows: std::collections::BTreeMap<u32, [Vec<Row>; 2]>,
     /// Unchanged owners whose CRT table entries a reflow moves instead of
     /// replaying them, sorted; and where each row went. Local to a patch.
-    pub moved: Vec<u32>,
+    pub moved: MovableOwners,
     pub moves: Vec<Move>,
 }
 /// An unchanged owner's table row a reflow moved, in its output section.
@@ -291,9 +328,18 @@ pub struct Groups<'a> {
 pub struct Move {
     pub owner: u32,
     pub output: u32,
-    pub old: u64,
-    pub new: u64,
+    pub old: OldOffset,
+    pub new: NewOffset,
     pub len: u64,
+}
+impl Move {
+    pub fn changed(&self) -> bool {
+        self.old.0 != self.new.0
+    }
+    pub fn shift(&self, base: u64, rva: u64) -> Option<u64> {
+        let at = base + self.old.0;
+        (at..at + self.len.max(1)).contains(&rva).then(|| rva - self.old.0 + self.new.0)
+    }
 }
 impl<'a> Groups<'a> {
     pub fn new(proof: Proof<'a>) -> Self {
@@ -302,11 +348,11 @@ impl<'a> Groups<'a> {
             updates: std::collections::BTreeMap::new(),
             extents: [None; 2],
             named_extents: Default::default(),
-            active: 0,
+            active: ActiveGroups::default(),
             projected: Vec::new(),
             previous: Vec::new(),
             changed_rows: std::collections::BTreeMap::new(),
-            moved: Vec::new(),
+            moved: MovableOwners::default(),
             moves: Vec::new(),
         }
     }
@@ -346,8 +392,8 @@ impl<'a> Groups<'a> {
             for shape in owner.shapes {
                 bytes.extend_from_slice(&shape);
             }
-            for id in 0..2 {
-                let rows = self.changed_rows.get(&owner.id).map_or(&[][..], |r| &r[id]);
+            for id in OrderedGroup::ALL {
+                let rows = self.changed_rows.get(&owner.id).map_or(&[][..], |r| &r[id.index()]);
                 encode_rows(rows.iter(), bytes);
             }
         }
@@ -457,10 +503,7 @@ pub fn symbol_key(name: &[u8]) -> u128 {
 
 impl Proof<'_> {
     /// Read only one owner's indexed contribution block on its first edit.
-    pub fn owner_rows(&self, owner: u32, group: usize) -> Option<Vec<Row>> {
-        if group > CALLBACKS {
-            return None;
-        }
+    pub fn owner_rows(&self, owner: u32, group: OrderedGroup) -> Option<Vec<Row>> {
         if self.bytes().is_empty() {
             return Some(Vec::new());
         }
@@ -471,13 +514,13 @@ impl Proof<'_> {
             return Some(Vec::new());
         };
         self.owner(owner)??;
-        let at = 40 + group * 16;
+        let at = 40 + group.index() * 16;
         let start = usize::try_from(u64::from_le_bytes(row[at..at + 8].try_into().ok()?)).ok()?;
         let len = usize::try_from(u64::from_le_bytes(row[at + 8..at + 16].try_into().ok()?)).ok()?;
         if len == 0 {
             return (start == 0).then(Vec::new);
         }
-        for id in 0..2 {
+        for id in OrderedGroup::ALL {
             c.array::<16>()?;
             let data = c.blob()?;
             if id != group {
@@ -494,4 +537,78 @@ impl Proof<'_> {
         }
         None
     }
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OldOffset(pub u64);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewOffset(pub u64);
+
+/// Only CRT-only contributors with no outstanding users may bypass replay.
+#[derive(Default, Clone)]
+pub struct MovableOwners(Vec<u32>);
+impl MovableOwners {
+    pub fn prove(
+        active: ActiveGroups,
+        previous: &[Row],
+        mut missing: Vec<u32>,
+        users: impl FnOnce(&[Row], &[u32]) -> Option<Vec<u32>>,
+    ) -> Result<Self, Vec<u32>> {
+        if missing.is_empty() {
+            return Ok(Self::default());
+        }
+        missing.sort_unstable();
+        if !active.callbacks_only()
+            || previous
+                .iter()
+                .filter(|row| missing.binary_search(&row.owner).is_ok())
+                .any(|row| !bald_coff_types::section_family::is_crt_table(&row.name))
+        {
+            return Err(missing);
+        }
+        match users(previous, &missing) {
+            Some(found) if found.is_empty() => Ok(Self(missing)),
+            Some(found) => Err(found),
+            None => Err(missing),
+        }
+    }
+    pub fn ids(&self) -> &[u32] {
+        &self.0
+    }
+    pub fn contains(&self, owner: u32) -> bool {
+        self.0.binary_search(&owner).is_ok()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+#[test]
+fn move_requires_callbacks_and_accounted_users() {
+    let mut active = ActiveGroups::default();
+    active.insert(CALLBACKS);
+    let mut row = Row {
+        owner: 1,
+        ordinal: 0,
+        output: 0,
+        alignment: 8,
+        offset: 8,
+        len: 8,
+        key: vec![1],
+        name: b".CRT$XCU".to_vec(),
+        definitions: Vec::new(),
+    };
+    let check =
+        |active, row: &Row, users| MovableOwners::prove(active, std::slice::from_ref(row), vec![1], |_, _| users);
+    assert!(check(active, &row, None).is_err());
+    assert_eq!(check(active, &row, Some(vec![2])).err(), Some(vec![2]));
+    assert!(check(active, &row, Some(vec![])).unwrap().contains(1));
+    let crt = row.name.clone();
+    row.name = b".other$X".to_vec();
+    assert!(check(active, &row, Some(vec![])).is_err());
+    row.name = crt;
+    active.insert(TLS);
+    assert!(check(active, &row, Some(vec![])).is_err());
 }

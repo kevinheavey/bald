@@ -77,7 +77,7 @@ impl Inputs<'_> {
         }
         self.refresh()
     }
-    pub fn compile(self, request: &Request<'_>, resolutions: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
+    pub fn compile(self, request: &Request<'_>, resolutions: &[Vec<u8>]) -> Result<super::Tasks> {
         // All resolution lookup and validation happen in Rust before this call.
         ensure!(resolutions.len() == self.files.len(), "LTO resolution module count mismatch");
         ensure!(
@@ -111,24 +111,19 @@ impl Inputs<'_> {
             ensure!(marker.objects.len() == 1, "missing LLVM skip index");
             Ok(marker.objects.pop().unwrap())
         })?;
-        Ok(
-            if request.settings[0] & (bald_lto_request::INDEX_ONLY | bald_lto_request::REGULAR_OBJECT)
-                == bald_lto_request::INDEX_ONLY
-            {
-                vec![]
-            } else if request.settings[0] & bald_lto_request::EMIT_ASM != 0 {
-                // Each task's assembly after its module's name and a NUL, which
-                // assembly text never holds.
-                (output.tasks.into_iter())
-                    .map(|(task, text)| {
-                        let name = output.names.get(&task).map_or(&[][..], Vec::as_slice);
-                        [name, b"\0", &text].concat()
-                    })
-                    .collect()
-            } else {
-                output.tasks.into_values().collect()
-            },
-        )
+        if request.settings[0] & (bald_lto_request::INDEX_ONLY | bald_lto_request::REGULAR_OBJECT)
+            == bald_lto_request::INDEX_ONLY
+        {
+            return Ok(super::Tasks::new());
+        }
+        if request.settings[0] & bald_lto_request::EMIT_ASM != 0 {
+            // Assembly text follows its module name and a NUL.
+            for (task, text) in &mut output.tasks {
+                let name = output.names.get(task).map_or(&[][..], Vec::as_slice);
+                *text = [name, b"\0", text.as_slice()].concat();
+            }
+        }
+        Ok(output.tasks)
     }
 }
 impl Drop for Inputs<'_> {

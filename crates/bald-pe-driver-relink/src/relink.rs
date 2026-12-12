@@ -209,16 +209,17 @@ fn attempt(
         timer,
     );
     if relinked && matches!(result, Some(Ok(()))) {
-        let replay = proof.stage(request).and_then(|()| request.output_transaction.publish());
-        if let Err(error) = replay {
-            result = Some(Err(error));
-        } else {
-            let (finished, payload) = proof.finish(cache.read(), request, update);
-            if !finished {
-                veto_null(context.cache_recorder());
-            }
-            if let Some(payload) = payload {
-                context.defer_before_cache(move |context| payload.save(context.cache_read()));
+        let replay = proof.stage(request).and_then(|staged| staged.publish());
+        match replay {
+            Err(error) => result = Some(Err(error)),
+            Ok(published) => {
+                let (finished, payload) = published.finish(cache.read(), update);
+                if !finished {
+                    veto_null(context.cache_recorder());
+                }
+                if let Some(payload) = payload {
+                    context.defer_before_cache(move |context| payload.save(context.cache_read()));
+                }
             }
         }
     }

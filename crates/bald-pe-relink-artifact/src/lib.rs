@@ -152,7 +152,11 @@ impl Proof {
     }
 
     /// Stage side outputs from the verified generation before publication.
-    pub fn stage(&self, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
+    pub fn stage<'r, 'a, 'b>(self, request: &'r LinkRequest<'a, 'b>) -> anyhow::Result<StagedArtifacts<'r, 'a, 'b>> {
+        self.restore(request)?;
+        Ok(StagedArtifacts { proof: self, request })
+    }
+    fn restore(&self, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
         let SideOutputProof::Restore(restore) = &self.status else { return Ok(()) };
         for (path, bytes) in self.maps.iter().filter(|(path, _)| restore.contains(path)) {
             if let Some(source) = bytes.source()
@@ -168,37 +172,47 @@ impl Proof {
         }
         Ok(())
     }
+}
 
+pub struct StagedArtifacts<'r, 'a, 'b> {
+    proof: Proof,
+    request: &'r LinkRequest<'a, 'b>,
+}
+pub struct PublishedArtifacts<'r, 'a, 'b>(StagedArtifacts<'r, 'a, 'b>);
+
+impl<'r, 'a, 'b> StagedArtifacts<'r, 'a, 'b> {
+    pub fn publish(self) -> anyhow::Result<PublishedArtifacts<'r, 'a, 'b>> {
+        self.request.output_transaction.publish()?;
+        Ok(PublishedArtifacts(self))
+    }
+}
+impl PublishedArtifacts<'_, '_, '_> {
     /// Certify only outputs this fast link deliberately restored or patched;
     /// with the replay payload to save once the build is released.
-    pub fn finish(
-        mut self,
-        cache: CacheRead<'_>,
-        request: &LinkRequest<'_, '_>,
-        update: Update,
-    ) -> (bool, Option<PendingPayload>) {
+    pub fn finish(self, cache: CacheRead<'_>, update: Update) -> (bool, Option<PendingPayload>) {
+        let StagedArtifacts { mut proof, request } = self.0;
         // A proven null link leaves the payload's content manifest and image
         // digest unchanged. Retain that exact seal; only repairs need a write.
-        if matches!(self.status, SideOutputProof::Empty)
-            || matches!(update, Update::Null) && matches!(self.status, SideOutputProof::Sealed)
+        if matches!(proof.status, SideOutputProof::Empty)
+            || matches!(update, Update::Null) && matches!(proof.status, SideOutputProof::Sealed)
         {
             return (true, None);
         }
         let mut valid = true;
-        if let SideOutputProof::Restore(restore) = &self.status {
-            for (path, bytes) in self.maps.iter().filter(|(path, _)| restore.contains(path)) {
-                valid &= bytes.bytes().is_some_and(|data| self.sides.refresh_bytes(path, data));
+        if let SideOutputProof::Restore(restore) = &proof.status {
+            for (path, bytes) in proof.maps.iter().filter(|(path, _)| restore.contains(path)) {
+                valid &= bytes.bytes().is_some_and(|data| proof.sides.refresh_bytes(path, data));
             }
         }
         if matches!(update, Update::Pdb)
             && let Some(path) = &request.options.pdb
         {
-            valid &= self.sides.refresh(path);
+            valid &= proof.sides.refresh(path);
             // A PDB patch changed the replay generation too. Never seal old
             // PDB bytes under the newly patched image's identity.
-            if let Some((_, bytes)) = self.maps.iter_mut().find(|(p, _)| p == path) {
+            if let Some((_, bytes)) = proof.maps.iter_mut().find(|(p, _)| p == path) {
                 if let Some(current) = cache.cache_path().and_then(|base| bytes.recapture(path, base)) {
-                    valid &= current.bytes().is_some_and(|data| self.sides.refresh_bytes(path, data));
+                    valid &= current.bytes().is_some_and(|data| proof.sides.refresh_bytes(path, data));
                     *bytes = current;
                 } else {
                     valid = false;
@@ -212,16 +226,17 @@ impl Proof {
         }
         // Replacing image bytes does not change untouched side identities.
         // Keep their existing record; restored maps and patched PDBs need one.
-        if matches!(self.status, SideOutputProof::Restore(_) | SideOutputProof::Reseal) || matches!(update, Update::Pdb)
+        if matches!(proof.status, SideOutputProof::Restore(_) | SideOutputProof::Reseal)
+            || matches!(update, Update::Pdb)
         {
-            valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &self.sides.proof()).is_some());
+            valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &proof.sides.proof()).is_some());
         }
-        let pending = (valid && !self.maps.is_empty())
+        let pending = (valid && !proof.maps.is_empty())
             .then(|| {
                 Some(PendingPayload {
                     cache: cache.cache_path()?.to_path_buf(),
                     output: request.output.to_path_buf(),
-                    payload: encode(&self.maps, self.args_hash)?,
+                    payload: encode(&proof.maps, proof.args_hash)?,
                 })
             })
             .flatten();

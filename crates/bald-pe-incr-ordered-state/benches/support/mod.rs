@@ -69,10 +69,13 @@ pub fn run() {
     for (id, group_rows) in rows.iter().enumerate() {
         let mut expected = group_rows.clone();
         expected.sort_by_key(|r| r.owner);
-        assert_eq!(borrowed.rows(id).unwrap(), expected);
+        assert_eq!(borrowed.rows(bald_pe_incr_ordered_state::OrderedGroup::ALL[id]).unwrap(), expected);
         for owner in &owners {
             assert_eq!(borrowed.owner(owner.id).unwrap(), Some(*owner));
-            assert_eq!(borrowed.owner_rows(owner.id, id).unwrap(), groups.changed_rows[&owner.id][id]);
+            assert_eq!(
+                borrowed.owner_rows(owner.id, bald_pe_incr_ordered_state::OrderedGroup::ALL[id]).unwrap(),
+                groups.changed_rows[&owner.id][id]
+            );
         }
     }
     let updates = update(&groups);

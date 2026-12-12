@@ -29,7 +29,6 @@ fn empty_markers_duplicate_names_and_large_offsets_round_trip() {
     }
     assert_eq!(borrowed.owner(17), Some(None));
     assert_eq!(borrowed.rows(CALLBACKS), Some(Vec::new()));
-    assert_eq!(borrowed.rows(2), None);
     for end in 1..proof.bytes().len() {
         assert!(Proof::borrowed(&proof.bytes()[..end]).is_none());
     }
