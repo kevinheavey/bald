@@ -1254,3 +1254,94 @@ fn lld_mingw_library_search_does_not_skip_other_machines() {
     let out = lld_mingw_link(&t, &["-Larm", "-Lx64", "-lfoo"]);
     assert!(!out.status.success(), "skipped arm/libfoo.dll.a: {}", stderr(&out));
 }
+
+/// A GNU MinGW link in a fresh `P` of `x86_64-w64-mingw32-gcc -O1 -c` output
+/// for `source` (as `m.o`), or `None` when the compiler is missing.
+fn mingw_gnu_object(source: &str) -> Option<P> {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    if !available(gcc) {
+        eprintln!("skipping: {gcc} not installed");
+        return None;
+    }
+    let t = P::new();
+    compile(&t, gcc, "m.c", source, &["-O1"]);
+    Some(t)
+}
+
+/// Bald as GNU ld for MinGW, run in `t` with `args`.
+fn mingw_gnu_link(t: &P, args: &[&str]) -> std::process::Output {
+    let program = bald_test_support_base::bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
+    Command::new(program).current_dir(t.dir.path()).env("BALD_INCREMENTAL", "0").args(args).output().unwrap()
+}
+
+/// The COFF file header `Characteristics` and each section's name and
+/// `Characteristics` of the PE image at `path`.
+fn pe_characteristics(path: &std::path::Path) -> (u16, Vec<(String, u32)>) {
+    let bytes = std::fs::read(path).unwrap();
+    let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    let coff = pe + 4;
+    let sections = usize::from(u16::from_le_bytes(bytes[coff + 2..coff + 4].try_into().unwrap()));
+    let optional = usize::from(u16::from_le_bytes(bytes[coff + 16..coff + 18].try_into().unwrap()));
+    let flags = u16::from_le_bytes(bytes[coff + 18..coff + 20].try_into().unwrap());
+    let table = coff + 20 + optional;
+    let sections = (0..sections)
+        .map(|index| {
+            let header = &bytes[table + index * 40..table + (index + 1) * 40];
+            let name = String::from_utf8_lossy(&header[..8]).trim_end_matches('\0').to_owned();
+            (name, u32::from_le_bytes(header[36..40].try_into().unwrap()))
+        })
+        .collect();
+    (flags, sections)
+}
+
+/// GNU ld 2.44 reads a `.def` file's `SECTIONS` block but never applies it
+/// to the output, so `.text` stays executable and `.data` unshared. Bald
+/// turned the block into `/section` attributes in GNU links: `.text`
+/// 0x40000020 (no EXECUTE), `.rdata` writable, `.data` SHARED.
+#[test]
+fn gnu_def_sections_block_leaves_section_attributes_alone() {
+    let Some(t) = mingw_gnu_object(
+        "int g = 5; int bss_v;\n\
+         __declspec(dllexport) int fexp(int x) { return x + g + bss_v; }\n\
+         int start(void) { return fexp(1); }\n",
+    ) else {
+        return;
+    };
+    std::fs::write(
+        t.path("v.def"),
+        "LIBRARY vv\nSECTIONS\n \".text\" READ\n \".rdata\" READ WRITE\n \".data\" READ WRITE SHARED\nEXPORTS\n fexp\n",
+    )
+    .unwrap();
+    let out = mingw_gnu_link(&t, &["--dll", "m.o", "v.def", "-o", "v.dll", "-e", "start"]);
+    assert_ok(&out);
+    let (_, sections) = pe_characteristics(&t.path("v.dll"));
+    for (name, expected) in [(".text", 0x6000_0020), (".rdata", 0x4000_0040), (".data", 0xC000_0040)] {
+        let found = sections.iter().find(|(section, _)| section == name).map(|(_, flags)| *flags);
+        assert_eq!(found, Some(expected), "{name}: {sections:x?}");
+    }
+}
+
+/// GNU ld's `--export-all-symbols` walks the input objects' symbols, so a
+/// `--defsym` symbol is never exported. Bald exported it (`zz` at RVA
+/// 0x1234 for an absolute 0x180001234), and refused the link outright when
+/// the value was below the image base.
+#[test]
+fn gnu_export_all_symbols_skips_defsym_symbols() {
+    let Some(t) = mingw_gnu_object("int dv = 1;\nint fn(void) { return dv; }\nint start(void) { return fn(); }\n")
+    else {
+        return;
+    };
+    if !available("llvm-readobj") {
+        eprintln!("skipping: llvm-readobj not installed");
+        return;
+    }
+    for value in ["0x180001234", "0x1234"] {
+        let defsym = format!("--defsym=zz={value}");
+        let out = mingw_gnu_link(&t, &["--dll", "m.o", "-o", "a.dll", "-e", "start", &defsym, "--export-all-symbols"]);
+        assert_ok(&out);
+        let exports = Command::new("llvm-readobj").arg("--coff-exports").arg(t.path("a.dll")).output().unwrap();
+        let exports = String::from_utf8_lossy(&exports.stdout);
+        assert!(exports.contains("Name: fn"), "{value}: {exports}");
+        assert!(!exports.contains("Name: zz"), "{value}: {exports}");
+    }
+}

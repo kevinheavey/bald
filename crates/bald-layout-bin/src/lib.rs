@@ -501,7 +501,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             &mut gnu_properties,
             opts.property_stack_size,
             opts.elf32,
-            !property_inputs.is_empty(),
+            opts.aarch64 || !property_inputs.is_empty(),
         );
     }
     let mut arm_attributes = None;

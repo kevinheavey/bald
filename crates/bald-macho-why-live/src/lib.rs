@@ -18,13 +18,13 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
     let mut reported = std::collections::HashSet::new();
     for pattern in wanted {
         for (mut atom, name) in definitions(objects, live, pattern.as_bytes()) {
-            if !reported.insert(name) {
+            if !reported.insert((atom, name)) {
                 continue;
             }
             let mut depth = 0;
             loop {
                 let object = &objects[atom.object().index()];
-                let label = atom_name(object, atom).unwrap_or(name);
+                let label = if depth == 0 { name } else { atom_name(object, atom).unwrap_or(name) };
                 text.push_str(&format!(
                     "{:indent$}{} from {}\n",
                     "",
@@ -43,12 +43,12 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
     text
 }
 
-/// The live atoms of the external symbols `pattern` matches, with their names.
+/// The live atoms of the section symbols `pattern` matches, with their names.
 fn definitions<'a>(objects: &'a [MachoObject], live: &LiveSections, pattern: &[u8]) -> Vec<(AtomId, &'a [u8])> {
     let mut found = Vec::new();
     for (object_index, object) in objects.iter().enumerate() {
         for (index, symbol) in object.symbols.iter().enumerate() {
-            let defined = !symbol.is_stab() && symbol.is_ext() && symbol.is_defined_sect();
+            let defined = !symbol.is_stab() && symbol.is_defined_sect();
             let name = object.sym_name(symbol);
             if !defined || !(name == pattern || bald_symbol_pattern::matches_glob_bytes(pattern, name)) {
                 continue;

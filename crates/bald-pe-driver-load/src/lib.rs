@@ -491,7 +491,7 @@ pub fn load<'link>(
             }
         }
     }
-    if let Some(definition) = &module_definition {
+    if let Some(definition) = module_definition.as_ref().filter(|_| !gnu) {
         command_directives.extend(definition.directives.iter().cloned());
     }
     if !pe_args.delay_load.is_empty() {
