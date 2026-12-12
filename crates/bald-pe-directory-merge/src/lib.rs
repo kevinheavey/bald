@@ -15,24 +15,23 @@ fn align(value: u64, alignment: u64) -> Result<u64> {
 }
 
 /// Apply the directory-sensitive batch after every other synthetic reservation.
-pub fn apply(prepared: &mut Prepared<'_>, section_layout: &[Vec<u8>]) -> Result<()> {
-    apply_objects(prepared, section_layout, &[], 32)
+pub fn apply(par: &Par, prepared: &mut Prepared<'_>, section_layout: &[Vec<u8>]) -> Result<()> {
+    apply_objects(par, prepared, section_layout, &[], 32)
 }
 
 /// Native chunks retain their individual alignment when joining an output.
 pub fn apply_objects(
+    par: &Par,
     prepared: &mut Prepared<'_>,
     section_layout: &[Vec<u8>],
     objects: &[CoffObject<'_>],
     common_align_cap: u64,
 ) -> Result<()> {
-    bald_par::temp_root(|par| {
-        if prepared.deferred_merges.len() <= 1 {
-            apply_impl::<false>(par, prepared, section_layout, objects, common_align_cap)
-        } else {
-            apply_impl::<true>(par, prepared, section_layout, objects, common_align_cap)
-        }
-    })
+    if prepared.deferred_merges.len() <= 1 {
+        apply_impl::<false>(par, prepared, section_layout, objects, common_align_cap)
+    } else {
+        apply_impl::<true>(par, prepared, section_layout, objects, common_align_cap)
+    }
 }
 
 fn apply_impl<const BATCH: bool>(
@@ -338,7 +337,7 @@ pub fn place_virtual(prepared: &mut Prepared<'_>) -> Result<()> {
 }
 
 /// Trap-filled executable destinations must still contain zero-initialized storage.
-pub fn zero_storage(file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<()> {
+pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<()> {
     if let Some(import) = prepared.traditional_import {
         let section = &prepared.outsecs[import.out.index()];
         let range = bald_pe_write_plan::output_range(
@@ -363,29 +362,24 @@ pub fn zero_storage(file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prep
         return Ok(());
     }
     // Scan the many input sections in parallel; few, if any, need a fill.
-    let scanned: Vec<Result<Vec<_>>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .zip(&prepared.placements)
-            .map(|(object, placements)| {
-                let mut ranges = Vec::new();
-                for (section, placement) in object.sections.iter().zip(placements) {
-                    let target = &prepared.outsecs[placement.out.index()];
-                    if placement.dropped
-                        || placement.folded
-                        || !object.section_data(section).is_empty()
-                        || !target.has_raw
-                    {
-                        continue;
-                    }
-                    let raw = bald_pe_write_plan::aligned_size(target.raw_size(), prepared.file_align)?;
-                    let size = u64::from(section.size_of_raw_data.max(section.virtual_size));
-                    ranges
-                        .push((target.file_off + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
+    let scanned: Vec<Result<Vec<_>>> = par
+        .iter(objects)
+        .zip(&prepared.placements)
+        .map(|(object, placements)| {
+            let mut ranges = Vec::new();
+            for (section, placement) in object.sections.iter().zip(placements) {
+                let target = &prepared.outsecs[placement.out.index()];
+                if placement.dropped || placement.folded || !object.section_data(section).is_empty() || !target.has_raw
+                {
+                    continue;
                 }
-                Ok(ranges)
-            })
-            .collect()
-    });
+                let raw = bald_pe_write_plan::aligned_size(target.raw_size(), prepared.file_align)?;
+                let size = u64::from(section.size_of_raw_data.max(section.virtual_size));
+                ranges.push((target.file_off + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
+            }
+            Ok(ranges)
+        })
+        .collect();
     for object in scanned {
         for (offset, size) in object? {
             let range =

@@ -16,7 +16,7 @@ fn main() {
         let mut p =
             merge_fixture(count, bald_test_support_pe_prepared::MergeShape::parse(shape).expect("a fixture shape"));
         let start = Instant::now();
-        bald_pe_directory_merge::apply(black_box(&mut p), &[]).unwrap();
+        bald_test_support_par::par(|par| bald_pe_directory_merge::apply(par, black_box(&mut p), &[])).unwrap();
         elapsed += start.elapsed();
         fingerprint = p.placements.iter().flatten().fold(0u64, |h, v| {
             h.wrapping_mul(31).wrapping_add(v.off).wrapping_mul(31).wrapping_add(v.out.index() as u64)

@@ -34,7 +34,8 @@ fn link_inner<'link>(
     if bald_par::temp_root(|par| bald_pe_driver_entry::import_only::run(par, input_context, &request))? {
         return Ok(false);
     }
-    let (mut loaded, _compact_arena) = bald_pe_driver_load::load(input_context, &request, timer)?;
+    let (mut loaded, _compact_arena) =
+        bald_par::temp_root(|par| bald_pe_driver_load::load(par, input_context, &request, timer))?;
     // `/lldemit:llvm` or `/lldemit:asm`: what LTO emitted is the output.
     if let Some(files) = loaded.lto_emitted.take() {
         for (path, bytes) in files {

@@ -184,56 +184,55 @@ pub fn refers(object: &bald_coff::CoffObject<'_>, symbol: &bald_coff_types::Symb
 /// A new collision can change the winner, archive closure, or diagnostics.
 /// Comparing only rejected definitions lets independent additions still patch.
 pub fn discarded_comdats_digest<'o, 'r>(
+    par: &bald_par::Par,
     object: &'o CoffObject<'_>,
     roles: &[Option<bald_pe_comdat::Comdat<'r>>],
     dropped: impl Fn(usize) -> bool + Sync,
     resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
-    bald_par::temp_root(|par| {
-        use rayon::prelude::*;
-        // A Debug object discards tens of thousands of COMDATs, whose long
-        // names the sorts and searches compare: work on them in parallel.
-        let large = roles.len() >= 1024;
-        let leader = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
-                Some((*key, *selection))
-            }
-            _ => None,
-        };
-        let mut leaders: Vec<_> = if large {
-            par.iter(roles).enumerate().filter_map(leader).collect()
-        } else {
-            roles.iter().enumerate().filter_map(leader).collect()
-        };
-        if leaders.is_empty() {
-            return 0;
+    use rayon::prelude::*;
+    // A Debug object discards tens of thousands of COMDATs, whose long
+    // names the sorts and searches compare: work on them in parallel.
+    let large = roles.len() >= 1024;
+    let leader = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
+        Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
+            Some((*key, *selection))
         }
-        par.sort_unstable(&mut leaders);
-        let mut bytes = Vec::new();
-        for &(key, selection) in &leaders {
-            bytes.push(selection);
-            write_blob(&mut bytes, key);
-        }
-        let named = |symbol: &'o bald_coff_types::Symbol| {
-            (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && symbol.section_number > 0
-                && dropped(symbol.section_number as usize - 1)
-                && discarded_leader(roles, symbol.section_number as usize - 1)
-                    .is_some_and(|key| leaders.binary_search_by_key(&key, |&(name, _)| name).is_ok()))
-            .then(|| object.symbol_name(symbol))
-        };
-        let mut names: Vec<_> = if large {
-            par.iter(&object.symbols).filter_map(named).collect()
-        } else {
-            object.symbols.iter().filter_map(named).collect()
-        };
-        par.sort_unstable(&mut names);
-        bytes.push(0);
-        for name in names {
-            write_blob(&mut bytes, name);
-        }
-        (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
-    })
+        _ => None,
+    };
+    let mut leaders: Vec<_> = if large {
+        par.iter(roles).enumerate().filter_map(leader).collect()
+    } else {
+        roles.iter().enumerate().filter_map(leader).collect()
+    };
+    if leaders.is_empty() {
+        return 0;
+    }
+    par.sort_unstable(&mut leaders);
+    let mut bytes = Vec::new();
+    for &(key, selection) in &leaders {
+        bytes.push(selection);
+        write_blob(&mut bytes, key);
+    }
+    let named = |symbol: &'o bald_coff_types::Symbol| {
+        (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && symbol.section_number > 0
+            && dropped(symbol.section_number as usize - 1)
+            && discarded_leader(roles, symbol.section_number as usize - 1)
+                .is_some_and(|key| leaders.binary_search_by_key(&key, |&(name, _)| name).is_ok()))
+        .then(|| object.symbol_name(symbol))
+    };
+    let mut names: Vec<_> = if large {
+        par.iter(&object.symbols).filter_map(named).collect()
+    } else {
+        object.symbols.iter().filter_map(named).collect()
+    };
+    par.sort_unstable(&mut names);
+    bytes.push(0);
+    for name in names {
+        write_blob(&mut bytes, name);
+    }
+    (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
 }
 
 /// [`discarded_comdats_digest`], mixed with the object's COMDATs a full link
@@ -242,25 +241,27 @@ pub fn discarded_comdats_digest<'o, 'r>(
 /// every other object as it was, those unchanged leave every such choice as
 /// it was; an object without them keeps the plain digest.
 pub fn comdat_selection_digest(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     roles: &[Option<bald_pe_comdat::Comdat<'_>>],
     dropped: impl Fn(usize) -> bool + Sync,
     resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
-    with_contents(object, roles, (dropped, resolved), contents_comdats_digest(object, roles))
+    with_contents(par, object, roles, (dropped, resolved), contents_comdats_digest(par, object, roles))
 }
 
 /// `comdat_selection_digest`, given `contents_comdats_digest`'s answer.
 fn with_contents(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     roles: &[Option<bald_pe_comdat::Comdat<'_>>],
     (dropped, resolved): (impl Fn(usize) -> bool + Sync, impl Fn(&[u8]) -> bool + Sync),
     contents: u64,
 ) -> u64 {
     match contents {
-        0 => discarded_comdats_digest(object, roles, dropped, resolved),
+        0 => discarded_comdats_digest(par, object, roles, dropped, resolved),
         contents => {
-            let mut bytes = discarded_comdats_digest(object, roles, dropped, resolved).to_le_bytes().to_vec();
+            let mut bytes = discarded_comdats_digest(par, object, roles, dropped, resolved).to_le_bytes().to_vec();
             bytes.extend_from_slice(&contents.to_le_bytes());
             (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
         }
@@ -270,51 +271,54 @@ fn with_contents(
 /// `comdat_selection_digest` and `contents_comdats_digest` of an object a
 /// patch lays out, the COMDATs `dropped` gives discarded.
 pub fn comdat_digests(
+    par: &bald_par::Par,
     object: &CoffObject<'_>,
     roles: &[Option<bald_pe_comdat::Comdat<'_>>],
     dropped: impl Fn(usize) -> bool + Sync,
 ) -> (u64, u64) {
-    let contents = contents_comdats_digest(object, roles);
-    (with_contents(object, roles, (dropped, |_: &[u8]| true), contents), contents)
+    let contents = contents_comdats_digest(par, object, roles);
+    (with_contents(par, object, roles, (dropped, |_: &[u8]| true), contents), contents)
 }
 
 /// The object's COMDATs a full link selects by their contents: each one's
 /// selection, key, size and bytes; 0 if it has none.
-pub fn contents_comdats_digest<'r>(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'r>>]) -> u64 {
-    bald_par::temp_root(|par| {
-        use rayon::prelude::*;
-        let chosen = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
-                if !matches!(
-                    *selection,
-                    bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
-                ) =>
-            {
-                let header = object.sections.get(si)?;
-                let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
-                Some((*key, *selection, header.size_of_raw_data, contents))
-            }
-            _ => None,
-        };
-        // Each copy's bytes are hashed, in parallel in a large object.
-        let mut chosen: Vec<_> = if roles.len() < 1024 {
-            roles.iter().enumerate().filter_map(chosen).collect()
-        } else {
-            par.iter(roles).enumerate().filter_map(chosen).collect()
-        };
-        if chosen.is_empty() {
-            return 0;
+pub fn contents_comdats_digest<'r>(
+    par: &bald_par::Par,
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'r>>],
+) -> u64 {
+    use rayon::prelude::*;
+    let chosen = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
+        Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
+            if !matches!(
+                *selection,
+                bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
+            ) =>
+        {
+            let header = object.sections.get(si)?;
+            let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
+            Some((*key, *selection, header.size_of_raw_data, contents))
         }
-        par.sort_unstable(&mut chosen);
-        let mut bytes = Vec::new();
-        for (key, selection, size, contents) in chosen {
-            bytes.push(selection);
-            write_blob(&mut bytes, key);
-            bytes.extend_from_slice(&size.to_le_bytes());
-            bytes.extend_from_slice(&contents.to_le_bytes());
-        }
-        (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
-    })
+        _ => None,
+    };
+    // Each copy's bytes are hashed, in parallel in a large object.
+    let mut chosen: Vec<_> = if roles.len() < 1024 {
+        roles.iter().enumerate().filter_map(chosen).collect()
+    } else {
+        par.iter(roles).enumerate().filter_map(chosen).collect()
+    };
+    if chosen.is_empty() {
+        return 0;
+    }
+    par.sort_unstable(&mut chosen);
+    let mut bytes = Vec::new();
+    for (key, selection, size, contents) in chosen {
+        bytes.push(selection);
+        write_blob(&mut bytes, key);
+        bytes.extend_from_slice(&size.to_le_bytes());
+        bytes.extend_from_slice(&contents.to_le_bytes());
+    }
+    (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
 }
 
 // Associated definitions follow the rejected leader, even if GC also

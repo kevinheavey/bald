@@ -42,7 +42,7 @@ fn thunk_size(arm64: bool) -> u16 {
     if arm64 { 12 } else { 6 }
 }
 
-pub fn synthetic(inputs: &Inputs<'_>) -> Synthetic {
+pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
     let mut out = Synthetic { imports: Vec::new(), contributions: Vec::new(), groups: Vec::new() };
     let Some(image) = Image::parse(&inputs.image) else {
         return out;
@@ -128,11 +128,9 @@ pub fn synthetic(inputs: &Inputs<'_>) -> Synthetic {
         taken.entry(c.section).or_default().push((c.offset, c.offset.saturating_add(c.size)));
     }
     // A few sections hold hundreds of thousands of ranges.
-    bald_par::temp_root(|par| {
-        for ranges in taken.values_mut() {
-            par.sort_unstable(ranges);
-        }
-    });
+    for ranges in taken.values_mut() {
+        par.sort_unstable(ranges);
+    }
     let free = |chunk: &Chunk| {
         let Some((section, offset, _)) = image.place(chunk.rva) else {
             return false;
@@ -148,7 +146,7 @@ pub fn synthetic(inputs: &Inputs<'_>) -> Synthetic {
     chunks.dedup();
     out.contributions = bald_pe_pdb_chunks::contributions::<0>(&image, &chunks);
     if inputs.groups {
-        out.groups = bald_par::temp_root(|par| groups(par, inputs, &image, &chunks));
+        out.groups = groups(par, inputs, &image, &chunks);
     }
     out
 }

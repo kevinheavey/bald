@@ -493,17 +493,20 @@ fn pdb_in<'a>(
         Some(base) => source_path(base, path),
         None => bald_pe_write_types::pdb_working_path(path),
     };
-    let synthetic = bald_pe_pdb_synthetic::synthetic(&bald_pe_pdb_synthetic::Inputs {
-        objects,
-        prepared,
-        imports: short_imports,
-        thunks: &imports.thunks,
-        image,
-        section_numbers,
-        inputs: &contributions,
-        library: &library,
-        groups: !options.gnu_symbols,
-    });
+    let synthetic = bald_pe_pdb_synthetic::synthetic(
+        par,
+        &bald_pe_pdb_synthetic::Inputs {
+            objects,
+            prepared,
+            imports: short_imports,
+            thunks: &imports.thunks,
+            image,
+            section_numbers,
+            inputs: &contributions,
+            library: &library,
+            groups: !options.gnu_symbols,
+        },
+    );
     phase("pe-pdb-synthetic");
     let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let build_options = pdb::BuildOptions {

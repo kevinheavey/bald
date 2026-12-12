@@ -311,7 +311,7 @@ fn link_output<'a>(
     if opts.incremental
         && let Some(slotted) = &opts.incremental_inputs
     {
-        bald_pe_incr_reserve::reserve(objects, &mut prepared, slotted, &opts.incremental_reserve_scales);
+        bald_pe_incr_reserve::reserve(par, objects, &mut prepared, slotted, &opts.incremental_reserve_scales);
     }
     // Keep constructor tables after the pseudo-relocation range in .rdata.
     // Late merges preserve reserved list sentinels and their symbol coordinates.
@@ -323,6 +323,7 @@ fn link_output<'a>(
         prepared.deferred_merges.push((b".fini", b".text"));
     }
     bald_pe_directory_merge::apply_objects(
+        par,
         &mut prepared,
         &opts.section_layout,
         objects,
@@ -446,7 +447,7 @@ fn link_output<'a>(
     };
     let mut file = image::build(&prepared, &image_layout, symbol_room, image_target)?;
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
-    bald_pe_directory_merge::zero_storage(&mut file, objects, &prepared)?;
+    bald_pe_directory_merge::zero_storage(par, &mut file, objects, &prepared)?;
     bald_pe_write_prepare::zero_code_storage(par, &mut file, objects, &prepared)?;
     let mut section_numbers = layout::section_numbers(&prepared)?;
     phase("pe-image-copy");
