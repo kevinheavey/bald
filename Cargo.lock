@@ -4470,6 +4470,7 @@ dependencies = [
  "bald-elf-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

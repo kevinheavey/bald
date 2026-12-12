@@ -178,3 +178,40 @@ fn selected_coff_groups_survive_without_preserving_unrelated_definitions() {
     }];
     assert_eq!(resolutions(&files, false, &[], &[], &[]).unwrap(), [vec![7, 7, 5, 5]]);
 }
+
+#[test]
+fn modules_resolve_in_file_order_with_either_encoding() {
+    let files = [
+        file(vec![symbol(b"a", 1, 0, -1), symbol(b"b", 0, 0, -1)]),
+        file(vec![symbol(b"b", 0, 0, -1), symbol(b"a", 1, 0, -1)]),
+    ];
+    for left in [false, true] {
+        for right in [false, true] {
+            let encode = |named: bool, keys: [&'static [u8]; 2], bits: &'static [u8; 2]| {
+                if named {
+                    Symbols::Named(BTreeMap::from([(keys[0], bits[0]), (keys[1], bits[1])]))
+                } else {
+                    Symbols::Ordered(bits)
+                }
+            };
+            let modules = [
+                DecodedModule { identifier: b"left", symbols: encode(left, [b"a", b"b"], &[7, 254]) },
+                DecodedModule { identifier: b"right", symbols: encode(right, [b"b", b"a"], &[1, 253]) },
+            ];
+            assert_eq!(resolution::ordered(&modules, &files).unwrap(), [vec![6, 254], vec![1, 252]]);
+        }
+    }
+}
+#[test]
+fn discarded_resolution_defaults_only_when_absent() {
+    let missing = b"__bald_discarded_x".as_slice();
+    let files = [file(vec![symbol(missing, 0, 0, -1)])];
+    for supplied in [false, true] {
+        let mut table = BTreeMap::new();
+        if supplied {
+            table.insert(missing, 3);
+        }
+        let modules = module(Symbols::Named(table));
+        assert_eq!(resolution::ordered(&modules, &files).unwrap(), [vec![if supplied { 3 } else { 0 }]]);
+    }
+}

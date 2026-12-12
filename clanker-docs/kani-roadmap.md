@@ -175,6 +175,45 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `95ba1e7e51`, Kani 0.68.0. INIT7 passed 2/2 covers.
+  Two arbitrary 64-bit hashes populate tables of lengths 2, 0 and
+  1 with a collision across the gap. The proof checks every hash,
+  table and ordinal before sorting, including all-zero and equal
+  low-half hashes. It uses real spare storage and OnceCell, inline
+  work lists and three indexed callbacks. Swapping owner and ordinal
+  failed the row check. Publishing one row too few failed the length
+  check at sort entry. Sorting and lookup are outside this proof.
+
+- Based on `95ba1e7e51`, Kani 0.68.0. INIT8 passed 2/2 covers.
+  Six distinct rows form three shares. Four independent deletions and
+  two competing weak definitions exercise either winner and an empty
+  middle share. The proof compares every published row with serial
+  retention, checks spare capacity and uses real disjoint destination
+  slices. The retention callback models the old-image policy. It feeds
+  decisions from `definition::locate` to the compactor, while rewrite
+  uses that lookup for additions. This proves compaction given those
+  decisions and excludes old-image classification and later additions.
+  Reversing rows within a share or handing the writer shares
+  in reverse order failed the identity check. The harness uses inline
+  scratch lists, symbolic lookup, reduced rows and share width two.
+  A native test exercises both winners with three 8192-row shares.
+  The optimized code retained identical instruction bodies.
+
+  INIT23 also passed both checks again after the relocation scan
+  changes in `819c3659c2` (2/2 covers each). Both initialization and
+  caller mutations still failed their recorded checks.
+
+- Based on `95ba1e7e51`, Kani 0.68.0. DRV1 passed 4/4, 5/5
+  and 4/4 covers. Two modules independently choose their symbol
+  order, encoding, flags and resolution bytes. Check every bit against
+  a per-file table. Exercise zero to three modules and ordered entries,
+  an absent required name, a near miss and a discarded name with and
+  without a mapping. Mutations clearing the wrong bit, swapping
+  positions, accepting an extra entry and changing the default all
+  failed the corresponding checks. The proof uses checked two-entry
+  storage, byte lookup and prefix models and omits error text. Native
+  tests exercise the library maps and diagnostics.
+
 - Based on `2b2a1247a0`, Kani 0.68.0. INIT6 passed 2/2 covers
   for planning and 2/2 for publication. Two parsed sections share a
   CIE, with a 16–271 byte first FDE and a valid or missing final
@@ -799,7 +838,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | PE4 | S | Sufficient | [pe-incr-reserve::reserve](../crates/bald-pe-incr-reserve/src/lib.rs#L39) | [aligned_tail_translation](../crates/bald-pe-incr-reserve/src/proofs.rs#L2) · [all_consumers_receive_one_aligned_shift](../crates/bald-pe-incr-reserve/src/proofs.rs#L75) | The shift helpers leave alias propagation open. Model one raw prefix, a virtual tail, a COMMON and an alias. Verify section extent, unchanged raw positions and consistent aligned movement at every consumer of the shift. |
 | PE5 | A | Sufficient | [pe-gnu-reach::truncated](../crates/bald-pe-gnu-reach/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) · [disp32_wraps_before_addend_but_addr32nb_checks_both](../crates/bald-pe-gnu-reach/src/proofs.rs#L35) | Cover the distinct i386 wrap and AMD64 absolute ADDR32NB rules with independent wide arithmetic. Include an undefined weak target, a cancelling addend and sums just outside each limit. |
 | PE6 | A | Sufficient | [pe-incr-ordered-record::runs](../crates/bald-pe-incr-ordered-record/src/ordinary.rs#L7) | [maximal_consecutive_runs](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L3) · [every_ordered_cut_is_maximal](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L62) | The first run proof fixes three starts. Walk the entire fold of four ordered ranges with varying starts, owners and flags. Compare every cut with a maximal chain, including a 64 or 65 byte gap after a nested range. |
-| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L756) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
+| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L763) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
 | PE8 | S | Sufficient | [pe-gnu-reach::apply_relative](../crates/bald-pe-gnu-reach/src/lib.rs#L42) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | In an eight-byte image, arbitrary site, target, field offset and kind. Check the exact signed value for all six GNU fast-path forms and every byte unchanged on refusal. |
 | PDB1 | S | Sufficient | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L51) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) · [sixteen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L138) · [seventeen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L145) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
 | PDB2 | S | Sufficient | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | [ownership_is_union_of_metadata_and_streams](../crates/bald-pdb-msf/tests/kani/msf.rs#L3) · [page_claims_preserve_multiplicity](../crates/bald-pdb-msf/tests/kani/msf.rs#L61) | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
@@ -829,7 +868,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| DRV1 | S | Open | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/resolution.rs#L6) | — | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
+| DRV1 | S | Sufficient | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/ordered.rs#L1) | [named_and_ordered_bits_match_each_module](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L141) · [named_gaps_require_the_complete_discarded_prefix](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L215) · [ordered_rows_require_the_exact_module_and_symbol_counts](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L189) | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
 | DRV2 | A | Sufficient | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | [lookup_matches_each_grammar_independently](../crates/bald-driver-options-trie/src/proofs.rs#L18) | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
 | DRV3 | A | Partial | [response::expand_cli](../crates/bald-response/src/lib.rs#L158) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L120) | Extend the single-file opening rule through a two-level expansion. Model only file reads. Compare token order and missing-file treatment with explicit expansion, including an escaped marker and an empty nested file. |
 | DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
@@ -869,8 +908,8 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | INIT4 | S | Sufficient | [bucket-sort::scatter](../crates/bald-bucket-sort/src/scatter.rs#L46) | [scatter_regions](../crates/bald-bucket-sort/src/lib.rs#L185) · [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L200) · [published_scatter_matches_stable_bucket_ranks](../crates/bald-bucket-sort/src/proofs.rs#L139) | Carry the region and visitation lemmas through final publication for two nonempty runs and one empty run. Check that every written index stays in its assigned bucket and the exposed prefix is a permutation. |
 | INIT5 | S | Sufficient | [dso-definitions::finish](../crates/bald-dso-definitions/src/lib.rs#L176) | [three_runs_preserve_base_and_versioned_owners](../crates/bald-dso-definitions/src/list_proofs.rs#L69) | Three lists including an empty middle list. Check exact partition of the two output arrays and row-wise key to symbol association under arbitrary part completion order. |
 | INIT6 | S | Sufficient | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/collect_parallel.rs#L10) | [every_planned_slice_matches_the_serial_prefix](../crates/bald-eh-frame/tests/kani/parallel.rs#L253) · [section_plans_publish_exactly_the_serial_fragments](../crates/bald-eh-frame/tests/kani/parallel.rs#L282) | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a malformed final record. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
-| INIT7 | S | Open | [elf-replace-index::named](../crates/bald-elf-replace-index/src/lib.rs#L70) | [sorted_hash_lookup_preserves_each_collision](../crates/bald-elf-replace-index/src/proofs.rs#L57) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
-| INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L49) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
+| INIT7 | S | Sufficient | [elf-replace-index::named](../crates/bald-elf-replace-index/src/named.rs#L3) | [sorted_hash_lookup_preserves_each_collision](../crates/bald-elf-replace-index/src/proofs.rs#L57) · [every_index_row_has_its_own_table_and_ordinal](../crates/bald-elf-replace-index/src/construction.rs#L117) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
+| INIT8 | S | Sufficient | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L49) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) · [retained_shares_follow_the_winning_owner](../crates/bald-elf-replace-symtab/src/proofs.rs#L80) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
 | INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L2) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L70) | For up to three short reads, model the syscall as initializing exactly its returned prefix. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |
 | INIT10 | S | Sufficient | [layout-assign-symbols::collect_global_records](../crates/bald-layout-assign-symbols/src/collect.rs#L2) | [collecting_two_chunks_initializes_even_on_error](../crates/bald-layout-assign-symbols/tests/kani/collect.rs#L64) | Check an optional record for each of four globals in two chunks. Include discarded symbols and a worker reporting an error. Every slot converted to an initialized option must have been written, even on an error path. |
 | INIT11 | S | Sufficient | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L591) | [representative_results_expand_in_fragment_order](../crates/bald-layout-bin-merge-dedup/tests/kani/representatives.rs#L53) | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |

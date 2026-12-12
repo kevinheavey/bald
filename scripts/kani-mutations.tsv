@@ -1,4 +1,8 @@
 case	source	harness	before	after	expected assertion
+DRV1	llvm-lto-policy/ordered.rs	named_and_ordered_bits_match_each_module	bits & !1	bits & !2	rows[f][i] == expected
+DRV1.discarded	llvm-lto-policy/ordered.rs	named_gaps_require_the_complete_discarded_prefix	then_some(&0)	then_some(&1)	rows[1][1] == if supplied { 3 } else { 0 }
+DRV1.mapping	llvm-lto-policy/ordered.rs	ordered_rows_require_the_exact_module_and_symbol_counts	bits.len() == file.symbols.len()	bits.len() >= file.symbols.len()	result.is_ok() == (n == 2 && count == 2)
+DRV1.ordered	llvm-lto-policy/ordered.rs	named_and_ordered_bits_match_each_module	Symbols::Ordered(bits) => bits[i],	Symbols::Ordered(bits) => bits[i ^ 1],	rows[f][i] == expected
 DRV2	driver-options-trie	lookup_matches_each_grammar_independently	short & !node.2	short	(short & bit != 0) == (joined && !exact && !longer)
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
@@ -49,6 +53,10 @@ INIT4	bucket-sort/scatter.rs	published_scatter_matches_stable_bucket_ranks	unsaf
 INIT5	dso-definitions/publish_lists.rs	three_runs_preserve_base_and_versioned_owners	symbol.write(index);	symbol.write(index ^ 1);	list.symbols[at] == symbol
 INIT6	eh-frame/collect_parallel.rs	every_planned_slice_matches_the_serial_prefix	out_off: starts[section].1,	out_off: 0,	p.out_off == cold.out_off
 INIT6.publish	eh-frame/emit.rs	section_plans_publish_exactly_the_serial_fragments	result?;	let _ = result;	MAY_PUBLISH.swap(false, Ordering::Relaxed)
+INIT7	elf-replace-index/named.rs	every_index_row_has_its_own_table_and_ordinal	g.hash, k as u32, at as u32	g.hash, at as u32, k as u32	h1 == self.other && t1 == 0 && r1 == 1
+INIT7.publish	elf-replace-index/named.rs	every_index_row_has_its_own_table_and_ordinal	index.set_len(total)	index.set_len(total - 1)	index.len() == 3
+INIT8	elf-replace-symtab/retained.rs	retained_shares_follow_the_winning_owner	place.iter_mut().zip(share)	place.iter_mut().zip(share.iter().rev())	output[next] == symbols[i]
+INIT8.plan	elf-replace-symtab/retained.rs	retained_shares_follow_the_winning_owner	shares.into_iter().collect::<Result<_, _>>()?	shares.into_iter().rev().collect::<Result<_, _>>()?	output[next] == symbols[i]
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
