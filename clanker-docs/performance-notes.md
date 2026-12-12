@@ -2124,3 +2124,37 @@ namespace". Supporting it means extending the private-boundary namespace
 and ordering proofs too. Two more ruff edits fell back with "private
 boundary ordering or alignment residues changed in .rdata"
 (`libruff_python_parser`).
+
+### Repartitioned rlib units: what is fixed and what remains (2026-12-12)
+
+7d8f86e1c1 stopped Rust zero-sized statics from putting `.rdata` under the
+private-boundary topology proof (ruff: 8 of 12 edits patch, from 7). The
+rest of the repartition case is on branch `wip/rlib-unit-repartition`,
+whose `incremental_pe::repartitioned_units` test reproduces it with an
+assembled rlib: units `aaaa` and `bbbb`, then `bbbb` replaced by `cccc`
+holding the moved `f_b`, every name with a new session token, and a generic
+`g` (a `discard` COMDAT) in two units. That branch admits new units as
+unrecorded owners and lets the selection order's membership change for
+archive codegen units (dropped ones must leave their archive). Still
+refused, in order:
+
+- "selected member membership changed in a namespace that is not
+  commutative": two units defining `g` make the namespace non-commutative,
+  which every Rust rlib with generics is. There a patch keeps selection
+  order equal to physical order, and new units are appended physically but
+  selected mid-archive. The proof needed instead: for each name a new or
+  departed unit defines, the first definer in the current selection order
+  is the copy the patch keeps (physical-first among definers, as
+  `bald_pe_incr_select::selection` does), or a byte-identical copy
+  (`same_copy`).
+- "changes a shared COMDAT's selection policy" (`bald_pe_incr_select`): a
+  new unit has no previous sections, so every `one_only` function it holds
+  reads as newly unique. A function moved from a departed unit had the same
+  policy there; the check should compare with the name's previous policy
+  (`state.any_comdats` records the names that were `any`).
+- On ruff the retry reaching that check took 1.8 s on one thread
+  (`pe-selection-declined`), against 0.9 s for the plain fallback: the
+  branch must not ship before that is bounded.
+- ruff's `ruff_python_parser` edit: "may no longer be needed, and a
+  member's directives, initializers or TLS callbacks would go with it"
+  (`bald_pe_incr_pull::drop`), not yet looked into.
