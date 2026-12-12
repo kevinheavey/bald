@@ -46,6 +46,11 @@ exists; CI does:
 cargo +nightly fuzz run linker_script -- -dict=fuzz/dictionaries/linker_script.dict
 ```
 
+`pdb_codeview` needs leak detection off (`ASAN_OPTIONS=detect_leaks=0` and
+`-detect_leaks=0`): a command-line PDB write forgets its buffers on purpose,
+and the target builds its base PDB once, so LeakSanitizer reports that leak at
+exit.
+
 Run or minimize a corpus:
 
 ```sh

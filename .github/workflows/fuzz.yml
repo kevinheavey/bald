@@ -100,10 +100,15 @@ jobs:
             local target=$1 dict=()
             mkdir -p "$GROWN/$target" "fuzz/corpus/$target"
             [ -f "fuzz/dictionaries/$target.dict" ] && dict=("-dict=fuzz/dictionaries/$target.dict")
-            if timeout --signal=INT --kill-after=15s "$((FUZZ_SECONDS + 120))s" \
+            # A command-line PDB write forgets its buffers rather than free them
+            # (bald-pe-pdb's release), and pdb_codeview builds its base PDB once,
+            # so LeakSanitizer reports that bounded leak at exit.
+            local leaks=1
+            [ "$target" = pdb_codeview ] && leaks=0
+            if ASAN_OPTIONS=detect_leaks=$leaks timeout --signal=INT --kill-after=15s "$((FUZZ_SECONDS + 120))s" \
                 cargo +nightly fuzz run "$target" "$GROWN/$target" "fuzz/corpus/$target" \
                   --target x86_64-unknown-linux-gnu -- "${dict[@]}" -max_total_time="$FUZZ_SECONDS" \
-                  -timeout=10 -rss_limit_mb=4096 -print_funcs=0 > "fuzz/logs/$target.log" 2>&1
+                  -timeout=10 -rss_limit_mb=4096 -print_funcs=0 -detect_leaks="$leaks" > "fuzz/logs/$target.log" 2>&1
             then
               echo "== $target: $(grep -a -m1 -o 'DONE.*' "fuzz/logs/$target.log" | cut -c1-100)"
             else
@@ -126,7 +131,7 @@ jobs:
             rm -rf "fuzz/minimized/$target"
             mkdir -p "fuzz/minimized"
             cp -r "fuzz/corpus/$target" "fuzz/minimized/$target"
-            timeout 300 "$bin/$target" -merge=1 -rss_limit_mb=4096 -timeout=10 \
+            ASAN_OPTIONS=detect_leaks=0 timeout 300 "$bin/$target" -merge=1 -rss_limit_mb=4096 -timeout=10 \
               "fuzz/minimized/$target" "$GROWN/$target" > /dev/null 2>&1 || continue
             (cd "fuzz/corpus/$target" && ls -A) | (cd "fuzz/minimized/$target" && xargs -r rm -f --)
             rm -rf "$GROWN/$target"
