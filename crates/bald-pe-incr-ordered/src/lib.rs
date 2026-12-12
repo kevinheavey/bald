@@ -174,13 +174,13 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
         }
         previous.extend(rows);
     }
-    // Unchanged owners of CRT entries only keep out of the patch, their
-    // entries moved (`moved`), once their names' users are in it.
-    let movable =
-        match MovableOwners::prove(active, &previous, missing, |rows, owners| moved::users(state, rows, owners)) {
-            Ok(proof) => proof,
-            Err(replay) => return Ok(replay),
-        };
+    // Unchanged owners keep out of the patch, their rows copied where the
+    // projection puts them (`moved`), unless that would move what only
+    // their objects can lay out.
+    let movable = match MovableOwners::prove(active, missing) {
+        Ok(proof) => proof,
+        Err(replay) => return Ok(replay),
+    };
     let groups = state.ordered.as_mut().unwrap();
     groups.active = active;
     groups.previous = previous;
@@ -223,10 +223,19 @@ pub fn project(
             if keep[si] != Some(true) {
                 continue;
             }
-            let len = if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+            let len = u64::from(if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
                 header.size_of_raw_data.max(header.virtual_size)
             } else {
                 header.size_of_raw_data
+            });
+            // A row the same size keeps the slot it had, so the rest of its
+            // table stays put. A CRT table entry keeps it when it shrinks
+            // too, the null pointers past it skipped as the CRT skips them;
+            // other registries are read as packed arrays.
+            let len = match old.get(keys[si].as_slice()) {
+                Some(slot) if slot.len == len => len.max(slot.capacity),
+                Some(slot) if bald_coff_types::section_family::is_crt_table(name) => len.max(slot.capacity),
+                _ => len,
             };
             targets[si] = Some((id, rows[id.index()].len()));
             rows[id.index()].push(Row {
@@ -235,7 +244,7 @@ pub fn project(
                 output: 0,
                 alignment: align_of_characteristics(header.characteristics) as u32,
                 offset: 0,
-                len: u64::from(len),
+                len,
                 key: keys[si].clone(),
                 name: name.to_vec(),
                 definitions: Vec::new(),

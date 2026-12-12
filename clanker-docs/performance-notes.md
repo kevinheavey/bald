@@ -1255,18 +1255,23 @@ declined by the policy (over 4 GiB of changed inputs).
   it), reflowing the table cannot grow `.CRT`: not taken on.
 - A replay's budget is now checked before the users are read: reading
   750 from their archives took 1.2 s of each such fallback.
-- A reflowed CRT table now moves its unchanged contributors' entries
-  (`bald_pe_incr_ordered::moved`) rather than replaying their objects: a
-  `.CRT$X*` entry is a pointer, so its bytes and base relocations are the
-  same wherever it lies. The move updates what records it: names in the
-  row (the table's markers), the owner's slot or, for a cold owner, its
-  runs within the table's extents, the ordered proof's rows (as an
-  update of the same shape), and the PDB's section contributions
-  (`Replacing::moved`, now one list per section). A name in a moved row
-  has its users and its definer replayed (the users index lists no
-  object's uses of its own names), as for a moved definition. TLS rows
-  are addressed relative to the TLS section and other registries' rows
-  may not be pointers: those still replay every contributor.
+- A callbacks reflow now keeps unchanged contributors out of the patch
+  (`bald_pe_incr_ordered::moved`): their rows are laid out from the
+  ordered proof and copied where the projection puts them, with their base
+  relocations. That holds for any row that stays put and for a CRT table
+  entry, a pointer, wherever it goes. The group holds every registry, so
+  on O3DE every C++ object's RTTI (`.rdata$r`, `.rdata$T`, `.rtc$*`) is in
+  it: a changed object's row of unchanged size keeps its slot (projecting
+  it at its raw size had shifted every row after it), and a CRT entry
+  keeps its slot when it shrinks, as the CRT skips null pointers. When a
+  non-CRT row would still move, or a name in a moving row (the table's
+  end marker), the patch replays those objects (or the name's users and
+  definer) first. The records follow: the owner's slot or, for a cold
+  owner, its runs cut to the tables' extents; the proof's rows, as an
+  update of the same shape; the PDB's section contributions
+  (`Replacing::moved`, one list per section). Every kept-out row is
+  written back, moved or not: the reflow clears the whole extent (the
+  first version zeroed unmoved entries; the fuzzer found it).
 
 Regression check of Godot (38 commits) and Blender (60) on this: Blender
 57 patched (was 56). Godot's version bump `07e41850ef` linked in full:

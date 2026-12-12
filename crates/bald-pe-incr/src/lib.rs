@@ -358,7 +358,12 @@ fn once<'d, D: AsRef<[u8]>>(
     let headers = binding_plan.headers.as_ref().unwrap_or(&headers);
     let new_headers = bald_pe_incr_sections::prepare(&mut state, &objects, &mut image, headers)?;
     let headers = new_headers.as_ref().unwrap_or(headers);
-    let ordered_headers = bald_pe_incr_ordered::project(&mut state, &objects, headers, &mut image)?;
+    let ordered_headers =
+        bald_pe_incr_ordered::project(&mut state, &objects, headers, &mut image).map_err(|reason| {
+            let mut miss = Miss::from(reason);
+            miss.replay = bald_pe_incr_ordered::moved::fallback(&state);
+            miss
+        })?;
     let headers = ordered_headers.as_ref().unwrap_or(headers);
     let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active.tls()) {
         None
@@ -655,7 +660,7 @@ fn finish(
         emit::jumps(&state, layout, &mut image)?;
     }
     moved.write(&state, &mut image, &mut bases)?;
-    if !moved.is_empty() {
+    if moved.any() {
         phase("pe-replace-moved");
     }
     if let Some(plan) = pseudo {
