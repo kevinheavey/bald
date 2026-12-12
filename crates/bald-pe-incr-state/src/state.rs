@@ -302,7 +302,7 @@ impl<'proof> State<'proof> {
 
     /// Record the names the patch's objects (`in_patch`) refer to, and
     /// whether undefined, in place of what they referred to before.
-    pub fn refer(&mut self, refs: impl IntoIterator<Item = (u128, u32, bool)>) {
+    pub fn refer(&mut self, par: &bald_par::Par, refs: impl IntoIterator<Item = (u128, u32, bool)>) {
         let objects = &self.in_patch;
         (self.referenced).retain(|r| !objects.contains(&(r.1 as usize)));
         (self.undefined).retain(|r| !objects.contains(&(r.1 as usize)));
@@ -313,12 +313,10 @@ impl<'proof> State<'proof> {
                 self.undefined.push((key, object));
             }
         }
-        bald_par::temp_root(|par| {
-            for list in [&mut self.referenced, &mut self.undefined] {
-                par.sort_unstable(list.as_mut_slice());
-                list.dedup();
-            }
-        });
+        for list in [&mut self.referenced, &mut self.undefined] {
+            par.sort_unstable(list.as_mut_slice());
+            list.dedup();
+        }
     }
 
     /// Whether the full link resolved the name to a weak external's

@@ -25,7 +25,12 @@ impl AsRef<[u8]> for InputBytes {
 /// rather than mapped: hashing a mapped library faulted its pages in one by
 /// one, two thirds of that pass's time. One past 1 GiB is mapped, not to
 /// hold it all in memory.
-pub fn read(path: &str, id: MetadataIdentity, budget: u64) -> Result<(InputBytes, NoteTime, u64), String> {
+pub fn read(
+    par: &bald_par::Par,
+    path: &str,
+    id: MetadataIdentity,
+    budget: u64,
+) -> Result<(InputBytes, NoteTime, u64), String> {
     let changed = || format!("{path} changed while it was read");
     if id.size < 4 << 20 {
         let (data, time) = bald_input_cache_io::read_stable_patch_candidate(path, id, budget).ok_or_else(changed)?;
@@ -38,7 +43,7 @@ pub fn read(path: &str, id: MetadataIdentity, budget: u64) -> Result<(InputBytes
         // checked; the patch only reads it.
         InputBytes::Mapped(unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("cannot map {path}"))?)
     } else {
-        let data = read_whole(&file, id.size)
+        let data = read_whole(par, &file, id.size)
             .filter(|_| bald_input_cache_io::stat_file(&file) == Some(id))
             .ok_or_else(changed)?;
         InputBytes::Owned(data)
@@ -46,16 +51,14 @@ pub fn read(path: &str, id: MetadataIdentity, budget: u64) -> Result<(InputBytes
     Ok((data, time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH))
 }
 
-fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
+fn read_whole(par: &bald_par::Par, file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
     use rayon::prelude::*;
     let mut data = vec![0u8; usize::try_from(size).ok()?];
     let reads = bald_parallel_reads::ParallelReads::new(file);
-    bald_par::temp_root(|par| {
-        par.chunks_mut(&mut data, 1 << 20)
-            .enumerate()
-            .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
-    })
-    .ok()?;
+    par.chunks_mut(&mut data, 1 << 20)
+        .enumerate()
+        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
+        .ok()?;
     Some(data)
 }
 
@@ -65,6 +68,7 @@ fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
 /// patch lays out as it does a changed object. A version bump changes the
 /// version resource, and nothing else.
 pub fn rebuild_resources(
+    par: &bald_par::Par,
     changed: &mut std::collections::BTreeMap<String, InputBytes>,
     cache: bald_input_cache_state::CacheRead<'_>,
     recorder: bald_input_cache_state::CacheRecorder<'_>,
@@ -99,18 +103,16 @@ pub fn rebuild_resources(
     let views: Vec<(std::path::PathBuf, &[u8])> =
         files.iter().map(|(path, bytes)| (path.clone(), &bytes[..])).collect();
     let mut warnings = Vec::new();
-    let object = bald_par::temp_root(|par| {
-        bald_pe_resources::resources::build_inputs(
-            par,
-            &views,
-            &mut [],
-            options,
-            recorded.machine,
-            (recorded.dll, recorded.lld_mingw),
-            recorder,
-            &mut warnings,
-        )
-    })
+    let object = bald_pe_resources::resources::build_inputs(
+        par,
+        &views,
+        &mut [],
+        options,
+        recorded.machine,
+        (recorded.dll, recorded.lld_mingw),
+        recorder,
+        &mut warnings,
+    )
     .map_err(|error| format!("cannot build the resources again: {error}"))?
     .ok_or("the .res inputs no longer hold resources")?;
     if !warnings.is_empty() {

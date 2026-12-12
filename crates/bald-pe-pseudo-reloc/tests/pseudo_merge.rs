@@ -85,7 +85,9 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
             runtime_relocator_known: true,
             ..Default::default()
         };
-        let table = pseudo_reloc::reserve(&objects, &mut prepared, &options, true).unwrap();
+        let table =
+            bald_test_support_par::par(|par| pseudo_reloc::reserve(par, &objects, &mut prepared, &options, true))
+                .unwrap();
         // The runtime table makes the destination 60 bytes long. Its first
         // 4-byte native source then lands at 60, and its 64-byte sibling at 128.
         assert_eq!(prepared.outsecs[1].size, 60);

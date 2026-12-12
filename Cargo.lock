@@ -16679,6 +16679,7 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "bstr",
  "libc",
  "rustc-hash",

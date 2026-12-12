@@ -17,8 +17,9 @@ pub fn refer(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Resu
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     u32::try_from(objects.iter().map(|o| o.0).max().unwrap_or(0)).map_err(|_| "pseudo owner exceeds u32")?;
     // Each name hashed once, in parallel: Debug objects have tens of thousands.
-    let refs: Vec<_> = bald_par::temp_root(|par| {
-        par.iter(objects)
+    bald_par::temp_root(|par| {
+        let refs: Vec<_> = par
+            .iter(objects)
             .map_par(|par, (owner, object)| {
                 par.iter(&object.symbols)
                     .filter(|symbol| {
@@ -28,9 +29,9 @@ pub fn refer(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Resu
                     .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
             })
             .flatten()
-            .collect()
+            .collect();
+        state.refer(par, refs);
     });
-    state.refer(refs);
     Ok(Vec::new())
 }
 
@@ -102,7 +103,7 @@ fn refer_present(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> 
     } else {
         None
     };
-    state.refer(refs);
+    bald_par::temp_root(|par| state.refer(par, refs));
     if let Some(next) = next {
         state.pseudo = Some(next);
     }
