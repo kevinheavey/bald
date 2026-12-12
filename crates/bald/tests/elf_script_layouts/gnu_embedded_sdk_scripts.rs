@@ -1,14 +1,14 @@
 #![cfg(target_os = "linux")]
+use crate::support::{hex, link_ok, load_lines, segment_flags};
 use bald_test_support_drivers::{CheckedCommand, bald_link};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::support::{link_ok, write};
 use bald_test_support_base::elf_core::TestDir;
 
 /// Compile (or assemble) `source` with clang for `target`.
 fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = write(t, name, source);
+    let src = t.write(name, source);
     let obj = t.path(&format!("{name}.o"));
     let out = Command::new("clang")
         .arg(format!("--target={target}"))
@@ -41,14 +41,10 @@ fn section(image: &Path, name: &str) -> (String, String) {
 
 /// `(vaddr, paddr, flags)` of every PT_LOAD.
 fn loads(image: &Path) -> Vec<(u64, u64, String)> {
-    let text = readelf(&["-lW"], image);
-    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
-    text.lines()
-        .filter(|line| line.trim_start().starts_with("LOAD"))
+    load_lines(&readelf(&["-lW"], image))
         .map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let flags = fields[6..fields.len() - 1].concat();
-            (hex(fields[2]), hex(fields[3]), flags)
+            let f: Vec<_> = line.split_whitespace().collect();
+            (hex(f[2]), hex(f[3]), segment_flags(&f))
         })
         .collect()
 }
@@ -116,7 +112,7 @@ fn lld_heap_after_a_bss_holding_only_the_linker_bss_stays_writable() {
          void Reset_Handler(void){ char *buf = end; for (int i = 0; i < 10; i++) buf[i] = digits[i]; for(;;); }\n",
         &[],
     );
-    write(&t, "flash.ld", CUBEMX_SCRIPT);
+    t.write("flash.ld", CUBEMX_SCRIPT);
     let ld = bald_link(&t, "ld.lld");
     link_ok(&t, &ld, &["-T", "flash.ld", object.to_str().unwrap(), "-o", "app.elf"]);
     let image = t.path("app.elf");
@@ -147,7 +143,7 @@ fn lld_section_after_an_empty_bss_loads_at_its_vma_not_the_data_lma() {
          void Reset_Handler(void){ main(); for(;;); }\n",
         &[],
     );
-    write(&t, "flash.ld", CUBEMX_SCRIPT);
+    t.write("flash.ld", CUBEMX_SCRIPT);
     let ld = bald_link(&t, "ld.lld");
     link_ok(&t, &ld, &["-T", "flash.ld", object.to_str().unwrap(), "-o", "data.elf"]);
     let image = t.path("data.elf");
@@ -180,8 +176,7 @@ fn lld_overlay_after_text_at_sizeof_headers_links() {
          .section .ov2,\"ax\"\n.globl f2\nf2: nop\n ret\n",
         &[],
     );
-    write(
-        &t,
+    t.write(
         "ovl.ld",
         "SECTIONS {\n  . = 0x400000 + SIZEOF_HEADERS;\n  .text : { *(.text) }\n\
          OVERLAY 0x800000 : AT (0x900000)\n  {\n    .ov1 { *(.ov1) }\n    .ov2 { *(.ov2) }\n  }\n}\n",
@@ -205,17 +200,15 @@ fn gnu_skipped_provide_does_not_need_its_provided_operand() {
     let Some(t) = TestDir::requiring(&["as", "nm"], "as or nm is missing") else {
         return;
     };
-    let src = write(&t, "rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
+    let src = t.write("rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
     Command::new("as").input_output(&src, t.path("rt.o")).checked_output();
-    write(
-        &t,
+    t.write(
         "memory.x",
         "MEMORY\n{\n  FLASH : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM : ORIGIN = 0x20000000, LENGTH = 64K\n\
          \x20 CCRAM : ORIGIN = 0x10000000, LENGTH = 8K\n}\n\
          PROVIDE(_stack_start = ORIGIN(CCRAM) + LENGTH(CCRAM));\n",
     );
-    write(
-        &t,
+    t.write(
         "link.x",
         "INCLUDE memory.x\nSECTIONS\n{\n  PROVIDE(_ram_start = ORIGIN(RAM));\n\
          \x20 PROVIDE(_ram_end = ORIGIN(RAM) + LENGTH(RAM));\n  PROVIDE(_stack_start = _ram_end);\n\

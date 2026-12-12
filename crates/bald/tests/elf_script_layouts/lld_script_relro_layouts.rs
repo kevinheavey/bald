@@ -8,6 +8,7 @@
 //! cover a page that holds data written at run time.
 #![cfg(target_os = "linux")]
 
+use crate::support::{section_extent, section_rows};
 use crate::target_harness::Personality;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
@@ -83,15 +84,7 @@ fn link(t: &TestDir, linker: Linker, args: &[&str], out: &str) -> PathBuf {
 /// without a section). For the PT_GNU_RELRO also whether it ends where its
 /// last section does, on a page, or elsewhere past it.
 fn shape(image: &Path) -> Vec<String> {
-    let sizes: Vec<(String, u64, u64)> = readelf_stdout(&["-SW"], image)
-        .lines()
-        .filter_map(|line| {
-            let rest = line.trim_start().strip_prefix('[')?.split_once(']')?.1;
-            let f: Vec<&str> = rest.split_whitespace().collect();
-            let hex = |s: &str| u64::from_str_radix(s, 16).ok();
-            Some((f.first()?.to_string(), hex(f.get(2)?)?, hex(f.get(4)?)?))
-        })
-        .collect();
+    let sizes: Vec<_> = section_rows(&readelf_stdout(&["-SW"], image)).filter_map(section_extent).collect();
     let listing = readelf_stdout(&["-lW"], image);
     let headers: Vec<Vec<&str>> = (listing.lines())
         .map(|l| l.split_whitespace().collect::<Vec<_>>())
@@ -191,15 +184,10 @@ fn compare(t: &TestDir, personality: Personality, library_dir: &Path, args: &[&s
 }
 
 fn allocated(image: &Path) -> Vec<String> {
-    let mut rows: Vec<(u64, String)> = readelf_stdout(&["-SW"], image)
-        .lines()
-        .filter_map(|line| {
-            let rest = line.trim_start().strip_prefix('[')?.split_once(']')?.1;
-            let f: Vec<&str> = rest.split_whitespace().collect();
-            let hex = |s: &str| u64::from_str_radix(s, 16).ok();
-            let (addr, size) = (hex(f.get(2)?)?, hex(f.get(4)?)?);
-            (addr != 0 && size != 0).then(|| (addr, f[0].to_owned()))
-        })
+    let mut rows: Vec<_> = section_rows(&readelf_stdout(&["-SW"], image))
+        .filter_map(section_extent)
+        .filter(|(_, addr, size)| *addr != 0 && *size != 0)
+        .map(|(name, addr, _)| (addr, name))
         .collect();
     rows.sort();
     rows.into_iter().map(|(_, name)| name).collect()

@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
+use crate::support::{AssemblyCase as Case, load_fields, load_lines};
 use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
-
-use crate::support::{AssemblyCase as Case, load_fields};
 
 impl Case {
     fn scripted(source: &str, script: &str) -> Self {
@@ -21,11 +20,7 @@ impl Case {
 
     /// (offset, vaddr, paddr, filesz, memsz) of every PT_LOAD.
     fn loads(&self) -> Vec<[u64; 5]> {
-        self.readelf("-lW")
-            .lines()
-            .filter(|line| line.trim_start().starts_with("LOAD"))
-            .map(|line| load_fields(line).try_into().unwrap())
-            .collect()
+        load_lines(&self.readelf("-lW")).map(|line| load_fields(line).try_into().unwrap()).collect()
     }
 
     /// The file offset of output section `name`.

@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use crate::support::{hex, program_headers};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
@@ -120,16 +121,8 @@ fn output_section_readonly_and_type_attributes_reach_elf_headers() {
 }
 
 fn loads(image: &Path) -> Vec<(u64, u64, u64, u64, u64, u64, bool)> {
-    readelf_stdout(&["-lW"], image)
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<_> = line.split_whitespace().collect();
-            if fields.first() != Some(&"LOAD") {
-                return None;
-            }
-            let hex = |index: usize| u64::from_str_radix(fields[index].trim_start_matches("0x"), 16).unwrap();
-            Some((hex(1), hex(2), hex(3), hex(4), hex(5), hex(fields.len() - 1), fields.contains(&"E")))
-        })
+    program_headers(&readelf_stdout(&["-lW"], image), "LOAD")
+        .map(|f| (hex(f[1]), hex(f[2]), hex(f[3]), hex(f[4]), hex(f[5]), hex(f[f.len() - 1]), f.contains(&"E")))
         .collect()
 }
 

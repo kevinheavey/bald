@@ -3,12 +3,12 @@ use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::support::{link, nm_values, write};
+use crate::support::{link, nm_values};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::bald_link;
 
 fn gcc(t: &TestDir, flags: &[&str], source: &str, text: &str) -> PathBuf {
-    let src = write(t, source, text);
+    let src = t.write(source, text);
     let object = t.path(&source.replace(".c", ".o"));
     Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&object).checked_output();
     object
@@ -31,9 +31,7 @@ fn gnu_alias_in_an_empty_progbits_output_section_is_not_relocated_twice() {
         "unsigned int ticks;\nunsigned int history[8];\nunsigned int unused_calibration = 42;\n\
          void Reset_Handler(void) { for (;;) history[ticks++ & 7] = ticks; }\n",
     );
-    write(
-        &t,
-        "flash.ld",
+    t.write("flash.ld",
         "MEMORY\n{\n  FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 64K\n}\n\
          ENTRY(Reset_Handler)\nSECTIONS\n{\n\
          \x20 .text : { KEEP(*(.isr_vector)) *(.text*) *(.rodata*) _etext = .; } > FLASH\n\
@@ -81,10 +79,8 @@ fn gnu_empty_later_overlay_member_symbols_are_at_the_overlay_address() {
         ("OVERLAY 0x20001000 : AT (0x08010000)", "}", 0x2000_1000u64),
         ("OVERLAY : NOCROSSREFS", "} > RAM AT> FLASH", 0x2000_0000),
     ] {
-        write(
-            &t,
-            "ovl.ld",
-            &format!(
+        t.write("ovl.ld",
+            format!(
                 "MEMORY\n{{\n  FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 64K\n}}\n\
                  ENTRY(Reset_Handler)\nSECTIONS\n{{\n\
                  \x20 .text : {{ *(.text*) *(.rodata*) }} > FLASH\n  {head}\n  {{\n\

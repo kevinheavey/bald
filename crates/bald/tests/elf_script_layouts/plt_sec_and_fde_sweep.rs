@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::hex;
+use crate::support::{hex, program_headers, segment_flags};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
@@ -12,13 +12,7 @@ use std::process::Command;
 
 /// `(flags, vaddr)` of every PT_LOAD.
 fn loads(image: &Path) -> Vec<(String, u64)> {
-    readelf_stdout(&["-lW"], image)
-        .lines()
-        .filter_map(|line| {
-            let f: Vec<&str> = line.split_whitespace().collect();
-            (f.first() == Some(&"LOAD")).then(|| (f[6..f.len() - 1].join(""), hex(f[2])))
-        })
-        .collect()
+    program_headers(&readelf_stdout(&["-lW"], image), "LOAD").map(|f| (segment_flags(&f), hex(f[2]))).collect()
 }
 
 const PLT_SEC_SCRIPT: &str = "SECTIONS {\n  . = SIZEOF_HEADERS;\n  .rela.plt : { *(.rela.plt) }\n\

@@ -1,35 +1,40 @@
 #![cfg(target_os = "linux")]
+use crate::support::segment_flags;
 use crate::target_harness::{Personality, TARGETS, X86_64, check_output, each_target, run};
 use bald_test_support_base::elf_tools;
 use std::path::Path;
 use std::process::Command;
 
+fn program_headers(image: &Path) -> String {
+    let output = Command::new("readelf").arg("-lW").arg(image).output().expect("run readelf");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn headers(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().map(str::trim).filter(|line| {
+        let mut words = line.split_whitespace();
+        words.next().is_some_and(|kind| kind.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
+            && words.next().is_some_and(|offset| offset.starts_with("0x"))
+    })
+}
+
+fn mapped_headers<'a>(text: &'a str, section: &'a str) -> impl Iterator<Item = &'a str> {
+    let mapping = text.split("Section to Segment mapping:").nth(1).unwrap_or("");
+    headers(text)
+        .zip(mapping.lines().skip(2))
+        .filter_map(move |(header, row)| row.split_whitespace().skip(1).any(|name| name == section).then_some(header))
+}
+
 /// `readelf -lW`: the flags of the PT_LOAD holding `section`, and whether a
 /// PT_GNU_RELRO segment exists.
 fn load_flags_of(image: &Path, section: &str) -> (String, bool) {
-    let output = Command::new("readelf").arg("-lW").arg(image).output().expect("run readelf");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let headers: Vec<String> = text
-        .lines()
-        .filter(|line| {
-            let mut words = line.split_whitespace();
-            words.next().is_some_and(|kind| kind.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
-                && words.next().is_some_and(|offset| offset.starts_with("0x"))
-        })
-        .map(|line| line.trim().to_owned())
-        .collect();
-    let relro = headers.iter().any(|line| line.starts_with("GNU_RELRO"));
-    let mapping = text.split("Section to Segment mapping:").nth(1).unwrap_or("");
-    for (index, row) in mapping.lines().skip(2).enumerate() {
-        if row.split_whitespace().skip(1).any(|name| name == section)
-            && let Some(header) = headers.get(index).filter(|header| header.starts_with("LOAD"))
-        {
-            let flags = header.split_whitespace().collect::<Vec<_>>();
-            // LOAD off vaddr paddr filesz memsz FLAGS... align
-            return (flags[6..flags.len() - 1].concat(), relro);
-        }
-    }
-    (String::new(), relro)
+    let text = program_headers(image);
+    let relro = headers(&text).any(|line| line.starts_with("GNU_RELRO"));
+    let flags = mapped_headers(&text, section)
+        .find(|header| header.starts_with("LOAD"))
+        .map(|line| segment_flags(&line.split_whitespace().collect::<Vec<_>>()))
+        .unwrap_or_default();
+    (flags, relro)
 }
 
 /// Output alignment makes the body's leading ALIGN a no-op regardless of
@@ -183,21 +188,7 @@ fn gnu_page_aligned_insert_inside_relro_keeps_the_got_in_relro() {
 
 /// Whether `readelf -lW` maps `section` into the PT_GNU_RELRO segment.
 fn relro_holds(image: &Path, section: &str) -> bool {
-    let output = Command::new("readelf").arg("-lW").arg(image).output().expect("run readelf");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let kinds: Vec<&str> = text
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let kind = words.next()?;
-            (kind.chars().all(|c| c.is_ascii_uppercase() || c == '_') && words.next()?.starts_with("0x"))
-                .then_some(kind)
-        })
-        .collect();
-    let mapping = text.split("Section to Segment mapping:").nth(1).unwrap_or("");
-    mapping.lines().skip(2).enumerate().any(|(index, row)| {
-        kinds.get(index) == Some(&"GNU_RELRO") && row.split_whitespace().skip(1).any(|name| name == section)
-    })
+    mapped_headers(&program_headers(image), section).any(|line| line.split_whitespace().next() == Some("GNU_RELRO"))
 }
 
 /// LLD 23 writes `.heap : { heap_start = .; . += 0x3000; heap_end = .; }` as a

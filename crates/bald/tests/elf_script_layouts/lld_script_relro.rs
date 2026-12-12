@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::hex;
+use crate::support::{hex, section_rows};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
@@ -148,11 +148,7 @@ fn lld_script_got_entry_alone_makes_no_got_plt() {
 
 /// Section headers: name to (address, size).
 fn section(image: &Path, name: &str) -> Option<(u64, u64)> {
-    readelf_stdout(&["-SW"], image).lines().find_map(|line| {
-        let rest = line.trim_start().strip_prefix('[')?.split_once(']')?.1;
-        let f: Vec<&str> = rest.split_whitespace().collect();
-        (f.first() == Some(&name)).then(|| (hex(f[2]), hex(f[4])))
-    })
+    section_rows(&readelf_stdout(&["-SW"], image)).find(|f| f.first() == Some(&name)).map(|f| (hex(f[2]), hex(f[4])))
 }
 
 /// With every input marked IBT (Ubuntu's GCC defaults to `-fcf-protection`),

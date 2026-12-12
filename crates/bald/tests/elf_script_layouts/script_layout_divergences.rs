@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::support::{hex, program_headers};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
@@ -33,13 +34,8 @@ fn section(image: &Path, name: &str) -> (String, u64, u64) {
 
 /// `(vaddr, paddr, filesz, memsz)` of every program header of type `kind`.
 fn phdrs(image: &Path, kind: &str) -> Vec<(u64, u64, u64, u64)> {
-    let hex = |text: &str| u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
-    readelf_stdout(&["-lW"], image)
-        .lines()
-        .map(str::split_whitespace)
-        .map(Iterator::collect::<Vec<_>>)
-        .filter(|fields| fields.first() == Some(&kind))
-        .map(|fields| (hex(fields[2]), hex(fields[3]), hex(fields[4]), hex(fields[5])))
+    program_headers(&readelf_stdout(&["-lW"], image), kind)
+        .map(|f| (hex(f[2]), hex(f[3]), hex(f[4]), hex(f[5])))
         .collect()
 }
 

@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::{gcc_ok, hex, x86_64_tools};
+use crate::support::{gcc_ok, hex, section_rows, x86_64_tools};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, command_in, driver_dir, uncached, write_fixture};
 use std::path::Path;
@@ -20,12 +20,9 @@ fn relro(image: &Path) -> (u64, u64) {
 
 fn section_addr(image: &Path, name: &str) -> u64 {
     let (out, _) = readelf(&["-SW"], image);
-    out.lines()
-        .find_map(|l| {
-            let rest = l.trim_start().strip_prefix('[')?;
-            let f: Vec<&str> = rest.split_once(']')?.1.split_whitespace().collect();
-            (f.first() == Some(&name)).then(|| hex(f[2]))
-        })
+    section_rows(&out)
+        .find(|f| f.first() == Some(&name))
+        .map(|f| hex(f[2]))
         .unwrap_or_else(|| panic!("no section {name} in {}", image.display()))
 }
 

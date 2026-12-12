@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::support::section_extent;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
 use bald_test_support_base::elf_tools::tools_available;
@@ -28,10 +29,7 @@ fn sections(image: &Path) -> Vec<(String, u64, u64)> {
         .lines()
         .filter_map(|line| {
             let rest = line.split_once(']')?.1;
-            let fields: Vec<&str> = rest.split_whitespace().collect();
-            let address = u64::from_str_radix(fields.get(2)?, 16).ok()?;
-            let size = u64::from_str_radix(fields.get(4)?, 16).ok()?;
-            Some((fields[0].to_string(), address, size))
+            section_extent(rest.split_whitespace().collect())
         })
         .collect()
 }

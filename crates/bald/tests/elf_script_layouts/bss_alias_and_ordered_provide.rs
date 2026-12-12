@@ -3,7 +3,7 @@ use bald_test_support_drivers::{CheckedCommand, bald_link, command_in};
 use std::path::Path;
 use std::process::Command;
 
-use crate::support::{link_ok, write};
+use crate::support::link_ok;
 use bald_test_support_base::elf_core::TestDir;
 
 fn run_ok(command: &mut Command, what: &str) {
@@ -36,9 +36,8 @@ fn gnu_skipped_provide_operand_does_not_extract_an_archive_member() {
     let Some(t) = TestDir::requiring(&["as", "ar", "nm"], "as, ar or nm is missing") else {
         return;
     };
-    write(&t, "rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
-    write(
-        &t,
+    t.write("rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
+    t.write(
         "board.s",
         ".section .data.board,\"aw\"\n.globl __board_stack_top\n.set __board_stack_top, 0x20004000\n\
          .globl board_hooks\nboard_hooks: .quad 0x1234\n\
@@ -48,15 +47,13 @@ fn gnu_skipped_provide_operand_does_not_extract_an_archive_member() {
         run_ok(command_in("as", t.path("")).args([&format!("{name}.s"), "-o", &format!("{name}.o")]), "as");
     }
     run_ok(command_in("ar", t.path("")).args(["rcs", "libbsp.a", "board.o"]), "ar");
-    write(
-        &t,
+    t.write(
         "memory.x",
         "MEMORY\n{\n  FLASH : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM : ORIGIN = 0x20000000, LENGTH = 64K\n\
          \x20 CCRAM : ORIGIN = 0x10000000, LENGTH = 8K\n}\n\
          PROVIDE(_stack_start = ORIGIN(CCRAM) + LENGTH(CCRAM));\n",
     );
-    write(
-        &t,
+    t.write(
         "link.x",
         "INCLUDE memory.x\nSECTIONS\n{\n  PROVIDE(_stack_start = __board_stack_top);\n\
          \x20 .text : { *(.text*) } > FLASH\n  .init_array : { KEEP(*(.init_array)) } > FLASH\n\
@@ -91,10 +88,9 @@ fn aarch64_empty_bss_end_alias_is_not_rounded_past_the_data_end() {
     ) else {
         return;
     };
-    write(&t, "c.c", "int v0 = 1;\nint v1 = 2;\nint get(void) { return v0 + v1; }\n");
+    t.write("c.c", "int v0 = 1;\nint v1 = 2;\nint get(void) { return v0 + v1; }\n");
     run_ok(command_in("aarch64-linux-gnu-gcc", t.path("")).args(["-O1", "-c", "c.c", "-o", "c.o"]), "gcc");
-    write(
-        &t,
+    t.write(
         "s.s",
         ".globl _start\n_start:\n adrp x0, __bss_start__\n add x0, x0, :lo12:__bss_start__\n\
          \x20adrp x1, __bss_end__\n add x1, x1, :lo12:__bss_end__\n\
@@ -139,7 +135,7 @@ fn private_popular_prototype_keeps_the_minority_binding_out_of_the_parent() {
         ("c", "enum e { C = 8 };\nenum e g;\nconst char *f(void) { return 0; }\n"),
     ];
     for (name, source) in sources {
-        write(&t, &format!("{name}.c"), source);
+        t.write(&format!("{name}.c"), source);
         let out = command_in("gcc", t.path(""))
             .args(["-gctf", "-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
             .output()
@@ -180,14 +176,13 @@ fn s390x_insert_with_empty_bss_keeps_bss_start_after_edata() {
     let Some(t) = TestDir::requiring(&["s390x-linux-gnu-as", "nm"], "needs s390x-linux-gnu-as and nm") else {
         return;
     };
-    write(
-        &t,
+    t.write(
         "v.s",
         "\t.text\n\t.globl _start\n_start:\n\tlarl %r1,banner\n\tllgc %r2,0(%r1)\n\tlghi %r1,1\n\tsvc 0\n\
          \t.data\n\t.quad 1\n\t.section .banner,\"aw\"\n\t.globl banner\nbanner:\t.asciz \"boot\"\n",
     );
     run_ok(command_in("s390x-linux-gnu-as", t.path("")).args(["v.s", "-o", "v.o"]), "as");
-    write(&t, "v.ld", "SECTIONS { .banner : { KEEP(*(.banner)) } } INSERT BEFORE .bss;\n");
+    t.write("v.ld", "SECTIONS { .banner : { KEEP(*(.banner)) } } INSERT BEFORE .bss;\n");
     let ld = bald_link(&t, "s390x-linux-gnu-ld.bfd");
     link_ok(&t, &ld, &["v.o", "-T", "v.ld", "-o", "image"]);
     let symbols = nm(&t.path("image"));
