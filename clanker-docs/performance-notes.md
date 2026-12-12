@@ -1725,3 +1725,31 @@ CPU for uv. uv's link now waits 35 ms longer for its type merge and
 loads 23 ms longer than on the 32-worker ELF-sized pool it had before
 the PE route; a merge pool on the idle hardware threads did not shorten
 the wait.
+
+## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
+
+What large pages are worth, in a fresh state (8 rounds against Bald with
+them): no large pages at all, O3DE 1.28, Blender 1.36, Clang 1.32; big
+buffers (>= 2 MiB) on ordinary pages, 1.18, 1.19, 1.11; magazines on
+ordinary pages, 1.06, 1.18, 1.22. Both halves matter.
+
+One thread gathering large pages from memory whose free pages are
+scattered took 0.1-0.8 GB/s (2-40 ms per 2 MiB); eight threads 2.5 GB/s.
+What a process gathers and releases stays quick to acquire again until the
+page cache takes the memory back. Free memory alone does not make the slow
+state (22-33 GB free: 14 GB in 0.1 s): scattered free pages do. To
+reproduce it, a holder process commits 60 GB in 64 KiB pieces, frees every
+other piece and keeps the rest (30 GB free, scattered), before every
+sample.
+
+A reservoir of large-page magazines filled ahead by four below-normal
+helper threads in the window's upper half, with workers taking a ready one
+or carving ordinary pages from a prefaulted run in the lower half, never
+waiting: neutral with plenty of free memory (O3DE 1611 against 1616 ms),
+and in the scattered state O3DE took 3.45 s against 2.19 (medians of 4).
+The helpers spent 6-13 s of thread time gathering 0.3-3.3 GB, and that
+gathering slowed the rest of the link far more than the large pages
+gained. With free memory exhausted outright (standby cache filled to the
+last page), 4.3 against 3.9 s. One request at a time, given up early as
+too slow (50e858bd07), stays the better policy: on such a host the gap to
+large pages is not recoverable from inside the link.
