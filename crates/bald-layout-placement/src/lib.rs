@@ -865,3 +865,6 @@ fn wide_offsets_do_not_alias_edits() {
         assert_eq!(d.remapper().relocation(InputOffset(off)), (RelaxedOffset(off - 4), false, None));
     }
 }
+
+#[cfg(kani)]
+mod proofs;
