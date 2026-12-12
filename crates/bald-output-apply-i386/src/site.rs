@@ -67,8 +67,19 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         bald_elf_i386::got32_use(
             dst,
             rela.r_offset,
-            (layout.pie || layout.shared)
-                && bald_reloc::base_relative_target_cached(obj, resolution, layout.global_flags, target),
+            (
+                layout.pie || layout.shared,
+                // As the scan decided: a DSO symbol's copy or PLT entry moves too.
+                target.sym.index().checked_sub(obj.first_global).map_or_else(
+                    || bald_reloc::base_relative_target_cached(obj, resolution, layout.global_flags, target),
+                    |index| {
+                        let global = resolution.file_globals[target.file.index()][index];
+                        layout.global_flags[global.index()]
+                            & (bald_reloc_scan::GF_BASE_REL | bald_reloc_scan::GF_DYNAMIC)
+                            != 0
+                    },
+                ),
+            ),
             rtype,
             rela.r_addend,
         )

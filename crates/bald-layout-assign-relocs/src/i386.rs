@@ -24,7 +24,7 @@ pub fn retained(
         || !object.symbols[symbol].is_abs() && !object.symbols[symbol].is_undef(),
         |flags| flags & (GF_BASE_REL | GF_DYNAMIC) != 0,
     );
-    Ok(match got32_use(object.section_bytes(section)?, relocation.r_offset, pic && relative, kind, addend) {
+    Ok(match got32_use(object.section_bytes(section)?, relocation.r_offset, (pic, relative), kind, addend) {
         Got32Use::Slot => (kind, offset, addend),
         Got32Use::Lea => (R_386_GOTOFF, offset, addend),
         Got32Use::Immediate => (R_386_32, offset, addend),

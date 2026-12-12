@@ -399,7 +399,7 @@ impl RelocScan for I386<'_, '_> {
                     && bald_elf_i386::got32_use(
                         s.section_bytes()?,
                         s.rela.r_offset,
-                        s.cx.common.pic,
+                        (s.cx.common.pic, bald_reloc_scan::target_moves(s.cx.obj, s.cx.global_flags, s.gidx(), s.si())),
                         rtype,
                         s.rela.r_addend,
                     ) != bald_elf_i386::Got32Use::Slot
