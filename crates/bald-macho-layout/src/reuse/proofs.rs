@@ -62,12 +62,25 @@ fn restoring_geometry_preserves_visible_extent_and_current_parts() {
 
 #[kani::proof]
 #[kani::unwind(4)]
-fn stale_indices_reject_the_plan_before_mutating_any_section() {
+fn stale_indices_or_invalid_reserves_reject_the_plan_before_mutating_any_section() {
     let (text, data, member): (usize, usize, usize) = kani::any();
-    let a = section();
-    let b = section();
+    // The wire format can represent reserves that an OutSec cannot.
+    let mut a = saved(&section());
+    let mut b = saved(&section());
+    a.name = "x".into();
+    a.private_tail = kani::any();
+    b.private_tail = kani::any();
+    let valid_extents = a.private_tail <= a.size && b.private_tail <= b.size;
+    let valid_indices = text < 2 && data < 2 && member < 2;
+    let i = usize::from(kani::any::<bool>());
+    let s = if i == 0 { &a } else { &b };
+    let expected = (s.size, s.private_tail, s.offset, s.addr, s.flags, s.align, s.zerofill, s.reserved1, s.reserved2);
+    kani::cover!(
+        valid_indices && a.private_tail <= a.size && b.private_tail > b.size && i == 0,
+        "the second reserve alone prevents restoring the first section"
+    );
     let plan = Plan {
-        sections: vec![saved(&a), saved(&b)],
+        sections: vec![a, b],
         text: vec![text],
         data: vec![data],
         install: String::new(),
@@ -93,7 +106,6 @@ fn stale_indices_reject_the_plan_before_mutating_any_section() {
         linkedit: 0,
     };
     let mut current = [section(), section()];
-    let i = usize::from(kani::any::<bool>());
     let geometry = |s: &OutSec| {
         (
             s.extent.allocated(),
@@ -109,14 +121,15 @@ fn stale_indices_reject_the_plan_before_mutating_any_section() {
     };
     let before = geometry(&current[i]);
     let result = plan.apply(&mut current);
-    assert_eq!(result.is_some(), text < 2 && data < 2 && member < 2);
+    assert_eq!(result.is_some(), valid_extents && valid_indices);
     if let Some(layout) = result {
         assert_eq!(layout.text_out[0].index(), text);
         assert_eq!(layout.data_out[0].index(), data);
         assert_eq!(layout.data_segs[0].members[0].index(), member);
-        assert_eq!(geometry(&current[i]), geometry(if i == 0 { &a } else { &b }));
+        assert_eq!(geometry(&current[i]), expected);
     } else {
         assert_eq!(geometry(&current[i]), before);
+        assert!(current[0].sectname.is_empty());
     }
-    kani::cover!(text == 0 && data == 1 && member == 2, "only the segment has a stale section index");
+    kani::cover!(valid_extents && text == 0 && data == 1 && member == 2, "only the segment has a stale section index");
 }
