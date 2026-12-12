@@ -1,0 +1,3 @@
+# This standalone scheduler implements the synchronization primitives below
+# bald-par. Inheriting the workspace's requirement to use bald-par here would
+# create a dependency cycle (bald-par -> bald-rayon -> bald-rayon-core).
