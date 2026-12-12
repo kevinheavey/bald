@@ -7,6 +7,7 @@ use bald_wasm_options::Options;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct MemoryInputs<'ctx, 'a> {
+    pub heap_referenced: bool,
     pub active: Vec<bool>,
     pub address_limit: u64,
     pub archive_pool: Option<ArchivePool>,

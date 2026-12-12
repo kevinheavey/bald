@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, 'a>> {
     let MemoryInputs {
+        heap_referenced,
         active,
         address_limit,
         archive_pool,
@@ -189,7 +190,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         0
     };
     let data_end = memory_end;
-    let stack_bottom = if opts.stack_first { 0 } else { align(memory_end, 4)? };
+    let stack_bottom = if opts.stack_first || opts.pic() { 0 } else { align(memory_end, 4)? };
     ensure!(opts.stack_size.is_multiple_of(16), "stack size must be 16-byte aligned");
     let stack_top = stack_bottom.checked_add(opts.stack_size).context("stack size overflow")?;
     // As in wasm-ld, the heap base is aligned only when __heap_base is
@@ -200,7 +201,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     // patch (`bald_wasm_room::memory_end`).
     let room = opts.reserves_memory_room().then(|| bald_wasm_room::memory_end(data_start, data_end));
     let heap_end = stack_top.max(room.unwrap_or(data_end));
-    let heap_base = if synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base") {
+    let heap_base = if heap_referenced || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base") {
         align(heap_end, 4)?
     } else {
         heap_end

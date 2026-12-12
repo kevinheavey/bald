@@ -155,9 +155,14 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 
             pool.current_num_threads() > 1 && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
         })
         .map(|pool| resolution_cache.prefill(pool, |r| resolve(&objects, &defs, r)));
+    // Remember references before section GC, even in functions it removes.
+    let mut heap_referenced = false;
     let mut ctors_used = false;
     for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for (si, s) in o.symbols.iter().enumerate() {
+            if s.kind == 1 && s.undefined() && s.name == "__heap_base" {
+                heap_referenced = true;
+            }
             if !s.local() && s.name == "__wasm_call_ctors" {
                 if !(s.undefined() || s.weak() || opts.allow_multiple_definition) {
                     return Err(bald_error::resolution(format!(
@@ -414,6 +419,24 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 
     }
     // As in wasm-ld, -u only extracts archive members: it does not keep the
     // symbol alive for garbage collection.
+    if !opts.trace_symbols.is_empty() {
+        for library in &libraries {
+            for name in library.exports.keys().filter(|name| opts.trace_symbols.contains(*name)) {
+                opts.trace_line(format!("{}: definition of {name}", library.name));
+            }
+        }
+        for name in linker_names.iter().filter(|name| opts.trace_symbols.contains(*name)) {
+            if exports.contains_key(name)
+                || objects[..synthetic_object]
+                    .iter()
+                    .zip(&active)
+                    .any(|(object, &on)| on && object.symbols.iter().any(|s| s.undefined() && s.name == name))
+            {
+                opts.trace_line(format!("<internal>: definition of {name}"));
+            }
+        }
+    }
+    let heap_referenced = heap_referenced && linker_names.contains("__heap_base");
     let mut queue: Vec<Ref> = exports.values().copied().chain(wrapped_entry).collect();
     let dtors = opts.command_dtors(ctors_used).then(|| defs.get("__wasm_call_dtors").copied()).flatten();
     if let Some(r) = dtors {
@@ -445,6 +468,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 
             runtime_exports,
             section_bounds,
             signature_stubs,
+            heap_referenced,
             synthetic_object,
             table64,
             want_ctors,

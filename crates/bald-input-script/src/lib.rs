@@ -196,6 +196,8 @@ pub fn directives(path: &str, script: &mut Script) -> Result<ImplicitScript> {
 
 #[derive(Clone, Default)]
 pub struct CliScriptOrder {
+    /// Input boundary of LLD's first command-script ENTRY. -dT runs last.
+    pub entry_position: Option<usize>,
     pub opening: Option<Box<opening::Extraction>>,
     pub events: Vec<(usize, CliScriptEvent)>,
     pub memory: Vec<(usize, bald_script_types::memory::Memory)>,

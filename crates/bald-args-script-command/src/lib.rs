@@ -142,6 +142,9 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
         },
     )?;
     if state.common.mode.lld() {
+        if state.script.script_entry.is_some() {
+            state.elf_dynamic.cli_script_order.get_or_insert_default().entry_position.get_or_insert(position);
+        }
         if let Some((_, binary)) = state.script.target_output {
             state.input.binary_format = binary;
             state.script.input_format_events.push((state.input.inputs.len(), binary));
