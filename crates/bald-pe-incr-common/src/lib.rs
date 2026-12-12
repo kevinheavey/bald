@@ -146,3 +146,6 @@ pub struct Change {
     pub before: Option<Span>,
     pub after: Option<Span>,
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -97,8 +97,8 @@ fn encodings_match_llvm_assembler() {
         })
         .collect();
     assert_eq!(words.len(), cases.len());
-    for ((instruction, actual), expected) in cases.iter().zip(words) {
-        assert_eq!(*actual, expected, "{instruction}: got {actual:#010x}, LLVM {expected:#010x}");
+    for ((_instruction, actual), expected) in cases.iter().zip(words) {
+        assert_eq!(*actual, expected, "{_instruction}: got {actual:#010x}, LLVM {expected:#010x}");
     }
     eprintln!("Compared {} ARM64 encodings against LLVM", cases.len());
 }
