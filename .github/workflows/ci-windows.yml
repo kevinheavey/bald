@@ -96,14 +96,6 @@ jobs:
       - name: Production release build
         if: matrix.job == 'windows-release'
         run: cargo build --release --locked -p bald
-      - uses: ./.github/actions/windows-rust-cache
-        if: matrix.shard
-        with:
-          key-prefix: bald-native-tests-sccache-v1
-      - uses: ./.github/actions/windows-rust-cache
-        if: matrix.job == 'windows-workspace'
-        with:
-          key-prefix: bald-workspace-tests-sccache-v1
       # Keep large linked test builds in artifacts. Only the run ID goes
       # into the branch-scoped cache, alongside the existing compiler cache.
       - name: Identify compatible Windows test builds
@@ -146,6 +138,7 @@ jobs:
           name: ${{ steps.test-build.outputs.name }}
           path: ${{ runner.temp }}
       - name: Prepare Windows test build
+        id: prepare
         if: steps.test-build.outputs.name
         shell: bash
         env:
@@ -155,11 +148,20 @@ jobs:
           # checks dependencies again and recreates target/ from these outputs.
           archive="$(cygpath -u "$RUNNER_TEMP")/windows-build.tar.zst"
           mkdir -p /d/b target/tmp
-          if [[ "$DOWNLOADED" == success ]] && ! (zstd -dc --long=27 "$archive" | tar -xf - -C /d/b); then
-            echo "::warning::Incomplete test build, compiling from scratch"
-            rm -rf /d/b/ci-test /d/b/inputs.json
+          if [[ "$DOWNLOADED" == success ]]; then
+            if zstd -dc --long=27 "$archive" | tar -xf - -C /d/b; then
+              echo "restored=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::Incomplete test build, compiling from scratch"
+              rm -rf /d/b/ci-test /d/b/inputs.json
+            fi
           fi
           python scripts/ci/windows-test-inputs.py D:/b/inputs.json
+      - uses: ./.github/actions/windows-rust-cache
+        if: matrix.shard || matrix.job == 'windows-workspace'
+        with:
+          key-prefix: ${{ matrix.shard && 'bald-native-tests-sccache-v1' || 'bald-workspace-tests-sccache-v1' }}
+          transfer: ${{ steps.prepare.outputs.restored != 'true' }}
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC
@@ -221,12 +223,23 @@ jobs:
           retention-days: 14
       - name: Report compiler cache statistics
         if: matrix.shard || matrix.job == 'windows-workspace'
-        run: sccache --stop-server
+        id: stats
+        shell: bash
+        run: |
+          # As in the workspace workflow, avoid uploading large snapshots
+          # after less than a minute of new compiler work across workers.
+          if sccache --show-stats --stats-format=json |
+              jq -e '.stats.compiler_write_duration.secs | numbers | . < 60' >/dev/null; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
 
       # Both linker shards use the same dependencies. Publish just one copy
       # and let Cargo build the other shard's leaf harnesses on its runner.
       - name: Pack Windows test build
-        if: steps.test-build.outputs.name && matrix.shard != '1'
+        if: >-
+          steps.test-build.outputs.name && matrix.shard != '1' &&
+          (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.reuse != 'true')
         id: pack
         shell: bash
         run: |
