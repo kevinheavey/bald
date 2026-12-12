@@ -18,7 +18,7 @@ pub fn layout(
         || input.gnu_insert.is_some()
         || !input.outsecs.iter().any(|s| s.align > input.page && s.size != 0 && s.flags & SHF_ALLOC != 0)
     {
-        super::layout(input, session)?;
+        super::layout_mut(&mut input, session)?;
         return Ok(None);
     }
     let initial_headers = *input.off;
@@ -33,7 +33,7 @@ pub fn layout(
         .map(|i| (i, input.outsecs[i].size));
     let mut adjusted = None;
     for attempt in 0..=input.order.len() {
-        once(&mut input, session)?;
+        super::layout_mut(&mut input, session)?;
         let mut next = Vec::new();
         let mut split = false;
         for segment in input.segments.iter().filter(|s| s.first <= s.last) {
@@ -77,7 +77,4 @@ pub fn layout(
 fn group(input: &BuiltinLayout<'_, '_>, first: usize, last: usize) -> Segment {
     let flags = input.order[first..=last].iter().fold(0, |flags, id| flags | input.outsecs[*id].perm());
     Segment { first, last, flags, vaddr: 0, paddr: 0, offset: 0, filesz: 0, memsz: 0, align: 0 }
-}
-fn once(input: &mut BuiltinLayout<'_, '_>, session: Option<&bald_relink_reuse::Session>) -> anyhow::Result<()> {
-    super::layout(super::reborrow(input), session)
 }

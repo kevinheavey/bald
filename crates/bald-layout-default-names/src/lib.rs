@@ -103,13 +103,16 @@ fn small_target(machine: u16) -> bool {
 }
 #[inline]
 pub fn small_name(name: &[u8], machine: u16, shared: bool, lld: bool) -> Option<&[u8]> {
-    if section_prefix(name, b".sdata") && (lld || small_target(machine)) {
+    if !lld && !small_target(machine) {
+        return None;
+    }
+    if section_prefix(name, b".sdata") {
         return Some(b".sdata");
     }
-    if (section_prefix(name, b".sbss") || name == b".scommon") && (lld || small_target(machine)) {
+    if section_prefix(name, b".sbss") || name == b".scommon" {
         return Some(b".sbss");
     }
-    if lld || !small_target(machine) {
+    if lld {
         return None;
     }
     if machine == bald_elf_types::EM_RISCV && section_prefix(name, b".srodata") {
@@ -160,9 +163,8 @@ pub fn small_rank(name: &[u8], machine: u16, lld: bool, rank: u32) -> u32 {
             _ => {}
         }
     }
-    if matches!(name, b".sdata" | b".sbss") && !lld && small_target(machine) {
+    if !lld && small_target(machine) {
         match name {
-            b".sdata" if machine == bald_elf_types::EM_RISCV => return 37 * 4 + 1,
             b".sdata" if machine == bald_elf_types::EM_PPC64 => return 35 * 4 + 1,
             b".sdata" => return 37 * 4 + 1,
             b".sbss" if machine == bald_elf_types::EM_PPC64 => return 35 * 4 + 3,
@@ -192,40 +194,22 @@ pub enum LinkMode {
 }
 impl LinkMode {
     pub fn with_merge_sections(self, enabled: bool) -> Self {
-        match self {
-            Self::Lld if !enabled => Self::LldNoMerge,
-            Self::LldShared if !enabled => Self::LldSharedNoMerge,
-            Self::Gnu
-            | Self::GnuRelocatable
-            | Self::GnuRelocatableAllocated
-            | Self::GnuShared
-            | Self::GnuScriptMerge
-            | Self::GnuSharedScriptMerge
-            | Self::Lld
-            | Self::LldRelocatable
-            | Self::LldRelocatableAllocated
-            | Self::LldShared
-            | Self::LldNoMerge
-            | Self::LldSharedNoMerge => self,
+        if !enabled && matches!(self, Self::Lld) {
+            Self::LldNoMerge
+        } else if !enabled && matches!(self, Self::LldShared) {
+            Self::LldSharedNoMerge
+        } else {
+            self
         }
     }
     /// Defer GNU's observed merges to the source-ordered script merger.
     pub fn with_script_merge(self, enabled: bool) -> Self {
-        match self {
-            Self::Gnu if enabled => Self::GnuScriptMerge,
-            Self::GnuShared if enabled => Self::GnuSharedScriptMerge,
-            Self::Gnu
-            | Self::GnuShared
-            | Self::GnuRelocatable
-            | Self::GnuRelocatableAllocated
-            | Self::GnuScriptMerge
-            | Self::GnuSharedScriptMerge
-            | Self::Lld
-            | Self::LldRelocatable
-            | Self::LldRelocatableAllocated
-            | Self::LldShared
-            | Self::LldNoMerge
-            | Self::LldSharedNoMerge => self,
+        if enabled && matches!(self, Self::Gnu) {
+            Self::GnuScriptMerge
+        } else if enabled && matches!(self, Self::GnuShared) {
+            Self::GnuSharedScriptMerge
+        } else {
+            self
         }
     }
     pub fn script_merge(self) -> bool {
@@ -235,21 +219,12 @@ impl LinkMode {
         !matches!(self, Self::LldNoMerge | Self::LldSharedNoMerge | Self::GnuScriptMerge | Self::GnuSharedScriptMerge)
     }
     pub fn with_group_allocation(self, force: bool) -> Self {
-        match self {
-            Self::GnuRelocatable if force => Self::GnuRelocatableAllocated,
-            Self::LldRelocatable if force => Self::LldRelocatableAllocated,
-            Self::Gnu
-            | Self::GnuRelocatable
-            | Self::GnuRelocatableAllocated
-            | Self::GnuShared
-            | Self::GnuScriptMerge
-            | Self::GnuSharedScriptMerge
-            | Self::Lld
-            | Self::LldRelocatable
-            | Self::LldRelocatableAllocated
-            | Self::LldShared
-            | Self::LldNoMerge
-            | Self::LldSharedNoMerge => self,
+        if force && matches!(self, Self::GnuRelocatable) {
+            Self::GnuRelocatableAllocated
+        } else if force && matches!(self, Self::LldRelocatable) {
+            Self::LldRelocatableAllocated
+        } else {
+            self
         }
     }
     pub fn preserves_groups(self) -> bool {

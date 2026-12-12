@@ -792,7 +792,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         })
         .collect();
     drop(table_writers);
-    if !long_compare {
+    let (frag_tables, results, deferred) = if !long_compare {
         let frag_tables: Vec<&'link mut [MergeFrag]> = direct_tables
             .into_iter()
             .map(|table| {
@@ -803,49 +803,35 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
             })
             .collect();
         let deferred = vec![false; frag_tables.len()];
-        return Ok(PreDedupN {
-            scanned,
-            orders,
-            names,
-            name_meta,
-            name_align,
-            sec_ni,
-            representatives,
-            frag_tables,
-            frag_table_of,
-            frag_table_sections,
-            results: Vec::new(),
-            result_start,
-            deferred,
-            shards,
-            many_merge_frags,
-            compact_merge_radix,
-        });
-    }
-    for shard in &shards {
-        if shard.sizes.iter().any(|&size| size > u64::from(DEDUP_OWNED)) {
-            anyhow::bail!("a merged section shard is larger than 2 GiB");
-        }
-    }
-    // SAFETY: the shard ranges partition every representative scan, each
-    // shard filled its own ranges, and the completed parallel collect above
-    // is a write barrier.
-    let results = unsafe { results.assume_init() };
-    // Section GC reads the tables of allocated names. The others (debug
-    // strings above all) are expanded only once their shard bases are known,
-    // so that one pass both orders and rebases them.
-    let deferred: Vec<bool> = frag_table_sections.iter().map(|&si| !name_alloc[sec_ni[si.index()].index()]).collect();
-    let frag_tables: Vec<&'link mut [MergeFrag]> = par
-        .iter(&frag_table_sections)
-        .enumerate()
-        .map(|(table, &si)| {
-            if deferred[table] {
-                return Default::default();
+        (frag_tables, Vec::new(), deferred)
+    } else {
+        for shard in &shards {
+            if shard.sizes.iter().any(|&size| size > u64::from(DEDUP_OWNED)) {
+                anyhow::bail!("a merged section shard is larger than 2 GiB");
             }
-            let results = &results[result_start[table]..result_start[table + 1]];
-            expand_results::<SHARDS, OFFSETS>(storage, scanned[si.index()], results, [0; SHARDS])
-        })
-        .collect();
+        }
+        // SAFETY: the shard ranges partition every representative scan, each
+        // shard filled its own ranges, and the completed parallel collect above
+        // is a write barrier.
+        let results = unsafe { results.assume_init() };
+        // Section GC reads the tables of allocated names. The others (debug
+        // strings above all) are expanded only once their shard bases are known,
+        // so that one pass both orders and rebases them.
+        let deferred: Vec<bool> =
+            frag_table_sections.iter().map(|&si| !name_alloc[sec_ni[si.index()].index()]).collect();
+        let frag_tables: Vec<&'link mut [MergeFrag]> = par
+            .iter(&frag_table_sections)
+            .enumerate()
+            .map(|(table, &si)| {
+                if deferred[table] {
+                    return Default::default();
+                }
+                let results = &results[result_start[table]..result_start[table + 1]];
+                expand_results::<SHARDS, OFFSETS>(storage, scanned[si.index()], results, [0; SHARDS])
+            })
+            .collect();
+        (frag_tables, results, deferred)
+    };
     Ok(PreDedupN {
         scanned,
         orders,

@@ -1,6 +1,7 @@
 mod symbols64;
 use anyhow::{Context, Result};
 use bald_error::implementation::{integer_context as int_context, literal, message, missing};
+use bytemuck::Zeroable;
 use rayon::prelude::*;
 
 use bald_elf_abi::{Elf32RangeError, Shdr, Shdr32, Sym, Sym32};
@@ -604,7 +605,7 @@ pub fn write_tail(
             layout.link_order_targets,
         );
 
-        let mut shdrs: Vec<Shdr> = vec![bytemuck::Zeroable::zeroed()];
+        let mut shdrs: Vec<Shdr> = vec![Shdr::zeroed()];
         for (k, &i) in layout.order.iter().enumerate() {
             let osec = &layout.outsecs[i];
             let links = links.get(i.index()).copied().unwrap_or_default();
@@ -712,53 +713,42 @@ pub fn write_tail(
             shdrs.push(Shdr {
                 sh_name: symtab_name,
                 sh_type: SHT_SYMTAB,
-                sh_flags: 0,
-                sh_addr: 0,
                 sh_offset: symtab_off,
                 sh_size: symtab_size,
                 sh_link: strtab_shndx,
                 sh_info: first_global,
                 sh_addralign: layout.arch.word_size(),
                 sh_entsize: sym_size(layout.arch),
+                ..Shdr::zeroed()
             });
             shdrs.push(Shdr {
                 sh_name: strtab_name,
                 sh_type: SHT_STRTAB,
-                sh_flags: 0,
-                sh_addr: 0,
                 sh_offset: strtab_off,
                 sh_size: strtab_size,
-                sh_link: 0,
-                sh_info: 0,
                 sh_addralign: 1,
-                sh_entsize: 0,
+                ..Shdr::zeroed()
             });
             if let Some(table) = shndx_table {
                 shdrs.push(Shdr {
                     sh_name: table.name,
                     sh_type: SHT_SYMTAB_SHNDX,
-                    sh_flags: 0,
-                    sh_addr: 0,
                     sh_offset: table.offset,
                     sh_size: table.size,
                     sh_link: symtab_shndx,
-                    sh_info: 0,
                     sh_addralign: 4,
                     sh_entsize: 4,
+                    ..Shdr::zeroed()
                 });
             }
         }
         shdrs.push(Shdr {
             sh_name: shstrtab_name,
             sh_type: SHT_STRTAB,
-            sh_flags: 0,
-            sh_addr: 0,
             sh_offset: shstrtab_off,
             sh_size: u64::try_from(shstrtab.len()).map_err(|e| int_context(e, "section-name table exceeds u64"))?,
-            sh_link: 0,
-            sh_info: 0,
             sh_addralign: 1,
-            sh_entsize: 0,
+            ..Shdr::zeroed()
         });
         let section_count = shdrs.len();
         let section_name_index = section_count - 1;

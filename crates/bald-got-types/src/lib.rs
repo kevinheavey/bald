@@ -221,14 +221,7 @@ impl GotTable {
         for (_, offset) in &mut self.entries {
             remap(offset);
         }
-        for offset in self.offsets.values_mut() {
-            remap(offset);
-        }
-        if let Some(slots) = &mut self.global_addr {
-            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
-                remap(offset);
-            }
-        }
+        self.update_slot_offsets(remap);
         self.ppc32_base = cut + 4;
         self.size += 12;
     }
@@ -265,6 +258,16 @@ impl GotTable {
         debug_assert_eq!(next, self.size);
         self.entries = ordered;
     }
+    fn update_slot_offsets(&mut self, update: impl Fn(&mut u64)) {
+        for offset in self.offsets.values_mut() {
+            update(offset);
+        }
+        if let Some(slots) = &mut self.global_addr {
+            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
+                update(offset);
+            }
+        }
+    }
     /// Repack cold backend slots, keeping every auxiliary offset view coherent.
     #[cold]
     pub fn remap_offsets(&mut self, mut remap: impl FnMut(GotEntry, u64) -> u64) {
@@ -274,14 +277,7 @@ impl GotTable {
             *offset = remap(*entry, old);
             changes.insert(old, *offset);
         }
-        for offset in self.offsets.values_mut() {
-            *offset = changes[offset];
-        }
-        if let Some(slots) = &mut self.global_addr {
-            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
-                *offset = changes[offset];
-            }
-        }
+        self.update_slot_offsets(|offset| *offset = changes[offset]);
         if let Some(addends) = &mut self.addends {
             for offset in addends.offsets.values_mut() {
                 *offset = changes[offset];
@@ -368,14 +364,7 @@ impl GotTable {
         for (_, offset) in &mut self.entries {
             *offset += size;
         }
-        for offset in self.offsets.values_mut() {
-            *offset += size;
-        }
-        if let Some(slots) = &mut self.global_addr {
-            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
-                *offset += size;
-            }
-        }
+        self.update_slot_offsets(|offset| *offset += size);
         if let Some(authenticated) = &mut self.authenticated {
             for (_, offset) in authenticated.iter_mut() {
                 *offset += size;
@@ -507,84 +496,62 @@ impl GotTable {
     pub fn add_tpoff_at(&mut self, entry: GotEntry, target: GotTarget, addend: i64) {
         self.add_addended(entry, target, addend, AddendKind::ThreadOffset);
     }
-    #[inline]
-    pub fn tpoff_entry(&self, entry: GotEntry) -> Option<(GotTarget, i64)> {
-        match entry {
-            GotEntry::TpOff(target) => Some((target, 0)),
-            GotEntry::TpOffAt(..) => self.addends.as_ref()?.targets.get(&entry).copied(),
-            GotEntry::Addr(_)
-            | GotEntry::AddrAt(..)
-            | GotEntry::NegTpOff(_)
-            | GotEntry::TlsIndex(_)
-            | GotEntry::TlsLdIndex
-            | GotEntry::TlsDesc(_)
-            | GotEntry::DtpOff(_)
-            | GotEntry::DtpOffAt(..)
-            | GotEntry::AuthAddr(_)
-            | GotEntry::AuthTlsDesc(_) => None,
-        }
-    }
-    pub fn tpoff_offset(&self, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
-        if addend == 0 {
-            return self.offset_of(GotEntry::TpOff(target));
-        }
-        self.addends
-            .as_ref()
-            .and_then(|entries| entries.offsets.get(&(AddendKind::ThreadOffset, target, addend)))
-            .copied()
-            .ok_or_else(missing_got_entry)
-    }
     fn add_addended(&mut self, entry: GotEntry, target: GotTarget, addend: i64, kind: AddendKind) {
         let addends = self.addends.get_or_insert_with(Default::default);
-        if addends.offsets.contains_key(&(kind, target, addend)) {
-            return;
+        if let Entry::Vacant(slot) = addends.offsets.entry((kind, target, addend)) {
+            slot.insert(self.size);
+            addends.targets.insert(entry, (target, addend));
+            self.add(entry);
         }
-        addends.offsets.insert((kind, target, addend), self.size);
-        addends.targets.insert(entry, (target, addend));
-        self.add(entry);
+    }
+    #[inline]
+    fn entry_target(&self, kind: AddendKind, entry: GotEntry) -> Option<(GotTarget, i64)> {
+        match (kind, entry) {
+            (AddendKind::Address, GotEntry::Addr(target))
+            | (AddendKind::ThreadOffset, GotEntry::TpOff(target))
+            | (AddendKind::ModuleOffset, GotEntry::DtpOff(target)) => Some((target, 0)),
+            (AddendKind::Address, GotEntry::AddrAt(..))
+            | (AddendKind::ThreadOffset, GotEntry::TpOffAt(..))
+            | (AddendKind::ModuleOffset, GotEntry::DtpOffAt(..)) => self.addends.as_ref()?.targets.get(&entry).copied(),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub fn tpoff_entry(&self, entry: GotEntry) -> Option<(GotTarget, i64)> {
+        self.entry_target(AddendKind::ThreadOffset, entry)
     }
     #[inline]
     pub fn address_entry(&self, entry: GotEntry) -> Option<(GotTarget, i64)> {
-        match entry {
-            GotEntry::Addr(target) => Some((target, 0)),
-            GotEntry::AddrAt(..) => self.addends.as_ref()?.targets.get(&entry).copied(),
-            GotEntry::TpOff(_)
-            | GotEntry::TpOffAt(..)
-            | GotEntry::NegTpOff(_)
-            | GotEntry::TlsIndex(_)
-            | GotEntry::TlsLdIndex
-            | GotEntry::TlsDesc(_)
-            | GotEntry::DtpOff(_)
-            | GotEntry::DtpOffAt(..)
-            | GotEntry::AuthAddr(_)
-            | GotEntry::AuthTlsDesc(_) => None,
-        }
+        self.entry_target(AddendKind::Address, entry)
     }
+    #[inline]
     pub fn dtpoff_entry(&self, entry: GotEntry) -> Option<(GotTarget, i64)> {
-        match entry {
-            GotEntry::DtpOff(target) => Some((target, 0)),
-            GotEntry::DtpOffAt(..) => self.addends.as_ref()?.targets.get(&entry).copied(),
-            GotEntry::Addr(_)
-            | GotEntry::AddrAt(..)
-            | GotEntry::TpOff(_)
-            | GotEntry::TpOffAt(..)
-            | GotEntry::NegTpOff(_)
-            | GotEntry::TlsIndex(_)
-            | GotEntry::TlsLdIndex
-            | GotEntry::TlsDesc(_)
-            | GotEntry::AuthAddr(_)
-            | GotEntry::AuthTlsDesc(_) => None,
-        }
+        self.entry_target(AddendKind::ModuleOffset, entry)
     }
-    pub fn dtpoff_offset(&self, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
+    #[inline]
+    fn target_offset(&self, kind: AddendKind, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
         if addend == 0 {
-            return self.offset_of(GotEntry::DtpOff(target));
+            return self.offset_of(match kind {
+                AddendKind::Address => GotEntry::Addr(target),
+                AddendKind::ThreadOffset => GotEntry::TpOff(target),
+                AddendKind::ModuleOffset => GotEntry::DtpOff(target),
+            });
         }
         self.addends
             .as_ref()
-            .and_then(|entries| entries.offsets.get(&(AddendKind::ModuleOffset, target, addend)))
+            .and_then(|entries| entries.offsets.get(&(kind, target, addend)))
             .copied()
             .ok_or_else(missing_got_entry)
+    }
+    pub fn tpoff_offset(&self, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
+        self.target_offset(AddendKind::ThreadOffset, target, addend)
+    }
+    pub fn dtpoff_offset(&self, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
+        self.target_offset(AddendKind::ModuleOffset, target, addend)
+    }
+    #[inline(always)]
+    pub fn address_offset(&self, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
+        self.target_offset(AddendKind::Address, target, addend)
     }
     pub fn import_slot_count(&self, imports: &[GlobalId]) -> usize {
         if self.addends.is_none() && self.authenticated.is_none() {
@@ -594,17 +561,6 @@ impl GotTable {
         self.entries.iter().filter(|(entry, _)| {
             matches!(self.address_entry(*entry), Some((GotTarget::Global(global), _)) if imports.contains(&global))
         }).count()
-    }
-    #[inline(always)]
-    pub fn address_offset(&self, target: GotTarget, addend: i64) -> anyhow::Result<u64> {
-        if addend == 0 {
-            return self.offset_of(GotEntry::Addr(target));
-        }
-        self.addends
-            .as_ref()
-            .and_then(|entries| entries.offsets.get(&(AddendKind::Address, target, addend)))
-            .copied()
-            .ok_or_else(missing_got_entry)
     }
     /// Byte offset of an entry recorded during the scan. The scan skips
     /// non-allocated sections on most targets, so a GOT relocation in debug

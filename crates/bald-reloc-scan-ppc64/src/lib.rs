@@ -9,11 +9,9 @@ use bald_got_types::GotEntry;
 use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_ppc64::{
-    Abi, R_PPC64_ADDR14, R_PPC64_ADDR14_BRNTAKEN, R_PPC64_ADDR14_BRTAKEN, R_PPC64_ADDR16, R_PPC64_ADDR16_DS,
-    R_PPC64_ADDR16_HA, R_PPC64_ADDR16_HI, R_PPC64_ADDR16_HIGH, R_PPC64_ADDR16_HIGHA, R_PPC64_ADDR16_HIGHER,
-    R_PPC64_ADDR16_HIGHERA, R_PPC64_ADDR16_HIGHEST, R_PPC64_ADDR16_HIGHESTA, R_PPC64_ADDR16_LO, R_PPC64_ADDR16_LO_DS,
-    R_PPC64_ADDR24, R_PPC64_ADDR32, R_PPC64_DTPMOD64, R_PPC64_DTPREL16, R_PPC64_DTPREL16_DS, R_PPC64_DTPREL16_HA,
-    R_PPC64_DTPREL16_HI, R_PPC64_DTPREL16_HIGH, R_PPC64_DTPREL16_HIGHA, R_PPC64_DTPREL16_HIGHER,
+    Abi, R_PPC64_ADDR14, R_PPC64_ADDR14_BRNTAKEN, R_PPC64_ADDR14_BRTAKEN, R_PPC64_ADDR16, R_PPC64_ADDR16_HA,
+    R_PPC64_ADDR16_HI, R_PPC64_ADDR24, R_PPC64_ADDR32, R_PPC64_DTPMOD64, R_PPC64_DTPREL16, R_PPC64_DTPREL16_DS,
+    R_PPC64_DTPREL16_HA, R_PPC64_DTPREL16_HI, R_PPC64_DTPREL16_HIGH, R_PPC64_DTPREL16_HIGHA, R_PPC64_DTPREL16_HIGHER,
     R_PPC64_DTPREL16_HIGHERA, R_PPC64_DTPREL16_HIGHEST, R_PPC64_DTPREL16_HIGHESTA, R_PPC64_DTPREL16_LO,
     R_PPC64_DTPREL16_LO_DS, R_PPC64_DTPREL34, R_PPC64_DTPREL64, R_PPC64_ENTRY, R_PPC64_GOT_DTPREL16_DS,
     R_PPC64_GOT_DTPREL16_HA, R_PPC64_GOT_DTPREL16_HI, R_PPC64_GOT_DTPREL16_LO_DS, R_PPC64_GOT_PCREL34,
@@ -223,38 +221,9 @@ pub fn marker_site(relas: &Relocations<'_>, at: usize) -> MarkerSite {
 /// in a shared library, an executable needs a copy of the data in its own
 /// image. REL32/REL64 can also reach an ELFv2 canonical function entry;
 /// other narrow forms cannot assume a library's function address fits.
+#[inline(always)]
 fn address_form(rtype: u32) -> bool {
-    absolute34(rtype)
-        || matches!(
-            rtype,
-            R_PPC64_ADDR32
-                | R_PPC64_ADDR16
-                | R_PPC64_ADDR16_LO
-                | R_PPC64_ADDR16_HI
-                | R_PPC64_ADDR16_HA
-                | R_PPC64_ADDR16_HIGH
-                | R_PPC64_ADDR16_HIGHA
-                | R_PPC64_ADDR16_HIGHER
-                | R_PPC64_ADDR16_HIGHERA
-                | R_PPC64_ADDR16_HIGHEST
-                | R_PPC64_ADDR16_HIGHESTA
-                | R_PPC64_ADDR16_DS
-                | R_PPC64_ADDR16_LO_DS
-                | R_PPC64_TOC16
-                | R_PPC64_TOC16_LO
-                | R_PPC64_TOC16_HI
-                | R_PPC64_TOC16_HA
-                | R_PPC64_TOC16_DS
-                | R_PPC64_TOC16_LO_DS
-                | R_PPC64_REL32
-                | R_PPC64_REL64
-                | R_PPC64_REL16
-                | R_PPC64_REL16_LO
-                | R_PPC64_REL16_HI
-                | R_PPC64_REL16_HA
-                | R_PPC64_REL16DX_HA
-                | R_PPC64_PCREL34
-        )
+    bald_elf_ppc64::absolute_field(rtype) || image_relative(rtype)
 }
 
 /// The `address_form` relocations relative to the PC or to the TOC, both of
