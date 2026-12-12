@@ -22,9 +22,19 @@ fn object(path: &Path, machine: u16, sections: &[Section<'_>], symbols: &[Symbol
     let mut bytes = vec![0; 20 + sections.len() * 40];
     bytes[..2].copy_from_slice(&machine.to_le_bytes());
     bytes[2..4].copy_from_slice(&(sections.len() as u16).to_le_bytes());
+    let mut strings = vec![0; 4];
     for (index, Section(name, data, chars, relocations)) in sections.iter().enumerate() {
         let header = 20 + index * 40;
-        bytes[header..header + name.len()].copy_from_slice(name.as_bytes());
+        // A name longer than eight bytes is `/offset` into the string table.
+        let field = if name.len() <= 8 {
+            name.to_string()
+        } else {
+            let field = format!("/{}", strings.len());
+            strings.extend_from_slice(name.as_bytes());
+            strings.push(0);
+            field
+        };
+        bytes[header..header + field.len()].copy_from_slice(field.as_bytes());
         put32(&mut bytes, header + 16, data.len() as u32);
         let raw = bytes.len() as u32;
         put32(&mut bytes, header + 20, raw);
@@ -41,7 +51,6 @@ fn object(path: &Path, machine: u16, sections: &[Section<'_>], symbols: &[Symbol
     }
     let table = bytes.len();
     put32(&mut bytes, 8, table as u32);
-    let mut strings = vec![0; 4];
     for Symbol(name, value, section, class, auxiliary) in symbols {
         let mut record = [0; 18];
         if name.len() <= 8 {
@@ -88,7 +97,16 @@ fn section<'a>(image: &'a [u8], name: &[u8]) -> (u32, &'a [u8]) {
     let headers = pe + 24 + get16(image, pe + 20) as usize;
     for index in 0..get16(image, pe + 6) as usize {
         let at = headers + index * 40;
-        if image[at..at + name.len()] == *name {
+        let mut header_name = &image[at..at + 8];
+        if header_name[0] == b'/' {
+            // A long name, in the string table after the symbol table.
+            let digits = header_name[1..].iter().take_while(|c| c.is_ascii_digit()).count();
+            let offset: usize = std::str::from_utf8(&header_name[1..1 + digits]).unwrap().parse().unwrap();
+            let strings = get32(image, pe + 12) as usize + get32(image, pe + 16) as usize * 18;
+            let long = &image[strings + offset..];
+            header_name = &long[..long.iter().position(|&c| c == 0).unwrap()];
+        }
+        if header_name.starts_with(name) {
             let start = get32(image, at + 20) as usize;
             let len = get32(image, at + 8) as usize;
             return (get32(image, at + 12), &image[start..start + len]);
@@ -170,6 +188,38 @@ fn section_relocations_accept_absolute_and_image_base_symbols() {
         let image = link(dir.path(), &[&path], &[], false);
         let reference = link(dir.path(), &[&path], &[], true);
         assert_eq!(section(&image, b".data").1, section(&reference, b".data").1);
+    }
+}
+
+/// With DWARF, the debug sections are written after `.reloc` is placed and
+/// numbered. Their SECTION sentinel already counts `.reloc` and must not be
+/// adjusted for it again, nor a loaded section's that references DWARF and
+/// is written twice.
+#[test]
+fn section_sentinels_written_after_base_relocations_count_them_once() {
+    for (machine, kind, instruction, addr64, rva) in
+        [(0x8664, 10, vec![0xc3], 1, 3), (0xaa64, 13, 0xd65f03c0u32.to_le_bytes().to_vec(), 14, 2)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dwarf.obj");
+        object(
+            &path,
+            machine,
+            &[
+                Section(".text", instruction, 0x60000020, vec![]),
+                // A base relocation, so the image has `.reloc`.
+                Section(".data", vec![0; 16], 0xc0000040, vec![(0, 0, addr64), (8, 1, kind), (12, 2, rva)]),
+                Section(".debug_info", vec![0; 6], 0x42000040, vec![(4, 1, kind)]),
+            ],
+            &[symbol("entry", 0, 1), symbol("__ImageBase", 0, 0), Symbol("dbgv", 0, 3, 3, Vec::new())],
+        );
+        let flags = ["/debug:dwarf", "/incremental:no"];
+        let image = link(dir.path(), &[&path], &flags, false);
+        let reference = link(dir.path(), &[&path], &flags, true);
+        for (name, at) in [(&b".data"[..], 8), (b".debug_info", 4)] {
+            let (actual, expected) = (section(&image, name).1, section(&reference, name).1);
+            assert_eq!(get16(actual, at), get16(expected, at), "{machine:#x} {}", name.escape_ascii());
+        }
     }
 }
 

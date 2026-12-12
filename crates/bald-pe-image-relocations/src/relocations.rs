@@ -741,11 +741,12 @@ pub fn finish_deferred(
         return Ok(());
     }
     let output = SharedMut::new(file);
-    let results: Vec<Result<Applied>> = par
+    let results: Vec<Result<Option<(usize, usize)>>> = par
         .iter(&deferred)
         .map(|&(oi, si)| {
             let mut result = Applied::default();
-            if let Some(job) = section_job(oi, si, &objects[oi], prepared.placements[oi][si], prepared, output.len())? {
+            let job = section_job(oi, si, &objects[oi], prepared.placements[oi][si], prepared, output.len())?;
+            if let Some(job) = &job {
                 apply_section(
                     output,
                     objects,
@@ -755,16 +756,30 @@ pub fn finish_deferred(
                     symbols,
                     imports,
                     section_numbers,
-                    &job,
+                    job,
                     &mut result,
                     false,
                 )?;
             }
-            Ok(result)
+            Ok(job.map(|job| (job.file_start, job.file_end)))
         })
         .collect();
+    // `section_numbers` now counts the base-relocation section, so this
+    // pass wrote final SECTION sentinels: they take no further `.reloc`
+    // adjustment. A loaded section written again here drops the sites its
+    // first pass recorded, which would otherwise be adjusted too.
+    let mut rewritten = Vec::new();
     for result in results {
-        applied.absolute_sections.extend(result?.absolute_sections);
+        rewritten.extend(result?);
+    }
+    if !applied.absolute_sections.is_empty() {
+        // Disjoint file ranges: a sorted search keeps a DWARF link with many
+        // deferred sections linear in its sites.
+        rewritten.sort_unstable();
+        applied.absolute_sections.retain(|&at| {
+            let next = rewritten.partition_point(|&(start, _)| start <= at);
+            next == 0 || rewritten[next - 1].1 <= at
+        });
     }
     Ok(())
 }
