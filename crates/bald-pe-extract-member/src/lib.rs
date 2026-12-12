@@ -122,22 +122,27 @@ pub fn load<'a>(
         let loaded = &*walk.members;
         let cached = &*caches.objects;
         let parse = |key: Member| {
-            let (name, bytes, thin) = speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
+            let member = speculative_member(archives, paths, key, thin_ahead, context, rewrite)?;
+            let (name, bytes, thin) = match member {
+                SpeculativeMember::Embedded { name, bytes } => (name, bytes, None),
+                SpeculativeMember::Thin { name, parse_bytes, input } => (name, parse_bytes, Some(input)),
+            };
             // A recorded member replays its facts instead.
             let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
-            let (object, planned) = match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
-                Some(replay::Prepared { object, plan, ids, weak }) => {
-                    (object, PlannedSymbols::from_plan(plan, weak, ids, known))
-                }
-                None => {
-                    let mut object = coff::CoffObject::parse(name, bytes).ok()?;
-                    if gnu_mode {
-                        object.retain_gnu_directives();
+            let (object, planned) =
+                match replay::prepare(replayable, (archives, paths), key, name.clone(), bytes).ok()? {
+                    Some(replay::Prepared { object, plan, ids, weak }) => {
+                        (object, PlannedSymbols::from_plan(plan, weak, ids, known))
                     }
-                    let planned = PlannedSymbols::new(&object, known, gnu_mode);
-                    (object, planned)
-                }
-            };
+                    None => {
+                        let mut object = coff::CoffObject::parse(name, bytes).ok()?;
+                        if gnu_mode {
+                            object.retain_gnu_directives();
+                        }
+                        let planned = PlannedSymbols::new(&object, known, gnu_mode);
+                        (object, planned)
+                    }
+                };
             let mut next: Vec<_> = planned
                 .known_references()
                 .filter(|&id| !frontier.is_defined(id))
@@ -156,8 +161,8 @@ pub fn load<'a>(
         let mut parsed = parsed.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         parsed.sort_unstable_by_key(|(key, ..)| *key);
         for (key, object, planned, thin) in parsed {
-            if let Some((path, raw, deferred)) = thin {
-                caches.lto.adopt_thin(path, raw, deferred);
+            if let Some(input) = thin {
+                input.adopt(caches.lto);
             }
             caches.objects.insert(key, object);
             caches.symbols.planned.insert(key, planned);
@@ -253,6 +258,19 @@ pub fn load<'a>(
     Ok(Load::Object(object, symbols))
 }
 
+pub enum QueueLoad {
+    Replayed(Arc<Parsed>),
+    Claim(Arc<Parsed>),
+    LoadedObject(Arc<Parsed>),
+}
+impl QueueLoad {
+    pub fn into_entry(self) -> Arc<Parsed> {
+        match self {
+            Self::Replayed(p) | Self::Claim(p) | Self::LoadedObject(p) => p,
+        }
+    }
+}
+
 /// The lld-link walk's load: `loc`'s queue entry, as loaded before or now,
 /// `entry` making a newly loaded object's; and whether an object loaded now.
 pub fn queue_load<'a>(
@@ -260,24 +278,42 @@ pub fn queue_load<'a>(
     (inputs, caches): (&Inputs<'_, 'a>, &mut Caches<'_, '_, 'a>),
     entry: impl Fn(&ParsedCoff<'a>, &Arc<ArchiveSymbols>, &mut ArchiveNames<'a>) -> Parsed,
     (loc, reason, frontier): (Member, usize, &Frontier<'_>),
-) -> Result<(Arc<Parsed>, bool)> {
+) -> Result<QueueLoad> {
     if let Some(known) = walk.replay.get(&loc) {
-        return Ok((known.clone(), false));
+        return Ok(QueueLoad::Replayed(known.clone()));
     }
-    let (parsed, new) = match load(walk, (inputs, &mut *caches), loc, reason, frontier)? {
-        Load::Claim(symbols) => (Parsed { symbols, ..Default::default() }, false),
-        Load::Object(object, symbols) => (entry(&object, &symbols, caches.names), true),
+    let loaded = load(walk, (inputs, &mut *caches), loc, reason, frontier)?;
+    let mut remember = |parsed| {
+        let parsed = Arc::new(parsed);
+        walk.replay.insert(loc, Arc::clone(&parsed));
+        parsed
     };
-    let parsed = Arc::new(parsed);
-    walk.replay.insert(loc, parsed.clone());
-    Ok((parsed, new))
+    Ok(match loaded {
+        Load::Claim(symbols) => QueueLoad::Claim(remember(Parsed { symbols, ..Default::default() })),
+        Load::Object(object, symbols) => QueueLoad::LoadedObject(remember(entry(&object, &symbols, caches.names))),
+    })
 }
 
 /// A member's name and bytes for a speculative parse, named as its load
 /// names it; for a thin member (read only when `thin`), also its path and
 /// unrewritten bytes, which its load then takes rather than read it again,
 /// and the dependency notes that load makes.
-type Speculated<'a> = (String, &'a [u8], Option<(PathBuf, &'a [u8], Vec<PathBuf>)>);
+enum SpeculativeMember<'a> {
+    Embedded { name: String, bytes: &'a [u8] },
+    Thin { name: String, parse_bytes: &'a [u8], input: ThinInput<'a> },
+}
+
+struct ThinInput<'a> {
+    path: PathBuf,
+    raw: &'a [u8],
+    deferred: Vec<PathBuf>,
+}
+impl<'a> ThinInput<'a> {
+    fn adopt(self, lto: &mut Lto<'_, 'a>) {
+        // The ledger publishes these only when selection loads this member.
+        lto.adopt_thin(self.path, self.raw, self.deferred);
+    }
+}
 
 fn speculative_member<'a>(
     archives: &FxHashMap<usize, CachedArchive<'a>>,
@@ -286,15 +322,21 @@ fn speculative_member<'a>(
     thin: bool,
     context: &bald_input_load::InputContext<'a>,
     rewrite: Option<&MemberRewrite<'a>>,
-) -> Option<Speculated<'a>> {
+) -> Option<SpeculativeMember<'a>> {
     let archive = archives.get(&key.0)?;
     match archive.member(key.1)? {
-        coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
+        coff_archive::Member::Coff(bytes) => {
+            Some(SpeculativeMember::Embedded { name: archive.object_name(&paths[key.0], key.1), bytes })
+        }
         coff_archive::Member::Thin(_) if thin => {
             let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
             let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
             let raw = raw.ok()?;
-            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
+            Some(SpeculativeMember::Thin {
+                name,
+                parse_bytes: rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw),
+                input: ThinInput { path, raw, deferred },
+            })
         }
         coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
     }
