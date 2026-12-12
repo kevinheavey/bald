@@ -29,7 +29,8 @@ fn native_and_bitcode_positions_keep_the_first_active_referrer() {
 
 #[test]
 fn option_fallbacks_keep_command_line_precedence() {
-    let mut opts = Options { entry: Some("target".into()), ..Options::default() };
+    let mut opts = Options::default();
+    opts.module.entry = Some("target".into());
     let mut index = Referrers::default();
     assert_eq!(index.first(&[], &[], &[], &[], &opts, "target"), "--entry");
     opts.export_if_defined.push("target".into());

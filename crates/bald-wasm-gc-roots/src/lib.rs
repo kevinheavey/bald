@@ -295,7 +295,7 @@ pub fn prepare<'ctx, 'a>(
     // --entry find it, and export nothing, the name staying an import.
     let shared = |name: &str| libraries.iter().any(|lib| lib.exports.contains_key(name));
     // wasm-ld stops at a missing entry before it checks the exports.
-    if let Some(entry) = opts.entry.as_deref().filter(|entry| roots.iter().any(|n| n == entry)) {
+    if let Some(entry) = opts.module.entry.as_deref().filter(|entry| roots.iter().any(|n| n == entry)) {
         ensure!(
             ((entry == "__wasm_call_ctors"
                 || entry == opts.stack_pointer_name()
@@ -311,7 +311,7 @@ pub fn prepare<'ctx, 'a>(
     // now finds, too, and an --export of the name exports the wrapper.
     let mut wrapped_entry = None;
     let mut entry_exported = false;
-    if let Some(entry) = opts.entry.as_deref().filter(|entry| opts.wrap.contains(entry))
+    if let Some(entry) = opts.module.entry.as_deref().filter(|entry| opts.wrap.contains(entry))
         && roots.iter().any(|n| n == entry)
         && let Some(&r) = defs.get(entry_name(entry).as_str())
     {
@@ -321,13 +321,15 @@ pub fn prepare<'ctx, 'a>(
     }
     let mut export_errors = Vec::new();
     for name in roots {
-        if name == "__wasm_call_dtors" && !opts.exports.contains(&name) && opts.entry.as_deref() != Some(name.as_str())
+        if name == "__wasm_call_dtors"
+            && !opts.exports.contains(&name)
+            && opts.module.entry.as_deref() != Some(name.as_str())
         {
             continue;
         }
         if synthesized(&name)
             || entry_exported
-                && opts.entry.as_deref() == Some(name.as_str())
+                && opts.module.entry.as_deref() == Some(name.as_str())
                 && opts.wrap.contains(&name)
                 && !opts.exports.contains(&name)
         {
@@ -339,12 +341,12 @@ pub fn prepare<'ctx, 'a>(
             }
             // The other roots are stub-library dependencies, which wasm-ld
             // requires whatever the unresolved-symbol policy.
-            if !(opts.entry.as_deref() == Some(name.as_str()) || opts.exports.contains(&name)) {
+            if !(opts.module.entry.as_deref() == Some(name.as_str()) || opts.exports.contains(&name)) {
                 return Err(bald_error::resolution(format!(
                     "undefined symbol: {name}. Required by a stub library symbol"
                 )));
             }
-            let entry = opts.entry.as_deref() == Some(name.as_str()) && !entry_exported;
+            let entry = opts.module.entry.as_deref() == Some(name.as_str()) && !entry_exported;
             // wasm-ld 18 defines a weak undefined function in a final non-PIC
             // link as a hidden stub, which --export finds but cannot export.
             let mut references = objects

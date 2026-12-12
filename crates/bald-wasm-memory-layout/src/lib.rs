@@ -23,38 +23,26 @@ use hashbrown::HashMap;
 
 pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, 'a>> {
     let MemoryInputs {
+        resolved,
         heap_referenced,
-        active,
-        address_limit,
-        archive_pool,
-        defs,
-        global_imports,
-        imports,
         init_tls,
         live_code,
         live_data,
         live_globals,
-        live_tags,
         memory64,
         objects,
         opts,
-        resolution_cache,
         section_bounds,
-        symbols,
-        synthetic_globals,
-        synthetic_object,
-        tag_imports,
-        values,
-        weak_functions,
     } = input;
-    let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, &defs, r));
+    let bald_wasm_memory_types::ResolvedInputs { active, defs, resolution_cache, symbols, .. } = &resolved;
+    let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
     let mut live_globals: Vec<_> = live_globals.into_iter().collect();
     bald_wasm_global_order::order(objects, &mut live_globals, resolve)?;
     let functions = live_code.into_sorted_positions();
     let mut function_ids = RaggedTable::filled(objects.iter().map(|object| object.code.len()), None);
     // No-GC output always retains the constructor dispatcher. Reserve its
     // prefix now so ordinary links do not need a second symbol-value walk.
-    let function_start = imports.len() as u32 + u32::from(bald_wasm_memory_types::reserve_ctors(opts));
+    let function_start = resolved.imports.len() as u32 + u32::from(bald_wasm_memory_types::reserve_ctors(opts));
     for (index, &(oi, ci)) in functions.iter().enumerate() {
         function_ids[oi][ci] = Some(function_start + index as u32);
     }
@@ -85,9 +73,10 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     });
     let mut strings = bald_wasm_strings::strings::Strings::new(opts, objects, &data)?;
     let mut data_addrs = RaggedTable::filled(objects.iter().map(|object| object.data.len()), None);
-    let data_start = opts.global_base.unwrap_or(if opts.stack_first { opts.stack_size } else { 1024 });
+    let data_start =
+        opts.module.global_base.unwrap_or(if opts.module.stack_first { opts.module.stack_size } else { 1024 });
     ensure!(
-        !opts.stack_first || data_start >= opts.stack_size,
+        !opts.module.stack_first || data_start >= opts.module.stack_size,
         "--global-base cannot be less than stack size when --stack-first is used"
     );
     let mut memory_end = data_start;
@@ -153,7 +142,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     // common allocations in that same order, temporarily storing alignment
     // where their final address will go.
     let mut commons = CommonTable::<Collecting>::default();
-    for &r in &symbols {
+    for &r in symbols {
         let symbol = &objects[r.0].symbols[r.1];
         if symbol.common() {
             commons.insert(r, AlignmentPower(symbol.alignment), symbol.size);
@@ -199,13 +188,13 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         None
     };
     let data_end = memory_end;
-    let stack_bottom = if opts.stack_first || opts.pic() { 0 } else { AlignmentPower(4).align(memory_end)? };
-    ensure!(opts.stack_size.is_multiple_of(16), "stack size must be 16-byte aligned");
-    let stack_top = stack_bottom.checked_add(opts.stack_size).context("stack size overflow")?;
+    let stack_bottom = if opts.module.stack_first || opts.pic() { 0 } else { AlignmentPower(4).align(memory_end)? };
+    ensure!(opts.module.stack_size.is_multiple_of(16), "stack size must be 16-byte aligned");
+    let stack_top = stack_bottom.checked_add(opts.module.stack_size).context("stack size overflow")?;
     // As in wasm-ld, the heap base is aligned only when __heap_base is
     // defined; otherwise memory sizes count from the end of the data, which
     // follows the stack by default.
-    let synthetic = &symbols[symbols.partition_point(|r| r.0 < synthetic_object)..];
+    let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // An `--incremental` image leaves room after its data for a re-placing
     // patch (`bald_wasm_room::memory_end`).
     let room = opts.reserves_memory_room().then(|| bald_wasm_room::memory_end(data_start, data_end));
@@ -215,41 +204,28 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     } else {
         heap_end
     };
-    ensure!(heap_base <= address_limit, "linear memory overflow");
+    ensure!(heap_base <= resolved.address_limit, "linear memory overflow");
     let memory_type = opts.memory_type(heap_base, memory64)?;
     Ok(LaidOut {
         memory: MemoryState {
-            active,
-            address_limit,
-            archive_pool,
+            resolved,
             commons,
             data,
             data_addrs,
             data_end,
-            defs,
             element_ids,
             function_ids,
             functions,
-            global_imports,
-            imports,
             init_flag,
             memory_type,
             live_globals,
-            live_tags,
             passive_data,
             passive_elements,
             passive_ids,
-            resolution_cache,
             retained_dwarf,
             stack_top,
             strings,
-            symbols,
-            synthetic_globals,
-            synthetic_object,
-            tag_imports,
             tls,
-            values,
-            weak_functions,
         },
         init_tls,
         opts,

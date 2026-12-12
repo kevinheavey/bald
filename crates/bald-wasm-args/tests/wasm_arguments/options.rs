@@ -16,10 +16,10 @@ fn static_inputs(args: &[&str]) -> Vec<usize> {
 fn fork_flags_take_the_last_value_and_leave_operands_in_the_relink_key() {
     let args = ["-o", "--no-fork", "--fork", "-no-fork", "--", "--fork"];
     let (opts, _) = bald_wasm_args::parse(&args, true).unwrap().unwrap();
-    assert!(!opts.fork);
+    assert!(opts.no_fork);
     assert_eq!(&*opts.relink_args(&args), &["-o", "--no-fork", "--", "--fork"]);
-    assert!(parse(&["input.o"], true).unwrap().unwrap().0.fork);
-    assert!(parse(&["--no-fork", "-fork", "input.o"], true).unwrap().unwrap().0.fork);
+    assert!(!parse(&["input.o"], true).unwrap().unwrap().0.no_fork);
+    assert!(!parse(&["--no-fork", "-fork", "input.o"], true).unwrap().unwrap().0.no_fork);
     assert!(parse(&["--no-fork=true", "input.o"], true).is_err());
 }
 
@@ -55,7 +55,9 @@ fn link_mode_applies_to_later_inputs() {
 #[test]
 fn stack_size_takes_a_radix_prefix_like_wasm_ld() {
     let stack = |value: &str| {
-        parse(&["-z", &format!("stack-size={value}"), "a.o"], false).map(|parsed| parsed.unwrap().0.stack_size).ok()
+        parse(&["-z", &format!("stack-size={value}"), "a.o"], false)
+            .map(|parsed| parsed.unwrap().0.module.stack_size)
+            .ok()
     };
     for (value, expected) in [
         ("65536", Some(65536)),

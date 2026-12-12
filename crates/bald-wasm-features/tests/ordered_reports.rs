@@ -90,13 +90,13 @@ fn check(objects: &[Object<'_>], rows: [&[Row]; 3], active: [bool; 3]) -> usize 
                 let (allowed, errors) = expected(&files, base, extra, shared);
                 for earlier in [&[][..], &["export z"][..], &["export z", "export a"][..]] {
                     for checking in [false, true] {
-                        opts.check_features = checking;
+                        opts.diagnostics.check_features = checking;
                         let mut expected: Vec<_> = earlier.iter().map(|s| (*s).to_owned()).collect();
                         if checking {
                             expected.extend_from_slice(&errors);
                         }
                         for limit in (0..=expected.len() + 1).chain([usize::MAX]) {
-                            opts.error_limit = limit;
+                            opts.diagnostics.error_limit = limit;
                             let prefix = earlier.iter().map(|s| (*s).to_owned()).collect();
                             let result = collect_after(&opts, objects, &active, prefix);
                             if expected.is_empty() {

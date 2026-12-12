@@ -254,7 +254,7 @@ pub fn plan<'view, 'a>(
     bald_wasm_data_order::data_order::by_output_segment(&mut data, |(oi, di)| {
         let tls = objects[oi].data[di].tls;
         let name = objects[oi].data_names[di];
-        (bald_wasm_segments::segments::name(name, tls, opts.merge_data_segments), tls)
+        (bald_wasm_segments::segments::name(name, tls, opts.module.merge_data_segments), tls)
     });
     let mut data_layout = bald_wasm_segments::segments::Partial::layout(opts, objects, &data)?;
     dwarf::order_segments(&mut data_layout.groups, |group| {

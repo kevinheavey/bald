@@ -487,14 +487,14 @@ impl<'a> Lto<'a> {
                         ensure!(
                             weak || was_weak || opts.allow_multiple_definition || opts.no_inhibit_exec,
                             "duplicate LTO symbol {} in {} and {}",
-                            bald_args_diagnostics::symbol_name(name, opts.demangle, true),
+                            bald_args_diagnostics::symbol_name(name, opts.diagnostics.demangle, true),
                             member(&self.names[previous]),
                             member(&self.names[i])
                         );
                         if !weak && !was_weak && opts.no_inhibit_exec && !opts.allow_multiple_definition {
                             diagnostics.warn(format_args!(
                                 "duplicate LTO symbol {} in {} and {}",
-                                bald_args_diagnostics::symbol_name(name, opts.demangle, true),
+                                bald_args_diagnostics::symbol_name(name, opts.diagnostics.demangle, true),
                                 member(&self.names[previous]),
                                 member(&self.names[i])
                             ));
@@ -546,7 +546,8 @@ impl<'a> Lto<'a> {
                             _ => 0,
                         };
                         let duplicate = native.rank == 2 && rank == 2;
-                        let shown = || bald_args_diagnostics::symbol_name(name.as_bytes(), opts.demangle, true);
+                        let shown =
+                            || bald_args_diagnostics::symbol_name(name.as_bytes(), opts.diagnostics.demangle, true);
                         ensure!(
                             !duplicate || opts.allow_multiple_definition || opts.no_inhibit_exec,
                             "duplicate native/LTO symbol {}",
@@ -596,7 +597,7 @@ impl<'a> Lto<'a> {
                     options: &adapter,
                     modules: &worker_modules,
                     skipped: &skipped_names,
-                    output: saved_output.as_deref().unwrap_or(&opts.output),
+                    output: saved_output.as_deref().unwrap_or(&opts.module.output),
                     optimize: opts.lto_optimization.unwrap_or(2),
                     threads: opts.lto_workers(pool_width),
                     // Like wasm-ld, --unresolved-symbols=import-dynamic

@@ -46,10 +46,11 @@ pub struct Names {
 }
 impl Names {
     pub fn new(opts: &crate::Options, objects: &[crate::object::Object]) -> Result<Self> {
-        let comdat = (opts.emit_relocs && opts.merge_data_segments && objects.iter().any(|o| !o.comdats.is_empty()))
-            .then(|| comdat_data(objects))
-            .transpose()?;
-        Ok(Self { merge: opts.merge_data_segments, comdat })
+        let comdat =
+            (opts.emit_relocs && opts.module.merge_data_segments && objects.iter().any(|o| !o.comdats.is_empty()))
+                .then(|| comdat_data(objects))
+                .transpose()?;
+        Ok(Self { merge: opts.module.merge_data_segments, comdat })
     }
 
     pub fn get<'a>(&self, objects: &[crate::object::Object<'a>], (oi, di): (usize, usize)) -> &'a str {
@@ -306,7 +307,7 @@ impl Partial {
         for &key @ (oi, di) in data {
             let o = &objects[oi];
             let d = &o.data[di];
-            let name = name(o.data_names[di], d.tls, opts.merge_data_segments);
+            let name = name(o.data_names[di], d.tls, opts.module.merge_data_segments);
             let strings = o.data_strings[di];
             let comdat = comdat_data[oi][di] || o.runtime_data(di);
             let group = if !comdat { groups.get(&(name, strings)).copied() } else { None };

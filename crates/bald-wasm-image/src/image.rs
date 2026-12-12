@@ -78,43 +78,46 @@ pub fn image(
         want_ctors,
     } = input;
     let bald_wasm_memory_types::MemoryState {
-        active,
-        address_limit,
-        archive_pool,
+        resolved:
+            bald_wasm_memory_types::ResolvedInputs {
+                active,
+                address_limit,
+                archive_pool,
+                defs,
+                mut global_imports,
+                mut imports,
+                live_tags,
+                resolution_cache,
+                symbols,
+                synthetic_globals,
+                synthetic_object,
+                mut tag_imports,
+                values,
+                mut weak_functions,
+            },
         commons,
         data,
         data_addrs,
         data_end,
-        defs,
         element_ids,
         function_ids,
         functions,
-        mut global_imports,
-        mut imports,
         init_flag: _,
         memory_type,
         live_globals,
-        live_tags,
         passive_data,
         passive_elements,
         passive_ids,
-        resolution_cache,
         retained_dwarf: _,
         stack_top,
         strings,
-        symbols,
-        synthetic_globals,
-        synthetic_object,
-        mut tag_imports,
         tls: tls_layout,
-        values,
-        mut weak_functions,
     } = memory;
     let (tls_base, tls_size) = tls_layout.bounds();
     let memory64 = memory_type.memory64();
     // As in wasm-ld, live TLS needs atomics and bulk-memory, with or
     // without shared memory; cooperative threading needs no atomics.
-    if opts.check_features && tls_layout.present() {
+    if opts.diagnostics.check_features && tls_layout.present() {
         let missing: Vec<_> = ["bulk-memory", "atomics"]
             .into_iter()
             .filter(|&feature| !(opts.cooperative_threading() && feature == "atomics"))
@@ -675,7 +678,7 @@ pub fn image(
             && opts.build_id.is_none()
             && segments.clone().map(|(_, bytes)| bytes.len()).sum::<usize>() >= 1024 * 1024;
         if stream {
-            staged = Some(bald_wasm_output::output::Staged::new(&opts.output, &output, segments, memory64)?);
+            staged = Some(bald_wasm_output::output::Staged::new(&opts.module.output, &output, segments, memory64)?);
             output.clear();
         } else {
             bald_wasm_segments::segments::emit_data(&mut output, segments, memory64)?;

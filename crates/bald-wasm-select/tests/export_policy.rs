@@ -54,7 +54,7 @@ fn unresolved_requests_route_a_missing_export_to_the_right_budget() {
     }
     let mut opts = ManuallyDrop::new(Options::default());
     opts.unresolved = requests.resolve().unwrap();
-    opts.error_limit = kani::any();
+    opts.diagnostics.error_limit = kani::any();
     let diagnostics = ManuallyDrop::new(Diagnostics::default());
     if fatal {
         diagnostics.report_warnings_as_errors();
@@ -70,10 +70,10 @@ fn unresolved_requests_route_a_missing_export_to_the_right_budget() {
     missing_export(&opts, &diagnostics, "symbol", &mut errors);
     let reports = !allow && mode >= 2;
     let hard = reports && (!warn || (fatal && !quiet));
-    let append = hard && (opts.error_limit == 0 || BEFORE <= opts.error_limit);
+    let append = hard && (opts.diagnostics.error_limit == 0 || BEFORE <= opts.diagnostics.error_limit);
     assert_eq!(errors.len(), BEFORE + usize::from(append));
     assert_eq!(WARNING.load(Ordering::Relaxed), reports && warn && !(fatal && !quiet));
-    kani::cover!(warn && fatal && !quiet && append && BEFORE == opts.error_limit);
+    kani::cover!(warn && fatal && !quiet && append && BEFORE == opts.diagnostics.error_limit);
     kani::cover!(hard && !append);
     kani::cover!(allow && warn && fatal && !append);
     kani::cover!(quiet && !warn && append);

@@ -44,16 +44,16 @@ pub fn run_impl(
         bald_env::link_workers(opts.cache.is_some(), opts.threads.is_some(), opts.lto_adapter.helper.is_some())
             .with_kind(ErrorKind::InvalidInvocation)?;
     if opts.lto_adapter.save_temps {
-        opts.saved_lto = Some(std::sync::Arc::new(bald_wasm_options::saved::Saved::new(&opts.output)?));
+        opts.saved_lto = Some(std::sync::Arc::new(bald_wasm_options::saved::Saved::new(&opts.module.output)?));
     }
     opts.record_patch = relink::records_patches(&opts);
     opts.input_trace = (opts.trace || !opts.trace_symbols.is_empty()).then(|| std::sync::Arc::new(Default::default()));
-    let recording = process && opts.record_patch && opts.output.as_os_str() != "-";
-    let lock = recording.then(|| recording_lock(&opts.output)).flatten();
+    let recording = process && opts.record_patch && opts.module.output.as_os_str() != "-";
+    let lock = recording.then(|| recording_lock(&opts.module.output)).flatten();
     let early =
-        process && bald_subprocess::early_exit_worth(&opts.output, opts.inputs.iter().map(|(p, _)| p.as_path()));
-    let done = ((recording || early) && opts.fork && !bald_env::isolated::active())
-        .then(|| bald_subprocess::fork_early_exit_closing(&opts.output, lock.as_ref()))
+        process && bald_subprocess::early_exit_worth(&opts.module.output, opts.inputs.iter().map(|(p, _)| p.as_path()));
+    let done = ((recording || early) && !opts.no_fork && !bald_env::isolated::active())
+        .then(|| bald_subprocess::fork_early_exit_closing(&opts.module.output, lock.as_ref()))
         .flatten();
     // In a build, workers past the recipe's own slot wait for capacity.
     let automatic = process && opts.threads.is_none() && !workers.configured();

@@ -91,7 +91,7 @@ pub struct Strings {
 impl Strings {
     pub fn new(opts: &Options, objects: &[Object], data: &[(usize, usize)]) -> Result<Self> {
         let mut groups = Groups::new();
-        if opts.optimize == 0 {
+        if opts.module.optimize == 0 {
             return Self::merge(groups);
         }
         for &(oi, di) in data {
@@ -103,7 +103,7 @@ impl Strings {
                 && !d.bytes.is_empty()
             {
                 ensure!(d.bytes.last() == Some(&0), "unterminated mergeable string in {}", member(&objects[oi].name));
-                let name = crate::segments::name(objects[oi].data_names[di], false, opts.merge_data_segments);
+                let name = crate::segments::name(objects[oi].data_names[di], false, opts.module.merge_data_segments);
                 groups.entry(name).or_default().push(((oi, di), d.bytes));
             }
         }
@@ -111,7 +111,7 @@ impl Strings {
     }
     pub fn custom(opts: &Options, objects: &[Object], active: &[bool]) -> Result<Self> {
         let mut groups = Groups::new();
-        if opts.optimize != 0 {
+        if opts.module.optimize != 0 {
             for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
                 for custom in &object.custom {
                     if !custom.chunk.discarded

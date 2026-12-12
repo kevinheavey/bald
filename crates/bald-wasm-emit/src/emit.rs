@@ -269,7 +269,8 @@ impl Final<'_, '_> {
             symtab.push(kind);
             // An explicit entry is visible, while other ABI definitions
             // retain their visibility independently of ordinary exports.
-            let visible = AbiSymbol::ALL[i] == AbiSymbol::StackPointer || self.opts.entry.as_deref() == Some(*abi);
+            let visible =
+                AbiSymbol::ALL[i] == AbiSymbol::StackPointer || self.opts.module.entry.as_deref() == Some(*abi);
             uint(&mut symtab, if visible { 0 } else { 4 });
             uint(&mut symtab, value.try_into()?);
             name(&mut symtab, abi);
@@ -382,7 +383,7 @@ impl Final<'_, '_> {
             // wrapped function is hidden and no longer exported.
             if self.wrapper_ids.contains_key(&r) {
                 flags = (flags | 4) & !0x20;
-            } else if !s.local() && !s.undefined() && self.opts.entry.as_deref() == Some(s.name) {
+            } else if !s.local() && !s.undefined() && self.opts.module.entry.as_deref() == Some(s.name) {
                 flags &= !4;
             }
             let weak_stub = (s.kind == 0 && s.undefined() && s.weak() && value >= self.imported[0] as u64)

@@ -69,15 +69,16 @@ pub fn record(
     let path = bald_wasm_incr_snapshot::path_beside(cache_path);
     let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| (p.name.clone(), std::mem::take(&mut p.replace));
     let replace = placed.as_mut().map(|placed| placed.iter_mut().map(take).collect());
-    let saved = placed
-        .and_then(|placed| bald_wasm_incr_snapshot::record::record_output(&opts.output, files, placed)?.save(&path));
+    let saved = placed.and_then(|placed| {
+        bald_wasm_incr_snapshot::record::record_output(&opts.module.output, files, placed)?.save(&path)
+    });
     if saved.is_none() {
         let _ = std::fs::remove_file(&path);
     }
     // With no room in memory, none is free: new data declines the patch.
     let data_end = if opts.reserves_memory_room() { Some(data_end) } else { None };
-    let layout = (opts.global_base, opts.stack_first.then_some(opts.stack_size), data_end);
-    bald_wasm_replace_state::record(&opts.output, cache_path, replace.filter(|_| saved.is_some()), layout);
+    let layout = (opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size), data_end);
+    bald_wasm_replace_state::record(&opts.module.output, cache_path, replace.filter(|_| saved.is_some()), layout);
 }
 
 /// Re-place `changes` into the output, or say why the link runs in full;
@@ -101,12 +102,12 @@ fn relink<'a>(
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .open(&opts.output)
+        .open(&opts.module.output)
         .map_err(|_| String::from("the output cannot be opened"))?;
-    let (_, identity) = bald_input_cache_io::stat_path(&opts.output).ok_or("the output cannot be read")?;
+    let (_, identity) = bald_input_cache_io::stat_path(&opts.module.output).ok_or("the output cannot be read")?;
     // rustc deletes its output before each link; the proof put the kept
     // copy back, the cached output's bytes as a new file.
-    let restored = bald_output_retain::restored(cache.read(), &opts.output) && identity.size == state.output.0;
+    let restored = bald_output_retain::restored(cache.read(), &opts.module.output) && identity.size == state.output.0;
     if (identity.size, identity.mtime_ns) != state.output && !restored {
         return Err("the re-place state describes another output".into());
     }
@@ -125,7 +126,7 @@ fn relink<'a>(
         bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &inputs::Pulls(&link_inputs))?;
     drop(image);
     // Staged and stamped as an in-place patch is.
-    bald_wasm_incr::write_staged(par, &opts.output, file, &planned.writes, planned.size)?;
+    bald_wasm_incr::write_staged(par, &opts.module.output, file, &planned.writes, planned.size)?;
     let dirty: Vec<_> = (planned.writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     match &changes.churn {
         Some(churn) => bald_elf_replace_churn::commit(par, cache, changes, churn, &dirty),
@@ -134,7 +135,7 @@ fn relink<'a>(
     // The in-place patch's snapshot describes the image before this one.
     let _ = std::fs::remove_file(bald_wasm_incr_snapshot::path_beside(cache_path));
     state = planned.state;
-    match bald_input_cache_io::stat_path(&opts.output) {
+    match bald_input_cache_io::stat_path(&opts.module.output) {
         Some((_, identity)) => {
             state.output = (identity.size, identity.mtime_ns);
             // Saved once the build is released (`settle`): the cache's lock,

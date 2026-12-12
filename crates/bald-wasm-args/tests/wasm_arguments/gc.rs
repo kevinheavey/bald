@@ -31,7 +31,7 @@ fn gc_and_reporting_take_their_last_actual_switch_independently() {
                             "{argv:?}"
                         );
                     } else {
-                        let gc = parsed.unwrap().unwrap().0.gc;
+                        let gc = parsed.unwrap().unwrap().0.module.gc;
                         assert_eq!((gc.enabled(), gc.reports()), (collect, collect && print), "{argv:?}");
                     }
                 }

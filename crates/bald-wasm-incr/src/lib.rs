@@ -38,18 +38,18 @@ pub fn patch<T>(
         .ok()
         .and_then(|bytes| Snapshot::decode(&bytes))
         .ok_or_else(|| String::from("no patch snapshot"))?;
-    shared_output(&opts.output)?;
+    shared_output(&opts.module.output)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .open(&opts.output)
+        .open(&opts.module.output)
         .map_err(|_| String::from("the output cannot be opened"))?;
     let identity = bald_output_stat::stat_output_file(&file)
         .map(|stat| OutputStamp::new(stat.identity, stat.change_ns))
         .ok_or_else(|| String::from("the output cannot be read"))?;
     // rustc deletes its output before each link; the proof put the kept copy
     // back, the cached output's bytes as a new file.
-    let restored = bald_output_retain::restored(cache.read(), &opts.output)
+    let restored = bald_output_retain::restored(cache.read(), &opts.module.output)
         && (identity.identity.size, identity.identity.mtime_ns)
             == (snapshot.output.identity.size, snapshot.output.identity.mtime_ns);
     if identity != snapshot.output && !restored {
@@ -88,12 +88,12 @@ pub fn patch<T>(
         build_id::refresh(id, &mut file, &mut writes, output_size)?;
     }
     let report = prepare_report(reframed.map.as_deref())?;
-    write_staged(par, &opts.output, file, &writes, output_size)?;
+    write_staged(par, &opts.module.output, file, &writes, output_size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     // The snapshot names the output as the commit left it.
-    match bald_output_stat::stat_output(&opts.output) {
+    match bald_output_stat::stat_output(&opts.module.output) {
         Some(stat) => {
             snapshot.output = OutputStamp::new(stat.identity, stat.change_ns);
             if snapshot.save(&snapshot_path).is_none() {

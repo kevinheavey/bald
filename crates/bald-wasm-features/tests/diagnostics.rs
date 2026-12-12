@@ -33,7 +33,7 @@ fn feature_diagnostics_follow_active_inputs_and_the_error_limit() {
         "Target feature 'atomics' used in second.o is disallowed by lib.a(deny.o). Use --no-check-features to suppress.",
     ];
     for limit in 0..=all.len() + 1 {
-        opts.error_limit = limit;
+        opts.diagnostics.error_limit = limit;
         let mut expected = all.to_vec();
         if limit > 0 && limit < all.len() {
             expected.truncate(limit);
@@ -41,7 +41,7 @@ fn feature_diagnostics_follow_active_inputs_and_the_error_limit() {
         }
         assert_eq!(collect(&opts, &objects, &active).unwrap_err().to_string(), expected.join("\n"));
     }
-    opts.check_features = false;
+    opts.diagnostics.check_features = false;
     assert!(collect(&opts, &objects, &active).unwrap().is_empty());
     opts.extra_features.insert("atomics".into());
     assert_eq!(collect(&opts, &objects, &active).unwrap(), BTreeSet::from(["atomics".into()]));

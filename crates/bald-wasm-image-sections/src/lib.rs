@@ -125,7 +125,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             // PIC output sets it at startup.
             SyntheticGlobal::InitTlsBase => (true, if tls_size == 0 || opts.pic() { 0 } else { tls_base }),
             SyntheticGlobal::MemoryBase => (mutable, 0),
-            SyntheticGlobal::TableBase => (mutable, opts.table_base),
+            SyntheticGlobal::TableBase => (mutable, opts.module.table_base),
             // Set at startup with shared memory and for PIC TLS.
             SyntheticGlobal::TlsBase => (mutable, if opts.shared_memory() || startup_tls_base { 0 } else { tls_base }),
             SyntheticGlobal::TlsSize => (false, tls_size),
@@ -191,7 +191,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     // numbers the globals that export data addresses.
     let ctors = "__wasm_call_ctors";
     let asked = opts.export_all
-        || opts.entry.as_deref() == Some(ctors)
+        || opts.module.entry.as_deref() == Some(ctors)
         || (opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == ctors);
     let ordered_exports = exports.len()
         + export_rows.iter().filter(|(_, kind, _)| *kind != 2).count()
@@ -342,7 +342,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     }
     // As in wasm-ld, a mutable global crosses the module boundary only
     // with the mutable-globals feature. GOT entries are the loader's ABI.
-    if opts.check_features && !features.contains("mutable-globals") {
+    if opts.diagnostics.check_features && !features.contains("mutable-globals") {
         for import in global_imports {
             ensure!(
                 import.ty & 0x100 == 0 || bald_wasm_object::object::GotModule::of(import.module).is_some(),
@@ -394,7 +394,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             .iter()
             .filter(|(name, _, _)| {
                 name.starts_with("__")
-                    && (opts.entry.as_deref() == Some(name.as_str())
+                    && (opts.module.entry.as_deref() == Some(name.as_str())
                         || opts.exports.iter().chain(&opts.export_if_defined).any(|requested| requested == name))
             })
             .fold(0, |mask, (name, _, _)| {
@@ -456,7 +456,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                 );
                 p.push(0x0b);
             } else {
-                pointer(p, opts.table_base, table64);
+                pointer(p, opts.module.table_base, table64);
             }
             if index != 0 {
                 p.push(0);

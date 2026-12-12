@@ -350,7 +350,7 @@ fn select_definitions<'a>(
                 // Like wasm-ld, name the symbol demangled unless --no-demangle.
                 let message = format!(
                     "duplicate symbol {} in {} and {}",
-                    bald_args_diagnostics::symbol_name(s.name.as_bytes(), opts.demangle, true),
+                    bald_args_diagnostics::symbol_name(s.name.as_bytes(), opts.diagnostics.demangle, true),
                     member(&objects[pi].name),
                     member(&o.name)
                 );
@@ -378,7 +378,7 @@ pub fn missing_export(
         || (opts.warns_unresolved() && diagnostics.warnings_are_errors() && !diagnostics.silenced())
     {
         // One extra report is enough to distinguish an exact limit from truncation.
-        if opts.error_limit == 0 || errors.len() <= opts.error_limit {
+        if opts.diagnostics.error_limit == 0 || errors.len() <= opts.diagnostics.error_limit {
             errors.push(format!("symbol exported via --export not found: {name}"));
         }
     } else if opts.warns_unresolved() {

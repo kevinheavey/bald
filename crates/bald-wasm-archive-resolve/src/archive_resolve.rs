@@ -98,7 +98,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let lazy_names = names.symbol_count();
     timer.phase("wasm-inputs");
     let mut roots = opts.exports.clone();
-    if let Some(entry) = opts.entry.as_deref() {
+    if let Some(entry) = opts.module.entry.as_deref() {
         roots.push(entry.to_owned());
     }
     let optional_roots: Vec<_> = opts
@@ -714,10 +714,10 @@ fn replay(sources: &Sources<'_, '_>, generated: &[usize], mut spelled: Option<&m
     let mut roots: Vec<&str> = opts.undefined.iter().map(String::as_str).collect();
     roots.extend(&exports);
     if !opts.relocatable() {
-        roots.extend(opts.entry.as_deref());
+        roots.extend(opts.module.entry.as_deref());
         let ctors_used =
             names.find(ctors).is_some_and(|id| symbols.all().iter().any(|symbol| symbol.id as usize == id));
-        if !opts.shared() && !ctors_used && opts.entry.as_deref() != Some(ctors) && !exports.contains(&ctors) {
+        if !opts.shared() && !ctors_used && opts.module.entry.as_deref() != Some(ctors) && !exports.contains(&ctors) {
             roots.push("__wasm_call_dtors");
         }
     }

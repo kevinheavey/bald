@@ -14,9 +14,63 @@ pub fn names_stdout(path: &std::path::Path) -> bool {
     bald_special_output::names_stdout(path)
 }
 #[derive(Clone, Debug)]
-pub struct Options {
-    pub input_trace: Option<std::sync::Arc<trace::Trace>>,
+pub struct ModuleOptions {
     pub output: PathBuf,
+    pub kind: OutputKind,
+    pub entry: Option<Cow<'static, str>>,
+    pub optimize: u8,
+    pub gc: gc::GarbageCollection,
+    pub merge_data_segments: bool,
+    pub table_base: u64,
+    pub stack_size: u64,
+    pub stack_first: bool,
+    pub global_base: Option<u64>,
+}
+impl Default for ModuleOptions {
+    fn default() -> Self {
+        Self {
+            output: "a.out.wasm".into(),
+            kind: OutputKind::Executable,
+            entry: OutputKind::Executable.default_entry().map(Cow::Borrowed),
+            optimize: 1,
+            gc: gc::GarbageCollection::Collect { report: false },
+            merge_data_segments: true,
+            table_base: 1,
+            stack_size: 65536,
+            // As in current wasm-ld, the stack sits below static data.
+            stack_first: true,
+            global_base: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Diagnostics {
+    pub error_limit: usize,
+    pub demangle: bool,
+    pub check_features: bool,
+    pub check_shared_signatures: bool,
+    pub fatal_warnings: bool,
+    pub no_warnings: bool,
+}
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Self {
+            error_limit: 20,
+            demangle: true,
+            check_features: true,
+            check_shared_signatures: true,
+            fatal_warnings: false,
+            no_warnings: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub module: ModuleOptions,
+    pub diagnostics: Diagnostics,
+    pub input_trace: Option<std::sync::Arc<trace::Trace>>,
     /// Link-owned dependency-keyed relocation results for structural relinks.
     pub replan: Option<std::sync::Arc<bald_relink_reuse::Session>>,
     /// Archive-order graphs proved independently of whole-output reuse.
@@ -41,8 +95,8 @@ pub struct Options {
     pub stats: bool,
     /// `--cache=0|PATH`, which `bald_env::cache` prefers to `BALD_CACHE`.
     pub cache: Option<String>,
-    /// Let a one-shot process record its incremental cache after returning.
-    pub fork: bool,
+    /// Wait for incremental cache recording before returning.
+    pub no_fork: bool,
     /// Positions of process-control flags, which do not affect link outputs.
     pub relink_ignored_args: Vec<usize>,
     /// Record where each object's chunks went, for a later patch. Set by
@@ -56,20 +110,15 @@ pub struct Options {
     pub trace_symbols: HashSet<String>,
     pub why_extract: Option<PathBuf>,
     pub build_id: Option<build_id::BuildId>,
-    pub output_kind: OutputKind,
     pub emit_relocs: bool,
     pub symbolic: bool,
     pub wrap: bald_wasm_names::wrapping::WrapNames,
-    pub check_features: bool,
     pub features: Option<BTreeSet<String>>,
     pub extra_features: BTreeSet<String>,
-    pub merge_data_segments: bool,
-    pub optimize: u8,
     pub allow_multiple_definition: bool,
     pub no_inhibit_exec: bool,
     pub keep_sections: HashSet<String>,
     pub soname: Option<String>,
-    pub demangle: bool,
     pub runtime_paths: Vec<String>,
     pub lto_library: Option<PathBuf>,
     pub lto_backend: Option<PathBuf>,
@@ -99,18 +148,8 @@ pub struct Options {
     pub export_if_defined: Vec<String>,
     pub memory_interface: bald_wasm_output_kind::memory::Interface<Box<str>>,
     pub table: bald_wasm_output_kind::table::Policy,
-    pub table_base: u64,
-    pub entry: Option<Cow<'static, str>>,
     pub unresolved: Policy,
-    pub error_limit: usize,
-    pub check_shared_signatures: bool,
-    pub fatal_warnings: bool,
-    pub no_warnings: bool,
     pub allowed_undefined: HashSet<String>,
-    pub gc: gc::GarbageCollection,
-    pub stack_size: u64,
-    pub stack_first: bool,
-    pub global_base: Option<u64>,
     pub threads: Option<usize>,
 }
 impl Options {
@@ -132,7 +171,7 @@ impl Options {
 
     /// Resolve a requested trace lazily; default names retain the output's extension.
     pub fn time_trace_file(&self) -> Option<Cow<'_, std::path::Path>> {
-        self.time_trace.trace_path(&self.output)
+        self.time_trace.trace_path(&self.module.output)
     }
 
     pub fn write_report(&self, par: &bald_par::Par, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -174,7 +213,7 @@ impl Options {
     /// memory's size is not given.
     pub fn reserves_memory_room(&self) -> bool {
         self.reserves_room()
-            && self.stack_first
+            && self.module.stack_first
             && self.memory.initial.is_none()
             && !matches!(self.memory.maximum, bald_wasm_memory_policy::Maximum::Bytes(_))
     }
@@ -183,7 +222,9 @@ impl Options {
         self.memory.limits(heap_base, memory64, self.shared_memory(), self.pic()).map_err(|errors| {
             let messages = errors.diagnostics().into_iter().map(|error| error.to_string());
             anyhow::anyhow!(
-                bald_wasm_output_kind::limit_errors(messages, self.error_limit).collect::<Vec<_>>().join("\n")
+                bald_wasm_output_kind::limit_errors(messages, self.diagnostics.error_limit)
+                    .collect::<Vec<_>>()
+                    .join("\n")
             )
         })
     }
@@ -209,17 +250,17 @@ impl Options {
     }
 
     pub fn relocatable(&self) -> bool {
-        self.output_kind.relocatable()
+        self.module.kind.relocatable()
     }
     /// `--shared`, alone or with `-r`.
     pub fn shared(&self) -> bool {
-        self.output_kind.shared()
+        self.module.kind.shared()
     }
     pub fn pie(&self) -> bool {
-        self.output_kind == OutputKind::Pie
+        self.module.kind == OutputKind::Pie
     }
     pub fn pic(&self) -> bool {
-        self.output_kind.pic()
+        self.module.kind.pic()
     }
     pub fn shared_memory(&self) -> bool {
         self.threading == Threading::SharedMemory
@@ -253,7 +294,7 @@ impl Options {
         !self.relocatable()
             && !self.shared()
             && !ctors_used
-            && self.entry.as_deref() != Some("__wasm_call_ctors")
+            && self.module.entry.as_deref() != Some("__wasm_call_ctors")
             && !self.exports.iter().chain(&self.export_if_defined).any(|name| name == "__wasm_call_ctors")
     }
     /// As in wasm-ld, shared memory and cooperative threading give each
@@ -294,92 +335,6 @@ impl Options {
     /// would apply no relocation.
     pub fn apply_data_relocs(&self) -> bool {
         self.pic() || self.import_dynamic()
-    }
-}
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            input_trace: None,
-            replan: None,
-            archive_order_reuse: None,
-            output: "a.out.wasm".into(),
-            reproduce: None,
-            dependency_file: None,
-            report_transaction: None,
-            thin_outputs: None,
-            command_line: vec![],
-            aux_files: vec![],
-            aux_hash: 0,
-            library_misses: vec![],
-            verbose: false,
-            trace: false,
-            time: false,
-            stats: false,
-            cache: None,
-            fork: true,
-            relink_ignored_args: Vec::new(),
-            record_patch: false,
-            incremental: false,
-            time_trace: Default::default(),
-            map: None,
-            print_map: false,
-            trace_symbols: Default::default(),
-            why_extract: None,
-            build_id: None,
-            output_kind: OutputKind::Executable,
-            emit_relocs: false,
-            symbolic: false,
-            wrap: Default::default(),
-            check_features: true,
-            features: None,
-            extra_features: Default::default(),
-            merge_data_segments: true,
-            optimize: 1,
-            allow_multiple_definition: false,
-            no_inhibit_exec: false,
-            keep_sections: Default::default(),
-            soname: None,
-            demangle: true,
-            runtime_paths: vec![],
-            lto_library: None,
-            saved_lto: None,
-            lto_backend: None,
-            lto_adapter: Default::default(),
-            lto_optimization: None,
-            lto_threads: Default::default(),
-            lto_object: None,
-            lto_cache: None,
-            llvm_args: vec![],
-            memory64: None,
-            threading: Threading::Single,
-            memory: Default::default(),
-            sections: Default::default(),
-            inputs: vec![],
-            direct_inputs: vec![],
-            lazy_inputs: Default::default(),
-            static_inputs: Default::default(),
-            exports: vec![],
-            undefined: vec![],
-            export_dynamic: false,
-            export_all: false,
-            export_if_defined: vec![],
-            memory_interface: Default::default(),
-            table: Default::default(),
-            table_base: 1,
-            entry: OutputKind::Executable.default_entry().map(Cow::Borrowed),
-            unresolved: Policy::default(),
-            error_limit: 20,
-            check_shared_signatures: true,
-            fatal_warnings: false,
-            no_warnings: false,
-            allowed_undefined: Default::default(),
-            gc: gc::GarbageCollection::Collect { report: false },
-            stack_size: 65536,
-            // As in current wasm-ld, the stack sits below static data.
-            stack_first: true,
-            global_base: None,
-            threads: None,
-        }
     }
 }
 

@@ -151,7 +151,7 @@ pub fn check_thin_outputs(opts: &Options, modules: &[Cow<'_, str>], skipped: &[S
     let mut claimed = report_paths(opts, trace.as_deref())
         .into_iter()
         .flatten()
-        .chain([opts.output.as_path()])
+        .chain([opts.module.output.as_path()])
         .map(destination_key)
         .collect::<Result<Vec<_>>>()?;
     let cache = state.cache.as_ref().map_or_else(
