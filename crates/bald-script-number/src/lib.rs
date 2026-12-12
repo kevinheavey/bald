@@ -4,13 +4,23 @@
 //! `10d`, `1fx`), and a `K`/`M` multiplier on the C and `$` forms. bald
 //! also takes a `G` multiplier on the C forms.
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    Gnu,
+    Lld,
+}
+
 /// The number at the start of `src`, which begins with a digit or `$`: its
 /// value and length. None when `src` is a `$` that starts a symbol name
 /// instead, which ld decides by which reading is longer.
-pub fn scan_for(src: &[u8], lld: bool) -> Result<Option<(u64, usize)>, String> {
-    if !lld {
-        return scan(src);
+pub fn scan_for(src: &[u8], dialect: Dialect) -> Result<Option<(u64, usize)>, String> {
+    match dialect {
+        Dialect::Gnu => scan(src),
+        Dialect::Lld => scan_lld(src),
     }
+}
+
+fn scan_lld(src: &[u8]) -> Result<Option<(u64, usize)>, String> {
     if src.first() == Some(&b'$') {
         return Ok(None);
     }
@@ -179,6 +189,6 @@ mod tests {
     fn gnu_overflow_saturates_and_lld_overflow_is_an_error() {
         assert_eq!(scan(b"0x10000000000000000"), Ok(Some((u64::MAX, 19))));
         assert_eq!(scan(b"10000000000000000000000h"), Ok(Some((u64::MAX, 24))));
-        assert!(super::scan_for(b"0x10000000000000000", true).is_err());
+        assert!(super::scan_for(b"0x10000000000000000", super::Dialect::Lld).is_err());
     }
 }

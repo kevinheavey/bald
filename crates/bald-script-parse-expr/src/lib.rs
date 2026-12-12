@@ -2,12 +2,17 @@ use bald_script_expr::{Assign, AssignId, DataCommandId, Expr};
 use bald_script_file_match::FilePattern;
 use bald_script_fold::fold_constants_for;
 use bald_script_name::Name;
+use bald_script_number::Dialect;
 use bald_script_operators::{BinOp, ConstantKind};
 use bald_script_parse_policy::{is_sort_keyword, section_flag, unescape};
 use bald_script_parse_state::{Parser, Result, expression_char};
 use bald_script_sections::{DataCommand, Fill, InputSpec, InputSpecId, SecCommand};
 use bald_script_sort_kind::SortWord;
 use bald_script_sort_kind::{FileSort, SortKind};
+fn number_dialect(parser: &Parser<'_>) -> Dialect {
+    if parser.st.lld { Dialect::Lld } else { Dialect::Gnu }
+}
+
 pub const MAX_EXPR_DEPTH: u32 = 256;
 pub enum AssignmentOrName {
     Assign(Assign),
@@ -494,7 +499,7 @@ impl<'a> ExprParser for Parser<'a> {
                 if !numeric {
                     return None;
                 }
-                bald_script_number::scan_for(bytes, true)
+                bald_script_number::scan_for(bytes, Dialect::Lld)
                     .ok()
                     .flatten()
                     .filter(|(_, length)| *length > 0 && *length == bytes.len())
@@ -757,7 +762,7 @@ impl<'a> ExprParser for Parser<'a> {
                 return Ok(if name == "." { Expr::Dot } else { Expr::Sym(name) });
             }
             Some(b) if b.is_ascii_digit() => return self.number(),
-            Some(b'$') if bald_script_number::scan_for(&self.src[self.pos..], self.st.lld)?.is_some() => {
+            Some(b'$') if bald_script_number::scan_for(&self.src[self.pos..], number_dialect(self))?.is_some() => {
                 return self.number();
             }
             None => return Err("expected an expression, found end of script".into()),
@@ -784,7 +789,7 @@ impl<'a> ExprParser for Parser<'a> {
                             Some(b'x' | b'X' | b'b' | b'B' | b'o' | b'O' | b'd' | b'D')
                         ))
                 && name.as_bytes()[..name.len() - 1].iter().all(u8::is_ascii_hexdigit)
-                && let Some((value, _)) = bald_script_number::scan_for(name.as_bytes(), self.st.lld)?
+                && let Some((value, _)) = bald_script_number::scan_for(name.as_bytes(), number_dialect(self))?
             {
                 return Ok(Expr::Num(value));
             }
@@ -934,7 +939,7 @@ impl<'a> ExprParser for Parser<'a> {
     fn number(&mut self) -> Result<Expr> {
         self.skip_ws();
         let start = self.pos;
-        let Some((value, len)) = bald_script_number::scan_for(&self.src[start..], self.st.lld)? else {
+        let Some((value, len)) = bald_script_number::scan_for(&self.src[start..], number_dialect(self))? else {
             return Err(format!("malformed number {}", self.here()).into());
         };
         self.pos += len;
