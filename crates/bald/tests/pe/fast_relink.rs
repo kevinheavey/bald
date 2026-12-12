@@ -31,25 +31,26 @@ fn incremental(t: &P, name: &str) -> Command {
     command
 }
 
-fn link(t: &P, object: &Path, extra: &[&str]) -> Output {
-    let out = incremental(t, "app")
-        .arg("--stats")
-        .arg(object)
-        .args(extra)
-        .env_remove("BALD_CACHE")
-        // These tests prove the in-place patch; re-placing has its own below.
-        .env("BALD_INTERNAL_TEST_PE_REPLACE", "0")
-        .output()
-        .unwrap();
+fn run_link(command: &mut Command) -> Output {
+    let out = command.output().unwrap();
     assert_ok(&out);
     out
 }
 
+fn app_command(t: &P, object: &Path, extra: &[&str]) -> Command {
+    let mut command = incremental(t, "app");
+    command.arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE");
+    command
+}
+
+fn link(t: &P, object: &Path, extra: &[&str]) -> Output {
+    // These tests prove the in-place patch; re-placing has its own below.
+    run_link(app_command(t, object, extra).env("BALD_INTERNAL_TEST_PE_REPLACE", "0"))
+}
+
 /// Like `link`, with re-placing patches allowed.
 fn link_replacing(t: &P, object: &Path, extra: &[&str]) -> Output {
-    let out = incremental(t, "app").arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE").output().unwrap();
-    assert_ok(&out);
-    out
+    run_link(&mut app_command(t, object, extra))
 }
 
 fn null(out: &Output) -> bool {
@@ -77,6 +78,16 @@ fn assert_exit(t: &P, expected: i32) {
     if cfg!(windows) {
         assert_eq!(Command::new(t.path("app.exe")).status().unwrap().code(), Some(expected));
     }
+}
+
+fn check_nopdb_patch(t: &P, objects: &[&Path], expected: i32, context: &str) {
+    assert_patched(&link_nopdb(t, objects), context);
+    assert_exit(t, expected);
+}
+
+fn check_replacing_patch(t: &P, object: &Path, extra: &[&str], expected: i32, context: &str) {
+    assert_patched(&link_replacing(t, object, extra), context);
+    assert_exit(t, expected);
 }
 
 fn read(t: &P, name: &str) -> Vec<u8> {
@@ -222,9 +233,7 @@ fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
         if cargo {
             command.env("CARGO_BIN_NAME", "app").env("CARGO_CRATE_NAME", "app");
         }
-        let out = command.output().unwrap();
-        assert_ok(&out);
-        out
+        run_link(&mut command)
     };
     for (cargo, value) in [(false, 7), (true, 9)] {
         let _ = fs::remove_dir_all(t.path(".app.exe.bald-cache.d"));
@@ -273,11 +282,8 @@ fn a_rustc_output_patches_through_cargo_uplift() {
             fs::copy(compiled, &object).unwrap();
             object
         };
-        let link = |object: &Path| {
-            let out = incremental(&t, output).arg("--stats").arg(object).env_remove("BALD_CACHE").output().unwrap();
-            assert_ok(&out);
-            out
-        };
+        let link =
+            |object: &Path| run_link(incremental(&t, output).arg("--stats").arg(object).env_remove("BALD_CACHE"));
         let first = object("int entry(void){return 42;}");
         assert!(!null(&link(&first)));
         assert!(null(&link(&first)));
@@ -553,6 +559,20 @@ fn moved_and_added_relocations_rebuild_base_relocation_table() {
     assert_exit(&t, 42);
 }
 
+fn check_pdb_resize(t: &P, extra: &[&str], initial: usize, grown: usize, compile: impl Fn(usize) -> PathBuf) {
+    let object = compile(initial);
+    link(t, &object, extra);
+    let small = pdb_len(t);
+    compile(grown);
+    assert_patched(&link(t, &object, extra), "grow");
+    assert!(pdb_len(t) > small);
+    equal_to_scratch(t, &object, extra);
+    compile(initial);
+    assert_patched(&link(t, &object, extra), "shrink");
+    assert_eq!(pdb_len(t), small);
+    equal_to_scratch(t, &object, extra);
+}
+
 #[test]
 fn pdb_stream_growth_and_shrink_leave_no_stale_pages() {
     let Some(t) = P::with_tools_quiet() else { return };
@@ -566,17 +586,7 @@ fn pdb_stream_growth_and_shrink_leave_no_stale_pages() {
             &format!("struct Big {{{members}}}; int entry(void){{struct Big *value=0;return value==0?42:43;}}"),
         )
     };
-    let object = compile(1);
-    link(&t, &object, &extra);
-    let small = pdb_len(&t);
-    compile(1000);
-    assert_patched(&link(&t, &object, &extra), "grow");
-    assert!(pdb_len(&t) > small);
-    equal_to_scratch(&t, &object, &extra);
-    compile(1);
-    assert_patched(&link(&t, &object, &extra), "shrink");
-    assert_eq!(pdb_len(&t), small);
-    equal_to_scratch(&t, &object, &extra);
+    check_pdb_resize(&t, &extra, 1, 1000, compile);
 }
 
 #[test]
@@ -746,42 +756,28 @@ int other(void);int peer(void){return 39;}int peer2(void){return 0;}",
     let object = compile("int entry(void){return peer()+3;}");
     let extra = [archive.to_str().unwrap()];
     // Check mode compares each replayed member's facts with its own.
-    let checked = |object: &Path| {
-        let out = incremental(&t, "app")
-            .arg("--stats")
-            .arg(object)
-            .args(extra)
-            .env_remove("BALD_CACHE")
-            .env("BALD_INTERNAL_TEST_PE_REPLAY_CHECK", "1")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
-    };
+    let checked =
+        |object: &Path| run_link(app_command(&t, object, &extra).env("BALD_INTERNAL_TEST_PE_REPLAY_CHECK", "1"));
     checked(&object);
     assert_exit(&t, 42);
+    let replay = |body: &str, expected: &str| {
+        let object = compile(body);
+        let out = checked(&object);
+        assert!(stderr(&out).contains(expected), "{}", stderr(&out));
+        assert_exit(&t, 42);
+        equal_to_scratch(&t, &object, &extra);
+    };
     // `other` is now referenced: the archives' selection is worked out
     // again, from `peer.obj`'s recorded facts.
-    let object = compile("int entry(void){return peer()+other()+peer2()+2;}");
-    let out = checked(&object);
-    assert!(stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
-    assert_exit(&t, 42);
-    equal_to_scratch(&t, &object, &extra);
+    let with_other = "int entry(void){return peer()+other()+peer2()+2;}";
+    replay(with_other, "pe-selection-replayed:");
     // And back: `other` leaves the selection.
-    let object = compile("int entry(void){return peer()+3;}");
-    let out = checked(&object);
-    assert!(stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
-    assert_exit(&t, 42);
-    equal_to_scratch(&t, &object, &extra);
+    replay("int entry(void){return peer()+3;}", "pe-selection-replayed:");
     // With the library rebuilt too, the retry takes the inputs the declined
     // first attempt read, and the linked members it showed unchanged.
     let unused = t.cc("unused.c", "int unused(void){return 2;}");
     t.llvm_ar("peer.lib", &[&peer, &other, &unused]);
-    let object = compile("int entry(void){return peer()+other()+peer2()+2;}");
-    let out = checked(&object);
-    assert!(stderr(&out).contains("pe-relink-carried:"), "{}", stderr(&out));
-    assert_exit(&t, 42);
-    equal_to_scratch(&t, &object, &extra);
+    replay(with_other, "pe-relink-carried:");
 }
 
 /// An edit that adds only references to names the archives' first definer
@@ -807,12 +803,7 @@ fn new_import_references_and_literals_keep_the_recorded_selection() {
     };
     let object = compile("int entry(void){return peer()+3+(int)(GetCurrentProcessId()&0);}");
     let extra = [archive.to_str().unwrap(), kernel32.to_str().unwrap()];
-    let relink = |object: &Path| {
-        let out =
-            incremental(&t, "app").arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE").output().unwrap();
-        assert_ok(&out);
-        out
-    };
+    let relink = |object: &Path| link_replacing(&t, object, &extra);
     relink(&object);
     assert_exit(&t, 42);
     let object = compile(
@@ -848,19 +839,21 @@ fn exact_match_debug_comdats_remain_protected() {
     equal_to_scratch(&t, &object, &[]);
 }
 
+fn growth_entry(t: &P, target: &str, n: usize) -> PathBuf {
+    t.cc_flags(
+        target,
+        "entry.c",
+        &format!("int entry(void){{volatile int value=42;\n{}return value;}}\n", "value+=1;\n".repeat(n)),
+        CODEVIEW_O0,
+    )
+}
+
 #[test]
 fn function_growth_repairs_pdb_sizes_and_reuses_slots() {
     bald_test_support_host_tools::skip_unless!(tools());
     for target in [X64, ARM64] {
         let t = P::new();
-        let compile = |n| {
-            t.cc_flags(
-                target,
-                "entry.c",
-                &format!("int entry(void){{volatile int value=42;\n{}return value;}}\n", "value+=1;\n".repeat(n)),
-                CODEVIEW_O0,
-            )
-        };
+        let compile = |n| growth_entry(&t, target, n);
         let object = compile(14);
         link(&t, &object, &[]);
         for n in [15, 14, 15] {
@@ -896,25 +889,9 @@ fn unique_type_payload_edits_keep_indices_and_rebuild_hash_streams() {
 #[test]
 fn growing_module_streams_repack_msf_pages() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let compile = |n| {
-        cv(
-            &t,
-            "entry.c",
-            &format!("int entry(void){{volatile int value=42;\n{}return value;}}\n", "value+=1;\n".repeat(n)),
-        )
-    };
+    let compile = |n| growth_entry(&t, X64, n);
     let extra = ["/pdbpagesize:512"];
-    let object = compile(1100);
-    link(&t, &object, &extra);
-    let before = pdb_len(&t);
-    compile(1400);
-    assert_patched(&link(&t, &object, &extra), "grow");
-    assert!(pdb_len(&t) > before);
-    equal_to_scratch(&t, &object, &extra);
-    compile(1100);
-    assert_patched(&link(&t, &object, &extra), "shrink");
-    assert_eq!(pdb_len(&t), before);
-    equal_to_scratch(&t, &object, &extra);
+    check_pdb_resize(&t, &extra, 1100, 1400, compile);
 }
 
 #[test]
@@ -1066,15 +1043,7 @@ fn export_and_visibility_edits_relink_to_a_full_links_outputs() {
     // `app.exe` too, in a directory of its own.
     fs::create_dir(t.path("scratch")).unwrap();
     let scratch = |object: &Path| {
-        let mut command = Command::new(bald_executable());
-        command
-            .args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
-            .path_arg("/out", &t.path("scratch/app.exe"))
-            .path_arg("/pdb", &t.path("scratch/app.pdb"))
-            .arg(object)
-            .args(extra)
-            .env("BALD_CACHE", "0");
-        assert_ok(&command.output().unwrap());
+        run_link(incremental(&t, "scratch/app").arg(object).args(extra).env("BALD_CACHE", "0"));
         read(&t, "scratch/app.exe")
     };
     const A: &str = "__declspec(dllexport) int a(void){return 1;}\n";
@@ -1380,13 +1349,19 @@ fn link_nopdb(t: &P, objects: &[&Path]) -> Output {
     out
 }
 
-fn nopdb_command(t: &P, objects: &[&Path]) -> Command {
+fn stats_command(t: &P, flags: &[&str]) -> Command {
     let mut command = Command::new(bald_executable());
     command
         .args(["--no-fork", "--stats", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
+        .args(flags)
         .path_arg("/out", &t.path("app.exe"))
-        .args(objects)
         .env_remove("BALD_CACHE");
+    command
+}
+
+fn nopdb_command(t: &P, objects: &[&Path]) -> Command {
+    let mut command = stats_command(t, &[]);
+    command.args(objects);
     command
 }
 
@@ -1425,8 +1400,7 @@ fn re_placed_functions_keep_their_old_address_through_a_jump() {
          static int (*volatile const table[])(int)={extra};\
          int helper(void){return table[0](40)+1;}",
     );
-    assert_patched(&link_nopdb(&t, &[&entry, &more]), "new sections");
-    assert_exit(&t, 43);
+    check_nopdb_patch(&t, &[&entry, &more], 43, "new sections");
     // The new pointer table is relocated at load time, and every function
     // keeps an unwind record in the sorted exception table.
     let relocs = readobj(&["--coff-basereloc"], &t.path("app.exe"));
@@ -1455,8 +1429,7 @@ fn re_placed_functions_keep_their_old_address_through_a_jump() {
     assert!(starts.len() >= 2 && starts.is_sorted(), "{starts:x?}");
     // Shrinking back fits the old slot again.
     let small = helper("static const char*const s0=\"x\";int helper(void){return 41+(s0[0]-'x');}");
-    assert_patched(&link_nopdb(&t, &[&entry, &small]), "shrunk");
-    assert_exit(&t, 42);
+    check_nopdb_patch(&t, &[&entry, &small], 42, "shrunk");
 }
 
 fn pdbutil(args: &[&str], pdb: &Path) -> String {
@@ -1509,24 +1482,20 @@ fn re_placed_objects_update_the_pdb() {
     let helper = |body: &str| cv(&t, "helper.c", body);
     let small = helper("static const char*const s0=\"x\";int helper(void){return 41+(s0[0]-'x');}");
     let extra = [entry.to_str().unwrap()];
-    let link = link_replacing;
-    link(&t, &small, &extra);
+    link_replacing(&t, &small, &extra);
     assert_exit(&t, 42);
     let grown = helper(
         "static const char*const s0=\"x\";\
          int helper(void){volatile int x=0;for(int i=0;i<10;i++){x+=i;x^=i*3;x-=i/2;}return 41+(x&0)+(s0[0]-'x');}",
     );
-    assert_patched(&link(&t, &grown, &extra), "grown function");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &grown, &extra, 42, "grown function");
     assert_pdb_matches(&t);
     let more = helper(
         "static const char*const s0=\"x\";\
          static int extra_value(int v){return v+(s0[0]=='x');}\
          int helper(void){return extra_value(41);}",
     );
-    let out = link(&t, &more, &extra);
-    assert_patched(&out, "new function");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &more, &extra, 43, "new function");
     assert_pdb_matches(&t);
     let globals = pdbutil(&["dump", "-globals"], &t.path("app.pdb"));
     assert!(globals.contains("extra_value") && globals.contains("helper"), "{globals}");
@@ -1557,9 +1526,7 @@ fn re_placed_types_retire_their_superseded_definitions() {
     link_replacing(&t, &helper("int a;"), &extra);
     // Each edit supersedes the definition the previous patch appended.
     for (fields, size) in [("int a; double b; long long c;", 24), ("int a; char d;", 8)] {
-        let out = link_replacing(&t, &helper(fields), &extra);
-        assert_patched(&out, "changed struct layout");
-        assert_exit(&t, 42);
+        check_replacing_patch(&t, &helper(fields), &extra, 42, "changed struct layout");
         assert_pdb_matches(&t);
         let (definitions, udts) = shape_layouts(&t, size);
         assert_eq!((definitions, udts), (1, 1));
@@ -1657,9 +1624,13 @@ fn precompiled_type_links_take_re_placing_patches() {
         (sizes, globals.matches("S_UDT [size = 16] `Shape`").count())
     };
     for (fields, size, value) in [("int a; double b;", "16", 42), ("int a; char c;", "8", 43)] {
-        let out = link_replacing(&t, &helper(fields, value), &extra);
-        assert_patched(&out, "changed struct layout beside precompiled types");
-        assert_exit(&t, value as i32);
+        check_replacing_patch(
+            &t,
+            &helper(fields, value),
+            &extra,
+            value as i32,
+            "changed struct layout beside precompiled types",
+        );
         assert_pdb_matches(&t);
         let extras = pdbutil(&["dump", "-types", "-type-extras"], &t.path("app.pdb"));
         assert!(!extras.contains("our hash"), "{extras}");
@@ -1701,9 +1672,7 @@ fn re_placed_shared_header_types_retire_once_no_module_uses_them() {
     for (fields, size) in [("int a; double b; long long c;", 24), ("int a; char d;", 8)] {
         let [a, b] = objects(fields);
         let extra = [b.to_str().unwrap(), entry.to_str().unwrap()];
-        let out = link_replacing(&t, &a, &extra);
-        assert_patched(&out, "changed header struct layout");
-        assert_exit(&t, 42);
+        check_replacing_patch(&t, &a, &extra, 42, "changed header struct layout");
         assert_pdb_matches(&t);
         let (definitions, udts) = shape_layouts(&t, size);
         assert!(definitions >= 1 && udts >= 1, "{definitions} {udts}");
@@ -1729,8 +1698,7 @@ fn re_placing_away_the_last_base_relocation_drops_reloc() {
     assert_full(&link_replacing(&t, &object, &extra), "first link");
     assert!(headers("app.exe").contains("BaseRelocationTableSize: 0xC"));
     helper(plain);
-    assert_patched(&link_replacing(&t, &object, &extra), "relocation removed");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &object, &extra, 42, "relocation removed");
     let mut scratch = incremental(&t, "scratch");
     let scratch = scratch.arg(&object).args(extra).env("BALD_CACHE", "0");
     assert_ok(&scratch.output().unwrap());
@@ -1739,8 +1707,7 @@ fn re_placing_away_the_last_base_relocation_drops_reloc() {
     let sections = readobj(&["--sections"], &t.path("app.exe"));
     assert!(!sections.contains(".reloc"), "{sections}");
     helper(pointer);
-    assert_patched(&link_replacing(&t, &object, &extra), "relocation needed again");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &object, &extra, 42, "relocation needed again");
     assert!(headers("app.exe").contains("BaseRelocationTableSize: 0xC"));
 }
 
@@ -1813,8 +1780,7 @@ fn a_member_newly_called_is_pulled_in() {
     link_replacing(&t, &o, &args);
     assert_exit(&t, 2);
     user("call linked\n");
-    assert_patched(&link_replacing(&t, &o, &args), "a newly called member asking for a linked library");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &o, &args, 42, "a newly called member asking for a linked library");
     user("call linked\ncall other\n");
     assert_full(&link_replacing(&t, &o, &args), "a newly called member asking for a library the link lacks");
     assert_exit(&t, 42);
@@ -1849,8 +1815,7 @@ fn a_string_literal_another_object_keeps_using_patches() {
     link_replacing(&t, &o, &[&user]);
     assert_exit(&t, 104);
     first("world", "shared_fn");
-    assert_patched(&link_replacing(&t, &o, &[&user]), "a renamed literal another object uses");
-    assert_exit(&t, 104);
+    check_replacing_patch(&t, &o, &[&user], 104, "a renamed literal another object uses");
     first("world", "other_fn");
     assert_full(&link_replacing(&t, &o, &[&user]), "a function another object uses");
     assert_exit(&t, 104);
@@ -1884,11 +1849,9 @@ fn a_kept_string_literal_survives_its_providers_edit() {
     link_replacing(&t, &o, &[&u]);
     assert_exit(&t, 104);
     first("world");
-    assert_patched(&link_replacing(&t, &o, &[&u]), "a renamed literal another object uses");
-    assert_exit(&t, 104);
+    check_replacing_patch(&t, &o, &[&u], 104, "a renamed literal another object uses");
     user(3);
-    assert_patched(&link_replacing(&t, &o, &[&u]), "the kept literal's provider changed");
-    assert_exit(&t, 104);
+    check_replacing_patch(&t, &o, &[&u], 104, "the kept literal's provider changed");
 }
 
 /// Godot's version bump: archive members' first edits. One renames the
@@ -1927,8 +1890,7 @@ fn a_literal_a_changed_member_still_uses_patches() {
     assert_exit(&t, 104);
     first("world");
     user(1);
-    assert_patched(&link_replacing(&t, &main, &extra), "a renamed literal a changed member has");
-    assert_exit(&t, 104);
+    check_replacing_patch(&t, &main, &extra, 104, "a renamed literal a changed member has");
 }
 
 /// A large table no external name pins (a `static` array: Godot's
@@ -1950,8 +1912,7 @@ fn a_large_static_table_grows_in_place() {
     let o = table(2 << 20, 3);
     link_replacing(&t, &o, &[]);
     table((2 << 20) + (200 << 10), 42);
-    assert_patched(&link_replacing(&t, &o, &[]), "a grown static table");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &o, &[], 42, "a grown static table");
 }
 
 /// A name in an empty section, which nothing refers to (the CRT's
@@ -1973,8 +1934,7 @@ fn an_unreferenced_name_in_an_empty_section_keeps_no_boundary() {
     let entry = o.to_str().unwrap().to_owned();
     link_replacing(&t, &marker, &[&entry]);
     code(42, 12);
-    assert_patched(&link_replacing(&t, &marker, &[&entry]), "a grown .bss after an unreferenced marker");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &marker, &[&entry], 42, "a grown .bss after an unreferenced marker");
 
     // One something refers to is where a full link puts it, at the start of
     // what follows it: the code returns 42 only if it is.
@@ -2082,8 +2042,7 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     let o = code(1);
     link_replacing(&t, &o, &[]);
     code(42);
-    assert_patched(&link_replacing(&t, &o, &[]), "unchanged largest COMDAT");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &o, &[], 42, "unchanged largest COMDAT");
 
     // Nor does it when the edit also discards a new copy of an ANY COMDAT
     // an earlier object provides (an inline function the edit started to
@@ -2112,8 +2071,7 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     let entry = o.to_str().unwrap().to_owned();
     link_replacing(&t, &first, &[&entry]);
     code(42, true);
-    assert_patched(&link_replacing(&t, &first, &[&entry]), "largest COMDAT beside a new discard");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &first, &[&entry], 42, "largest COMDAT beside a new discard");
 
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");
@@ -2150,20 +2108,16 @@ fn re_placed_archive_members_may_change_their_own_index_entries() {
     let literal =
         |text: &str, add: u32| format!("int peer(void){{const char*volatile s=\"{text}\";return {add}+(s[0]=='a');}}");
     lib(&peer(&literal("a first literal", 40)), &[&unused]);
-    assert_patched(&link_replacing(&t, &entry, &extra), "first member edit");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &entry, &extra, 43, "first member edit");
     lib(&peer(&literal("a new literal", 40)), &[&unused]);
-    assert_patched(&link_replacing(&t, &entry, &extra), "new literal");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &entry, &extra, 43, "new literal");
     assert_pdb_matches(&t);
     lib(&peer("int peer(void){return 42;}"), &[&unused]);
-    assert_patched(&link_replacing(&t, &entry, &extra), "literal dropped");
-    assert_exit(&t, 44);
+    check_replacing_patch(&t, &entry, &extra, 44, "literal dropped");
     // Another member's new symbol nothing uses selects nothing new.
     let other = t.cc("unused.c", "int unused(void){return 1;}int unused2(void){return 2;}");
     lib(&peer("int peer(void){return 41;}"), &[&other]);
-    assert_patched(&link_replacing(&t, &entry, &extra), "another member's new symbol");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &entry, &extra, 43, "another member's new symbol");
 }
 
 /// An unlinked member that starts defining a name a later archive provides
@@ -2199,8 +2153,7 @@ fn re_placed_modules_append_changed_types() {
     );
     let helper = |body: &str| cv(&t, "helper.c", &format!("{shared}{body}"));
     let extra = [entry.to_str().unwrap()];
-    let link = link_replacing;
-    link(
+    link_replacing(
         &t,
         &helper("struct Own{int x;};struct Own own_global={2};int helper(struct Shared*s){return s->a+own_global.x;}"),
         &extra,
@@ -2210,8 +2163,7 @@ fn re_placed_modules_append_changed_types() {
         "struct Own{int x;long long fresh_field;};struct Own own_global={3,0};\
          int helper(struct Shared*s){return s->a+own_global.x+(int)own_global.fresh_field;}",
     );
-    assert_patched(&link(&t, &grown, &extra), "changed type");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &grown, &extra, 43, "changed type");
     assert_pdb_matches(&t);
     let types = pdbutil(&["dump", "-types"], &t.path("app.pdb"));
     assert!(types.contains("fresh_field"), "{types}");
@@ -2220,8 +2172,7 @@ fn re_placed_modules_append_changed_types() {
     assert_eq!(globals.matches("`own_global`").count(), 1, "{globals}");
     // Drop the module's own type and its use of the shared one.
     let dropped = helper("int own_global=44;int helper(struct Shared*s){(void)s;return own_global;}");
-    assert_patched(&link(&t, &dropped, &extra), "removed types");
-    assert_exit(&t, 44);
+    check_replacing_patch(&t, &dropped, &extra, 44, "removed types");
     assert_pdb_matches(&t);
 }
 
@@ -2238,13 +2189,11 @@ fn re_placed_objects_may_add_imports() {
     let entry = import_entry(&t);
     let helper = |body: &str| cv(&t, "helper.c", body);
     let extra = [entry.to_str().unwrap(), kernel32.to_str().unwrap(), ntdll.to_str().unwrap()];
-    let link = link_replacing;
     let object = helper("int helper(void){return 42;}");
-    link(&t, &object, &extra);
+    link_replacing(&t, &object, &extra);
     assert_exit(&t, 42);
     helper("unsigned long GetCurrentProcessId(void);int helper(void){return 42+(GetCurrentProcessId()!=0);}");
-    assert_patched(&link(&t, &object, &extra), "new code import");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &object, &extra, 43, "new code import");
     // Named in the PDB as a full link names them.
     let mut scratch = incremental(&t, "scratch");
     let scratch = scratch.arg(&object).args(extra).env("BALD_CACHE", "0");
@@ -2257,7 +2206,7 @@ fn re_placed_objects_may_add_imports() {
          int helper(void){return 42+(GetCurrentThreadId()!=0)+(RtlGetCurrentProcessorNumber()<4096)\
          +(GetCurrentProcessId()==0);}",
     );
-    let new_dll = link(&t, &object, &extra);
+    let new_dll = link_replacing(&t, &object, &extra);
     // The cached placement does not authenticate a new DLL's LLD discovery
     // position. Fall back safely while retaining fast edits within a DLL.
     assert!(stderr(&new_dll).contains("a new LLD DLL group has no authenticated discovery order"));
@@ -2416,8 +2365,7 @@ fn a_cold_member_initializing_a_zero_filled_global_patches() {
     link_replacing(&t, &main, &extra);
     assert_exit(&t, 40);
     lib(&peer("unsigned peer_data[7]={1u,2u,3u,4u,5u,6u,7u};int peer(void){return 40+(int)peer_data[0];}"));
-    assert_patched(&link_replacing(&t, &main, &extra), "a zero-filled global gains an initializer");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &main, &extra, 43, "a zero-filled global gains an initializer");
 }
 
 /// A cold archive member's zero-filled global turns read-only, its user
@@ -2478,16 +2426,13 @@ fn first_edits_of_cold_members_re_place() {
     assert_exit(&t, 42);
     // The function grows past its place: it moves, and its old address jumps.
     lib(&peer("int peer_data=2;int peer(void){volatile int x=0;for(int i=0;i<10;i++){x+=i;x^=i*3;}return 41+(x&0);}"));
-    let out = link_replacing(&t, &entry, &extra);
-    assert_patched(&out, "cold member's first edit");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &entry, &extra, 43, "cold member's first edit");
     assert_pdb_matches(&t);
     let globals = pdbutil(&["dump", "-globals"], &t.path("app.pdb"));
     assert!(globals.contains("`peer`"), "{globals}");
     // It is hot now, and edits again.
     lib(&peer("int peer_data=2;int peer(void){return 42;}"));
-    assert_patched(&link_replacing(&t, &entry, &extra), "second edit");
-    assert_exit(&t, 44);
+    check_replacing_patch(&t, &entry, &extra, 44, "second edit");
 }
 
 /// What nothing else uses need not keep its address or exist: a dropped
@@ -2499,34 +2444,31 @@ fn unused_definitions_move_and_unchanged_users_follow_data() {
     let entry = cv(&t, "entry.c", "int helper(void);int entry(void){return helper();}");
     let helper = |body: &str| cv(&t, "helper.c", body);
     let extra = [entry.to_str().unwrap()];
-    let link = link_replacing;
     let object = helper(
         "int table[4]={1,2,3,4};int spare(void){return 7;}\
          int helper(void){return 32+table[3]+spare()-1;}",
     );
-    link(&t, &object, &extra);
+    link_replacing(&t, &object, &extra);
     assert_exit(&t, 42);
     // `table` grows past its place and `spare` goes: only helper.c used them.
     helper(
         "int table[64]={1,2,3,5};\
          int helper(void){return 32+table[3]+5;}",
     );
-    assert_patched(&link(&t, &object, &extra), "grown unused data, dropped unused function");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &object, &extra, 42, "grown unused data, dropped unused function");
     // Now entry.c uses `table`; a later move must replay this unchanged user.
     let entry2 = cv(&t, "entry.c", "int helper(void);extern int table[];int entry(void){return helper()+table[0]-1;}");
     assert_eq!(entry, entry2);
-    assert_patched(&link(&t, &object, &extra), "new user of table");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &object, &extra, 42, "new user of table");
     // Grow past its slot and change the first element so a stale reference
     // would read the old value and return 42 instead of 48.
     helper("int table[8192]={7,2,3,5};int helper(void){return 32+table[3]+5;}");
-    let out = link(&t, &object, &extra);
+    let out = link_replacing(&t, &object, &extra);
     assert_patched(&out, "grown data with a replayed unchanged user");
     assert!(stderr(&out).contains("pe-replay-users:"), "{}", stderr(&out));
     assert_pdb_matches(&t);
     assert_exit(&t, 48);
-    assert!(null(&link(&t, &object, &extra)));
+    assert!(null(&link_replacing(&t, &object, &extra)));
 }
 
 /// A cold member's first edit may drop a definition nothing else uses.
@@ -2539,8 +2481,7 @@ fn cold_members_may_drop_unused_definitions() {
     link_nopdb(&t, &[&entry, &archive]);
     assert_exit(&t, 42);
     t.llvm_ar("peer.lib", &[&peer("int peer(void){return 43;}")]);
-    assert_patched(&link_nopdb(&t, &[&entry, &archive]), "dropped unused definition");
-    assert_exit(&t, 43);
+    check_nopdb_patch(&t, &[&entry, &archive], 43, "dropped unused definition");
 }
 
 /// A cold member's initializer-table entries stay in the table: they are
@@ -2563,11 +2504,7 @@ fn cold_members_keep_initializer_entries_in_place() {
     let archive = t.llvm_ar("peer.lib", &[&peer(2)]);
     // As MSVC's libraries ask, .CRT is merged into .rdata, which has a
     // reserve the entry must still not move to.
-    let link = || {
-        let out = nopdb_command(&t, &[&entry, &archive]).arg("/merge:.CRT=.rdata").output().unwrap();
-        assert_ok(&out);
-        out
-    };
+    let link = || run_link(nopdb_command(&t, &[&entry, &archive]).arg("/merge:.CRT=.rdata"));
     link();
     assert_exit(&t, 42);
     t.llvm_ar("peer.lib", &[&peer(3)]);
@@ -2603,27 +2540,7 @@ fn new_static_initializers_take_spare_entries() {
         t.cc("peer.c", &body)
     };
     let user = t.cc("user.c", "int peer(void);int use_peer(void){return peer();}");
-    let link = || {
-        let out = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--stats",
-                "/incremental",
-                "/entry:entry",
-                "/subsystem:console",
-                "/nodefaultlib",
-                "/include:use_peer",
-            ])
-            .path_arg("/out", &t.path("app.exe"))
-            .arg(&entry)
-            .arg(&user)
-            .arg(t.path("peer.obj"))
-            .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
-    };
+    let link = || run_link(stats_command(&t, &["/include:use_peer"]).arg(&entry).arg(&user).arg(t.path("peer.obj")));
     peer(&[40]);
     link();
     assert_exit(&t, 40);
@@ -2670,26 +2587,7 @@ _load_config_used:
 "#,
     );
     let code = |body: &str| t.cc_flags(X64, "code.c", body, &["-Xclang", "-cfguard", "-O0"]);
-    let link = |object: &Path| {
-        let out = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--stats",
-                "/incremental",
-                "/entry:entry",
-                "/subsystem:console",
-                "/nodefaultlib",
-                "/guard:cf",
-            ])
-            .path_arg("/out", &t.path("app.exe"))
-            .arg(object)
-            .arg(&config)
-            .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
-    };
+    let link = |object: &Path| run_link(stats_command(&t, &["/guard:cf"]).arg(object).arg(&config));
     let fids = || {
         let directory = pe_data_directory(&t.path("app.exe"), 10);
         let config = read_at_rva(&t.path("app.exe"), u64::from(directory.0), 192);
@@ -2768,27 +2666,33 @@ fn cold_cpp_members_keep_dynamic_initializers() {
     assert_patched(&out, "cold C++ member with a dynamic initializer");
 }
 
+fn reserve_entry(t: &P) -> PathBuf {
+    t.cc_flags(
+        X64,
+        "entry.c",
+        "int helper(void);static int (*volatile const p)(void)=helper;int entry(void){return p();}",
+        &["-O0"],
+    )
+}
+
+fn reserve_helper(t: &P, statements: usize) -> PathBuf {
+    let mut body = String::from("int helper(void){volatile int x=0;");
+    for i in 0..statements {
+        body.push_str(&format!("x+={};", i % 7));
+    }
+    body.push_str("return 42+(x&0);}");
+    t.cc_flags(X64, "helper.c", &body, &["-O0"])
+}
+
 /// A moved function stays in its new slot while it fits: its jump follows
 /// it, and later edits do not use up the reserve.
 #[test]
 fn moved_sections_keep_their_new_slot() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let entry = t.cc_flags(
-        X64,
-        "entry.c",
-        "int helper(void);static int (*volatile const p)(void)=helper;int entry(void){return p();}",
-        &["-O0"],
-    );
+    let entry = reserve_entry(&t);
     // About 100 KiB of code: past the reserve's minimum share several times
     // over if every edit moved it again.
-    let helper = |extra: usize| {
-        let mut body = String::from("int helper(void){volatile int x=0;");
-        for i in 0..(6000 + extra) {
-            body.push_str(&format!("x+={};", i % 7));
-        }
-        body.push_str("return 42+(x&0);}");
-        t.cc_flags(X64, "helper.c", &body, &["-O0"])
-    };
+    let helper = |extra: usize| reserve_helper(&t, 6000 + extra);
     link_nopdb(&t, &[&entry, &helper(0)]);
     assert_exit(&t, 42);
     // The first edit outgrows the slot and moves it; small ones follow.
@@ -2803,23 +2707,10 @@ fn moved_sections_keep_their_new_slot() {
 #[test]
 fn reserves_that_run_out_grow() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let entry = t.cc_flags(
-        X64,
-        "entry.c",
-        "int helper(void);static int (*volatile const p)(void)=helper;int entry(void){return p();}",
-        &["-O0"],
-    );
-    let helper = |statements: usize| {
-        let mut body = String::from("int helper(void){volatile int x=0;");
-        for i in 0..statements {
-            body.push_str(&format!("x+={};", i % 7));
-        }
-        body.push_str("return 42+(x&0);}");
-        t.cc_flags(X64, "helper.c", &body, &["-O0"])
-    };
-    link_nopdb(&t, &[&entry, &helper(100)]);
+    let entry = reserve_entry(&t);
+    link_nopdb(&t, &[&entry, &reserve_helper(&t, 100)]);
     // Far past its slot and the reserve.
-    let out = link_nopdb(&t, &[&entry, &helper(60000)]);
+    let out = link_nopdb(&t, &[&entry, &reserve_helper(&t, 60000)]);
     assert_full(&out, "reserve run out");
     assert!(stderr(&out).contains("the reserve of .text is full"), "{}", stderr(&out));
     let scales = fs::read_to_string(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-reserve")).unwrap();
@@ -2858,9 +2749,7 @@ fn patches_pull_in_new_members() {
     link_nopdb(&t, &[&object, &archive]);
     assert_exit(&t, 42);
     entry("int linked(void);int near(void);int entry(void){return linked()+near()+1;}");
-    let out = link_nopdb(&t, &[&object, &archive]);
-    assert_patched(&out, "new member and its dependency");
-    assert_exit(&t, 43);
+    check_nopdb_patch(&t, &[&object, &archive], 43, "new member and its dependency");
 }
 
 /// A name moving from one member to a new one (as rustc's codegen units
@@ -2881,9 +2770,7 @@ fn names_moving_to_new_members_keep_their_address() {
     // `moved` leaves first.c for a new member.
     std::fs::remove_file(&archive).unwrap();
     t.llvm_ar("lib.lib", &[&first("int stays(void){return 2;}"), &second]);
-    let out = link_nopdb(&t, &[&entry, &archive]);
-    assert_patched(&out, "a name moving to a new member");
-    assert_exit(&t, 43);
+    check_nopdb_patch(&t, &[&entry, &archive], 43, "a name moving to a new member");
 }
 
 /// rustc repartitioning a crate can turn an object's plain definition into
@@ -2904,9 +2791,7 @@ fn definitions_becoming_comdats_patch() {
         r#"extern "C" inline int f(){return 41;}
            extern "C" int g(){int (*volatile q)()=f;return q()-39;}"#,
     );
-    let out = link_nopdb(&t, &[&entry, &object]);
-    assert_patched(&out, "a definition becoming a COMDAT");
-    assert_exit(&t, 43);
+    check_nopdb_patch(&t, &[&entry, &object], 43, "a definition becoming a COMDAT");
 }
 
 /// A shared COMDAT an object stops providing keeps its old copy in place
@@ -2926,16 +2811,24 @@ fn comdats_no_other_object_provides_link_in_full() {
     // The member still provides `w`: the old copy stands for its own.
     assert_patched(&link_nopdb(&t, &inputs), "a COMDAT a member provides");
     unit("int f(void){return 2;}");
-    let out = Command::new(bald_executable())
-        .args(["--no-fork", "--stats", "/incremental", "/entry:entry"])
-        .args(["/subsystem:console", "/nodefaultlib"])
-        .path_arg("/out", &t.path("app.exe"))
-        .args(inputs)
-        .env_remove("BALD_CACHE")
-        .output()
-        .unwrap();
+    let out = link_nopdb_output(&t, &inputs);
     assert!(!out.status.success(), "{}", stderr(&out));
     assert!(stderr(&out).contains("undefined symbol `v`"), "{}", stderr(&out));
+}
+
+fn linked_units(t: &P, entry: &str, a: &str, b: &str) -> [PathBuf; 3] {
+    let units = [t.cc("entry.c", entry), t.cc("a.c", a), t.cc("b.c", b)];
+    link_nopdb(t, &units.each_ref().map(PathBuf::as_path));
+    units
+}
+
+fn comdat_pair(t: &P, provider: &str) -> [PathBuf; 3] {
+    linked_units(
+        t,
+        "extern int v;int fa(void);int fb(void);int entry(void){return v+fa()+fb();}",
+        "__declspec(selectany) int v=40;int fa(void){return 1;}",
+        provider,
+    )
 }
 
 /// The old copy a patch keeps stands for the copy of the object that still
@@ -2945,18 +2838,11 @@ fn comdats_no_other_object_provides_link_in_full() {
 #[test]
 fn comdat_stand_ins_follow_their_providers() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let a = |body: &str| t.cc("a.c", body);
-    let b = |body: &str| t.cc("b.c", body);
-    let objects = [
-        t.cc("entry.c", "extern int v;int fa(void);int fb(void);int entry(void){return v+fa()+fb();}"),
-        a("__declspec(selectany) int v=40;int fa(void){return 1;}"),
-        b("__declspec(selectany) int v=40;int fb(void){return 1;}"),
-    ];
-    let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    link_nopdb(&t, &refs);
-    a("int fa(void){return 1;}");
+    let objects = comdat_pair(&t, "__declspec(selectany) int v=40;int fb(void){return 1;}");
+    let refs = objects.each_ref().map(PathBuf::as_path);
+    t.cc("a.c", "int fa(void){return 1;}");
     assert_patched(&link_nopdb(&t, &refs), "a's copy standing for b's");
-    b("__declspec(selectany) int v=41;int fb(void){return 1;}");
+    t.cc("b.c", "__declspec(selectany) int v=41;int fb(void){return 1;}");
     assert_full(&link_nopdb(&t, &refs), "b's copy changing");
     assert_exit(&t, 43);
 }
@@ -2967,17 +2853,10 @@ fn comdat_stand_ins_follow_their_providers() {
 #[test]
 fn a_given_up_comdat_keeps_its_old_copy_only_when_the_provider_s_is_the_same() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let a = |body: &str| t.cc("a.c", body);
-    let b = |body: &str| t.cc("b.c", body);
-    let objects = [
-        t.cc("entry.c", "extern int v;int fa(void);int fb(void);int entry(void){return v+fa()+fb();}"),
-        a("__declspec(selectany) int v=40;int fa(void){return 1;}"),
-        b("__declspec(selectany) int v=50;int fb(void){return 1;}"),
-    ];
-    let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    link_nopdb(&t, &refs);
+    let objects = comdat_pair(&t, "__declspec(selectany) int v=50;int fb(void){return 1;}");
+    let refs = objects.each_ref().map(PathBuf::as_path);
     assert_exit(&t, 42);
-    a("int fa(void){return 1;}");
+    t.cc("a.c", "int fa(void){return 1;}");
     assert_full(&link_nopdb(&t, &refs), "a's copy differing from b's");
     assert_exit(&t, 52);
 }
@@ -3000,9 +2879,7 @@ fn function_section_comdats_move_to_new_members() {
     link_nopdb(&t, &[&entry, &object, &archive]);
     assert_exit(&t, 3);
     unit("int k(void){return 1;}");
-    let out = link_nopdb(&t, &[&entry, &object, &archive]);
-    assert_patched(&out, "a function-section COMDAT moving to a member");
-    assert_exit(&t, 6);
+    check_nopdb_patch(&t, &[&entry, &object, &archive], 6, "a function-section COMDAT moving to a member");
 }
 
 /// Data moving between objects, as rustc's codegen units trade statics,
@@ -3011,25 +2888,18 @@ fn function_section_comdats_move_to_new_members() {
 #[test]
 fn used_data_moving_between_objects_keeps_its_address() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let a = |body: &str| t.cc("a.c", body);
-    let b = |body: &str| t.cc("b.c", body);
-    let objects = [
-        t.cc(
-            "entry.c",
-            "extern int value;int fa(void);int fb(void);\
+    let objects = linked_units(
+        &t,
+        "extern int value;int fa(void);int fb(void);\
              int entry(void){return value+fa()+fb();}",
-        ),
-        a("int value=40;int fa(void){return 1;}"),
-        b("int fb(void){return 1;}"),
-    ];
-    let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    link_nopdb(&t, &refs);
+        "int value=40;int fa(void){return 1;}",
+        "int fb(void){return 1;}",
+    );
+    let refs = objects.each_ref().map(PathBuf::as_path);
     assert_exit(&t, 42);
-    a("int fa(void){return 1;}");
-    b("int value=41;int fb(void){return 1;}");
-    let out = link_nopdb(&t, &refs);
-    assert_patched(&out, "used data moving between objects");
-    assert_exit(&t, 43);
+    t.cc("a.c", "int fa(void){return 1;}");
+    t.cc("b.c", "int value=41;int fb(void){return 1;}");
+    check_nopdb_patch(&t, &refs, 43, "used data moving between objects");
 }
 
 /// A name a patch added may go again when every object using it, all laid
@@ -3037,46 +2907,39 @@ fn used_data_moving_between_objects_keeps_its_address() {
 #[test]
 fn names_patches_added_can_go() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let a = |body: &str| t.cc("a.c", body);
-    let b = |body: &str| t.cc("b.c", body);
-    let objects = [
-        t.cc("entry.c", "int fa(void);int fb(void);int entry(void){return fa()+fb();}"),
-        a("int fa(void){return 1;}"),
-        b("int fb(void){return 1;}"),
-    ];
-    let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    link_nopdb(&t, &refs);
+    let objects = linked_units(
+        &t,
+        "int fa(void);int fb(void);int entry(void){return fa()+fb();}",
+        "int fa(void){return 1;}",
+        "int fb(void){return 1;}",
+    );
+    let refs = objects.each_ref().map(PathBuf::as_path);
     assert_exit(&t, 2);
-    a("int fresh(void){return 40;}int fa(void){return 1;}");
-    b("int fresh(void);int fb(void){return fresh()+1;}");
-    assert_patched(&link_nopdb(&t, &refs), "a new name");
-    assert_exit(&t, 42);
-    a("int fa(void){return 2;}");
-    b("int fb(void){return 1;}");
-    assert_patched(&link_nopdb(&t, &refs), "a new name going again");
-    assert_exit(&t, 3);
+    t.cc("a.c", "int fresh(void){return 40;}int fa(void){return 1;}");
+    t.cc("b.c", "int fresh(void);int fb(void){return fresh()+1;}");
+    check_nopdb_patch(&t, &refs, 42, "a new name");
+    t.cc("a.c", "int fa(void){return 2;}");
+    t.cc("b.c", "int fb(void){return 1;}");
+    check_nopdb_patch(&t, &refs, 3, "a new name going again");
 }
 
 /// A definition nothing uses that a patch moved may go in a later one.
 #[test]
 fn moved_unused_definitions_can_go_later() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let a = |body: &str| t.cc("a.c", body);
     let objects = [
         t.cc("entry.c", "int g(void);int entry(void){return g();}"),
-        a("int f(int x){return x+1;}int g(void){return 2;}"),
+        t.cc("a.c", "int f(int x){return x+1;}int g(void){return 2;}"),
     ];
-    let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
+    let refs = objects.each_ref().map(PathBuf::as_path);
     link_nopdb(&t, &refs);
     assert_exit(&t, 2);
     // `f` outgrows its slot and moves.
     let grown: String = (0..40).map(|i| format!("x=x*{}+{};", i + 3, i)).collect();
-    a(&format!("int f(int x){{{grown}return x;}}int g(void){{return 3;}}"));
-    assert_patched(&link_nopdb(&t, &refs), "an unused definition moving");
-    assert_exit(&t, 3);
-    a("int g(void){return 4;}");
-    assert_patched(&link_nopdb(&t, &refs), "a moved unused definition going");
-    assert_exit(&t, 4);
+    t.cc("a.c", &format!("int f(int x){{{grown}return x;}}int g(void){{return 3;}}"));
+    check_nopdb_patch(&t, &refs, 3, "an unused definition moving");
+    t.cc("a.c", "int g(void){return 4;}");
+    check_nopdb_patch(&t, &refs, 4, "a moved unused definition going");
 }
 
 /// Asking for --stats (or running without fork) does not count as a new
@@ -3097,8 +2960,7 @@ fn stats_and_no_fork_leave_the_link_patchable() {
     // The plain link forked: its teardown must have written the cache.
     wait_for_teardown(&t.path("app.exe"));
     entry("int entry(void){return 2;}");
-    assert_patched(&link_nopdb(&t, &[&object]), "--stats after a plain link");
-    assert_exit(&t, 2);
+    check_nopdb_patch(&t, &[&object], 2, "--stats after a plain link");
 }
 
 /// With a PDB, a member pulled in gets a module of its own: its symbols,
@@ -3115,8 +2977,7 @@ fn pulled_members_keep_the_pdb_valid() {
     link_replacing(&t, &object, &extra);
     assert_exit(&t, 42);
     entry("int linked(void);int near(void);int entry(void){return linked()+near()+1;}");
-    assert_patched(&link_replacing(&t, &object, &extra), "pulled member with a PDB");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &object, &extra, 42, "pulled member with a PDB");
     assert_pdb_matches(&t);
     let modules = pdbutil(&["dump", "-modules", "-files"], &t.path("app.pdb"));
     assert!(modules.contains("near.obj") && modules.contains("near.c"), "{modules}");
@@ -3191,9 +3052,7 @@ fn incremental_defaults_keep_unreferenced_sections_and_explicit_ref_rebuilds() {
             if reference {
                 command.arg("/opt:ref");
             }
-            let out = command.output().unwrap();
-            assert_ok(&out);
-            out
+            run_link(&mut command)
         };
         link();
         assert_exit(&t, 42);
@@ -3322,9 +3181,7 @@ fn data_moves_when_all_its_users_are_re_placed() {
     // Both users change together with the array, which outgrows its place.
     entry(8192);
     helper(8192);
-    let out = link_replacing(&t, &e, &[h.to_str().unwrap()]);
-    assert_patched(&out, "data whose users all re-place");
-    assert_exit(&t, 42);
+    check_replacing_patch(&t, &e, &[h.to_str().unwrap()], 42, "data whose users all re-place");
     assert_pdb_matches(&t);
     // Only its definer changes now: the other user keeps its address.
     helper(65536);
@@ -3351,25 +3208,7 @@ fn codegen_units_coming_and_going_patch() {
     let first = unit("app.aaaa.1234567", "int f(void){return 40;}");
     let second = unit("app.bbbb.1234567", "int g(void){return 2;}");
     let link = |units: &[&Path]| {
-        let out = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--stats",
-                "/incremental",
-                "/entry:entry",
-                "/subsystem:console",
-                "/nodefaultlib",
-                "/debug:full",
-            ])
-            .path_arg("/out", &t.path("app.exe"))
-            .path_arg("/pdb", &t.path("app.pdb"))
-            .arg(&entry)
-            .args(units)
-            .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
+        run_link(stats_command(&t, &["/debug:full"]).path_arg("/pdb", &t.path("app.pdb")).arg(&entry).args(units))
     };
     link(&[&first, &second]);
     assert_exit(&t, 42);
@@ -3418,8 +3257,7 @@ fn members_leaving_their_archive_are_removed() {
     assert_exit(&t, 42);
     fs::remove_file(&archive).unwrap();
     t.llvm_ar("lib.lib", &[&first("int f(void){return 41;}int g(void){return 2;}")]);
-    assert_patched(&link_nopdb(&t, &[&entry, &archive]), "a member left its archive");
-    assert_exit(&t, 43);
+    check_nopdb_patch(&t, &[&entry, &archive], 43, "a member left its archive");
 }
 
 /// Maps can survive proven content edits, while every reported contribution
@@ -3654,8 +3492,7 @@ fn a_new_weak_alias_over_an_archive_member_links_in_full() {
     assert_exit(&t, 42);
     // The alias, once linked, no longer stands in a patch's way.
     helper(edited);
-    assert_patched(&link_replacing(&t, &object, &extra), "body edit");
-    assert_exit(&t, 43);
+    check_replacing_patch(&t, &object, &extra, 43, "body edit");
 }
 
 fn weak_alias_helper(t: &P, other: u32) -> PathBuf {
