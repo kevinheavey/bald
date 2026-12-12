@@ -68,6 +68,15 @@ pub fn symlink(target: &Path, link: &Path) -> Result<()> {
 pub fn run(cmd: &mut Command, seconds: u64) -> Result<Output> {
     process::capture(cmd, Duration::from_secs(seconds)).with_context(|| format!("running {cmd:?}"))
 }
+/// Run `cmd` and kill its process group after `after`, as an interrupted
+/// build does: whether it was killed before it finished.
+pub fn interrupt(cmd: &mut Command, after: Duration) -> Result<bool> {
+    match process::capture(cmd, after) {
+        Ok(_) => Ok(false),
+        Err(error) if error.is::<process::Timeout>() => Ok(true),
+        Err(error) => Err(error.context(format!("running {cmd:?}"))),
+    }
+}
 pub fn checked(cmd: &mut Command, seconds: u64, candidate: bool) -> Result<Output> {
     if candidate {
         cmd.env("BALD_CACHE", "0");
