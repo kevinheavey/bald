@@ -1966,6 +1966,34 @@ pages`.
   but turning off the cache also drops the patching layout of the build's
   binaries. Part of the remaining gap is that cache's background work.
 
+**Correction: the edit loop is a tie, and shared cores are not the cause.**
+The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
+one block order. Two runs in opposite orders, 12 kept edits each, Bald
+1cb5850632:
+- Bald 25.06 s median (24.11-28.10), LLD 25.42 (24.67-25.79).
+- Bald with its jobserver hidden 26.91 (25.97-29.97): throttling is not
+  what holds it back.
+Edit builds vary by about 2 s, so a 9-edit sample in one order cannot show a
+5% gap.
+
+The whole build confined to 8 logical CPUs (a job object's affinity, `-j 8`),
+4 scratch rebuilds and 6 kept edits per linker in each layout. In both
+layouts Bald wins the edit loop by 13% and ties the scratch rebuild:
+
+| 8 CPUs | Scratch rebuild | Core-crate edit |
+|---|---:|---:|
+| One thread on each of 8 cores (`0x5555`): Bald | 23.97 s | 26.81 s |
+| One thread on each of 8 cores: LLD | 23.06 s | 31.06 s |
+| Both threads of 4 cores (`0xff`): Bald | 27.52 s | 31.08 s |
+| Both threads of 4 cores: LLD | 27.53 s | 35.20 s |
+
+Sharing cores did not change Bald's standing, so the explanation below
+through SMT siblings was wrong. rustc still took more cycles beside Bald in
+both layouts (287 against 257 G; 344 against 314), but at 8 CPUs that did not
+cost Bald the build. What remains, on all 16 CPUs, is the scratch rebuild:
+Bald gains 14% from the extra 8 hardware threads (23.97 to 20.66 s) and LLD
+19% (23.06 to 18.63).
+
 **The edit loop beside rustc (Bald 1cb5850632, with lean links).** The
 scratch relink overstates Bald's cost: ruff's 8 binaries link in full with
 the patching layout every round. Editing `ruff_python_ast` with caches kept
