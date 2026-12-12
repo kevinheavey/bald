@@ -1106,6 +1106,7 @@ bald-pe-relink-warnings = { path = "crates/bald-pe-relink-warnings", version = "
 bald-pe-relocation-routing = { path = "crates/bald-pe-relocation-routing", version = "1.0.0" }
 bald-pe-resolve-target = { path = "crates/bald-pe-resolve-target", version = "2.0.0" }
 bald-pe-resource-values = { path = "crates/bald-pe-resource-values", version = "1.0.0" }
+bald-pe-manifest-merge = { path = "crates/bald-pe-manifest-merge", version = "1.0.0" }
 bald-pe-resources = { path = "crates/bald-pe-resources", version = "4.0.0" }
 bald-pe-resources-read = { path = "crates/bald-pe-resources-read", version = "1.0.0" }
 bald-pe-script-placement = { path = "crates/bald-pe-script-placement", version = "1.0.0" }
