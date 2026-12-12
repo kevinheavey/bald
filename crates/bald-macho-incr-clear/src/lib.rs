@@ -41,7 +41,7 @@ pub fn fill(
             let data = kind == bald_macho_types::S_REGULAR
                 && section.offset != 0
                 && !bald_macho_types::SectionKind::EhFrame.is(&section.sectname)
-                && bald_macho_core::incremental_section(&section.segname, &section.sectname, section.flags);
+                && bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).can_place();
             (code || data) && (section.addr..section.addr + section.size).contains(&address)
         })
     };

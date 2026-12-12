@@ -43,7 +43,7 @@ impl<'a> RelocContext<'a> {
             Def::Common { addr } => self
                 .out_secs
                 .iter()
-                .find(|section| addr >= section.addr && addr - section.addr < section.size)
+                .find(|section| addr >= section.addr && addr - section.addr < section.extent.allocated())
                 .map(|section| section.flags & bald_macho_types::SECTION_TYPE),
         };
         kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)

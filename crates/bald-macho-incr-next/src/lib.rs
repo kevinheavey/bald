@@ -204,7 +204,7 @@ pub fn next_state(
                     align_pow2: out.align_pow2,
                     addr: out.addr,
                     offset: u64::from(out.offset),
-                    size: out.size,
+                    size: out.extent.allocated(),
                 }
             })
             .collect(),

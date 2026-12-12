@@ -13,7 +13,7 @@ pub fn record(link: &IncrementalSource<'_>) -> Option<LocalSlots> {
             continue;
         }
         let section = link.sections.iter().find(|section| section.sectname == name)?;
-        let mut owners = vec![u32::MAX; usize::try_from(section.size / 8).ok()?];
+        let mut owners = vec![u32::MAX; usize::try_from(section.extent.allocated() / 8).ok()?];
         for (&id, &address) in entries {
             let offset = address.checked_sub(section.addr)?;
             if offset % 8 != 0 {
