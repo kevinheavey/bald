@@ -285,7 +285,16 @@ fn case(args: &Options, seed: u64) -> Result<Vec<Value>> {
                 right.chars().take(200).collect::<String>()
             ]));
         } else if a == 0 {
-            let (sa, ya) = layout(&dir.join("r.out"))?;
+            // The reference can exit 0 yet write no readable ELF (LLD 23 lets
+            // a section placed at address 0 overwrite its headers): record it
+            // rather than abort the campaign.
+            let (sa, ya) = match layout(&dir.join("r.out")) {
+                Ok(tables) => tables,
+                Err(error) => {
+                    found.push(json!([driver, "reference-unreadable", format!("{error:#}").chars().take(200).collect::<String>()]));
+                    continue;
+                }
+            };
             let (sb, yb) = layout(&dir.join("b.out"))?;
             if sa != sb || ya != yb {
                 found.push(json!([driver, "layout", changes(&sa, &sb, usize::MAX), changes(&ya, &yb, 6)]));
