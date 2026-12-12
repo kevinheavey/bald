@@ -83,8 +83,6 @@ pub fn link(
         planned_opts.lto_adapter.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());
     }
     planned_opts.replan = bald_relink_reuse::ReuseStore::Wasm.open_proven(cache.commit().read());
-    planned_opts.archive_order_reuse =
-        bald_relink_reuse::ReuseStore::WasmArchiveOrder.open_proven(cache.commit().read());
     planned_opts.report_transaction = report_files.then(|| std::sync::Arc::new(Default::default()));
     planned_opts.thin_outputs = thin_outputs.then(|| bald_wasm_options::thin_outputs::new(cache.commit().cache_path()));
     bald_relink_artifact::forget(&context);
@@ -154,7 +152,7 @@ pub fn link(
         if opts.stats
             && let Some(reuse) = &opts.replan
         {
-            reuse.report_with(opts.archive_order_reuse.as_deref());
+            reuse.report();
         }
         bald_input_cache_store::settle_output_before_release(par, cache.commit(), done.is_some());
         if let Some(fd) = done {
@@ -172,9 +170,6 @@ pub fn link(
         timer.phase("wasm-cache");
         crate::relink::record(opts, cache.commit(), &files, placed);
         timer.phase("wasm-snapshot");
-        if let Some(reuse) = &opts.archive_order_reuse {
-            reuse.save();
-        }
         if let Some(reuse) = &opts.replan {
             reuse.save();
         }

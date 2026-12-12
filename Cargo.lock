@@ -23062,10 +23062,7 @@ dependencies = [
 name = "bald-wasm-load-order"
 version = "4.0.0"
 dependencies = [
- "bald-relink-reuse",
  "bald-wasm-signature-variants",
- "serde",
- "serde_json",
  "twox-hash",
 ]
 
@@ -23625,9 +23622,6 @@ dependencies = [
 [[package]]
 name = "bald-wasm-signature-variants"
 version = "1.0.0"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "bald-wasm-strings"

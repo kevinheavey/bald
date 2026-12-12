@@ -419,27 +419,17 @@ impl Session {
         });
     }
     pub fn report(&self) {
-        self.report_with(None);
-    }
-    /// Combine independent planning and image generations into one summary.
-    pub fn report_with(&self, other: Option<&Self>) {
-        if !self.warm && other.is_none_or(|s| !s.warm) {
+        if !self.warm {
             return;
         }
         self.report_plans();
-        if let Some(other) = other {
-            other.report_plans();
-        }
-        let sum = |field: fn(&Self) -> &AtomicUsize| {
-            field(self).load(Ordering::Relaxed) + other.map_or(0, |s| field(s).load(Ordering::Relaxed))
-        };
-        let hits = sum(|s| &s.hits);
+        let hits = self.hits.load(Ordering::Relaxed);
         report_line(format_args!(
             "bald: incremental replan: reused {} chunks ({} bytes; {} relocated), rebuilt {} chunks; planning dependencies checked",
             hits,
-            sum(|s| &s.bytes),
-            sum(|s| &s.relocated),
-            sum(|s| &s.lookups).saturating_sub(hits)
+            self.bytes.load(Ordering::Relaxed),
+            self.relocated.load(Ordering::Relaxed),
+            self.lookups.load(Ordering::Relaxed).saturating_sub(hits)
         ));
     }
 }
@@ -452,7 +442,6 @@ pub enum PlanPhase {
     AddressRegions,
     AddressRuns,
     ArchiveClosure,
-    ArchiveOrder,
     Compression,
     DebugCuRanges,
     DebugCuSymbols,
@@ -474,7 +463,6 @@ impl PlanPhase {
             Self::AddressRegions => "address-regions",
             Self::AddressRuns => "address-runs",
             Self::ArchiveClosure => "archive-closure",
-            Self::ArchiveOrder => "archive-order",
             Self::Compression => "compression",
             Self::DebugCuRanges => "debug-cu-ranges",
             Self::DebugCuSymbols => "debug-cu-symbols",
@@ -517,7 +505,6 @@ pub enum ReuseStore {
     MachoPartial,
     Pe,
     Wasm,
-    WasmArchiveOrder,
     /// A store a test or benchmark keeps to itself.
     Scratch(&'static str),
 }
@@ -547,7 +534,6 @@ impl ReuseStore {
             Self::MachoPartial => "macho-partial",
             Self::Pe => "pe",
             Self::Wasm => "wasm",
-            Self::WasmArchiveOrder => "wasm-archive-order",
             Self::Scratch(name) => name,
         }
     }

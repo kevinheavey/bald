@@ -50,7 +50,7 @@ impl Name {
 
 /// A global symbol: its name ID, its index in its file and whether it is a
 /// definition (otherwise a strong reference).
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Clone, Copy)]
 pub struct Symbol {
     pub id: u32,
     pub index: u32,
@@ -68,13 +68,13 @@ impl Symbol {
 }
 
 /// Files' global symbols in one allocation.
-#[derive(Default, serde::Serialize)]
+#[derive(Default)]
 pub struct Symbols {
     symbols: Vec<Symbol>,
     ranges: Vec<(u32, u32)>,
 }
 impl Symbols {
-    pub(crate) fn file_count(&self) -> usize {
+    fn file_count(&self) -> usize {
         self.ranges.len()
     }
     /// Start recording `file`'s symbols again, discarding earlier ones.
@@ -150,8 +150,6 @@ pub struct Input<'x> {
 /// reference after it extracts nothing for them.
 pub type Library = ((usize, usize, usize), Vec<usize>);
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
 #[repr(transparent)]
 pub struct ParseOrder(Vec<usize>);
 impl ParseOrder {
@@ -159,8 +157,6 @@ impl ParseOrder {
         &self.0
     }
 }
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
 #[repr(transparent)]
 pub struct ListOrder(Vec<usize>);
 impl ListOrder {
@@ -173,13 +169,9 @@ impl ListOrder {
 }
 /// Object indices in wasm-ld's parse order, which selects COMDATs, and in its
 /// object list order, which lays out the output.
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Order {
-    #[serde(default)]
     pub symbol_ranks: Vec<usize>,
-    #[serde(default)]
     pub object_end_ranks: Vec<usize>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<Trace>,
     /// Lazy offers (None) and extractions (Some triggering name) in replay order.
     pub extractions: Vec<(usize, Option<usize>)>,
@@ -202,11 +194,7 @@ pub struct Order {
     pub shared_weak: Vec<(usize, usize)>,
     pub bitcode_parse: Vec<usize>,
     /// Native and bitcode files in their joint parse chronology (LTO only).
-    #[serde(default)]
     pub file_parse: Vec<usize>,
-    /// Native and bitcode parse starts, recorded only for mixed LTO links.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) mixed_parse: Vec<usize>,
     /// Lazy members wasm-ld extracts that the link has not selected, in the
     /// order it extracts them, each with the name that extracts it. A link
     /// selects members once nothing defines a referenced name, so it misses
@@ -222,7 +210,6 @@ pub struct Order {
 /// Trace input symbols before following their archive extractions. File IDs
 /// are native objects followed by bitcode inputs; ranges include weak symbols
 /// that do not participate in archive selection.
-#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Trace {
     File(usize),
     Symbols(usize, usize),
@@ -274,7 +261,6 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
             self.order.parse.0.push(object);
             if self.input.bitcode.file_count() != 0 {
                 self.order.file_parse.push(object);
-                self.order.mixed_parse.push(object);
             }
             if TRACE {
                 self.order.trace.push(Trace::File(object));
@@ -286,7 +272,6 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     fn begin_bitcode(&mut self, file: usize) {
         self.order.bitcode_parse.push(file);
         self.order.file_parse.push(self.input.active.len() + file);
-        self.order.mixed_parse.push(self.input.active.len() + file);
         if TRACE {
             self.order.trace.push(Trace::File(self.input.active.len() + file));
         }
@@ -449,7 +434,6 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             shared_weak: Vec::new(),
             bitcode_parse: Vec::new(),
             file_parse: Vec::new(),
-            mixed_parse: Vec::new(),
             unselected: Vec::new(),
             unreached: Vec::new(),
         },

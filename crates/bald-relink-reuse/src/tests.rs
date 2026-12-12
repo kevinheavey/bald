@@ -370,7 +370,6 @@ fn plan_phases_are_declared_in_name_order() {
         P::AddressRegions,
         P::AddressRuns,
         P::ArchiveClosure,
-        P::ArchiveOrder,
         P::Compression,
         P::DebugCuRanges,
         P::DebugCuSymbols,
