@@ -113,9 +113,20 @@ impl<'a> CrelTable<'a> {
         if self.count() != out.len() {
             return Err(Malformed::CountChanged.into());
         }
-        match decode_records(self.bytes, self.pos, self.header, out, |record| {
-            CompactRela::encode(record).ok_or(Malformed::WideRecord)
-        }) {
+        Self::compact_rows(self.bytes, self.pos, self.header, out)
+    }
+
+    // Keep the large record loop out of the caller while passing the cursor
+    // and header by value. Inlining it here slowed small-delta CREL tables.
+    #[inline(never)]
+    fn compact_rows(
+        bytes: &[u8],
+        pos: usize,
+        header: u64,
+        out: &mut [MaybeUninit<CompactRela>],
+    ) -> Result<Option<u32>> {
+        match decode_records(bytes, pos, header, out, |record| CompactRela::encode(record).ok_or(Malformed::WideRecord))
+        {
             Ok(maximum) => Ok(Some(maximum)),
             Err(Malformed::WideRecord) => Ok(None),
             Err(error) => Err(error.into()),
