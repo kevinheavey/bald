@@ -1639,12 +1639,15 @@ Still open:
   in `link.exe`: without `-C link-arg=/INCREMENTAL -C link-arg=/OPT:NOREF`
   every ruff edit links in full.
 - After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
-  next patch's state for another 3.7-4.5 s; a link started meanwhile, as
-  in a fast edit loop, declines with "PE side outputs changed or proof
-  unavailable". About 2 s of it is on one thread under
-  `bald_pe_incr_root_record::private::record` (attributed to
-  `keys::section_key`); computing each object's keys once with
-  `keys::section_keys` instead did not change the total.
+  next patch's state for another 1.9 s (3.3-3.5 s before 5d796f62f0, whose
+  boundary shapes keyed one section at a time); a link started meanwhile,
+  as in a fast edit loop, declines with "PE side outputs changed or proof
+  unavailable". Patches themselves take 0.10-0.15 s against a 1.0-1.1 s
+  full link.
+- Check that a patched image runs, not just that `patch-link` appears:
+  31a905b68e's suffix-group reflow made every ruff patch crash at start
+  (reverted in 62b57e6568; `D:ald-logs91uff-patch-check.ps1` on
+  CHERRY-WIN reproduces it).
 - That worker keeps the compiler PDBs mapped
   (`bald-pe-driver-finish` maps them for the input cache's note), so a
   compile started at once fails with cl's C1041 (0.65 s window on CMake).
