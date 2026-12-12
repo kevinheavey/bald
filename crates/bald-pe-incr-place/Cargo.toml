@@ -15,6 +15,7 @@ bald-pe-incr-gaps.workspace = true
 bald-incremental-slots.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-incr-model.workspace = true
+bald-pe-incr-place-aliases.workspace = true
 bald-pe-incr-select.workspace = true
 bald-relink-reason.workspace = true
 bald-pe-incr-refs.workspace = true

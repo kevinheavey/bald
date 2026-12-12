@@ -1320,11 +1320,16 @@ name = "bald-bumpalloc"
 version = "1.0.0"
 dependencies = [
  "bald-alloc-pages",
+ "bald-bumpalloc-classes",
  "bald-memory-advice",
  "bald-par",
  "libc",
  "windows-sys",
 ]
+
+[[package]]
+name = "bald-bumpalloc-classes"
+version = "1.0.0"
 
 [[package]]
 name = "bald-byte-search"
@@ -16915,12 +16920,25 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-incr-gaps",
  "bald-pe-incr-model",
+ "bald-pe-incr-place-aliases",
  "bald-pe-incr-refs",
  "bald-pe-incr-select",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
  "bald-rayon",
  "bald-relink-reason",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-place-aliases"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-incr-model",
+ "bald-pe-incr-state",
+ "bald-pe-write-plan",
  "rustc-hash",
 ]
 
@@ -18395,6 +18413,7 @@ dependencies = [
  "bald-pe-write-exports",
  "bald-pe-write-headers",
  "bald-pe-write-image",
+ "bald-pe-write-native-imports",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -18408,6 +18427,14 @@ dependencies = [
  "bald-timing",
  "rustc-hash",
  "tempfile",
+]
+
+[[package]]
+name = "bald-pe-write-native-imports"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-pe-write-prepare",
 ]
 
 [[package]]
