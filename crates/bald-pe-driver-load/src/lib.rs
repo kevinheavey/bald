@@ -305,8 +305,7 @@ pub fn load<'link>(
             // CMake/windres also names COFF objects `.res`; only resource magic selects conversion.
             resource_paths.push((path, data));
         } else if (!pe_args.lld_link || pe_args.lld_mingw) && bald_pe_dll_import::is_dll(data) {
-            // GNU reads direct DLL providers after ordinary archives; repeated DLL names
-            // add nothing (`pe_implied_import_dll`).
+            // GNU reads direct DLL providers after ordinary archives; repeated DLLs add nothing.
             let imports = bald_pe_dll_import::import_library(data)
                 .map_err(|e| ctx(e, format!("cannot import from {}", path.display())))?;
             if let Some(imports) = imports
@@ -491,7 +490,8 @@ pub fn load<'link>(
             }
         }
     }
-    if let Some(definition) = module_definition.as_ref().filter(|_| !gnu) {
+    // GNU ld never applies a `.def` input's SECTIONS; `/DEF:` is lld-link's, which does.
+    if let Some(definition) = module_definition.as_ref().filter(|_| !gnu || !pe_args.definitions.is_empty()) {
         command_directives.extend(definition.directives.iter().cloned());
     }
     if !pe_args.delay_load.is_empty() {
