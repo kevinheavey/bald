@@ -118,6 +118,7 @@ RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	a
 WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	selected == expected
 WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected
 WAS4	wasm-replace-check/indices.rs	three_claims_preserve_the_exact_disjoint_set	base.checked_add(len.max(1))?	base.checked_add(len)?	result.map(|range| range.0) == fits.then_some(start)
+WAS5	wasm-binary/binary.rs	heap_operand_obeys_signed_width_and_byte_limit	(-(1i64 << 32)..=i64::from(u32::MAX)).contains(&value)	(-(1i64 << 32)..i64::from(u32::MAX)).contains(&value)	result.as_ref().ok().copied() == expected
 WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limits	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	result.is_ok() == fits
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)

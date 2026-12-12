@@ -170,6 +170,13 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `b9b5e9ea69`, Kani 0.68.0. WAS5 passed 4/4 covers. From a
+  nonzero cursor, compare i33 decoding of zero to six arbitrary bytes
+  against an independent signed sum of at most five payload groups.
+  Check exact consumption on success, truncation and continuation past
+  the fifth byte. Excluding the largest unsigned index broke the value
+  check. Diagnostic formatting and backtraces are outside the claim.
+
 - Based on `00e1102aaa`, Kani 0.68.0. PE6 passed 3/3 covers. Fold four
   ordered nonempty intervals with 16-bit starts, lengths one to 256,
   two owners, two outputs and independent fixed flags. Check every cut
@@ -735,7 +742,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | WAS2 | S | Partial | [wasm-tables::layout](../crates/bald-wasm-tables/src/tables.rs#L65) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
 | WAS3 | S | Partial | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments.rs#L213) | [overlap_and_binary_search_agree_on_priority](../crates/bald-wasm-segments/src/segments/proofs.rs#L3) | Replace the modeled end map with the actual constructor and query. For three ranges including a zero-length segment, check that earliest containment beats the last exact end, including shared boundaries. |
 | WAS4 | S | Sufficient | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L160) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L215) · [three_claims_preserve_the_exact_disjoint_set](../crates/bald-wasm-replace-check/src/indices.rs#L237) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. |
-| WAS5 | A | Open | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | — | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
+| WAS5 | A | Sufficient | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | [heap_operand_obeys_signed_width_and_byte_limit](../crates/bald-wasm-binary/tests/kani/i33.rs#L10) | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
 | WAS6 | A | Sufficient | [wasm-memory-layout::place_allocations](../crates/bald-wasm-memory-layout/src/common.rs#L35) | [independent_maxima_and_aligned_ranges](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L3) · [wide_common_sizes_and_alignment_obey_both_limits](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L41) | The current size inputs are u32. Vary one u64 size at and above the u32 limit and one alignment exponent above 31 within the supported domain. Require rejection of overlarge sizes and compare valid placements to a wide sum. |
 | WAS7 | A | Sufficient | [wasm-partial-patch::decode](../crates/bald-wasm-partial-patch/src/reuse.rs#L135) | [patch_body_and_row](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L4) · [incomplete_or_miscounted_rows](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L31) | One ten-byte body and one symbolic relocation row. Check kind-dependent width, offsets, all truncation points and the count cases represented in the harness. |
 
