@@ -43,16 +43,7 @@ pub fn apply<'a>(
             id
         } else {
             let id = OutputSectionId::from_usize_unchecked(plan.outsecs.len());
-            plan.outsecs.push(OutSec {
-                name: output.name.as_bytes().to_vec(),
-                chars: 0,
-                align: 1,
-                size: 0,
-                rva: 0,
-                file_off: 0,
-                has_raw: false,
-                initialized_size: None,
-            });
+            plan.outsecs.push(OutSec::unplaced(output.name.as_bytes(), 0, 1, 0, false));
             plan.out_index.entry(output.name.as_bytes()).or_insert(id);
             id
         };

@@ -603,6 +603,13 @@ pub struct OutSec {
     pub initialized_size: Option<u64>,
 }
 impl OutSec {
+    /// Layout assigns the RVA and file offset. Until a merge limits the initialized
+    /// extent, a file-backed section stores its entire virtual size.
+    #[inline]
+    pub fn unplaced(name: &[u8], chars: u32, align: u64, size: u64, has_raw: bool) -> Self {
+        Self { name: name.to_vec(), chars, align, size, rva: 0, file_off: 0, has_raw, initialized_size: None }
+    }
+
     pub fn raw_size(&self) -> u64 {
         if self.has_raw { self.initialized_size.unwrap_or(self.size) } else { 0 }
     }

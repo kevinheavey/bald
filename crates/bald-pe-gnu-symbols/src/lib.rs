@@ -7,7 +7,7 @@
 
 use bald_coff::CoffObject;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
-use bald_pe_write_plan::{Def, PeOptions};
+use bald_pe_write_plan::{Def, OutSec, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -31,16 +31,7 @@ pub fn reserve(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &P
         return;
     }
     let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
-    prepared.outsecs.push(bald_pe_write_plan::OutSec {
-        name: b".idata".to_vec(),
-        chars: 0xc0000040,
-        align: 4,
-        size: if prepared.i386 { 20 } else { 24 },
-        rva: 0,
-        file_off: 0,
-        has_raw: true,
-        initialized_size: None,
-    });
+    prepared.outsecs.push(OutSec::unplaced(b".idata", 0xc0000040, 4, if prepared.i386 { 20 } else { 24 }, true));
     prepared.out_index.insert(b".idata", id);
     prepared.order.push(id);
 }
