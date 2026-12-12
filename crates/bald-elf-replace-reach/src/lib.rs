@@ -192,22 +192,28 @@ impl Reach {
                 break;
             }
             chain.push(at);
-            let rescue =
-                || rescued.zip(self.place(at)).is_some_and(|(rescued, (owner, section))| rescued(owner, section));
             match self.parent(at) {
                 Some(ROOT) => held = true,
-                Some(file) if file & FILE != 0 => held = unchanged((file & !FILE) as usize) || rescue(),
+                Some(file) if file & FILE != 0 => held = unchanged((file & !FILE) as usize),
                 Some(parent) if parent >= SECTION && self.file_of(parent - SECTION).is_some_and(unchanged) => {
                     at = parent - SECTION;
                     continue;
                 }
                 // Kept for a reason not on record, or through an object that
                 // changes: what the changed objects refer to now may hold it.
-                Some(_) | None => held = rescue(),
+                Some(_) | None => {}
             }
             break;
         }
-        for at in chain {
+        // A new root may enter anywhere along the old chain. Propagate
+        // it towards the user only, never back into the lost ancestors.
+        for at in chain.into_iter().rev() {
+            if !held
+                && let Some(rescue) = rescued
+                && let Some((owner, section)) = self.place(at)
+            {
+                held = rescue(owner, section);
+            }
             if let Some(known) = noted.as_mut().and_then(|noted| noted.get_mut(at as usize)) {
                 *known = if held { HELD } else { HELD + 1 };
             }

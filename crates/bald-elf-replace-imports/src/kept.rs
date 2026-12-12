@@ -227,11 +227,7 @@ pub fn settle(
         record.map_or_else(order, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
     let noted = std::cell::RefCell::new(Vec::new());
-    // The link records one chain that kept each section. Where it runs
-    // through an object that changes, a section that defines what the
-    // patch's kept sections refer to is kept by them: `core::panicking`'s
-    // `panic_fmt` by any of thousands, though its chain ran through the
-    // codegen unit an edit changed.
+    // Recover chains broken by the edit from the new live references.
     let facts =
         std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Option<bald_elf_replace_drops::Facts>>::default());
     // Owners back to keys, for a chain that comes to a changed object.
@@ -249,7 +245,8 @@ pub fn settle(
         });
         let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return false };
         let mut facts = facts.borrow_mut();
-        let Some(facts) = facts.entry(key.clone()).or_insert_with(|| bald_elf_replace_drops::Facts::of(shelf, key))
+        let Some(facts) =
+            facts.entry(key.clone()).or_insert_with(|| bald_elf_replace_drops::Facts::of(shelf, key, image, used))
         else {
             return false;
         };
@@ -257,7 +254,10 @@ pub fn settle(
         let changed = |other: u32| moved.contains(&other);
         let (mut queue, mut seen) = (vec![section], FxHashSet::default());
         while let Some(at) = queue.pop() {
-            if !seen.insert(at) || seen.len() > 256 {
+            if !seen.insert(at) {
+                continue;
+            }
+            if seen.len() > 256 {
                 return false;
             }
             if facts.defines.get(&at).is_some_and(|names| names.iter().any(|name| used.contains(name.as_slice()))) {
