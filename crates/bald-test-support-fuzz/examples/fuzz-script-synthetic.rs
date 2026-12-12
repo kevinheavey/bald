@@ -210,13 +210,12 @@ fn link(case: &Path, mode: &str, linker: &Path, candidate: bool) -> Result<Resul
     let suffix = format!("{}-{mode}", if candidate { "bald" } else { "ref" });
     let dir = case.join(format!("driver-{suffix}"));
     fs::create_dir(&dir)?;
-    let name = if mode == "lld" { "ld.lld" } else { "ld" };
+    // Bald run as plain `ld` follows LLD: GNU mode needs the `ld.bfd` name.
+    let name = if mode == "lld" { "ld.lld" } else { "ld.bfd" };
     symlink(linker, &dir.join(name))?;
     let image = case.join(format!("out-{suffix}"));
     let mut cmd = Command::new("g++");
-    if mode == "lld" {
-        cmd.arg("-fuse-ld=lld");
-    }
+    cmd.arg(if mode == "lld" { "-fuse-ld=lld" } else { "-fuse-ld=bfd" });
     cmd.current_dir(case)
         .arg(format!("-B{}/", dir.display()))
         .args(["-pie", "-Wl,--eh-frame-hdr", "-T", "fuzz.lds"])

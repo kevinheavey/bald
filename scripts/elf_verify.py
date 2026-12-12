@@ -522,6 +522,10 @@ class Checker:
         for h in self.by_type(SHT_HASH):
             if elf.sections[h["link"]] is not dynsym[0]:
                 continue
+            # A script's empty `.hash` under --hash-style=gnu holds no table
+            # (GNU ld keeps it so, and writes no DT_HASH): nothing to check.
+            if h["size"] == 0:
+                continue
             w = 8 if h["entsize"] == 8 else 4  # s390x and Alpha use 8
             fmt = "Q" if w == 8 else "I"
             nbucket, nchain = elf.u(fmt + fmt, h["offset"])

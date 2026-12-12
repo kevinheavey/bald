@@ -320,7 +320,8 @@ fn campaign(
 /// their verdicts: any finding wins, then any harness error.
 fn jobs(label: &str, opts: &Options) -> Result<()> {
     let program = std::env::current_exe()?;
-    let verdict = bald_test_support_fuzz_jobs::run(&program, opts.budget.as_secs_f64(), opts.seed, &opts.flags, opts.jobs)?;
+    let verdict =
+        bald_test_support_fuzz_jobs::run(&program, opts.budget.as_secs_f64(), opts.seed, &opts.flags, opts.jobs)?;
     if verdict.found > 0 {
         return Err(finding(format!("{label}: {} of {} jobs reported findings", verdict.found, opts.jobs)));
     }

@@ -148,8 +148,8 @@ fn layout_retained(
             (a.lma, a.addr, to_end(a), load_size(a), pa).cmp(&(b.lma, b.addr, to_end(b), load_size(b), pb))
         });
     }
-
     let mut groups: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut shares_page = Vec::new(); // Per group: it began on the previous LOAD's page.
     let mut backwards = false;
     let (mut writable, mut executable, mut lead_perm) = (false, false, 0);
     let mut last: Option<(u64, u64, u64, bool)> = None; // (lma, vma, size, loaded)
@@ -203,6 +203,7 @@ fn layout_retained(
             ),
             None => false,
         };
+        let mut on_shared_page = false;
         let new_segment = match last {
             None => true,
             Some((last_lma, last_vma, last_size, last_loaded)) => {
@@ -223,6 +224,7 @@ fn layout_retained(
                         // LLD retains permission boundaries even on one page;
                         // firmware loaders consume these regions directly.
                         // GNU coalesces the shared page into one LOAD.
+                        on_shared_page = true;
                         relro_end || rules.lld.is_some_and(|l| l.breaks(lead_perm, o.perm_for(true)))
                     } else {
                         // A whole page skipped (not by lld, whose LOAD
@@ -248,6 +250,7 @@ fn layout_retained(
         if new_segment {
             backwards |= last.is_some_and(|(_, address, _, _)| o.addr < address);
             groups.push(Vec::new());
+            shares_page.push(on_shared_page);
             writable = false;
             executable = false;
             lead_perm = o.perm_for(policy.rules.lld.is_some());
@@ -264,6 +267,7 @@ fn layout_retained(
     if let Some((from, to)) = padding {
         relro.pad(from, to);
     }
+    bald_layout_script_groups::join_fileless_shared_pages(&mut groups, &shares_page, outsecs);
     // LLD removes a LOAD only after every kept section has joined it.
     // GNU ld keeps a LOAD that holds only kept empty sections.
     groups.retain(|group| {

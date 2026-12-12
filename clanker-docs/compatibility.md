@@ -60,7 +60,12 @@ reference linkers and known limitations.
   symbolic dynamic relocation on every target (except GNU mode's RISC-V
   position-dependent executable pointing at a library IFUNC, which takes a
   canonical PLT entry as GNU ld does); canonical PLT entries are only for
-  address-taking code.
+  address-taking code. That holds in GNU mode on RISC-V too, where GNU ld
+  gives every non-weak imported function one even when the executable only
+  calls it: that changes no program's behaviour, but it breaks pointer
+  equality for a library's protected function (glibc warns "direct reference
+  to protected function ... may break pointer equality", and the library and
+  other objects then see different addresses).
 - Both ELF drivers refuse an implicit canonical PLT address for a protected
   function and a copy relocation against a protected variable, on every
   target, even where GNU ld only warns. LLD mode keeps

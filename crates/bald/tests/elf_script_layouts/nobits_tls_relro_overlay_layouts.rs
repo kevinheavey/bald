@@ -157,3 +157,53 @@ fn generated_relocations_follow_script_prefix() {
         }
     }
 }
+#[test]
+fn relro_never_protects_the_writable_data_on_its_first_page() {
+    // The loader protects PT_GNU_RELRO from its start rounded down to a
+    // page; `.data` just before RELRO sections that span the next page
+    // boundary must stay writable.
+    skip_unless!(elf_x86_64_host());
+    let b = check(
+        ".globl _start\n_start: ret\n.data\n.quad 4\n.section .init_array,\"aw\",@init_array\n.quad 0\n.section .data.rel.ro,\"aw\"\n.quad 42\n.zero 4096\n",
+        "SECTIONS { . = 0x400000; .text : { *(.text) } . = ALIGN(4096); .data : { *(.data) } .init_array : { *(.init_array) } .data.rel.ro : { *(.data.rel.ro) } }",
+        &["--flavor=ld.lld"],
+    );
+    let (data, size) = section(&b, b".data");
+    let rr = segments(&b).into_iter().find(|p| p.0 == 0x6474e552).unwrap();
+    let (from, to) = (rr.1 & !0xfff, (rr.1 + rr.3) & !0xfff);
+    assert!(to <= from || data + size <= from, "PT_GNU_RELRO {:#x}+{:#x} protects .data at {data:#x}", rr.1, rr.3);
+}
+#[test]
+fn nobits_after_relro_on_its_page_keeps_the_relro_bytes() {
+    // Split off at the RELRO end, a `.bss`-only LOAD on the same page made
+    // Linux map zero pages over `.data.rel.ro`: the program read 0, not 42.
+    skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let object = t.obj(
+        "input.s",
+        ".globl _start\n_start:\n movq ro(%rip), %rax\n movq %rax, b(%rip)\n movq b(%rip), %rdi\n mov $60, %eax\n syscall\n\
+         .section .data.rel.ro,\"aw\"\nro: .quad 42\n.bss\nb: .zero 8\n",
+        &[],
+    );
+    std::fs::write(
+        t.path("script.ld"),
+        "SECTIONS { . = 0x400000; .text : { *(.text) } . = ALIGN(4096); .data.rel.ro : { *(.data.rel.ro) } .bss : { *(.bss) } }",
+    )
+    .unwrap();
+    let exe = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &exe).unwrap();
+    Command::new(exe)
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "-T"])
+        .arg(t.path("script.ld"))
+        .arg(object)
+        .arg("-o")
+        .arg(t.path("image"))
+        .checked_output();
+    let image = std::fs::read(t.path("image")).unwrap();
+    for load in segments(&image).into_iter().filter(|p| p.0 == 1 && p.2 == 0) {
+        assert_eq!(load.1 % 4096, 0, "a file-less LOAD at {:#x} shares a page", load.1);
+    }
+    let status = Command::new(t.path("image")).status().unwrap();
+    assert_eq!(status.code(), Some(42));
+}
