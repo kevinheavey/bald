@@ -18,6 +18,7 @@ mod lld_options;
 use bald_pe_definition_types::override_sizes;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
 pub fn finish<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     request: LinkRequest<'_, '_>,
     loaded: LoadedInputs<'link>,
@@ -55,7 +56,7 @@ pub fn finish<'link>(
     // Refuse a report that would replace an input before the image is
     // written: reusing the previous output's file consumes it.
     for report in map_files.iter().copied().chain(pe_args.pdb.as_deref()) {
-        bald_par::temp_root(|par| output_transaction.check_artifact(par, report))?;
+        output_transaction.check_artifact(par, report)?;
     }
     let command_dll = dll;
     let dll = dll
@@ -93,9 +94,7 @@ pub fn finish<'link>(
         !ld_lld || module_definition.as_ref().is_none_or(|definition| definition.excluded_symbols.is_empty()),
         "unknown module-definition directive EXCLUDE_SYMBOLS"
     );
-    bald_par::temp_root(|par| {
-        directives::validate(par, &objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)
-    })?;
+    directives::validate(par, &objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
     // Read only by the automatic exports of a DLL or --export-all-symbols: rustc's objects list thousands each.
     if dll || pe_args.export_all_symbols {
@@ -109,14 +108,12 @@ pub fn finish<'link>(
             .extend(definition.excluded_symbols.iter().map(|name| bald_input_file_name::encode(name).into_owned()));
     }
     if pe_args.lld_link || ld_lld {
-        bald_par::temp_root(|par| {
-            par.iter_mut(&mut objects).for_each(|object| {
-                for section in 0..object.sections.len() {
-                    if object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_LNK_INFO != 0 {
-                        object.discard_section(section);
-                    }
+        par.iter_mut(&mut objects).for_each(|object| {
+            for section in 0..object.sections.len() {
+                if object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_LNK_INFO != 0 {
+                    object.discard_section(section);
                 }
-            })
+            }
         });
     }
     let output_name =
@@ -215,18 +212,16 @@ pub fn finish<'link>(
         let merged = pe_args.manifest_embed || objects.iter().any(resources::tree::has_resources);
         relink_files::note_resources(input_context.cache_read(), &resource_paths, merged, (machine, dll, ld_lld));
     }
-    let resource_data = bald_par::temp_root(|par| {
-        resources::build_inputs(
-            par,
-            &resource_paths,
-            &mut objects,
-            pe_args,
-            machine,
-            (dll, ld_lld),
-            input_context.cache_recorder(),
-            &mut warnings,
-        )
-    })?;
+    let resource_data = resources::build_inputs(
+        par,
+        &resource_paths,
+        &mut objects,
+        pe_args,
+        machine,
+        (dll, ld_lld),
+        input_context.cache_recorder(),
+        &mut warnings,
+    )?;
     let function_pad_min = lld_options::function_padding(&mut objects, pe_args, machine)?;
     timer.phase("pe-resources");
     // The objects outlive this function (see `defer_incremental_record`), and so do their bytes.
@@ -357,7 +352,7 @@ pub fn finish<'link>(
         subsystem_version: header.subsystem_version,
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
-        ifcs: bald_par::temp_root(|par| bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects))?,
+        ifcs: bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects)?,
         pdb_path: pe_args.pdb.as_ref().map(|path| {
             bald_pe_write_types::pdb::pdb_record_path(
                 path,
@@ -505,7 +500,7 @@ pub fn finish<'link>(
         map_names: (!map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
-            bald_par::temp_root(|par| bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref()))
+            bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
         }),
         map_demangle: pe_args.demangle,
         lld_map: !lld_map_files.is_empty(),
@@ -544,8 +539,8 @@ pub fn finish<'link>(
     const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
     let alongside = opts.incremental_record && !bald_input_cache_io::output_digest::forked();
     let overlap_image = request.can_overlap_output_writes(alongside, rayon::current_num_threads());
-    let write_image = |image: &[u8]| {
-        bald_par::temp_root(|par| bald_output_io::write_fresh_file::<true>(par, output, image, output_transaction))
+    let write_image = |par: &bald_par::Par, image: &[u8]| {
+        bald_output_io::write_fresh_file::<true>(par, output, image, output_transaction)
     };
     // Keep the tracked file even if mapping succeeds. A linker script can discard
     // the mapped layout and produce the final image on the heap on its next pass.
@@ -554,8 +549,8 @@ pub fn finish<'link>(
         && !bald_special_output::names_stdout(output)
         && !bald_special_output::is_special(output);
     let image_file = bald_par::Mutex::new(None);
-    let map_output = |len: usize, room: usize| {
-        let file = bald_par::temp_root(|par| bald_output_io::create_artifact(par, output, output_transaction)).ok()?;
+    let map_output = |par: &bald_par::Par, len: usize, room: usize| {
+        let file = bald_output_io::create_artifact(par, output, output_transaction).ok()?;
         let image = file.try_clone().ok().and_then(|view| bald_pe_image_buf::ImageBuf::mapped(view, len, room));
         image_file.with(|image_file| *image_file = Some(file));
         image
@@ -570,17 +565,15 @@ pub fn finish<'link>(
         // Chromium's 23,844 objects, none of which names a compiler PDB).
         let searches: Vec<Result<Vec<std::path::PathBuf>>> = {
             use rayon::prelude::*;
-            bald_par::temp_root(|par| {
-                par.iter(&objects)
-                    .map(|object| {
-                        let types = object.codeview_types()?;
-                        if types.is_empty() {
-                            return Ok(Vec::new());
-                        }
-                        bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
-                    })
-                    .collect()
-            })
+            par.iter(&objects)
+                .map(|object| {
+                    let types = object.codeview_types()?;
+                    if types.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
+                })
+                .collect()
         };
         for search in searches {
             for path in search? {
@@ -595,7 +588,7 @@ pub fn finish<'link>(
                 // needed: reading 1.8 GB of compiler PDBs here, serially, took
                 // 0.27 s of O3DE's link before the type merge read them again.
                 if found && input_context.cache_recorder().is_enabled() {
-                    bald_par::temp_root(|par| mmap_input(par, input_context, &path))?;
+                    mmap_input(par, input_context, &path)?;
                 } else if found {
                     // Reports read it from its path. Never the output, as for any input.
                     input_context.check_not_output(&path.to_string_lossy(), &path)?;
@@ -642,16 +635,13 @@ pub fn finish<'link>(
         Ok(if let Some(path) = &pe_args.pdb {
             // Mapped and faulted in as its size becomes known (Windows).
             let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
-            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
-                bald_par::temp_root(|par| pdb.write(par, size, populate))
-            };
-            let hint = |lower| bald_par::temp_root(|par| pdb.hint(par, lower));
+            let mut write_pdb =
+                |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(par, size, populate);
+            let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
             let mut write_stripped = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
                 let path = pe_args.pdb_stripped.as_ref().expect("stripped PDB output was requested");
-                bald_par::temp_root(|par| {
-                    bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
-                })
-                .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
+                bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
+                    .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
             };
             let stripped: &mut bald_pdb_model::OutputWriter<'_> = &mut write_stripped;
             let writers = bald_pdb_model::OutputWriters {
@@ -660,34 +650,28 @@ pub fn finish<'link>(
                 stripped: pe_args.pdb_stripped.is_some().then_some(stripped),
             };
             let linked = if overlap_image {
-                bald_par::temp_root(|par| {
-                    link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
-                        par,
-                        objects,
-                        (&imports, names),
-                        opts,
-                        timer,
-                        writers,
-                        &write_image,
-                    )
-                })?
+                link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
+                    par,
+                    objects,
+                    (&imports, names),
+                    opts,
+                    timer,
+                    writers,
+                    &write_image,
+                )?
             } else {
-                bald_par::temp_root(|par| {
-                    link_with_pdb_output_timed(par, objects, (&imports, names), opts, timer, writers)
-                })?
+                link_with_pdb_output_timed(par, objects, (&imports, names), opts, timer, writers)?
             };
             if stats {
                 eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
             }
             linked
         } else if mapped_output {
-            bald_par::temp_root(|par| {
-                link_into_output_timed(par, objects, (&imports, names), opts, timer, &map_output)
-            })?
+            link_into_output_timed(par, objects, (&imports, names), opts, timer, &map_output)?
         } else {
             let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
-            bald_par::temp_root(|par| link_with_pdb_timed(par, objects, (&imports, names), opts, timer, image))?
+            link_with_pdb_timed(par, objects, (&imports, names), opts, timer, image)?
         })
     })
     // A failed link still reports what loading found, as lld-link and
@@ -718,7 +702,7 @@ pub fn finish<'link>(
     }
     if let Some(path) = &pe_args.full_path_rsp {
         let response = bald_pe_write_types::full_path_rsp(response_paths.as_deref().unwrap_or_default());
-        bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &response, output_transaction))
+        bald_output_io::write_artifact(par, path, &response, output_transaction)
             .with_context(|| format!("cannot create {}", path.display()))?;
     }
     let manifest = bald_pe_driver_types::manifest_path(pe_args, name).or_else(|| {
@@ -735,51 +719,47 @@ pub fn finish<'link>(
     });
     if let Some(path) = manifest {
         let manifest = resources::default_manifest(objects, pe_args)?;
-        bald_par::temp_root(|par| bald_output_io::write_artifact(par, &path, manifest.as_bytes(), output_transaction))
+        bald_output_io::write_artifact(par, &path, manifest.as_bytes(), output_transaction)
             .with_context(|| format!("cannot create manifest {}", path.display()))?;
     }
     for (map, paths) in [(&linked.map, lld_map_files), (&linked.msvc_map, msvc_map_files)] {
         for path in paths.iter().filter(|_| map.is_some()) {
-            bald_par::temp_root(|par| {
-                bald_output_io::write_artifact(par, path, map.as_deref().unwrap(), output_transaction)
-            })
-            .with_context(|| format!("cannot create map file {}", path.display()))?;
+            bald_output_io::write_artifact(par, path, map.as_deref().unwrap(), output_transaction)
+                .with_context(|| format!("cannot create map file {}", path.display()))?;
         }
     }
     if let (Some(path), Some(rvas)) = (&pe_args.base_file, &linked.base_relocations) {
         let bytes: Vec<u8> = rvas.iter().flat_map(|rva| rva.to_le_bytes()).collect();
-        bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &bytes, output_transaction))
+        bald_output_io::write_artifact(par, path, &bytes, output_transaction)
             .with_context(|| format!("cannot create base file {}", path.display()))?;
     }
     if let Some(path) = &pe_args.output_def {
-        bald_par::temp_root(|par| {
-            bald_output_io::write_artifact(
-                par,
-                path,
-                &if pe_args.lld_output_def || ld_lld {
-                    bald_pe_implib::image_def::definition_file(&linked.exports, &linked.image)
-                } else {
-                    let mut file = driver_definition_file(
-                        definition_name,
-                        dll.then_some(opts.dll_name.as_slice()),
-                        &linked.exports,
-                        (!ld_lld && !pe_args.lld_link).then_some(pe_args.leading_underscore.unwrap_or(i386)),
-                        opts.image_base,
-                    );
-                    // GNU repeats the input .def's other statements after LIBRARY.
-                    if let Some(definition) = module_definition.as_ref().filter(|_| !pe_args.lld_link) {
-                        let at = if file.starts_with(b"LIBRARY") || file.starts_with(b"NAME") {
-                            file.iter().position(|&b| b == b'\n').map_or(file.len(), |n| n + 1)
-                        } else {
-                            0
-                        };
-                        file.splice(at..at, definition.gnu_output_def_header());
-                    }
-                    file
-                },
-                output_transaction,
-            )
-        })
+        bald_output_io::write_artifact(
+            par,
+            path,
+            &if pe_args.lld_output_def || ld_lld {
+                bald_pe_implib::image_def::definition_file(&linked.exports, &linked.image)
+            } else {
+                let mut file = driver_definition_file(
+                    definition_name,
+                    dll.then_some(opts.dll_name.as_slice()),
+                    &linked.exports,
+                    (!ld_lld && !pe_args.lld_link).then_some(pe_args.leading_underscore.unwrap_or(i386)),
+                    opts.image_base,
+                );
+                // GNU repeats the input .def's other statements after LIBRARY.
+                if let Some(definition) = module_definition.as_ref().filter(|_| !pe_args.lld_link) {
+                    let at = if file.starts_with(b"LIBRARY") || file.starts_with(b"NAME") {
+                        file.iter().position(|&b| b == b'\n').map_or(file.len(), |n| n + 1)
+                    } else {
+                        0
+                    };
+                    file.splice(at..at, definition.gnu_output_def_header());
+                }
+                file
+            },
+            output_transaction,
+        )
         .with_context(|| format!("cannot create definition file {}", path.display()))?;
     }
     if let Some(path) = out_implib
@@ -798,7 +778,7 @@ pub fn finish<'link>(
             bald_pe_implib::gnu_import_library(opts.machine, &opts.dll_name, &linked.exports, extras)?
         };
         if !(incremental || pe_args.debug) || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
-            bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &bytes, output_transaction))
+            bald_output_io::write_artifact(par, path, &bytes, output_transaction)
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }
     }
@@ -807,18 +787,16 @@ pub fn finish<'link>(
     if !published.with_context(|| format!("cannot write {}", output.display()))?
         && (!overlap_image || mapped_output || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES)
     {
-        bald_par::temp_root(|par| {
-            bald_output_io::write_file(
-                par,
-                output,
-                &linked.image,
-                output_transaction,
-                bald_output_io::OutputMode::Executable,
-            )
-        })?;
+        bald_output_io::write_file(
+            par,
+            output,
+            &linked.image,
+            output_transaction,
+            bald_output_io::OutputMode::Executable,
+        )?;
     }
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
-        bald_par::temp_root(|par| digests.note_written(par, output, &[&linked.image]));
+        digests.note_written(par, output, &[&linked.image]);
     }
     let recorded = bald_pe_write_plan::Recorded {
         incremental: linked.incremental,

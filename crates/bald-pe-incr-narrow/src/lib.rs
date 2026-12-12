@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 /// Prepare a narrow edit only when the in-slot proof freezes all bindings,
 /// relocation fields, type records and contribution lengths. It cannot move
 /// sections, change the type/global maps, or introduce interior references.
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's inputs")]
 pub fn patch<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     encoded: &[u8],
     snapshot: Option<&[u8]>,
     changed: &BTreeMap<String, D>,
@@ -32,13 +34,11 @@ pub fn patch<D: AsRef<[u8]>>(
     let snapshot = snapshot?;
     // The output's chunk hashes, which a GC patch's proof reads last.
     let chunks = std::cell::OnceCell::new();
-    let chunks_of = || chunks.get_or_init(|| bald_par::temp_root(|par| image::chunk_hashes(par, output)));
+    let chunks_of = || chunks.get_or_init(|| image::chunk_hashes(par, output));
     let mut plan = if gc {
-        bald_par::temp_root(|par| {
-            incremental::prepare_gc(par, snapshot, changed, output, &|| image::digest_of(output.len(), chunks_of()))
-        })
+        incremental::prepare_gc(par, snapshot, changed, output, &|| image::digest_of(output.len(), chunks_of()))
     } else {
-        bald_par::temp_root(|par| incremental::prepare(par, snapshot, changed, output))
+        incremental::prepare(par, snapshot, changed, output)
     }
     .ok()?;
     if !plan.is_shallow() {
@@ -75,7 +75,7 @@ pub fn patch<D: AsRef<[u8]>>(
         let index = state.objects.iter().position(|o| &o.name == name)?;
         let object = CoffObject::parse(name, data.as_ref()).ok()?;
         let roles = bald_pe_comdat::comdat_info(&object).ok()?;
-        let keys = bald_par::temp_root(|par| bald_pe_incr_model::keys::section_keys(par, &object, &roles));
+        let keys = bald_pe_incr_model::keys::section_keys(par, &object, &roles);
         for slot in &state.objects[index].detail.as_ref()?.sections {
             let si = keys.iter().position(|key| key == &slot.key)?;
             if slot.len != u64::from(object.sections[si].size_of_raw_data) {
@@ -92,9 +92,7 @@ pub fn patch<D: AsRef<[u8]>>(
             let old_guid = pdb.bytes.get(at..at + 16)?;
             let [types, globals] = pdb.uses?;
             let mut uses = bald_pdb_uses::uses::Uses::decode(types, globals, old_guid)?;
-            let writes =
-                bald_par::temp_root(|par| incremental::prepare_pdb(par, &mut plan, pdb.bytes, pdb.page_size, phase))
-                    .ok()?;
+            let writes = incremental::prepare_pdb(par, &mut plan, pdb.bytes, pdb.page_size, phase).ok()?;
             Some(PdbWrites {
                 writes: writes.writes,
                 len: writes.len,
@@ -115,7 +113,7 @@ pub fn patch<D: AsRef<[u8]>>(
         plan.writes.push(write);
     }
     if !plan.writes.is_empty() {
-        state.image_hash = bald_par::temp_root(|par| image.digest(par, if gc { chunks_of() } else { &[] }));
+        state.image_hash = image.digest(par, if gc { chunks_of() } else { &[] });
     }
     state.revision = bald_cache_generation::fresh();
     let mut snapshot = plan.snapshot;

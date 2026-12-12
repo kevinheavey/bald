@@ -892,10 +892,18 @@ fn replace(
         servers: &[],
     });
     let gc = c.request.gnu_gc();
-    let narrow =
-        bald_pe_incr_narrow::patch(&state, snapshot, changed, removed, (&output, gc), input.as_ref(), &mut |name| {
-            timer.phase(name)
-        });
+    let narrow = bald_par::temp_root(|par| {
+        bald_pe_incr_narrow::patch(
+            par,
+            &state,
+            snapshot,
+            changed,
+            removed,
+            (&output, gc),
+            input.as_ref(),
+            &mut |name| timer.phase(name),
+        )
+    });
     let mut next_snapshot = None;
     let patched = if let Some((patched, snapshot)) = narrow {
         if packed.is_some() {

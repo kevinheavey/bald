@@ -443,7 +443,7 @@ fn link_output<'a>(
     } else {
         0
     };
-    let mut file = image::build(&prepared, &image_layout, symbol_room, image_target)?;
+    let mut file = image::build(par, &prepared, &image_layout, symbol_room, image_target)?;
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
     bald_pe_directory_merge::zero_storage(par, &mut file, objects, &prepared)?;
     bald_pe_write_prepare::zero_code_storage(par, &mut file, objects, &prepared)?;
@@ -688,7 +688,7 @@ fn link_output<'a>(
             pdb
         };
         let pdb = if let Some(writer) = image_writer {
-            alongside_image(par, || writer(&file), build_pdb)?
+            alongside_image(par, |par| writer(par, &file), build_pdb)?
         } else {
             build_pdb()?
         };

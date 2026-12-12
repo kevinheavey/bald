@@ -14233,6 +14233,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-error",
+ "bald-par",
  "crc32fast",
  "rustc-hash",
 ]

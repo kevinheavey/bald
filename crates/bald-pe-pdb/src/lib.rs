@@ -215,7 +215,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     // Every stream's bytes take pages of their own, so their sum bounds the file.
     let types_size = merged.types.bytes.len() + merged.ids.bytes.len();
     if let Some(hint) = options.size_hint {
-        hint(types_size);
+        hint(par, types_size);
     }
     let extra_names: Vec<String> =
         options.injected_sources.iter().flat_map(|(name, _)| [name.clone(), injected::virtual_name(name)]).collect();
@@ -298,7 +298,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     }
     phase("pe-pdb-modules");
     if let Some(hint) = options.size_hint {
-        hint(types_size + module_streams.iter().map(Vec::len).sum::<usize>());
+        hint(par, types_size + module_streams.iter().map(Vec::len).sum::<usize>());
     }
 
     // Fixed streams retain the conventional indices. Module streams begin at
