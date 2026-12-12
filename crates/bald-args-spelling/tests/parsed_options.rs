@@ -44,6 +44,8 @@ fn scanned() -> String {
     for name in [
         "bald-args",
         "bald-args-parser",
+        "bald-args-pe-lld",
+        "bald-args-remap",
         "bald-args-parse-a",
         "bald-args-parse-b",
         "bald-args-parse-c",
