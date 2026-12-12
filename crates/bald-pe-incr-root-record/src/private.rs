@@ -5,6 +5,13 @@ use bald_pe_incr_roots::{Action, Root};
 use bald_pe_write_plan::Def;
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    OwnedEnd,
+    Empty,
+    RustZeroSizedStatic,
+}
+
 pub(super) struct Candidate {
     name: u128,
     owner: u32,
@@ -13,10 +20,7 @@ pub(super) struct Candidate {
     value: u32,
     rva: u64,
     out: u32,
-    owned: bool,
-    /// A Rust static of no size (`static DUMMY: () = ();`), in an empty
-    /// section of a rustc codegen unit (see `record`).
-    rustc_zst: bool,
+    boundary: Boundary,
 }
 fn section_key(inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
     let object = &inputs.objects[oi];
@@ -43,10 +47,12 @@ pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Optio
     let si = sym.section_number as usize - 1;
     let header = object.sections.get(si)?;
     let size = header.size_of_raw_data.max(header.virtual_size);
-    let owned = size != 0 && sym.value == size;
-    if size != 0 && !owned {
-        return None;
-    }
+    let boundary = match size {
+        0 if object.name.contains(".rcgu.o") => Boundary::RustZeroSizedStatic,
+        0 => Boundary::Empty,
+        n if n == sym.value => Boundary::OwnedEnd,
+        _ => return None,
+    };
     if object.symbol_name(sym) != name {
         return None;
     }
@@ -65,8 +71,7 @@ pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Optio
         value: sym.value,
         rva: def.rva,
         out: def.out.index() as u32,
-        owned,
-        rustc_zst: size == 0 && object.name.contains(".rcgu.o"),
+        boundary,
     })
 }
 
@@ -88,7 +93,7 @@ fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHa
         .collect();
     // Each name an unowned candidate goes by, and the candidate's key.
     let mut names: rustc_hash::FxHashMap<&[u8], u128> = rustc_hash::FxHashMap::default();
-    for candidate in candidates.iter().filter(|c| !c.owned) {
+    for candidate in candidates.iter().filter(|c| c.boundary != Boundary::OwnedEnd) {
         let object = &inputs.objects[candidate.owner as usize];
         let mut reached = vec![object.symbol_name(&object.symbols[candidate.symbol as usize])];
         let mut at = 0;
@@ -131,7 +136,7 @@ fn unused(inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHa
 }
 
 pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, roots: &mut Vec<Root>) -> Seeds {
-    if candidates.iter().any(|c| !c.owned) {
+    if candidates.iter().any(|c| c.boundary != Boundary::OwnedEnd) {
         let unused = unused(inputs, &candidates);
         candidates.retain(|c| !unused.contains(&c.name));
     }
@@ -143,7 +148,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
     let mut boundaries = Vec::new();
     let mut sizes = BTreeMap::new();
     candidates.retain(|candidate| {
-        if !candidate.owned {
+        if candidate.boundary != Boundary::OwnedEnd {
             return true;
         }
         let oi = candidate.owner as usize;
@@ -248,7 +253,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
     // patched).
     for candidate in candidates.iter().filter(|c| !bound.contains(&c.name)) {
         roots.push(Root { key: candidate.name, action: Action::Unknown });
-        if !candidate.rustc_zst {
+        if candidate.boundary != Boundary::RustZeroSizedStatic {
             unknown_outputs.insert(candidate.out);
         }
     }

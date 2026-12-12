@@ -43,7 +43,6 @@ pub struct Commit<'r, 'c, 'k, 'v, 'a> {
     /// Cache note fields to rewrite: an offset and its little-endian bytes.
     pub repairs: Vec<(usize, Vec<u8>)>,
     pub renamed: bool,
-    pub old_args_hash: u64,
     pub args: bald_cache_metadata_types::ArgumentIdentity,
     pub warnings: Vec<bald_pe_warning::Warning>, // The full link's warnings that still hold.
     pub warnings_changed: bool,
@@ -89,6 +88,72 @@ fn cargo_uplift(output: &Path) -> Vec<PathBuf> {
     names
 }
 
+enum Manifest {
+    Unchanged,
+    Rebuilt(bald_input_cache_manifest::Plan),
+}
+
+impl Manifest {
+    fn plan(&self) -> Option<&bald_input_cache_manifest::Plan> {
+        match self {
+            Self::Unchanged => None,
+            Self::Rebuilt(plan) => Some(plan),
+        }
+    }
+}
+
+enum Target<'a> {
+    Image { path: &'a Path, identity: bald_input_name::MetadataIdentity },
+    Pdb { path: &'a Path, identity: bald_input_name::MetadataIdentity },
+}
+
+/// A handle stays paired with the same name, permissions and permitted
+/// hard links across the preflight and the staging recheck.
+struct Destination<'a> {
+    path: &'a Path,
+    file: std::fs::File,
+    mode: bald_output_io::OutputMode,
+    peers: Vec<PathBuf>,
+}
+impl<'a> Destination<'a> {
+    fn verify(
+        target: Target<'a>,
+        cache: Option<&Path>,
+        rustc: bool,
+    ) -> Result<Self, bald_pe_incremental::incremental::Miss> {
+        use bald_output_io::OutputMode;
+        let (path, identity, mode, label, kept) = match target {
+            Target::Image { path, identity } => {
+                (path, identity, OutputMode::Executable, "output", cache.map(bald_output_retain::path_beside))
+            }
+            Target::Pdb { path, identity } => {
+                (path, identity, OutputMode::Regular, "PDB", cache.map(|p| bald_input_cache_io::side_file(p, PDB_KEPT)))
+            }
+        };
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|e| format!("cannot open the {label}: {e}"))?;
+        if bald_input_cache_io::stat_file(&file) != Some(identity) {
+            return Err("the output or PDB changed during the patch".into());
+        }
+        let mut peers = if rustc { cargo_uplift(path) } else { Vec::new() };
+        peers.extend(kept);
+        let dest = Self { path, file, mode, peers };
+        if !bald_output_io::reusable_in_place_among(path, &dest.file, mode, &dest.peers()) {
+            return Err(bald_relink_reason::Decline::proof("the output or PDB has other hard links").into());
+        }
+        Ok(dest)
+    }
+    fn peers(&self) -> Vec<&Path> {
+        self.peers.iter().map(PathBuf::as_path).collect()
+    }
+    fn stage(&self, tx: &bald_output_io::OutputTransaction) -> anyhow::Result<()> {
+        bald_output_io::stage_for_patch_among(self.path, &self.file, tx, self.mode, &self.peers())
+    }
+}
+
 /// Write a prepared patch: the cache's output identity is disowned first
 /// and written last, so a crash leaves no reusable proof for a partly
 /// written image.
@@ -96,12 +161,12 @@ pub fn commit(
     c: &Commit<'_, '_, '_, '_, '_>,
     timer: &mut bald_timing::Timer,
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
-    use bald_input_cache_io::{stat_file, write_all_at};
+    use bald_input_cache_io::write_all_at;
     const CACHE: &str = "the relink cache is unreadable";
     let request = c.request;
     let manifest = if c.renamed || !c.extra_inputs.is_empty() {
         let direct: Vec<_> = request.inputs.iter().filter_map(|input| input.kind.file_path()).collect();
-        Some(
+        Manifest::Rebuilt(
             bald_input_cache_manifest::prepare(c.cache.read(), &c.repairs, &direct, &c.removed_inputs, &c.extra_inputs)
                 .ok_or(bald_relink_reason::Decline::because(
                     bald_relink_reason::Cause::InputManifest,
@@ -109,63 +174,21 @@ pub fn commit(
                 ))?,
         )
     } else {
-        None
+        Manifest::Unchanged
     };
     let side_outputs =
         Proof::read(c.cache.read(), request).ok_or("the side outputs changed during patch preparation")?;
     // Open all destinations and recheck identities before modifying anything.
-    let raced = "the output or PDB changed during the patch";
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(request.output)
-        .map_err(|e| format!("cannot open the output: {e}"))?;
-    if stat_file(&file) != Some(c.identity) {
-        return Err(raced.into());
-    }
-    let pdb_file = if let Some((path, id, writes)) = &c.pdb {
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .map_err(|e| format!("cannot open the PDB: {e}"))?;
-        if stat_file(&file) != Some(*id) {
-            return Err(raced.into());
-        }
-        Some((*path, file, writes))
-    } else {
-        None
-    };
-    // An output a patch would refuse to stage (another hard link to it
-    // beside bald's own and, for rustc's links, cargo's uplift) links in
-    // full, before anything is disowned or written. Refusing the uplift as
-    // well fully relinked every edit of a cargo build on Windows: 6.5-8 s
-    // against 0.9-2.1 s patched for ruff's dev build.
     let cache_path = c.cache.cache_path();
     let rustc = bald_output_retain::driven_by_rustc(request.inputs.iter().filter_map(|input| input.kind.file_path()));
-    let peers = |path: &Path, kept: Option<PathBuf>| -> Vec<PathBuf> {
-        kept.into_iter().chain(if rustc { cargo_uplift(path) } else { Vec::new() }).collect()
-    };
-    let output_peers = peers(request.output, cache_path.map(bald_output_retain::path_beside));
-    let pdb_peers = pdb_file
+    let image = Destination::verify(Target::Image { path: request.output, identity: c.identity }, cache_path, rustc)?;
+    let pdb_file = c
+        .pdb
         .as_ref()
-        .map(|(path, _, _)| peers(path, cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT))));
-    let reusable = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
-        bald_output_io::reusable_in_place_among(
-            path,
-            file,
-            mode,
-            &peers.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
-        )
-    };
-    if !reusable(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)
-        || pdb_file
-            .as_ref()
-            .zip(pdb_peers.as_ref())
-            .is_some_and(|((path, pdb, _), peers)| !reusable(path, pdb, bald_output_io::OutputMode::Regular, peers))
-    {
-        return Err(bald_relink_reason::Decline::proof("the output or PDB has other hard links").into());
-    }
+        .map(|(path, id, writes)| {
+            Destination::verify(Target::Pdb { path, identity: *id }, cache_path, rustc).map(|dest| (dest, writes))
+        })
+        .transpose()?;
     let tx = Transaction::open(c.cache).ok_or(CACHE)?;
     let result = (|| -> anyhow::Result<()> {
         let staged = side_outputs.stage(request)?;
@@ -175,17 +198,13 @@ pub fn commit(
         let tx = tx.disown().ok_or_else(|| anyhow::anyhow!("the relink cache cannot be updated"))?;
         // Staged, so a patch interrupted outright leaves neither torn. The
         // copies `retain_outputs` kept are hard links of these on Windows.
-        let stage = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
-            let peers: Vec<_> = peers.iter().map(PathBuf::as_path).collect();
-            bald_output_io::stage_for_patch_among(path, file, request.output_transaction, mode, &peers)
-        };
-        stage(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)?;
-        if let Some(((path, pdb, _), peers)) = pdb_file.as_ref().zip(pdb_peers.as_ref()) {
-            stage(path, pdb, bald_output_io::OutputMode::Regular, peers)?;
+        image.stage(request.output_transaction)?;
+        if let Some((pdb, _)) = &pdb_file {
+            pdb.stage(request.output_transaction)?;
         }
-        bald_output_patch_write::write_mapped(&file, &c.writes, c.len)?;
-        if let Some((_, pdb, writes)) = &pdb_file {
-            bald_output_patch_write::write_mapped(pdb, &writes.writes, Some(writes.len as u64))?;
+        bald_output_patch_write::write_mapped(&image.file, &c.writes, c.len)?;
+        if let Some((pdb, writes)) = &pdb_file {
+            bald_output_patch_write::write_mapped(&pdb.file, &writes.writes, Some(writes.len as u64))?;
         }
         let published = staged.publish()?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
@@ -224,7 +243,7 @@ pub fn commit(
         }
         timer.phase("pe-patch-proof");
         // The old mapping may be overwritten by the bounded manifest rewrite.
-        if let Some(plan) = &manifest {
+        if let Manifest::Rebuilt(plan) = &manifest {
             let (notes, at) = plan.notes();
             c.context.record_dependency_notes(notes, at);
         } else {
@@ -234,12 +253,7 @@ pub fn commit(
             && let Some(repaired) = repaired
             && let Some(identity) = patched_identity(c.cache, request.output, None)
         {
-            let tx = repaired.prepare_pe(
-                manifest.as_ref(),
-                c.revision,
-                c.args.rename_args_hash(),
-                if c.renamed && manifest.is_none() { c.old_args_hash } else { c.args.args_hash() },
-            )?;
+            let tx = repaired.prepare_pe(manifest.plan(), c.revision, c.args.rename_args_hash(), c.args.args_hash())?;
             // The commit marker.
             written(tx.seal_identity(identity))?;
             if let Some(pending) = &c.absolute {
