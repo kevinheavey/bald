@@ -777,9 +777,7 @@ pub fn finish<'link>(
     }
     let image_file = image_file.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
     let published = linked.image.publish_to(image_file.as_ref());
-    if !published.with_context(|| format!("cannot write {}", output.display()))?
-        && (!overlap_image || mapped_output)
-    {
+    if !published.with_context(|| format!("cannot write {}", output.display()))? && (!overlap_image || mapped_output) {
         bald_output_io::write_file(output, &linked.image, output_transaction, bald_output_io::OutputMode::Executable)?;
     }
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
