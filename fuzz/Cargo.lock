@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-command"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-order",
@@ -1067,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "bald-comdat-twins"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dynamic-inputs"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-reloc-names",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-placement"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -2846,7 +2846,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-section-init"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-arithmetic",
@@ -4605,7 +4605,7 @@ dependencies = [
 
 [[package]]
 name = "bald-sframe"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
