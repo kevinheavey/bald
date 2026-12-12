@@ -3,10 +3,9 @@
 //! more than marking), so there only the relinked outputs are compared.
 use bald_test_support_incremental::{cache, checked};
 use std::path::Path;
-use std::process::Command;
 fn link(dir: &Path, pe: bool, fresh: bool) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bald"));
-    cmd.current_dir(dir).args(["--no-fork", "--threads=1", "--stats"]);
+    let mut cmd = crate::support::bald_in(dir);
+    cmd.args(["--no-fork", "--threads=1", "--stats"]);
     if pe {
         cmd.args([
             "/incremental",

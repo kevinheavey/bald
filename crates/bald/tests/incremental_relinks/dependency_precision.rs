@@ -1,6 +1,6 @@
 use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::compile_asm as compile;
-use bald_test_support_incremental::{linked_output, scratch_output};
+use bald_test_support_incremental::{cache, linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 fn checked(command: &mut Command) -> String {
@@ -12,10 +12,10 @@ fn checked(command: &mut Command) -> String {
 }
 fn link(dir: &Path, args: &[&str], scratch: bool) -> String {
     checked(
-        command_in(env!("CARGO_BIN_EXE_bald"), dir)
+        crate::support::bald_in(dir)
             .args(args)
             .args(["-o", if scratch { "scratch/out" } else { "out" }])
-            .env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() }),
+            .env("BALD_CACHE", cache(dir, scratch)),
     )
 }
 fn fresh_equal(dir: &Path, args: &[&str]) {
@@ -57,7 +57,7 @@ fn chroot_rename_checks_the_actual_input_kind() {
     };
     std::fs::create_dir_all(rooted(&old).parent().unwrap()).unwrap();
     checked(
-        command_in(env!("CARGO_BIN_EXE_bald"), dir)
+        crate::support::bald_in(dir)
             .args(["--no-fork", "-shared", "start.o", "-o"])
             .arg(rooted(&old))
             .env("BALD_CACHE", "0"),
@@ -185,12 +185,8 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
                 &format!(".text\n.globl entry\nentry: mov value(%rip),%rax; add ${add},%rax; ret\n"),
             );
         }
-        let log = checked(
-            command_in(env!("CARGO_BIN_EXE_bald"), dir)
-                .args(args)
-                .args(["-o", "/out"])
-                .env("BALD_CACHE", dir.join("cache")),
-        );
+        let log =
+            checked(crate::support::bald_in(dir).args(args).args(["-o", "/out"]).env("BALD_CACHE", dir.join("cache")));
         if i == 1 {
             assert!(log.contains("null-link:"), "{log}");
         }
@@ -202,22 +198,16 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
             deps.contains("/input.o") && deps.lines().skip(1).all(|line| !line.contains(root.to_str().unwrap())),
             "{deps}"
         );
-        checked(
-            command_in(env!("CARGO_BIN_EXE_bald"), dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"),
-        );
+        checked(crate::support::bald_in(dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
         assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
     }
     // A formerly missing higher-priority library must invalidate the null proof.
     compile(&root, "x86_64-linux-gnu", "member", ".data\n.globl value\nvalue: .quad 19\n");
     checked(command_in("llvm-ar", &root).args(["rcs", "first/libvalue.a", "member.o"]));
-    let log = checked(
-        command_in(env!("CARGO_BIN_EXE_bald"), dir)
-            .args(args)
-            .args(["-o", "/out"])
-            .env("BALD_CACHE", dir.join("cache")),
-    );
+    let log =
+        checked(crate::support::bald_in(dir).args(args).args(["-o", "/out"]).env("BALD_CACHE", dir.join("cache")));
     assert!(!log.contains("null-link:"), "{log}");
-    checked(command_in(env!("CARGO_BIN_EXE_bald"), dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
+    checked(crate::support::bald_in(dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
     assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
 }
 
@@ -254,10 +244,7 @@ fn chroot_reuses_native_foreign_formats() {
                 compile(&root, triple, "input", &format!(".text\n.globl {name}\n{name}: mov ${value},%eax; ret\n"));
             }
             let log = checked(
-                command_in(env!("CARGO_BIN_EXE_bald"), dir)
-                    .args(&args)
-                    .args(["-o", "/out"])
-                    .env("BALD_CACHE", dir.join("cache")),
+                crate::support::bald_in(dir).args(&args).args(["-o", "/out"]).env("BALD_CACHE", dir.join("cache")),
             );
             if i == 1 || i == 3 {
                 assert!(log.contains("null-link:"), "{triple}: {log}");
@@ -268,12 +255,7 @@ fn chroot_reuses_native_foreign_formats() {
                 let planned = if macho { "macho-layout:" } else { "incremental replan:" };
                 assert!(log.contains("patch-link:") || log.contains(planned), "{triple}: {log}");
             }
-            checked(
-                command_in(env!("CARGO_BIN_EXE_bald"), dir)
-                    .args(&args)
-                    .args(["-o", "/scratch/out"])
-                    .env("BALD_CACHE", "0"),
-            );
+            checked(crate::support::bald_in(dir).args(&args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
             assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
         }
     }

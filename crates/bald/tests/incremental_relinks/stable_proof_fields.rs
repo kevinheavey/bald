@@ -42,8 +42,7 @@ fn unchanged_proof_hashes_preserve_checksums_and_still_refuse_corruption() {
             );
         };
         let link = |cold| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
+            let mut command = crate::support::relink_command(dir, cold);
             command.args(["--no-fork", "--threads=1", "--stats", "--build-id=none"]);
             if incremental {
                 command.arg("--incremental");

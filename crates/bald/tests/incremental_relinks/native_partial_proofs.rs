@@ -1,10 +1,9 @@
 use bald_test_support_incremental::{cache, checked, compile_asm as compile, relocated};
 use std::path::Path;
-use std::process::Command;
 
 fn link(dir: &Path, macho: bool, arm: bool, fresh: bool) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-    command.current_dir(dir).args(["--no-fork", "--threads=1", "--incremental", "--stats", "-r"]);
+    let mut command = crate::support::bald_in(dir);
+    command.args(["--no-fork", "--threads=1", "--incremental", "--stats", "-r"]);
     if macho {
         command.args(["-platform_version", "macos", "11", "11"]);
         command.args(["-arch", if arm { "arm64" } else { "x86_64" }, "-no_uuid", "-no_adhoc_codesign"]);

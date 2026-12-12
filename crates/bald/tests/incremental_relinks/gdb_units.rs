@@ -1,4 +1,3 @@
-use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
 fn compile(dir: &Path, triple: &str, dwarf: &str, name: &str, source: &str) {
@@ -12,7 +11,7 @@ fn compile(dir: &Path, triple: &str, dwarf: &str, name: &str, source: &str) {
 }
 fn link(dir: &Path, fresh: bool, edited_first: bool) -> String {
     checked(
-        command_in(env!("CARGO_BIN_EXE_bald"), dir)
+        crate::support::bald_in(dir)
             .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
             .args([
                 "--gdb-index",
@@ -105,7 +104,7 @@ fn cached_public_names_follow_current_cu_indices_after_insertion_and_removal() {
     for (step, insert) in [false, true, false].into_iter().enumerate() {
         if insert {
             checked(
-                command_in(env!("CARGO_BIN_EXE_bald"), dir)
+                crate::support::bald_in(dir)
                     .args(["--no-fork", "--threads=1", "-r", "--build-id=none", "part.o", "extra.o", "-o", "edit.o"])
                     .env("BALD_CACHE", "0"),
             );
