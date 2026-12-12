@@ -10,10 +10,10 @@ fn workload(inputs: usize, bytes: Option<u64>) -> Workload {
 }
 
 pub fn pe_route(environment: bald_env::WorkerConfig, requested: Option<usize>, inputs: usize) -> Option<PeRoute> {
-    if !allows_automatic_route(environment, requested) || !(1..=128).contains(&inputs) {
+    if !allows_automatic_route(environment, requested) {
         return None;
     }
-    PeRoute::for_capacity(inputs, threads(environment, requested))
+    PeRoute::for_any_fan_in(inputs, threads(environment, requested))
 }
 
 /// Route small cold PE links without overriding invocation-level controls.
