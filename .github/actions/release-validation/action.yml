@@ -13,8 +13,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Prepare Linux release sources
-      if: runner.os == 'Linux'
+    - name: Prepare release sources
       id: source
       shell: bash
       env:
@@ -45,7 +44,7 @@ runs:
             [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^[0-9a-f]{64}$ ]] &&
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/release.zip" &&
             unzip -p "$RUNNER_TEMP/release.zip" "$RELEASE_GROUP.tar.zst" > "$archive" &&
-            printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status; then
+            actual=$(shasum -a 256 < "$archive") && [[ "${actual%% *}" == "$digest" ]]; then
           echo "hit=true" >> "$GITHUB_OUTPUT"
           echo "Reused release binaries from artifact $id."
         else
@@ -102,15 +101,13 @@ runs:
         targets=()
         for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
         if [[ "$RUNNER_OS" == macOS ]]; then
-          # Preserve the package selection and build paths of the single-runner build.
+          # Preserve the package selection of the single-runner build.
           packages=(-p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm)
-          src="$GITHUB_WORKSPACE"
-        else
-          src="$RUNNER_TEMP/bald-release-source"
-          mkdir "$src"
-          tar -xf "$RUNNER_TEMP/bald-release-source.tar" -C "$src"
-          rm -f "$RUNNER_TEMP/bald-release-source.tar"
         fi
+        src="$RUNNER_TEMP/bald-release-source"
+        mkdir "$src"
+        tar -xf "$RUNNER_TEMP/bald-release-source.tar" -C "$src"
+        rm -f "$RUNNER_TEMP/bald-release-source.tar"
         (cd "$src" && cargo build --release --locked "${packages[@]}" "${targets[@]}")
         artifacts="$RUNNER_TEMP/release-binaries"
         mkdir -p "$artifacts"
@@ -138,7 +135,7 @@ runs:
         path: ${{ runner.temp }}/release-binaries/
         compression-level: 0
         if-no-files-found: error
-        retention-days: ${{ runner.os == 'Linux' && 30 || 1 }}
+        retention-days: ${{ runner.os == 'Linux' && 30 || 7 }}
         overwrite: true
     - name: Remember the current release group
       if: steps.source.outputs.key != '' && steps.artifact.outputs.artifact-id != ''
@@ -147,7 +144,7 @@ runs:
         ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
         RELEASE_GROUP: ${{ inputs.group }}
       run: |
-        digest=$(sha256sum < "$RUNNER_TEMP/release-binaries/$RELEASE_GROUP.tar.zst")
+        digest=$(shasum -a 256 < "$RUNNER_TEMP/release-binaries/$RELEASE_GROUP.tar.zst")
         printf '%s %s\n' "$ARTIFACT_ID" "${digest%% *}" > "$RUNNER_TEMP/bald-release-artifact-id"
     - uses: actions/cache/save@v5
       if: steps.artifact.outputs.artifact-id != '' && steps.source.outputs.key != '' && steps.reference.outputs.cache-hit != 'true'

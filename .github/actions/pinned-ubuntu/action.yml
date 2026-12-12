@@ -99,19 +99,34 @@ runs:
       run: |
         mkdir -p "$RUNNER_TEMP/apt-archives/partial"
         apt-get -qq install -y zstd
-    # The snapshot never changes, so a job's packages are cached for good.
-    - uses: actions/cache@v5
-      with:
-        path: ${{ runner.temp }}/apt-archives
-        key: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.github/workflows/**', '.github/actions/**') }}
-        restore-keys: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-
-    - name: Install what GitHub's runner image preinstalls
+    - name: Identify the pinned package set
+      id: packages
       shell: bash
+      env:
+        EXTRA_PACKAGES: ${{ inputs.packages }}
       run: |
         set -euo pipefail
         # sudo keeps the jobs' `sudo apt-get` lines working as root.
+        read -ra extra <<< "${EXTRA_PACKAGES//$'\n'/ }"
         packages=(ca-certificates sudo git curl wget xz-utils unzip file jq build-essential pkg-config
-          python3 python3-venv lsb-release strace gh ${{ inputs.packages }})
+          python3 python3-venv lsb-release strace gh "${extra[@]}")
+        echo "list=${packages[*]}" >> "$GITHUB_OUTPUT"
+        digest=$(printf '%s\n' "${packages[@]}" | LC_ALL=C sort -u | sha256sum)
+        echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+    # A job can install additional packages after this action. Keep its
+    # archives separate, but don't republish them for unrelated CI edits.
+    - uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/apt-archives
+        key: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-i386-${{ inputs.i386 }}-${{ steps.packages.outputs.digest }}
+        restore-keys: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-
+    - name: Install what GitHub's runner image preinstalls
+      shell: bash
+      env:
+        PACKAGES: ${{ steps.packages.outputs.list }}
+      run: |
+        set -euo pipefail
+        read -ra packages <<< "$PACKAGES"
         bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
         apt-get -qq install -y "${packages[@]}"
         rm -f "$RUNNER_TEMP/apt-archives/lock"

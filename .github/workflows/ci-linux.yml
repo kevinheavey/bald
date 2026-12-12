@@ -41,6 +41,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          i386: 'true'
+          packages: >-
+            sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64
+            g++-aarch64-linux-gnu g++-riscv64-linux-gnu gcc-arm-linux-gnueabihf
+            gcc-s390x-linux-gnu gcc-sparc64-linux-gnu gcc-m68k-linux-gnu gcc-sh4-linux-gnu
+            libc6-dev-armhf-cross libc6-dev-s390x-cross libc6-dev-sparc64-cross
+            libc6-dev-m68k-cross libc6-dev-sh4-cross
+            qemu-user-static
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -49,17 +58,6 @@ jobs:
       - name: Install uv-managed Python
         run: uv python install
       - uses: ./.github/actions/nextest
-      - name: Install cross and PE toolchains
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64 \
-            g++-aarch64-linux-gnu g++-riscv64-linux-gnu gcc-arm-linux-gnueabihf \
-            gcc-s390x-linux-gnu gcc-sparc64-linux-gnu gcc-m68k-linux-gnu gcc-sh4-linux-gnu \
-            libc6-dev-armhf-cross libc6-dev-s390x-cross libc6-dev-sparc64-cross \
-            libc6-dev-m68k-cross libc6-dev-sh4-cross \
-            qemu-user-static
       - &restore_compiler_cache
         name: Restore compatibility compiler cache
         id: compiler-cache
@@ -223,6 +221,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: >-
+            sccache llvm musl-tools gcc-multilib g++-multilib libc6-dev-i386 clang llvm-dev
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -231,12 +232,6 @@ jobs:
       - name: Install uv-managed Python
         run: uv python install
       - uses: ./.github/actions/nextest
-      - name: Install compatibility toolchains
-        run: |
-          sudo apt-get update
-          # clang and llvm-dev: the LTO helper's SDK, which the runner image preinstalled.
-          sudo apt-get install --no-install-recommends -y \
-            sccache llvm musl-tools gcc-multilib g++-multilib libc6-dev-i386 clang llvm-dev
       - *restore_compiler_cache
       - *start_compiler_cache
       - name: Toolchain preflight

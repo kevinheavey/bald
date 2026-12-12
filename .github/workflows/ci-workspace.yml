@@ -166,12 +166,27 @@ jobs:
           fi
           # The executable snapshot must come from this workflow on the repository's default branch.
           for name in "${candidates[@]}"; do
-            if run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
+            if candidate=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
                 jq -r --arg branch "$SOURCE_BRANCH" --argjson repo "$GITHUB_REPOSITORY_ID" '
                   first(.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch and
-                        .workflow_run.head_repository_id == $repo) | .workflow_run.id) // empty') &&
-                [[ -n "$run" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+                        .workflow_run.head_repository_id == $repo) | .workflow_run | [.id, .head_sha] | @tsv) // empty') &&
+                read -r run revision <<< "$candidate" && [[ -n "$run" ]] &&
+                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
                 jq -e '.path == ".github/workflows/ci-workspace.yml" and (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null; then
+              # A workspace version sweep can invalidate almost every harness.
+              # Compare crate trees before fetching a multi-gigabyte snapshot.
+              # If GitHub can't supply the trees, keep the normal restore path.
+              if [[ "$RUNNER_OS" == macOS && "$TEST_SUITE" == workspace && "$revision" != "$GITHUB_SHA" ]] &&
+                  tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$revision" --jq '.tree[] | select(.path == "crates").sha') &&
+                  [[ -n "$tree" ]] &&
+                  gh api "repos/$GITHUB_REPOSITORY/git/trees/$tree" > "$RUNNER_TEMP/previous-crates.json" &&
+                  git ls-tree -d HEAD:crates | awk '{print $3}' | jq -Re -s --slurpfile old "$RUNNER_TEMP/previous-crates.json" '
+                    split("\n") | map(select(length > 0)) as $current |
+                    ($old[0].truncated == false and ($current | length) > 0 and
+                     (($current - [$old[0].tree[].sha]) | length) * 3 >= ($current | length) * 2)' >/dev/null; then
+                echo "At least two thirds of crates changed since $revision. Skipping the workspace snapshot."
+                break
+              fi
               echo "run=$run" >> "$GITHUB_OUTPUT"
               echo "restore-name=$name" >> "$GITHUB_OUTPUT"
               if [[ "$RUNNER_OS" == macOS && "$GITHUB_REF" == "refs/heads/$SOURCE_BRANCH" &&
@@ -185,8 +200,8 @@ jobs:
         id: download-build
         if: steps.test-build.outputs.run
         uses: actions/download-artifact@v8
-        # A stalled Ubuntu download can take longer than a cold build.
-        timeout-minutes: ${{ runner.os == 'Linux' && 3 || 90 }}
+        # A stalled download can take longer than a cold build.
+        timeout-minutes: 3
         continue-on-error: true
         with:
           github-token: ${{ github.token }}
