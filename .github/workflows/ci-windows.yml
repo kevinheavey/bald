@@ -206,17 +206,21 @@ jobs:
           . .\scripts\windows-env.ps1 -Quiet
           cargo nextest run --config .github/windows-native-tests.toml --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
           exit $LASTEXITCODE
-      - name: Linker integration tests
-        if: matrix.shard
+      # Save a successful compilation before the tests run. A failing test
+      # must still fail the job, but the next run can reuse its dependencies.
+      - name: Compile linker tests for the shared snapshot
+        if: matrix.shard == '2' && steps.snapshot.outputs.name
         shell: powershell
         env:
           BALD_REQUIRE_PE_LTO: "1"
           LINKER_SHARD: ${{ matrix.shard }}
-        run: |
+          COMPILE_ONLY: "1"
+        run: &linker_tests |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
           $targets = @(python scripts/ci/linker-test-targets.py --windows $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:COMPILE_ONLY -eq '1') { $targets += '--no-run' }
           cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Upload test report
@@ -227,8 +231,8 @@ jobs:
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
           retention-days: 14
-      - name: Report compiler cache statistics
-        if: matrix.shard || matrix.job == 'windows-workspace'
+      - name: Check how much of the restored test build changed
+        if: steps.prepare.outputs.restored && (matrix.shard == '2' || matrix.job == 'windows-workspace')
         id: stats
         shell: bash
         env:
@@ -241,7 +245,6 @@ jobs:
               jq -e --argjson minimum "$MIN_REQUESTS" '.stats.compile_requests | numbers | . >= $minimum' >/dev/null; then
             echo "refresh=true" >> "$GITHUB_OUTPUT"
           fi
-          sccache --stop-server || true
 
       # Both linker shards use the same dependencies. Publish just one copy
       # and let Cargo build the other shard's leaf harnesses on its runner.
@@ -251,6 +254,7 @@ jobs:
           (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true' ||
            matrix.job == 'windows-release')
         id: pack
+        continue-on-error: true
         shell: bash
         env:
           PROFILE: ${{ steps.snapshot.outputs.profile }}
@@ -283,10 +287,24 @@ jobs:
           retention-days: 7
       - name: Remember Windows Cargo build
         if: steps.publish.outcome == 'success'
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/windows-build-run
           key: ${{ steps.reference.outputs.cache-primary-key }}
+
+      - name: Linker integration tests
+        if: matrix.shard
+        shell: powershell
+        env:
+          BALD_REQUIRE_PE_LTO: "1"
+          LINKER_SHARD: ${{ matrix.shard }}
+          COMPILE_ONLY: "0"
+        run: *linker_tests
+      - name: Report compiler cache statistics
+        if: matrix.shard || matrix.job == 'windows-workspace'
+        shell: bash
+        run: sccache --stop-server || true
 
   windows-arm64:
     # Windows on ARM64 exists only as desktop Windows 11 (Snapdragon X
