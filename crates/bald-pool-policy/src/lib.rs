@@ -56,6 +56,13 @@ impl PeRoute {
         ((1..=128).contains(&inputs) && capacity > 8).then_some(Self { bootstrap_workers: 8, full_workers: capacity })
     }
 
+    /// Windows links of any fan-in. Beyond 128 inputs the ELF-tuned sizing
+    /// they took instead ran Blender's (530 inputs, 1.4 GB selected) on 12
+    /// of 24 workers, with its type merge on 8: 1.13 s against 0.92 s.
+    pub fn for_any_fan_in(inputs: usize, capacity: usize) -> Option<Self> {
+        (inputs >= 1 && capacity > 8).then_some(Self { bootstrap_workers: 8, full_workers: capacity })
+    }
+
     /// Conservative Linux cold-link admission; larger or unknown inputs keep
     /// the established pool. Expansion can still restore the full width.
     pub fn small_for_capacity(inputs: usize, bytes: Option<u64>, capacity: usize) -> Option<Self> {
