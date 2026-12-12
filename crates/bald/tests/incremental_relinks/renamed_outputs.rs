@@ -144,6 +144,59 @@ fn an_interrupted_relink_puts_back_the_renamed_output_it_moved() {
     assert_eq!(std::fs::read(dir.join("app")).unwrap(), before);
 }
 
+/// The patch then stages the moved-back `<name>.tmp` under a working name
+/// of its own before it writes. An interrupt that arrives once that file is
+/// staged, before any patch write, still puts the previous output back at
+/// `<name>`, its bytes unchanged.
+#[test]
+fn an_interrupted_relink_puts_back_the_renamed_output_it_staged() {
+    if !Command::new("strace").arg("-V").output().is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    sources(dir);
+    compile_asm(
+        dir,
+        "x86_64-linux-gnu",
+        "big",
+        ".data\n.globl big\nbig: .zero 8388608\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let objects = ["entry.o", "v.o", "w.o", "big.o"];
+    for _ in 0..2 {
+        link(dir, &objects);
+        rename(dir);
+    }
+    assert!(dir.join(".app.tmp.bald-cache.d/app.tmp.bald-cache").exists());
+    let before = std::fs::read(dir.join("app")).unwrap();
+    value(dir, "v", 44);
+    // Deliver SIGINT as the first `rename` of `app.tmp` returns: the one
+    // staging the moved-back output under the patch's working name.
+    let link = command(dir, &objects);
+    let traced = Command::new("strace")
+        .current_dir(dir)
+        .args(["-f", "-o", "trace.log", "-P", "app.tmp", "-e", "trace=rename"])
+        .args(["-e", "inject=rename:signal=SIGINT:when=1"])
+        .arg(link.get_program())
+        .args(link.get_args())
+        .env_remove("BALD_CACHE")
+        .env_remove("BALD_INCREMENTAL")
+        .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+        .env("DEBUGINFOD_URLS", "")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&traced.stderr);
+    if stderr.contains("strace: ") && stderr.contains("Operation not permitted") {
+        return; // No ptrace here: nothing can interrupt the link deterministically.
+    }
+    let trace = std::fs::read_to_string(dir.join("trace.log")).unwrap();
+    assert!(trace.contains("rename(\"app.tmp\", \".app.tmp.bald-"), "{trace}\n{stderr}");
+    assert!(trace.contains("SIGINT"), "{trace}\n{stderr}");
+    assert!(!traced.status.success(), "{trace}\n{stderr}");
+    assert!(dir.join("app").exists(), "the interrupted link left no `app`:\n{trace}\n{stderr}");
+    assert_eq!(std::fs::read(dir.join("app")).unwrap(), before);
+}
+
 /// Valid copies and moves still use the fast path, and the digest recorded
 /// after a patch is the one needed to prove the following edit.
 #[test]

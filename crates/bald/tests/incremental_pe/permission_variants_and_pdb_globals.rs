@@ -1,10 +1,13 @@
 //! Incremental lld-link relinks whose edits change `.data` permission
 //! variants or PDB global records.
 
+use crate::support::pdb_publics;
+use bald_test_support_base::bald_executable;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
-use bald_test_support_pe::pe::pe_command;
+use bald_test_support_pe::pe::{P, has, pe_command, tools};
 use std::ffi::OsStr;
+use std::process::Command;
 
 fn stderr(t: &AsmLinks, args: &[&str], cache: &OsStr) -> String {
     let output = t.run_cached(&t.bald("lld-link"), args, cache);
@@ -119,4 +122,58 @@ fn incremental_pdbs_keep_one_global_record_per_variable() {
         assert!(plain_globals.contains("globalvar"), "{linker:?}: {plain_globals}");
     }
     assert!(globals.contains("Pair"), "{globals}");
+}
+
+/// A PDB lists a public for an `/alternatename` alias exactly while some
+/// object refers to the alias: an edit that adds the first reference adds
+/// the public and one that removes the last reference removes it, as in a
+/// fresh link.
+#[test]
+fn alias_publics_follow_the_references_to_the_alias() {
+    if !tools() || !has("llvm-pdbutil") {
+        return;
+    }
+    let target = "x86_64-pc-windows-msvc";
+    // Whether the first link refers to the alias.
+    for referenced_before in [false, true] {
+        let t = P::new();
+        let provider = t.cc_target(
+            target,
+            "a.s",
+            ".text\n.globl alt_default\nalt_default: lea 5(%rcx), %eax\nret\n\
+             .section .drectve,\"yn\"\n.ascii \" /alternatename:alt_fn=alt_default\"\n",
+        );
+        let user = |referenced: bool| {
+            let call = if referenced { "call alt_fn\n" } else { "" };
+            t.cc_target(target, "m.s", &format!(".text\n.globl entry\nentry: nop\n{call}ret\n"))
+        };
+        let link = |fresh: bool| {
+            let prefix = if fresh { "fresh" } else { "warm" };
+            let output = Command::new(bald_executable())
+                .args(["--no-fork", "--stats", "/incremental", "/debug", "/nodefaultlib"])
+                .args(["/entry:entry", "/subsystem:console"])
+                .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
+                .arg(&provider)
+                .arg(t.path("m.obj"))
+                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("warm.cache").into_os_string() })
+                .output()
+                .unwrap();
+            let log = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(output.status.success(), "{log}");
+            log
+        };
+        user(referenced_before);
+        link(false);
+        user(!referenced_before);
+        let log = link(false);
+        assert!(log.contains("patch-link"), "referenced before: {referenced_before}: {log}");
+        link(true);
+        let [warm, fresh] = pdb_publics(&t);
+        assert_eq!(fresh.contains_key("alt_fn"), !referenced_before, "{fresh:?}");
+        assert_eq!(
+            warm.keys().collect::<Vec<_>>(),
+            fresh.keys().collect::<Vec<_>>(),
+            "referenced before: {referenced_before}: {log}"
+        );
+    }
 }
