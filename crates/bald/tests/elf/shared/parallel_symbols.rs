@@ -21,9 +21,7 @@ fn large_dynamic_tables_preserve_bytes_and_runtime_across_threads() {
             Command::new(&bald)
                 .env("BALD_CACHE", "0")
                 .args(["-shared", "--hash-style=gnu", "--build-id=sha1", threads])
-                .arg(&object)
-                .arg("-o")
-                .arg(&output),
+                .input_output(&object, &output),
         );
         std::fs::read(&output).unwrap()
     };

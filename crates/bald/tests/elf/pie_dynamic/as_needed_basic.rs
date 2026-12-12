@@ -33,8 +33,7 @@ fn as_needed_drops_unused_dso() {
         let exe = t.path("m.out");
         with_bald("gcc", &t)
             .arg(format!("-Wl,{flag}"))
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .arg(&src)
             .args(["-L", &dir, "-lunused"])
             .checked_output();
@@ -69,8 +68,7 @@ fn as_needed_tracks_strong_dso_dependencies_but_not_weak_references() {
             Command::new("gcc")
                 .args(["-shared", "-fpic", "-Wl,-soname"])
                 .arg(format!("lib{name}.so"))
-                .arg("-o")
-                .arg(&so)
+                .output_file(&so)
                 .arg(&src),
             &format!("building lib{name}.so"),
         );
@@ -92,8 +90,7 @@ fn as_needed_tracks_strong_dso_dependencies_but_not_weak_references() {
     .unwrap();
     let exe = t.path("needed.out");
     with_bald("gcc", &t)
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .arg(&main)
         .arg("-Wl,--no-as-needed")
         .arg(&consumer)

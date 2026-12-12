@@ -9,7 +9,7 @@ fn link_versioned(t: &TestDir, name: &str, source: &str, script: &str, flags: &[
     let object = compile_with(t, compiler, &["-fPIC"], name, source);
     let library = t.path(&format!("{name}.so"));
     let mut command = with_bald(compiler, t);
-    command.arg("-shared").arg("-o").arg(&library).arg(&object);
+    command.arg("-shared").output_file(&library).arg(&object);
     if !script.is_empty() {
         let map = t.write(&format!("{name}.map"), script);
         command.arg(format!("-Wl,--version-script={}", map.display()));
@@ -96,7 +96,7 @@ fn unresolved_versioned_references_are_errors_even_when_weak() {
     assert!(error.contains("undefined reference to `foo@VER_NOPE'"), "{error}");
     let main = t.path("main.c");
     std::fs::write(&main, format!("{reference}int main(void) {{ return foo_ref ? foo_ref() : 7; }}\n")).unwrap();
-    let output = with_bald("cc", &t).arg("-o").arg(t.path("main")).arg(&main).output().unwrap();
+    let output = with_bald("cc", &t).output_file(t.path("main")).arg(&main).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && stderr.contains("undefined symbol: foo@VER_NOPE"), "{stderr}");
 }
@@ -209,8 +209,7 @@ fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
             let path = t.path(output);
             personality_driver(&t, "cc", lld)
                 .args(extra)
-                .arg("-o")
-                .arg(&path)
+                .output_file(&path)
                 .arg(&object)
                 .arg(&script)
                 .arg("-Wl,--emit-relocs")
@@ -271,13 +270,13 @@ fn relocatable_links_keep_unprovided_versioned_references() {
         __asm__(\".symver memcpy, memcpy@GLIBC_2.2.5\");\n\
         void *cp(void *d, const void *s, size_t n) { return memcpy(d, s, n); }\n\
         int main(void) { char b[3]; return cp(b, \"ok\", 3) == b ? 0 : 1; }\n";
-    let object = compile_with(&t, "cc", &["-fPIC"], "pin.c", source);
+    let object = cc_pic(&t, "pin.c", source);
     let relocated = t.path("pin-r.o");
-    bald_ld().arg("-r").arg(&object).arg("-o").arg(&relocated).checked_output();
+    bald_ld().arg("-r").input_output(&object, &relocated).checked_output();
     let symbols = readelf_stdout(&["-sW"], &relocated);
     assert!(symbols.lines().any(|line| line.contains(" UND ") && line.ends_with(" memcpy@GLIBC_2.2.5")), "{symbols}");
     let exe = t.path("pin");
-    with_bald("cc", &t).arg("-o").arg(&exe).arg(&relocated).checked_output();
+    with_bald("cc", &t).output_file(&exe).arg(&relocated).checked_output();
     assert!(run(&exe).status.success());
     // A shared library still cannot import it unversioned, even when told
     // to ignore unresolved symbols: ld and lld refuse it too.
@@ -339,20 +338,8 @@ fn compat_symver_replaces_the_plain_definition() {
 #[test]
 fn compat_symver_keeps_a_different_plain_definition() {
     let Some(t) = versioning_fixture() else { return };
-    let old = compile_with(
-        &t,
-        "cc",
-        &["-fPIC"],
-        "old.c",
-        "int foo_old(void) { return 1; }\n__asm__(\".symver foo_old, foo@V1\");\n",
-    );
-    let new = compile_with(
-        &t,
-        "cc",
-        &["-fPIC"],
-        "new.c",
-        "int foo(void) { return 2; }\nint callfoo(void) { return foo(); }\n",
-    );
+    let old = cc_pic(&t, "old.c", "int foo_old(void) { return 1; }\n__asm__(\".symver foo_old, foo@V1\");\n");
+    let new = cc_pic(&t, "new.c", "int foo(void) { return 2; }\nint callfoo(void) { return foo(); }\n");
     let main = t.path("main.c");
     std::fs::write(&main, "int callfoo(void);\nint main(void) { return callfoo(); }\n").unwrap();
     for (script, want) in [
@@ -362,9 +349,7 @@ fn compat_symver_keeps_a_different_plain_definition() {
         let map = t.write("v.map", script);
         let library = t.path("libv.so");
         checked(
-            with_bald("cc", &t)
-                .args(["-shared", "-o"])
-                .arg(&library)
+            driver_output(&t, "cc", &["-shared"], &library)
                 .args([&old, &new])
                 .arg(format!("-Wl,--version-script={}", map.display())),
         );
@@ -380,14 +365,8 @@ fn compat_symver_keeps_a_different_plain_definition() {
 #[test]
 fn relocatable_link_keeps_a_reference_beside_its_default_version() {
     let Some(t) = versioning_fixture() else { return };
-    let v2 = compile_with(
-        &t,
-        "cc",
-        &["-fPIC"],
-        "v2.c",
-        "int foo_v2(void) { return 2; }\n__asm__(\".symver foo_v2, foo@@V2\");\n",
-    );
-    let user = compile_with(&t, "cc", &["-fPIC"], "user.c", "int foo(void);\nint c2(void) { return foo(); }\n");
+    let v2 = cc_pic(&t, "v2.c", "int foo_v2(void) { return 2; }\n__asm__(\".symver foo_v2, foo@@V2\");\n");
+    let user = cc_pic(&t, "user.c", "int foo(void);\nint c2(void) { return foo(); }\n");
     let partial = t.path("partial.o");
     checked(bald_ld().args(["-r", "-o"]).arg(&partial).args([&v2, &user]));
     let symbols = readelf_stdout(&["-sW"], &partial);

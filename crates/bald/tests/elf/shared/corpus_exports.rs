@@ -32,9 +32,7 @@ int main(void) {
         &["-ffunction-sections", "-fdata-sections"],
     );
     let output = t.path("gc.out");
-    checked(
-        with_bald("gcc", &t).args(["-Wl,--export-dynamic,--gc-sections", "-o"]).arg(&output).arg(object).arg("-ldl"),
-    );
+    checked(driver_output(&t, "gcc", &["-Wl,--export-dynamic,--gc-sections"], &output).arg(object).arg("-ldl"));
     assert!(exports(&output, "exported_tls"));
     assert!(exports(&output, "exported_function"));
     assert!(!exports(&output, "hidden_function"));
@@ -78,7 +76,7 @@ int main(void) { return collision() - 42; }
     let archive = t.path("libnative.a");
     checked(Command::new("ar").arg("crs").arg(&archive).arg(native));
     let output = t.path("lto.out");
-    checked(with_bald("gcc", &t).args(["-O2", "-flto", "-Wl,--export-dynamic", "-o"]).arg(&output).args([ir, archive]));
+    checked(driver_output(&t, "gcc", &["-O2", "-flto", "-Wl,--export-dynamic"], &output).args([ir, archive]));
     assert!(exports(&output, "collision"));
     checked(&mut Command::new(output));
 }

@@ -61,10 +61,47 @@ fn checked(command: &mut Command) -> Output {
     command.checked_output()
 }
 
+/// Clang takes `--target=<triple>`, not `--target <triple>`.
+fn clang_targets(target: &str) -> bool {
+    let Ok(probe) = tempfile::tempdir() else {
+        return false;
+    };
+    Command::new("clang")
+        .arg(format!("--target={target}"))
+        .args(["-c", "-x", "assembler", "/dev/null", "-o"])
+        .arg(probe.path().join("probe.o"))
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// Compile several fixture sources with the same driver and options.
+fn compiler(t: &TestDir, driver: &str, flags: &[&str]) -> impl Fn(&str, &str) -> PathBuf + Copy {
+    move |name, source| compile_with(t, driver, flags, name, source)
+}
+
+fn cc_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    compile_with(t, "cc", &[], name, source)
+}
+
+fn gcc_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    compile_with(t, "gcc", &[], name, source)
+}
+
+fn cc_pic(t: &TestDir, name: &str, source: &str) -> PathBuf {
+    compile_with(t, "cc", &["-fPIC"], name, source)
+}
+
+/// Start a compiler-driver link whose output precedes the inputs.
+fn driver_output(t: &TestDir, driver: &str, flags: &[&str], output: &Path) -> Command {
+    let mut command = with_bald(driver, t);
+    command.args(flags).output_file(output);
+    command
+}
+
 fn run_against(t: &TestDir, mainsrc: &Path, lib: &str) -> Output {
     let dir = t.dir.path().to_str().unwrap();
     let exe = t.path("m.out");
-    Command::new("gcc").arg("-o").arg(&exe).arg(mainsrc).args(["-L", dir, &format!("-l{lib}")]).checked_output();
+    Command::new("gcc").output_file(&exe).arg(mainsrc).args(["-L", dir, &format!("-l{lib}")]).checked_output();
     run_with_library_path(&exe, dir)
 }
 

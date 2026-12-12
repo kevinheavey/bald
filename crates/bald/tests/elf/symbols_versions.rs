@@ -121,8 +121,7 @@ fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
         uncached(bald_bfd_executable())
             .arg("--no-fork")
             .arg(format!("--threads={workers}"))
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .args([&main, &a, &b, &a])
             .checked_output();
         assert_eq!(run(&exe).status.code(), Some(42));
@@ -134,8 +133,7 @@ fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
     }
     let duplicate = uncached(bald_bfd_executable())
         .arg("--no-fork")
-        .arg("-o")
-        .arg(t.path("duplicate"))
+        .output_file(t.path("duplicate"))
         .arg(&main)
         .arg("--whole-archive")
         .args([&a, &a])
@@ -2732,8 +2730,7 @@ fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
         Command::new("clang")
             .args(["-flto", "-fuse-ld=lld"])
             .arg(format!("--ld-path={}", linker.display()))
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .arg(&main)
             .args(&archives)
             .checked_as("clang -flto -fuse-ld=lld");

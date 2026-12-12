@@ -2,6 +2,11 @@ use super::*;
 use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
+/// Keep failed links available for diagnostic checks.
+fn try_gcc(t: &TestDir, args: &[&str]) -> Output {
+    with_bald("gcc", t).current_dir(t.dir.path()).args(args).output().unwrap()
+}
+
 fn run_here(t: &TestDir, program: &str) -> String {
     Command::new(t.path(program)).current_dir(t.dir.path()).env("LD_LIBRARY_PATH", t.dir.path()).checked_stdout()
 }
@@ -82,11 +87,7 @@ fn preinit_arrays_run_in_executables_and_are_refused_in_libraries() {
     assert_eq!(run_here(&t, "p"), "7\n");
     with_bald_in_dir(&t, "gcc", &["-O1", "-static", "p.c", "-o", "ps"]);
     assert_eq!(run_here(&t, "ps"), "7\n");
-    let refused = with_bald("gcc", &t)
-        .current_dir(t.dir.path())
-        .args(["-O1", "-fPIC", "-shared", "p.c", "-o", "libp.so"])
-        .output()
-        .unwrap();
+    let refused = try_gcc(&t, &["-O1", "-fPIC", "-shared", "p.c", "-o", "libp.so"]);
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains(".preinit_array section is not allowed in DSO"),
         "{refused:?}"
@@ -376,11 +377,7 @@ fn a_protected_variable_in_a_library_cannot_be_copied() {
     t.write("lib.c", "__attribute__((visibility(\"protected\"))) int pv = 3;\n");
     t.write("main.c", "extern int pv;\nint main(void) { return pv; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "lib.c", "-o", "libpv.so"]);
-    let refused = with_bald("gcc", &t)
-        .current_dir(t.dir.path())
-        .args(["-fno-pic", "-no-pie", "main.c", "-L.", "-lpv", "-o", "m"])
-        .output()
-        .unwrap();
+    let refused = try_gcc(&t, &["-fno-pic", "-no-pie", "main.c", "-L.", "-lpv", "-o", "m"]);
     assert!(!refused.status.success());
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("copy relocation against non-copyable protected symbol `pv'"),
@@ -399,11 +396,7 @@ fn z_defs_allows_weak_and_ignored_undefined_references_and_f_names_a_filter() {
         "gcc",
         &["-fPIC", "-shared", "s.c", "-Wl,-z,defs,--unresolved-symbols=ignore-all", "-o", "libs.so"],
     );
-    let refused = with_bald("gcc", &t)
-        .current_dir(t.dir.path())
-        .args(["-fPIC", "-shared", "s.c", "-Wl,-z,defs", "-o", "libs.so"])
-        .output()
-        .unwrap();
+    let refused = try_gcc(&t, &["-fPIC", "-shared", "s.c", "-Wl,-z,defs", "-o", "libs.so"]);
     assert!(!refused.status.success(), "{refused:?}");
     // GNU ld's -F is --filter; ld64 reads it as a framework directory.
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "w.c", "-Wl,-F,libw.so", "-o", "libf.so"]);
@@ -454,8 +447,7 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
     assert_eq!(run_here(&t, "s"), "0\n");
     let strong = std::fs::read_to_string(t.path("s.c")).unwrap().replace(" __attribute__((weak))", "");
     t.write("strong.c", &strong);
-    let refused =
-        with_bald("gcc", &t).current_dir(t.dir.path()).args(["strong.c", flags, "-o", "strong"]).output().unwrap();
+    let refused = try_gcc(&t, &["strong.c", flags, "-o", "strong"]);
     assert!(!refused.status.success(), "{refused:?}");
 }
 
@@ -729,11 +721,7 @@ fn canonical_plt_for_protected_function_is_refused() {
     );
     t.write("call.c", "int pfun(void);\nint main(void) { return pfun() != 3; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "l.c", "-o", "libl.so"]);
-    let refused = with_bald("gcc", &t)
-        .current_dir(t.dir.path())
-        .args(["-fno-pic", "-no-pie", "addr.c", "-L.", "-ll", "-o", "addr"])
-        .output()
-        .unwrap();
+    let refused = try_gcc(&t, &["-fno-pic", "-no-pie", "addr.c", "-L.", "-ll", "-o", "addr"]);
     assert!(
         !refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("cannot preempt symbol `pfun'"),
         "{refused:?}"
@@ -758,11 +746,7 @@ fn pie_refuses_32_bit_absolute_reference_to_dso_data() {
          .section .note.GNU-stack,\"\",@progbits\n",
     );
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "l.c", "-o", "libl.so"]);
-    let refused = with_bald("gcc", &t)
-        .current_dir(t.dir.path())
-        .args(["-pie", "m.s", "-L.", "-ll", "-o", "pie"])
-        .output()
-        .unwrap();
+    let refused = try_gcc(&t, &["-pie", "m.s", "-L.", "-ll", "-o", "pie"]);
     assert!(
         !refused.status.success()
             && String::from_utf8_lossy(&refused.stderr)
@@ -794,11 +778,7 @@ fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
         for hidden in [false, true] {
             let visibility = if hidden { ".hidden A\n" } else { "" };
             t.write("a.s", format!(".globl A\n{visibility}.set A, 0x12\n"));
-            let out = with_bald("gcc", &t)
-                .current_dir(t.dir.path())
-                .args(["-nostdlib", "-shared", &source, "a.s", "-o", "lib.so"])
-                .output()
-                .unwrap();
+            let out = try_gcc(&t, &["-nostdlib", "-shared", &source, "a.s", "-o", "lib.so"]);
             let stderr = String::from_utf8_lossy(&out.stderr);
             if hidden && matches!(rtype, "R_X86_64_32" | "R_X86_64_32S") {
                 assert!(out.status.success(), "{rtype}: {stderr}");
@@ -823,7 +803,7 @@ fn diagnostics_name_section_symbols_by_their_section() {
          .text\n.globl main\nmain: movl $.LC0, %eax\nret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let refused = with_bald("gcc", &t).current_dir(t.dir.path()).args(["-pie", "m.s", "-o", "pie"]).output().unwrap();
+    let refused = try_gcc(&t, &["-pie", "m.s", "-o", "pie"]);
     assert!(
         !refused.status.success()
             && String::from_utf8_lossy(&refused.stderr)
@@ -864,11 +844,7 @@ fn pc_relative_address_of_an_import_is_its_canonical_address() {
         assert_eq!(run_here(&t, "lea"), "1 1\n", "{flags:?}");
         with_bald_in_dir(&t, "gcc", &[flags[0], flags[1], "array.c", "-L.", "-ll", "-o", "array"]);
         assert_eq!(run_here(&t, "array"), "1\n", "{flags:?}");
-        let refused = with_bald("gcc", &t)
-            .current_dir(t.dir.path())
-            .args([flags[0], flags[1], "notype.c", "-L.", "-ll", "-o", "notype"])
-            .output()
-            .unwrap();
+        let refused = try_gcc(&t, &[flags[0], flags[1], "notype.c", "-L.", "-ll", "-o", "notype"]);
         assert!(
             !refused.status.success()
                 && String::from_utf8_lossy(&refused.stderr).contains("cannot refer directly to `nt'"),

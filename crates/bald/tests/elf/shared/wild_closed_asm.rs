@@ -262,17 +262,9 @@ fn wild_1119_stapsdt_notes_are_kept() {
 #[test]
 fn wild_3125_relocatable_link_keeps_strongest_undefined_binding() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let strong = compile_with(
-        &t,
-        "cc",
-        &["-O0", "-fPIC"],
-        "strong.c",
-        "extern int missing(void);\nint strong_read(void) { return missing(); }\n",
-    );
-    let weak = compile_with(
-        &t,
-        "cc",
-        &["-O0", "-fPIC"],
+    let compile = compiler(&t, "cc", &["-O0", "-fPIC"]);
+    let strong = compile("strong.c", "extern int missing(void);\nint strong_read(void) { return missing(); }\n");
+    let weak = compile(
         "weak.c",
         "extern __attribute__((weak)) int missing(void);\nint weak_read(void) { return missing ? missing() : 0; }\n",
     );

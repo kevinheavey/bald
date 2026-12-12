@@ -44,8 +44,7 @@ fn audit_archive_policy(dso_provider: bool, visibility: &str) {
                 .arg(&output)
                 .arg("-Wl,-rpath,$ORIGIN")
                 .arg(format!("-Wl,-rpath-link,{}", t.dir.path().display()))
-                .arg("-o")
-                .arg(&runner),
+                .output_file(&runner),
         );
         assert_eq!(run(&runner).status.code(), Some(expected_value));
         std::fs::remove_file(&output).unwrap();

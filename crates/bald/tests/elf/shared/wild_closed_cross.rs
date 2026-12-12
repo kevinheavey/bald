@@ -21,8 +21,7 @@ fn bald_lld(t: &TestDir, emulation: &str, args: &[&str], inputs: &[impl AsRef<st
         .args(["-m", emulation])
         .args(args)
         .args(inputs)
-        .arg("-o")
-        .arg(out)
+        .output_file(out)
         .output()
         .unwrap()
 }
@@ -89,15 +88,9 @@ fn wild_3013_weak_shared_definition_keeps_import_global() {
         if !probe.is_ok_and(|out| out.status.success()) {
             continue;
         }
-        let consumer = compile_with(
-            &t,
-            "clang",
-            &flags,
-            "consumer.c",
-            "void graph_target(void);\nvoid caller(void) { graph_target(); }\n",
-        );
-        let provider =
-            compile_with(&t, "clang", &flags, "provider.c", "__attribute__((weak)) void graph_target(void) {}\n");
+        let compile = compiler(&t, "clang", &flags);
+        let consumer = compile("consumer.c", "void graph_target(void);\nvoid caller(void) { graph_target(); }\n");
+        let provider = compile("provider.c", "__attribute__((weak)) void graph_target(void) {}\n");
         let library = t.path("libprovider.so");
         assert_success(&bald(emulation, &["-shared", "-soname", "libprovider.so"], &[&provider], &library));
         let out = t.path("consumer.so");

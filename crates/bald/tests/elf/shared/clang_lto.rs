@@ -195,11 +195,9 @@ fn lld_style_lto_options_drive_the_llvm_plugin_bald_finds_itself() {
     // lld pass its own LTO options: bald loads LLVMgold for the bitcode and
     // gives it each option under the plugin's name.
     let t = TestDir::new();
-    let a = compile_with(&t, "clang", &["-O2", "-flto=thin"], "ta.c", "int helper(int x) { return x * 2; }\n");
-    let m = compile_with(
-        &t,
-        "clang",
-        &["-O2", "-flto=thin"],
+    let compile = compiler(&t, "clang", &["-O2", "-flto=thin"]);
+    let a = compile("ta.c", "int helper(int x) { return x * 2; }\n");
+    let m = compile(
         "tm.c",
         "#include <stdio.h>\nint helper(int);\nint main(void) { printf(\"%d\\n\", helper(21)); return 0; }\n",
     );
@@ -210,8 +208,7 @@ fn lld_style_lto_options_drive_the_llvm_plugin_bald_finds_itself() {
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", bald_bfd_executable().display()))
         .arg(format!("-Wl,--thinlto-jobs=2,--thinlto-cache-dir={},--lto-O2", cache.display()))
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .args([&m, &a])
         .checked_as("clang -fuse-ld=lld ThinLTO link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n");
@@ -506,8 +503,7 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
                 .arg(format!("-B{}", dir.display()))
                 .arg(mode)
                 .args(objects)
-                .arg("-o")
-                .arg(&exe);
+                .output_file(&exe);
             if verbose {
                 command.arg("-Wl,--verbose");
             }

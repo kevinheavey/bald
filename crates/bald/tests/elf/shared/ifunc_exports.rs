@@ -29,8 +29,7 @@ fn check_preemptible_ifunc(flags: &[&str]) {
     with_bald("gcc", &t)
         .args(["-O2", "-fPIC", "-shared"])
         .args(flags)
-        .arg("-o")
-        .arg(&library)
+        .output_file(&library)
         .arg(&lib_src)
         .checked_output();
     let main_src = t.write(
@@ -41,9 +40,7 @@ fn check_preemptible_ifunc(flags: &[&str]) {
          printf(\"%d %d %d %d\\n\", f(2), g(2), p(3), p == address_of_f()); return 0; }\n",
     );
     let program = t.path("main");
-    with_bald("gcc", &t)
-        .args(["-O2", "-o"])
-        .arg(&program)
+    driver_output(&t, "gcc", &["-O2"], &program)
         .arg(&main_src)
         .arg(&library)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))

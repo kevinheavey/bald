@@ -41,8 +41,9 @@ fn link_and_run(t: &TestDir, compiler: &str, flag: &str, args: &[&str], inputs: 
 fn stronger_ir_definitions_prevail_over_weaker_native_ones() {
     for (cc, flag) in lto_modes() {
         let t = TestDir::new();
-        let ir = |name: &str, src: &str| compile_with(&t, cc, &["-O2", flag], name, src);
-        let native = |name: &str, src: &str| compile_with(&t, cc, &["-O2", "-fcommon"], name, src);
+        let flags = ["-O2", flag];
+        let ir = compiler(&t, cc, &flags);
+        let native = compiler(&t, cc, &["-O2", "-fcommon"]);
         let main =
             native("main.c", "#include <stdio.h>\nint sw(void);\nint main(void){printf(\"%d\\n\",sw());return 0;}\n");
         let strong = ir("strong.c", "int sw(void){return 1;}\n");
@@ -92,7 +93,8 @@ fn wrap_redirects_calls_llvm_resolved_inside_the_merged_module() {
             continue;
         }
         let t = TestDir::new();
-        let ir = |name: &str, src: &str| compile_with(&t, cc, &["-O2", flag], name, src);
+        let flags = ["-O2", flag];
+        let ir = compiler(&t, cc, &flags);
         let main = ir(
             "main.c",
             "#include <stdio.h>\nint real_fn(int);\nint main(void){printf(\"%d\\n\",real_fn(1));return 0;}\n",
@@ -149,8 +151,7 @@ fn reference_output(t: &TestDir, compiler: &str, flag: &str, args: &[&str], inpu
     Command::new(compiler)
         .args(["-O2", flag])
         .args(linker)
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .args(args)
         .args(inputs)
         .checked_as("reference LTO link");
@@ -182,7 +183,8 @@ fn archive(t: &TestDir, compiler: &str, name: &str, members: &[&Path]) -> PathBu
 fn ir_archive_members_load_only_when_they_define_a_needed_symbol() {
     for (cc, flag) in lto_modes() {
         let t = TestDir::new();
-        let ir = |name: &str, src: &str| compile_with(&t, cc, &["-O2", flag], name, src);
+        let flags = ["-O2", flag];
+        let ir = compiler(&t, cc, &flags);
         // A program overriding a library function: the member that also
         // defines it is never loaded, so the two are not duplicates.
         let main = ir(
@@ -224,15 +226,13 @@ fn ir_archive_members_load_only_when_they_define_a_needed_symbol() {
 fn equal_weak_definitions_go_to_the_first_input() {
     for (cc, flag) in lto_modes() {
         let t = TestDir::new();
-        let main = compile_with(
-            &t,
-            cc,
-            &["-O2"],
+        let compile = compiler(&t, cc, &["-O2"]);
+        let main = compile(
             "main.c",
             "#include <stdio.h>\nint pick(void);\nint main(void){printf(\"%d\\n\",pick());return 0;}\n",
         );
         let ir = compile_with(&t, cc, &["-O2", flag], "w_ir.c", "__attribute__((weak)) int pick(void){return 1;}\n");
-        let native = compile_with(&t, cc, &["-O2"], "w_nat.c", "__attribute__((weak)) int pick(void){return 2;}\n");
+        let native = compile("w_nat.c", "__attribute__((weak)) int pick(void){return 2;}\n");
         assert_runs_like_reference(&t, cc, flag, &[], &[&main, &ir, &native], "1\n", "IR first");
         assert_runs_like_reference(&t, cc, flag, &[], &[&main, &native, &ir], "2\n", "native first");
     }
@@ -301,8 +301,7 @@ fn mold_1785_native_and_ir_strong_duplicates_are_diagnosed_in_either_order() {
                     .args(["-O2", flag])
                     .arg(&main)
                     .args(inputs)
-                    .arg("-o")
-                    .arg(t.path("dup.out"))
+                    .output_file(t.path("dup.out"))
                     .output()
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&out.stderr);

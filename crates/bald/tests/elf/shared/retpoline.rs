@@ -62,7 +62,7 @@ fn retpoline_plts_match_lld() {
                 if now {
                     command.args(["-z", "now"]);
                 }
-                checked(command.arg("-T").arg(&script).arg("-o").arg(&image).arg(&calls).arg(&library));
+                checked(command.arg("-T").arg(&script).output_file(&image).arg(&calls).arg(&library));
                 images.push(image);
             }
             for section in [".plt", ".got.plt"] {
@@ -138,18 +138,17 @@ fn retpoline_plts_bind_lazily_and_run() {
     let rpath = format!("-Wl,-rpath,{dir}");
     for cet in ["-fcf-protection=none", "-fcf-protection=full"] {
         checked(
-            with_bald("cc", &t)
-                .args([cet, "-shared", "-fPIC", "-Wl,-z,retpolineplt", "-o"])
-                .arg(t.path("libretpoline.so"))
+            driver_output(&t, "cc", &[cet, "-shared", "-fPIC", "-Wl,-z,retpolineplt"], &t.path("libretpoline.so"))
                 .arg(&library),
         );
         let plugin_so = t.path("plugin.so");
         checked(
-            with_bald("cc", &t)
-                .args([cet, "-shared", "-fPIC", "-Wl,-z,retpolineplt", "-o"])
-                .arg(&plugin_so)
-                .arg(&plugin)
-                .args(["-L", &dir, "-lretpoline", &rpath]),
+            driver_output(&t, "cc", &[cet, "-shared", "-fPIC", "-Wl,-z,retpolineplt"], &plugin_so).arg(&plugin).args([
+                "-L",
+                &dir,
+                "-lretpoline",
+                &rpath,
+            ]),
         );
         let plt = disassemble(&plugin_so, ".plt");
         assert!(plt.contains("lfence") && !plt.contains("endbr64"), "{plt}");
@@ -157,15 +156,13 @@ fn retpoline_plts_bind_lazily_and_run() {
             [("-pie", "-Wl,-z,lazy"), ("-pie", "-Wl,-z,now"), ("-no-pie", "-Wl,-z,lazy"), ("-no-pie", "-Wl,-z,now")]
         {
             let exe = t.path("main");
-            checked(
-                with_bald("cc", &t).args([cet, pie, bind, "-Wl,-z,retpolineplt", "-o"]).arg(&exe).arg(&program).args([
-                    "-L",
-                    &dir,
-                    "-lretpoline",
-                    "-ldl",
-                    &rpath,
-                ]),
-            );
+            checked(driver_output(&t, "cc", &[cet, pie, bind, "-Wl,-z,retpolineplt"], &exe).arg(&program).args([
+                "-L",
+                &dir,
+                "-lretpoline",
+                "-ldl",
+                &rpath,
+            ]));
             let out = checked(Command::new(&exe).arg(&plugin_so));
             // 2 + 4 + 103 + 104, then the plugin's 6 + 10 + 1005.
             assert_eq!(String::from_utf8_lossy(&out.stdout), "1234\n", "{cet} {pie} {bind}");
@@ -178,9 +175,7 @@ fn retpoline_plts_bind_lazily_and_run() {
     }
     if glibc_static_available() {
         let exe = t.path("static");
-        checked(
-            with_bald("cc", &t).args(["-static", "-Wl,-z,retpolineplt", "-o"]).arg(&exe).arg(&program).arg(&library),
-        );
+        checked(driver_output(&t, "cc", &["-static", "-Wl,-z,retpolineplt"], &exe).arg(&program).arg(&library));
         // glibc's own IFUNCs (memcpy, strlen, ...) go through `.iplt` too.
         assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "213\n");
         assert!(disassemble(&exe, ".iplt").contains("lfence"));
@@ -213,7 +208,7 @@ fn i386_iplt_stubs_run_through_the_retpoline_thunk() {
     let flags = ["-m32", "-ffreestanding", "-fno-pic", "-fno-stack-protector", "-O1"];
     let src = t.write("free.c", FREESTANDING);
     let object = t.path("free.o");
-    let compiled = Command::new("cc").args(flags).arg("-c").arg("-o").arg(&object).arg(&src).output();
+    let compiled = Command::new("cc").args(flags).arg("-c").output_file(&object).arg(&src).output();
     bald_test_support_host_tools::skip_unless!(
         compiled.is_ok_and(|out| out.status.success()),
         "skipping: cc cannot build i386 objects"

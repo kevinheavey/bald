@@ -207,7 +207,7 @@ fn bstatic_bdynamic_selects_archive_vs_shared() {
     // libbd.a and libbd.so side by side.
     let bd_c = t.write("bd.c", "int bd_value(void){ return 42; }\n");
     let bd_o = t.path("bd.o");
-    Command::new("cc").args(["-O2", "-fpic", "-c"]).arg(&bd_c).arg("-o").arg(&bd_o).checked_output();
+    Command::new("cc").args(["-O2", "-fpic", "-c"]).arg(&bd_c).output_file(&bd_o).checked_output();
     Command::new("ar").arg("rcs").arg(libdir.join("libbd.a")).arg(&bd_o).checked_output();
     Command::new("cc")
         .args(["-shared", "-fpic", "-o"])
@@ -220,12 +220,7 @@ fn bstatic_bdynamic_selects_archive_vs_shared() {
 
     let link = |extra: &[&str], exe: &Path, what: &str| {
         output_ok(
-            with_bald("gcc", &t)
-                .args(["-no-pie", "-o"])
-                .arg(exe)
-                .arg(&main_c)
-                .arg(format!("-L{}", libdir.display()))
-                .args(extra),
+            driver_output(&t, "gcc", &["-no-pie"], exe).arg(&main_c).arg(format!("-L{}", libdir.display())).args(extra),
             what,
         );
     };

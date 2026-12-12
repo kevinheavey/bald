@@ -1,6 +1,7 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::pie_as_needed::{AsNeeded, dynamic_row};
 use std::{ffi::OsStr, path::PathBuf, process::Command};
 
@@ -12,8 +13,7 @@ fn build_assembly_dso(fixture: &AsNeeded, name: &str, source: &str) -> PathBuf {
         Command::new("gcc")
             .args(["-shared", "-nostdlib"])
             .arg(format!("-Wl,-soname,lib{name}.so"))
-            .arg("-o")
-            .arg(&output)
+            .output_file(&output)
             .arg(&assembly),
         &format!("building lib{name}.so"),
     );

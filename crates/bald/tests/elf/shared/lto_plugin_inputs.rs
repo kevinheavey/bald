@@ -21,7 +21,7 @@ fn ir_strong_references_extract_after_codegen_weakens_them() {
     // merged module keeps only weak references, yet the IR's strong ones
     // extract the archive member, as in GNU ld.
     let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
-    let ir = |name: &str, src: &str| compile_with(&t, "gcc", &["-O1", "-flto"], name, src);
+    let ir = compiler(&t, "gcc", &["-O1", "-flto"]);
     let main = ir(
         "main.c",
         r#"#include <stdio.h>
@@ -44,11 +44,7 @@ int main(void) {
     );
     let lib = archive(&t, "libz.a", &[&file0]);
     let exe = t.path("weakened.out");
-    with_bald("gcc", &t)
-        .args(["-flto", "-Wl,--gc-sections", "-o"])
-        .arg(&exe)
-        .args([&main, &file1, &lib])
-        .checked_as("LTO link");
+    driver_output(&t, "gcc", &["-flto", "-Wl,--gc-sections"], &exe).args([&main, &file1, &lib]).checked_as("LTO link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "file1=2002\ns1=2 2\n");
 }
@@ -57,16 +53,16 @@ int main(void) {
 fn gcc_ir_members_with_several_symbol_tables_extract_for_each() {
     // `ld -r` of two GCC IR objects keeps a `.gnu.lto_.symtab` for each.
     let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
-    let ir = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
+    let ir = compiler(&t, "gcc", &["-O2", "-flto"]);
     let a = ir("a.c", "int first(void) { return 1; }\n");
     let b = ir("b.c", "int second(void) { return 2; }\n");
     let main =
         ir("m.c", "#include <stdio.h>\nint second(void);\nint main(void) { printf(\"%d\\n\", second()); return 0; }\n");
     let combined = t.path("cat.o");
-    Command::new("ld").arg("-r").arg(&a).arg(&b).arg("-o").arg(&combined).checked_as("ld -r");
+    Command::new("ld").arg("-r").arg(&a).arg(&b).output_file(&combined).checked_as("ld -r");
     let lib = archive(&t, "l.a", &[&combined]);
     let exe = t.path("second.out");
-    with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).args([&main, &lib]).checked_as("LTO link");
+    driver_output(&t, "gcc", &["-O2", "-flto"], &exe).args([&main, &lib]).checked_as("LTO link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "2\n");
 }
 
@@ -82,7 +78,7 @@ fn plugin_pass_through_libraries_add_no_unneeded_dt_needed() {
         "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n",
     );
     let exe = t.path("needed.out");
-    with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).arg(&main).checked_as("LTO link");
+    driver_output(&t, "gcc", &["-O2", "-flto"], &exe).arg(&main).checked_as("LTO link");
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(!dynamic.contains("libgcc_s"), "{dynamic}");
     assert!(dynamic.contains("libc.so"), "{dynamic}");
@@ -110,8 +106,7 @@ fn exclude_libs_hides_symver_aliases_of_gcc_ir() {
         .arg(&lib)
         .args(["-Wl,--no-whole-archive", "-Wl,--exclude-libs,ALL"])
         .arg(format!("-Wl,--version-script={}", map.display()))
-        .arg("-o")
-        .arg(&so)
+        .output_file(&so)
         .checked_as("LTO shared link");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &so);
     for name in ["api", "impl_v1"] {
@@ -130,7 +125,7 @@ fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
     // f1 is extracted first (for file1), then f0 (for dep): f1's pick wins,
     // although f0 comes first in the archive.
     let t = TestDir::new();
-    let ir = |name: &str, src: &str| compile_with(&t, "clang", &["-O2", "-flto"], name, src);
+    let ir = compiler(&t, "clang", &["-O2", "-flto"]);
     let f0 = ir("f0.c", "__attribute__((weak)) int pick(void) { return 0; }\nint dep(void) { return 100; }\n");
     let f1 = ir(
         "f1.c",
@@ -148,8 +143,7 @@ fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
     Command::new("clang")
         .arg("-flto")
         .arg(format!("--ld-path={}", bald_bfd_executable().display()))
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .args([&main, &lib])
         .checked_as("clang LTO link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "100 1\n");
@@ -159,7 +153,7 @@ fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
 fn ld_lld_defsym_and_script_assignments_preempt_ir_definitions() {
     skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     let t = TestDir::new();
-    let ir = |name: &str, src: &str| compile_with(&t, "clang", &["-O2", "-flto"], name, src);
+    let ir = compiler(&t, "clang", &["-O2", "-flto"]);
     let f = ir("f.c", "int foo(void) { return 1; }\nint bar(void) { return 2; }\n");
     let main =
         ir("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
@@ -174,8 +168,7 @@ fn ld_lld_defsym_and_script_assignments_preempt_ir_definitions() {
                 .args(["-flto", "-fuse-ld=lld"])
                 .arg(format!("--ld-path={}", lld.display()))
                 .arg(option)
-                .arg("-o")
-                .arg(&exe)
+                .output_file(&exe)
                 .args([&main, &f]),
             name,
         );
@@ -198,9 +191,7 @@ fn plugin_libraries_follow_a_positional_bstatic() {
          for (int i = 0; i < 4096; i++) buf[i] = c;\n  return buf[100] + 2;\n}\n",
     );
     let exe = t.path("bstatic.out");
-    let out = with_bald("gcc", &t)
-        .args(["-O2", "-flto", "-no-pie", "-static-libgcc", "-o"])
-        .arg(&exe)
+    let out = driver_output(&t, "gcc", &["-O2", "-flto", "-no-pie", "-static-libgcc"], &exe)
         .arg(&main)
         .args(["-Wl,-Bstatic", "-Wl,--trace"])
         .checked_as("LTO link");

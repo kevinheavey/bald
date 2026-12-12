@@ -52,8 +52,7 @@ fn dso_handle_fallback_is_local_and_does_not_override_crt() {
     let gnu = Command::new(personality_linker(&t, false))
         .args(["-shared", "-z", "defs"])
         .args(&t.objects)
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .output()
         .unwrap();
     assert!(!gnu.status.success());
@@ -61,8 +60,7 @@ fn dso_handle_fallback_is_local_and_does_not_override_crt() {
     Command::new(personality_linker(&t, true))
         .args(["-shared", "-z", "defs", "-z", "combreloc", "-z", "nocopyreloc"])
         .args(&t.objects)
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .checked_as("LLD handle fallback");
     let exe = output;
     let symbols = readelf_ok(&["-sW"], &exe);
