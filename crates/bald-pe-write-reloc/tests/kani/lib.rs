@@ -93,3 +93,53 @@ fn reject_invalid_blocks() {
     assert!(matches!(super::next_block(&[(0,kind)],&mut 0,|_|{}),Err(super::BlockError::Kind(k)) if k==kind));
     assert!(matches!(super::next_block(&[(1u64 << 32, 1)], &mut 0, |_| {}), Err(super::BlockError::Page(_))));
 }
+
+#[allow(dead_code, reason = "used by kani::stub")]
+fn skip_diagnostic(_: std::fmt::Arguments<'_>) -> String {
+    String::new()
+}
+
+#[allow(dead_code, reason = "used by kani::stub")]
+fn overflow(_: std::num::TryFromIntError, _: String) -> anyhow::Error {
+    anyhow::Error::msg("overflow")
+}
+
+#[allow(dead_code, reason = "used by kani::stub")]
+fn skip_error_drop(_: &mut anyhow::Error) {}
+
+#[kani::proof]
+#[kani::unwind(5)]
+#[kani::stub(std::fmt::format, skip_diagnostic)]
+#[kani::stub(bald_error::implementation::integer_context_message, overflow)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, skip_error_drop)]
+fn ordinary_amd64_rel32_writes_only_representable_displacements() {
+    let (target, site, extra): (u64, u64, u16) = kani::any();
+    let base = 0x1_4000_0000u64;
+    kani::assume(extra <= 5);
+    let mut file: [u8; 6] = kani::any();
+    let mut expected = file;
+    let addend = i32::from_le_bytes([file[1], file[2], file[3], file[4]]);
+    let absolute_target = i128::from(base) + i128::from(target) + i128::from(addend);
+    let next = i128::from(base) + i128::from(site) + 4 + i128::from(extra);
+    let delta = absolute_target - next;
+    let fits = (-2_147_483_648..=2_147_483_647).contains(&delta);
+    if fits {
+        expected[1..5].copy_from_slice(&(delta as i32).to_le_bytes());
+    }
+    // Dispatch passes the bias as the distance from REL32. The native
+    // relative_contract tests run all six forms through public dispatch.
+    let field = super::Field::<4>::at(&mut file, 1).unwrap();
+    let result = super::write_relative32(field, target, site, extra);
+    assert_eq!(result.is_ok(), fits);
+    assert_eq!(
+        u32::from_le_bytes([file[1], file[2], file[3], file[4]]),
+        u32::from_le_bytes([expected[1], expected[2], expected[3], expected[4]])
+    );
+    assert!(file[0] == expected[0] && file[5] == expected[5]);
+    kani::cover!(target > u64::from(u32::MAX) && fits && extra == 5, "wide target with high image base");
+    kani::cover!(delta == -2_147_483_648, "minimum");
+    kani::cover!(delta == 2_147_483_647, "maximum");
+    kani::cover!(delta == -2_147_483_649, "one below minimum");
+    kani::cover!(delta == 2_147_483_648, "one above maximum");
+}

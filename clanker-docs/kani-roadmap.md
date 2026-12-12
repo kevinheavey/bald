@@ -115,8 +115,8 @@ reads the index. Run the actual proofs separately with
   It checks the sort precondition and decodes each emitted set bit.
   Three isolated base entries and the library sort are outside this run.
 
-- RES4, MAC1 and WAS4 passed with Kani 0.68.0 on the change based on
-  `f6abb42705`. RES4 checks two candidates and inline absolute, global
+- RES4, MAC1 and WAS4 passed with Kani 0.68.0 in
+  `a99152605c`. RES4 checks two candidates and inline absolute, global
   and LSDA targets. Either wide-pool access fails the check. A separate
   family of 256 pairs has equal seeds and distinct absolute identities.
   MAC1 checks each of eight suffix bytes after a two-byte prefix. Sorted
@@ -126,6 +126,24 @@ reads the index. Run the actual proofs separately with
   log with a linear predecessor lookup. The real tree is exercised by
   native tests. The optimized x86-64 benchmark executables for both
   production refactors retained byte-identical text sections.
+
+- INIT16, RES1 and PE1 passed with Kani 0.68.0 on the change based on
+  `a99152605c`. INIT16 checks the dense path after filtering and range
+  validation. Two files in one chunk contribute zero or one byte per
+  input section. The section proof checks all count pairs up to four
+  total jobs. It models the library sort with a compare and swap on at
+  most two different output offsets. The scatter proof uses the proven
+  bases and visits files in reverse. The sparse path is outside this run.
+  RES1 uses three files with two ordinary definitions each, two active
+  shards and three names. It compares emitted occurrences and calls
+  production selection for an arbitrary name after routing. It excludes
+  archive keys, wrapping and table numbering. A native test runs both
+  resolution phases with a real route collision and duplicate definition.
+  PE1 checks the general REL32 writer with all six biases, full-width
+  RVAs and a signed addend. The wide oracle uses image base 0x140000000.
+  Diagnostic construction and disposal are stubbed. Native
+  [dispatch tests](../crates/bald-pe-write-reloc/tests/relative_contract.rs)
+  check the actual errors and high image base.
 
 ## What the inventory measures
 
@@ -193,7 +211,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| RES1 | S | Partial | [resolve-shards::resolve_phase1](../crates/bald-resolve-shards/src/lib.rs#L66) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Single-name ordinary binding does not establish sharded order. For two shards and three files, compare emitted occurrences and the winning definition with a command-order fold. Force a routing collision, a weak-to-strong transition and a duplicate strong definition. |
+| RES1 | S | Sufficient | [resolve-shards::resolve_phase1](../crates/bald-resolve-shards/src/lib.rs#L100) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) · [ordinary_shards_preserve_file_order_and_winner](../crates/bald-resolve-shards/tests/kani/lib.rs#L12) | Single-name ordinary binding does not establish sharded order. For two shards and three files, compare emitted occurrences and the winning definition with a command-order fold. Force a routing collision, a weak-to-strong transition and a duplicate strong definition. |
 | RES2 | S | Open | [resolve-comdat::drop_link_order_dependents](../crates/bald-resolve-comdat/src/lib.rs#L135) | — | For two competing groups and a linked section outside the losing group, check the drop mask and byte accounting against a set keyed by section identity. Include a section already dropped so its bytes cannot be counted twice. |
 | RES3 | S | Partial | [gc-state::group_ring](../crates/bald-gc-state/src/lib.rs#L23) | [reachable_sections_are_exactly_the_least_closed_set](../crates/bald-gc-edges/src/walk.rs#L78) | The edge closure proof starts with supplied edges. Construct two disjoint groups over four sections. From each root, following the generated ring must visit precisely its group, leave outsiders alone and terminate on repeated membership. |
 | RES4 | S | Sufficient | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L186) | [refinement_uses_semantic_identity](../crates/bald-icf-refine/src/proofs.rs#L30) · [colliding_inline_seeds_still_compare_full_payloads](../crates/bald-icf-refine/src/proofs.rs#L58) | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
@@ -229,7 +247,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| PE1 | S | Partial | [pe-write-reloc::write_relative32](../crates/bald-pe-write-reloc/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | The GNU fast path checks a small image. Compare the general writer to the widened displacement oracle on ordinary AMD64 inputs for all six biases. Cover a high image base, signed endpoints and refusal outside the writer's documented domain. |
+| PE1 | S | Sufficient | [pe-write-reloc::write_relative32](../crates/bald-pe-write-reloc/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) · [ordinary_amd64_rel32_writes_only_representable_displacements](../crates/bald-pe-write-reloc/tests/kani/lib.rs#L116) | The GNU fast path checks a small image. Compare the general writer to the widened displacement oracle on ordinary AMD64 inputs for all six biases. Cover a high image base, signed endpoints and refusal outside the writer's documented domain. |
 | PE2 | S | Partial | [pe-range-thunks::route](../crates/bald-pe-range-thunks/src/lib.rs#L370) | [margin_covers_every_aligned_drift](../crates/bald-pe-range-thunks/src/known/proofs.rs#L2) | Two sites share one reserved thunk. Check who initializes its bytes when the designated writer itself reaches the target. Decode both routes and require a unique thunk writer and reachable destinations. |
 | PE3 | S | Open | [pe-pseudo-reloc::apply_narrow_address](../crates/bald-pe-pseudo-reloc/src/lib.rs#L285) | — | Only a reserved runtime entry can authorize narrowing. Use three input ordinals in an order different from RVA order. Check exact site membership, affected bytes and emitted relocation records against a linear lookup, including a miss. |
 | PE4 | S | Partial | [pe-incr-reserve::reserve](../crates/bald-pe-incr-reserve/src/lib.rs#L39) | [aligned_tail_translation](../crates/bald-pe-incr-reserve/src/proofs.rs#L2) | The shift helpers leave alias propagation open. Model one raw prefix, a virtual tail, a COMMON and an alias. Verify section extent, unchanged raw positions and consistent aligned movement at every consumer of the shift. |
@@ -314,7 +332,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | INIT13 | S | Open | [layout-dyn-info::build_large](../crates/bald-layout-dyn-info/src/dynsym.rs#L138) | — | Four names including an empty and repeated string. Reduce the large-table threshold. Every hash row and appended string byte must have one writer. Compare offsets, terminators and hash identities to a serial builder. |
 | INIT14 | S | Open | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L755) | — | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
 | INIT15 | S | Open | [output-apply-merge::installed_mut](../crates/bald-output-apply-merge/src/lib.rs#L162) | — | Drive the caller's prepared and ordinary specializations over two symbol queries, changing sections. A read of the prepared cache must follow installation for that section. Check cache hits and misses against direct resolution. |
-| INIT16 | S | Open | [output-build::build_jobs_in](../crates/bald-output-build/src/lib.rs#L91) | — | Two files and two output sections with one skipped job. Compare the prefix plan with emitted jobs. Every slot must be written once and file and section order must agree with a serial walk. Include a zero-job file. |
+| INIT16 | S | Sufficient | [output-build::build_jobs_in](../crates/bald-output-build/src/lib.rs#L91) | [spans_order_nonempty_sections_by_file_offset](../crates/bald-output-build/src/proofs.rs#L27) · [dense_schedule_matches_serial_section_and_file_order](../crates/bald-output-build/src/proofs.rs#L56) | Two files and two output sections with one skipped job. Compare the prefix plan with emitted jobs. Every slot must be written once and file and section order must agree with a serial walk. Include a zero-job file. |
 | INIT17 | S | Partial | [output-reloc-order::partition](../crates/bald-output-reloc-order/src/lib.rs#L107) | [scatter_is_a_stable_bijection](../crates/bald-output-reloc-order/src/proofs.rs#L3) | Check the count-to-scatter handoff with two chunks and different categories, including an empty category. Require initialized output before conversion and stable input order within each category. Include a short last chunk and the already-sorted bypass. |
 | INIT18 | S | Open | [pdb-msf::stream_reserving](../crates/bald-pdb-msf/src/msf.rs#L526) | — | Two short page runs, a partial last page and nonzero reserve. Compare both copy paths against concatenation clipped to the declared size. Require complete writes to the exposed prefix and no reads of spare bytes. |
 | INIT19 | S | Open | [pdb-type-giant::parse](../crates/bald-pdb-type-giant/src/lib.rs#L16) | — | Use two scaled chunks containing three records of different lengths. Check count, split and fill against a serial walk. Include PCH diversion and malformed framing. Only complete chunks may become typed records. |
@@ -322,7 +340,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | INIT21 | S | Open | [pe-icf-candidates::build_reusing](../crates/bald-pe-icf-candidates/src/lib.rs#L24) | — | Use two objects with retained and excluded sections. Compare candidate indices and node ownership with a fresh serial construction, including reuse of an existing session and an empty object. |
 | INIT22 | S | Open | [pe-icf-targets::resolve](../crates/bald-pe-icf-targets/src/lib.rs#L10) | — | With two candidate sections and three references, check the planned and emitted target counts agree and every initialized target has the expected source and ordinal. Include a singleton class that needs no target slots and mixed section and candidate targets. |
 | INIT23 | S | Open | [reloc-scan::seen_or_insert](../crates/bald-reloc-scan/src/import_filter.rs#L22) | — | Trace enablement through two competing keys sharing a direct-mapped slot. Require initialization before any enabled read and forbid a false hit suppressing a first demand. Include the sentinel case allowed by the caller. |
-| INIT24 | S | Open | [resolve-shards::resolve_mid_exclusions](../crates/bald-resolve-shards/src/lib.rs#L419) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Two nonempty shards separated by an empty shard. Check prefix offsets and complete global initialization before exclusions are applied. Compare each local-to-global mapping to the concatenated serial table. |
+| INIT24 | S | Open | [resolve-shards::resolve_mid_exclusions](../crates/bald-resolve-shards/src/lib.rs#L427) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Two nonempty shards separated by an empty shard. Check prefix offsets and complete global initialization before exclusions are applied. Compare each local-to-global mapping to the concatenated serial table. |
 | INIT25 | S | Open | [symbol-insertion::plan](../crates/bald-symbol-insertion/src/lib.rs#L47) | — | Three parts with one empty and one repeated name. Key and entry writes must be paired at every published slot. Check insertion order against command order across a part boundary. |
 | INIT26 | S | Open | [symbol-insertion-names::materialize](../crates/bald-symbol-insertion-names/src/deferred.rs#L88) | — | Compare deferred and eager name materialization after two batches with a nonempty prefix. Check the same names in the same order with exactly one write to each new slot, including a filtered symbol. |
 | INIT27 | S | Open | [veneer-bins::new](../crates/bald-veneer-bins/src/lib.rs#L211) | — | Two outputs and four call sites with filtering. Require exactly one initialized row per kept site, no other rows and a correct final bin sentinel. Compare against a serial histogram. |

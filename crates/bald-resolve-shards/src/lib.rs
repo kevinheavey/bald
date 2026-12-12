@@ -58,6 +58,40 @@ impl NameSketches {
         })
     }
 }
+// Keep allocation between the counting and scatter walks. Expanding
+// both in the caller preserves the hot loop and lets the proof supply
+// fixed storage with a sentinel in every slot.
+macro_rules! original_rows {
+    ($metas:ident, $sketches:ident, $fg:ident, $slots:ident, $key_of:ident, $keys:ident, $storage:expr) => {{
+        let mut counts = [0u32; NSHARDS];
+        if let Some(sketch) = $sketches {
+            for m in $metas {
+                let shard = shard_of_hash(m.h);
+                counts[shard] += 1;
+                sketch.insert(shard, m.c);
+            }
+        } else {
+            for m in $metas {
+                counts[shard_of_hash(m.h)] += 1;
+            }
+        }
+        let offsets = shard_offsets(&counts);
+        let mut cursor = offsets;
+        let sorted = $storage;
+        let mut unkeyed = 0u16;
+        for (i, m) in $metas.iter().enumerate() {
+            let p = cursor[shard_of_hash(m.h)] as usize;
+            cursor[shard_of_hash(m.h)] += 1;
+            let key = $key_of($keys, i, (m.h, m.c, m.len as usize));
+            unkeyed |= u16::from(key == 0) << shard_of_hash(m.h);
+            if key != 0 {
+                $slots[i] = key | KEYED;
+            }
+            sorted[p].write(Occ::original(($fg + i) as u32, m.len, m.c, key != 0));
+        }
+        (sorted, offsets, unkeyed)
+    }};
+}
 /// Each file's occurrences are counting-sorted by shard into a single
 /// slice, with `offsets[s]..offsets[s+1]` delimiting shard `s`'s bucket.
 /// Occurrences stay in symbol order within a bucket and shards visit files
@@ -91,10 +125,8 @@ pub fn resolve_phase1<'link>(
         }
         occurrences += global_count;
     }
-    // Extraction's archive-name table, kept for the link, and the keys its
-    // final selection resolved each lazy member's global rows to. Every
-    // occurrence of a name the table holds carries the name's key: rows
-    // without one probe the table here, per file and in parallel.
+    // Reuse archive keys from extraction. Rows without keys probe
+    // the same table per file in parallel.
     let table = bald_resolve_name_keys::table(storage);
     let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
     let file_keys = bald_resolve_name_keys::rows(
@@ -161,32 +193,8 @@ pub fn resolve_phase1<'link>(
             let metas = obj.gsym_meta_all();
             let slots = arena.slice_zeroed::<u32>(n);
             if wrap_rename.is_empty() {
-                let mut counts = [0u32; NSHARDS];
-                if let Some(sketches) = sketches {
-                    for m in metas {
-                        let shard = shard_of_hash(m.h);
-                        counts[shard] += 1;
-                        sketches.insert(shard, m.c);
-                    }
-                } else {
-                    for m in metas {
-                        counts[shard_of_hash(m.h)] += 1;
-                    }
-                }
-                let offsets = shard_offsets(&counts);
-                let mut cursor = offsets;
-                let sorted = arena.slice_sparse_prefault::<Occ>(n);
-                let mut unkeyed = 0u16;
-                for (i, m) in metas.iter().enumerate() {
-                    let p = cursor[shard_of_hash(m.h)] as usize;
-                    cursor[shard_of_hash(m.h)] += 1;
-                    let key = key_of(keys, i, (m.h, m.c, m.len as usize));
-                    unkeyed |= u16::from(key == 0) << shard_of_hash(m.h);
-                    if key != 0 {
-                        slots[i] = key | KEYED;
-                    }
-                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key != 0));
-                }
+                let (sorted, offsets, unkeyed) =
+                    original_rows!(metas, sketches, fg, slots, key_of, keys, arena.slice_sparse_prefault::<Occ>(n));
                 // SAFETY: the per-shard counts partition `0..n`, and the
                 // second metadata walk advances one matching cursor per row.
                 let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
@@ -985,4 +993,8 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
+}
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/lib.rs");
 }
