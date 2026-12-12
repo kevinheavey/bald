@@ -97,3 +97,22 @@ fn lld_zicfilp_func_sig_report_is_enforced() {
     let out = link(dir, "ld.lld", &["-shared", "-z", "zicfilp-func-sig-report=error", "r.o", "-o", "out"]);
     assert!(!out.status.success(), "linked: {}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// GNU ld on AArch64 records `-z stack-size=N` as a
+/// `GNU_PROPERTY_STACK_SIZE` in `.note.gnu.property`, with `PT_NOTE` and
+/// `PT_GNU_PROPERTY`, even when no input has a property note. Bald wrote no
+/// note.
+#[test]
+fn gnu_aarch64_stack_size_writes_a_property_note() {
+    if !have_tools() {
+        return;
+    }
+    let temporary = tempfile::tempdir().unwrap();
+    let dir = temporary.path();
+    assemble(dir, "aarch64-linux-gnu", "a.o", ".globl _start\n_start: ret\n");
+    let out = link(dir, "ld.bfd", &["-m", "aarch64linux", "a.o", "-z", "stack-size=0x1000", "-o", "out"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let notes = Command::new("llvm-readelf").args(["-n", "-lW"]).arg(dir.join("out")).output().unwrap();
+    let notes = String::from_utf8_lossy(&notes.stdout);
+    assert!(notes.contains("stack size: 0x1000") && notes.contains("GNU_PROPERTY"), "{notes}");
+}
