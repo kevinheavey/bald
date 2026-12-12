@@ -155,14 +155,17 @@ fn once<'d, D: AsRef<[u8]>>(
         }
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
-    let dropped =
+    let admitted =
         bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
     // A unit the selection dropped must have left its archive, which the
     // patch removes; one still there but unselected would stay linked.
-    if !dropped.iter().all(|owner| gone.contains(owner)) {
+    if !admitted.dropped.iter().all(|owner| gone.contains(owner)) {
         return Err(Miss::proof("a codegen unit left the selection but not its archive".into(), Vec::new()));
+    }
+    if admitted.needs_current_selection && !selection_proven {
+        return Err(Miss::proof("a reordered namespace needs a current selection".into(), Vec::new()));
     }
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;

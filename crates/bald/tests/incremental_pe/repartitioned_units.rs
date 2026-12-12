@@ -81,13 +81,18 @@ fn repartitioned_rlib_units_patch_as_a_full_link_selects_them() {
 
 fn repartition(pdb: bool) {
     let t = P::new();
-    // The binary's own unit calls into the dependency.
-    compile(
-        &t,
-        "bin.0.rcgu.o",
-        ".text\n.globl entry\nentry: subq $40, %rsp\ncall f_a\nmovl %eax, %ecx\ncall f_b\naddl %eax, %ecx\n\
-         call g\naddl %ecx, %eax\naddq $40, %rsp\nret\n",
-    );
+    // The binary's own unit calls into the dependency: `f_a` first, or (to
+    // select the units in the other order) `f_b` first.
+    let bin = |first: &str, second: &str| {
+        compile(
+            &t,
+            "bin.0.rcgu.o",
+            &format!(
+                ".text\n.globl entry\nentry: subq $40, %rsp\ncall {first}\nmovl %eax, %ecx\ncall {second}\n\
+                 addl %eax, %ecx\ncall g\naddl %ecx, %eax\naddq $40, %rsp\nret\n"
+            ),
+        )
+    };
     // (token, units): f_b moves from unit B to a new unit C, which also
     // instantiates the shared `g`; then B comes back.
     let steps: &[(&str, &[(&str, &[(&str, u32, bool)])])] = &[
@@ -96,9 +101,16 @@ fn repartition(pdb: bool) {
         // The same units, after the order no longer matches the state's.
         ("5555555", &[("aaaa", &[("f_a", 5, false), ("g", 100, true)]), ("cccc", &[("f_b", 25, false), ("g", 100, true)])]),
         ("3333333", &[("aaaa", &[("f_a", 3, false), ("g", 100, true)]), ("cccc", &[("f_b", 30, false)])]),
+        // The binary now calls `f_b` first: its unit is selected first.
+        ("6666666", &[("aaaa", &[("f_a", 6, false), ("g", 100, true)]), ("cccc", &[("f_b", 60, false), ("g", 100, true)])]),
         ("4444444", &[("aaaa", &[("f_a", 4, false), ("g", 100, true)]), ("bbbb", &[("f_b", 40, false), ("g", 100, true)])]),
     ];
     for (step, (token, units)) in steps.iter().enumerate() {
+        if *token == "6666666" {
+            bin("f_b", "f_a");
+        } else if step == 0 {
+            bin("f_a", "f_b");
+        }
         rlib(&t, token, units);
         let log = link(&t, "warm", pdb);
         let fresh = format!("fresh{step}");

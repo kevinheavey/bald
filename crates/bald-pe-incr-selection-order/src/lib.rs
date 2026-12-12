@@ -274,18 +274,25 @@ fn admit_owner(
     }
     Ok(())
 }
+/// What `begin` admitted that the patch must still bear out: the codegen
+/// units the selection dropped (each must have left its rebuilt archive),
+/// and whether it took the order of a namespace that is not commutative
+/// from the current selection alone (expansion must prove that selection).
+#[derive(Default)]
+pub struct Admitted {
+    pub dropped: Vec<usize>,
+    pub needs_current_selection: bool,
+}
 /// Load only when fresh selection or a deterministic GUID consumes order.
-/// The codegen units the selection dropped come back: the patch must
-/// remove each, as having left its rebuilt archive.
 #[inline(always)]
 pub fn begin(
     state: &mut State<'_>,
     cache: CacheRead<'_>,
     selected: Option<&Selected>,
     needs_guid_order: bool,
-) -> Result<Vec<usize>, String> {
+) -> Result<Admitted, String> {
     if active(state).is_none() || (selected.is_none() && !needs_guid_order) {
-        return Ok(Vec::new());
+        return Ok(Admitted::default());
     }
     begin_present(state, cache, selected, needs_guid_order)
 }
@@ -295,14 +302,14 @@ fn begin_present(
     cache: CacheRead<'_>,
     selected: Option<&Selected>,
     needs_guid_order: bool,
-) -> Result<Vec<usize>, String> {
+) -> Result<Admitted, String> {
     let Some(active) = active(state) else {
-        return Ok(Vec::new());
+        return Ok(Admitted::default());
     };
     if selected.is_none() && !needs_guid_order {
-        return Ok(Vec::new());
+        return Ok(Admitted::default());
     }
-    let mut dropped = Vec::new();
+    let mut admitted = Admitted::default();
     let (prior, commutative) = match active {
         Active::Inline => small::prior(state).ok_or("inline selected order membership changed")?,
         Active::Tree(root) => {
@@ -357,7 +364,8 @@ fn begin_present(
             if let Some(&owner) = added.iter().chain(&removed).find(|&&owner| !name(owner).ends_with(".rcgu.o)")) {
                 return Err(format!("selected member membership changed: {} is no archive codegen unit", name(owner)));
             }
-            dropped.extend(removed.into_iter().map(|owner| owner as usize));
+            admitted.dropped.extend(removed.into_iter().map(|owner| owner as usize));
+            admitted.needs_current_selection |= !commutative;
         }
         // Retained members keep their relative order, or permute within one
         // archive of a commutative namespace.
@@ -365,9 +373,10 @@ fn begin_present(
         let retained: Vec<u32> = current.iter().copied().filter(|owner| prior_set.contains(owner)).collect();
         let (prior, current_retained) = (&retained_prior, &retained);
         if current_retained != prior {
-            if !commutative {
-                return Err("selected namespace does not permit reordered members".into());
-            }
+            // Not commutative: the current selection's order stands, if
+            // expansion proves that selection. Within one archive (checked
+            // below) a permutation only trades ANY COMDAT copies.
+            admitted.needs_current_selection |= !commutative;
             // Expansion still proves archive order and immutable opaque import/
             // bitcode records. With unique real definitions and coalesced
             // COMMONs, this real-member permutation cannot choose another DLL.
@@ -384,7 +393,7 @@ fn begin_present(
         prior
     };
     state.roots.as_mut().unwrap().selection_order.as_mut().unwrap().owners = Some(owners.into_boxed_slice());
-    Ok(dropped)
+    Ok(admitted)
 }
 /// Whether the changed objects alone show that [`prepare`] will ask for a
 /// current selection, before the patch pulls members it would not use: a
