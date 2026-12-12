@@ -88,3 +88,5 @@ fn every_transition_in_the_edit_sequence_preserves_the_next_starting_state() {
         }
     }
 }
+
+include!("../tests/fixed_layout/sequence.rs");
