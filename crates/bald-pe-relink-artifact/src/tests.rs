@@ -1,6 +1,7 @@
 //! Exercise clone-style replay even on Linux, where retention normally keeps
 //! the same inode. No PE compiler, runner, SDK or reflink filesystem is needed.
 use super::{Proof, Update, capture, encode, proof_path};
+use bald_args_common::{CommonArgs, EntryPoint};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_pe::PeArgs;
 use bald_env::CacheMode;
@@ -13,42 +14,38 @@ use bald_output_side::{output_proof, save_bytes};
 use bald_pe_driver_types::LinkRequest;
 use std::path::Path;
 
+fn common(output: &Path) -> CommonArgs<'static> {
+    CommonArgs {
+        output: output.to_owned(),
+        output_name: output.to_owned(),
+        entry: EntryPoint::CommandLine("entry".into()),
+        ..Default::default()
+    }
+}
+
 fn request<'a>(
-    output: &'a Path,
+    common: &'a CommonArgs<'a>,
     transaction: &'a OutputTransaction,
     options: &'a PeArgs,
     diagnostics: &'a Diagnostics,
 ) -> LinkRequest<'a, 'a> {
     LinkRequest {
+        common,
         section_starts: &[],
         script_sections: None,
         script_machines: Vec::new(),
         ignore_ir_undefined: false,
-        stats: false,
         retry_archive_selection: false,
         ld_lld: false,
         worker_route: None,
-        inputs: &[],
-        lib_dirs: &[],
-        output,
-        output_name: output,
         output_transaction: transaction,
-        entry: "entry",
-        entry_explicit: true,
-        shared: false,
-        image_base: None,
-        allow_multiple_definition: false,
         noinhibit_exec: false,
         gc_sections: false,
         icf: Default::default(),
         incremental: true,
-        llvm_options: &[],
         options,
         print_map: false,
-        map_file: None,
         diagnostics,
-        strip_debug: false,
-        strip_all: false,
         undefined: &[],
         require_defined: &[],
         version_script: None,
@@ -56,7 +53,6 @@ fn request<'a>(
         defsyms: &[],
         defsym_aliases: &[],
         gnu_build_id: None,
-        discard_locals: false,
         retain_symbols: None,
         omagic: false,
     }
@@ -133,7 +129,8 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         let transaction = OutputTransaction::default();
         let diagnostics = Diagnostics::default();
         let options = PeArgs { pdb: Some(pdb.clone()), ..Default::default() };
-        let request = request(&output, &transaction, &options, &diagnostics);
+        let common = common(&output);
+        let request = request(&common, &transaction, &options, &diagnostics);
         // Raw argv identities cannot authorize replay in a bound namespace.
         let unbound = encode(&captured, 7).unwrap();
         bald_test_support_par::par(|par| {
@@ -247,7 +244,8 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         let transaction = OutputTransaction::default();
         let diagnostics = Diagnostics::default();
         let options = PeArgs { lld_link: true, ..Default::default() };
-        let request = request(&output, &transaction, &options, &diagnostics);
+        let common = common(&output);
+        let request = request(&common, &transaction, &options, &diagnostics);
         assert_eq!(request.cache_side_outputs(), paths);
         let proof = bald_test_support_par::par(|par| Proof::read(par, cache, &request));
         assert_eq!(proof.is_some(), sealed);

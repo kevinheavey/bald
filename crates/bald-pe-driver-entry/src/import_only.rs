@@ -9,7 +9,7 @@ use bald_pe_write_types::{ExportSymbol, StdcallExports};
 pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkRequest<'_, '_>) -> Result<bool> {
     let args = request.options;
     if !args.lld_link
-        || request.inputs.iter().any(|input| match &input.kind {
+        || request.common.inputs.iter().any(|input| match &input.kind {
             InputKind::File(path) => !args.definitions.iter().any(|def| def == std::path::Path::new(path.as_ref())),
             InputKind::NativeFile(path) => !args.definitions.contains(path),
             InputKind::ScriptFile(file) => !args.definitions.contains(&file.path),
@@ -35,7 +35,7 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
     if requests.is_empty() {
         anyhow::bail!("no input files");
     }
-    let output_name = request.output.file_name().context("output has no file name")?;
+    let output_name = request.output().file_name().context("output has no file name")?;
     let mut dll = module_name.map_or_else(
         || {
             bald_args_pe::coff_output_with_extension(std::path::Path::new(output_name), "dll")
@@ -76,8 +76,10 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
         })
         .collect();
     if !args.no_implib {
-        let path =
-            args.out_implib.clone().unwrap_or_else(|| bald_args_pe::coff_output_with_extension(request.output, "lib"));
+        let path = args
+            .out_implib
+            .clone()
+            .unwrap_or_else(|| bald_args_pe::coff_output_with_extension(request.output(), "lib"));
         let bytes = bald_pe_implib::lld_link_import_library(machine, name, &exports, args.lld_mingw)?;
         bald_output_io::write_artifact(par, &path, &bytes, request.output_transaction)?;
     }
