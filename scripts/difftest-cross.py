@@ -374,26 +374,9 @@ def dynamic_imports(t, d, stage):
     signatures = {}
     names = {"feature_fn", "feature_data", "feature_tls"}
     for linker, picker in linkers(t, stage):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libfeatures.so")
-        native.link_output(
-            d,
-            t.cc,
-            so,
-            [lib],
-            picker,
-            ("-shared", "-Wl,-soname,libfeatures.so"),
-        )
-        exe = os.path.join(outdir, "features")
-        native.link_output(
-            d,
-            t.cc,
-            exe,
-            [main, so],
-            picker,
-            ("-pie", "-Wl,-z,relro", "-Wl,-rpath,$ORIGIN"),
-        )
+        build = native.LinkDirectory(d, linker, t.cc, picker)
+        so = build.dso("libfeatures.so", lib)
+        exe = build.link("features", [main, so], "-pie", "-Wl,-z,relro", "-Wl,-rpath,$ORIGIN")
         t.execute(exe, "features=54\n")
         assert_machine(t, exe, "DYN")
         phdrs = native.readelf(exe, "-lW")
@@ -438,26 +421,9 @@ def lazy_interposition(t, d, stage):
 
     signatures = {}
     for linker, picker in linkers(t, stage):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libinterpose.so")
-        native.link_output(
-            d,
-            t.cc,
-            so,
-            [lib],
-            picker,
-            ("-shared", "-Wl,-soname,libinterpose.so", "-Wl,-z,relro"),
-        )
-        exe = os.path.join(outdir, "interpose")
-        native.link_output(
-            d,
-            t.cc,
-            exe,
-            [main, so],
-            picker,
-            ("-no-pie", "-Wl,-z,relro", "-Wl,-rpath,$ORIGIN"),
-        )
+        build = native.LinkDirectory(d, linker, t.cc, picker)
+        so = build.dso("libinterpose.so", lib, "-Wl,-z,relro")
+        exe = build.link("interpose", [main, so], "-no-pie", "-Wl,-z,relro", "-Wl,-rpath,$ORIGIN")
         t.execute(exe, "interpose=60\n")
         t.execute(exe, "interpose=10050\n", pre_so)
         dynamic = native.readelf(so, "-dW")
@@ -530,31 +496,16 @@ def dso_ifunc_import(t, d, stage):
         return matches.pop()
 
     for producer, producer_picker in linkers(t, stage):
-        outdir = os.path.join(d, producer)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libremote.so")
-        native.link_output(
-            d,
-            t.cc,
-            so,
-            [definition],
-            producer_picker,
-            ("-shared", "-Wl,-soname,libremote.so"),
-        )
+        build = native.LinkDirectory(d, producer, t.cc, producer_picker)
+        so = build.dso("libremote.so", definition)
         if symbol_type(so, "remote") != "IFUNC" or "UNIX - GNU" not in header(so):
             raise native.SemanticFailure(
                 f"{t.name}/{producer}: provider did not publish a GNU IFUNC"
             )
 
         for consumer, consumer_picker in linkers(t, stage):
-            exe = os.path.join(outdir, f"dso-ifunc.{consumer}")
-            native.link_output(
-                d,
-                t.cc,
-                exe,
-                [use, so],
-                consumer_picker,
-                ("-Wl,-rpath,$ORIGIN",),
+            exe = build.link(
+                f"dso-ifunc.{consumer}", [use, so], "-Wl,-rpath,$ORIGIN", picker=consumer_picker
             )
             t.execute(exe, "dso-ifunc=205\n")
             if symbol_type(exe, "remote") != "FUNC":
@@ -587,16 +538,9 @@ def cxx_exceptions(t, d, stage):
         flags=("-O2",),
     )
     for linker, picker in linkers(t, stage):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libthrow.so")
-        native.link_output(
-            d, t.cxx, so, [thrower], picker, ("-shared", "-Wl,-soname,libthrow.so")
-        )
-        exe = os.path.join(outdir, "catcher")
-        native.link_output(
-            d, t.cxx, exe, [catcher, so], picker, ("-Wl,-rpath,$ORIGIN",)
-        )
+        build = native.LinkDirectory(d, linker, t.cxx, picker)
+        so = build.dso("libthrow.so", thrower)
+        exe = build.link("catcher", [catcher, so], "-Wl,-rpath,$ORIGIN")
         t.execute(exe, "caught\n")
         for image in (exe, so):
             sections = native.readelf(image, "-SW")

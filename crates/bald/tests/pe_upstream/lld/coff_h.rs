@@ -2,37 +2,36 @@
 use crate::run::cmd;
 
 case!(test_header_size_s, "COFF/header-size.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe"])]);
-    test.run(&[cmd(&["llvm-readobj", "--sections", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+    test.assemble("-triple=x86_64-windows", "%s", "%t.obj");
+    test.link(&["-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe"]);
+    test.readobj(&["--sections", "%t.exe"], &["%s"]);
 });
 
 case!(test_heap_test, "COFF/heap.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=DEFAULT", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/heap:0x3000", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK1", "%s"])]);
+    test.exec(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"]);
+    test.link_main(&["%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=DEFAULT", "%s"]);
+    test.link_main(&["/heap:0x3000", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK1", "%s"]);
     test.run(&[cmd(&["echo", "HEAPSIZE 12288"]).output("%t.def")]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/def:%t.def", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK1", "%s"])]);
+    test.link_main(&["/def:%t.def", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK1", "%s"]);
     test.run(&[cmd(&["echo", "HEAPSIZE 0x3000"]).output("%t.def")]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/def:%t.def", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK1", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/heap:0x5000,0x3000", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK2", "%s"])]);
+    test.link_main(&["/def:%t.def", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK1", "%s"]);
+    test.link_main(&["/heap:0x5000,0x3000", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK2", "%s"]);
     test.run(&[cmd(&["echo", "HEAPSIZE 20480,12288"]).output("%t.def")]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/def:%t.def", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK2", "%s"])]);
+    test.link_main(&["/def:%t.def", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK2", "%s"]);
     test.run(&[cmd(&["echo", "HEAPSIZE 0x5000,0x3000"]).output("%t.def")]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/def:%t.def", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK2", "%s"])]);
+    test.link_main(&["/def:%t.def", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK2", "%s"]);
 });
 
 case!(test_hello32_test, "COFF/hello32.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/hello32.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/hello32.yaml", "-o", "%t.obj"]);
+    test.link(&[
         "-safeseh:no",
         "%t.obj",
         "%p/Inputs/std32.lib",
@@ -40,13 +39,10 @@ case!(test_hello32_test, "COFF/hello32.test", &[], &[], |test| {
         "/entry:main@0",
         "/out:%t.exe",
         "/appcontainer",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=HEADER", "%s"])]);
-    test.run(&[cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-basereloc", "%t.exe"]),
-        cmd(&["FileCheck", "-check-prefix=BASEREL", "%s"]),
     ]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=HEADER", "%s"]);
+    test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
+    test.readobj(&["--coff-basereloc", "%t.exe"], &["-check-prefix=BASEREL", "%s"]);
 });
 
 case!(
@@ -56,6 +52,6 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["lld-link", "/help"]), cmd(&["FileCheck", "%s"])]);
+        test.check(&["lld-link", "/help"], &["%s"]);
     }
 );

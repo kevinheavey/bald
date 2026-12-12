@@ -2,23 +2,20 @@
 use crate::run::cmd;
 
 case!(test_pdata_arm64_bad_yaml, "COFF/pdata-arm64-bad.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.check_step(
         cmd(&["lld-link", "/out:%t.exe", "/entry:func1", "/subsystem:console", "%t.obj"])
             .fails()
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-        cmd(&["FileCheck", "%s"]),
-    ]);
+        &["%s"],
+    );
 });
 
 case!(test_pdata_arm64_yaml, "COFF/pdata-arm64.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:func1", "/subsystem:console", "%t.obj"])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "-s", "--section=.pdata", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix=PDATA", "%s"]),
-    ]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["/out:%t.exe", "/entry:func1", "/subsystem:console", "%t.obj"]);
+    test.objdump(&["-s", "--section=.pdata", "%t.exe"], &["--check-prefix=PDATA", "%s"]);
 });
 
 case!(
@@ -28,86 +25,36 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64-windows",
-            "arm64-func-sym.s",
-            "-o",
-            "arm64-func-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-func-sym.s",
-            "-o",
-            "arm64ec-func-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "x86_64-func-sym.s",
-            "-o",
-            "x86_64-func-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%p/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64-windows", "arm64-func-sym.s", "arm64-func-sym.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-func-sym.s", "arm64ec-func-sym.obj");
+        test.assemble("-triple=x86_64-windows", "x86_64-func-sym.s", "x86_64-func-sym.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%p/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.link(&[
             "-out:test1.dll",
             "-machine:arm64ec",
             "arm64ec-func-sym.obj",
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=LOADCFG", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-readobj", "--headers", "test1.dll"]), cmd(&["FileCheck", "-check-prefix=NODIR", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test1.dll"], &["-check-prefix=LOADCFG", "%s"]);
+        test.readobj(&["--headers", "test1.dll"], &["-check-prefix=NODIR", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test1.dll"], &["-check-prefix=DATA", "%s"]);
+        test.link(&[
             "-out:test2.dll",
             "-machine:arm64ec",
             "x86_64-func-sym.obj",
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=NOLOADCFG", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-readobj", "--headers", "test2.dll"]), cmd(&["FileCheck", "-check-prefix=DIR", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA2", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test2.dll"], &["-check-prefix=NOLOADCFG", "%s"]);
+        test.readobj(&["--headers", "test2.dll"], &["-check-prefix=DIR", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test2.dll"], &["-check-prefix=DATA2", "%s"]);
+        test.link(&[
             "-out:test3.dll",
             "-machine:arm64ec",
             "arm64ec-func-sym.obj",
@@ -115,18 +62,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=LOADCFG2", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-readobj", "--headers", "test3.dll"]), cmd(&["FileCheck", "-check-prefix=DIR2", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA3", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test3.dll"], &["-check-prefix=LOADCFG2", "%s"]);
+        test.readobj(&["--headers", "test3.dll"], &["-check-prefix=DIR2", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test3.dll"], &["-check-prefix=DATA3", "%s"]);
+        test.link(&[
             "-out:test4.dll",
             "-machine:arm64x",
             "arm64-func-sym.obj",
@@ -136,17 +76,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "test4.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DIR3", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test4.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA4", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--headers", "--coff-load-config", "test4.dll"], &["-check-prefix=DIR3", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test4.dll"], &["-check-prefix=DATA4", "%s"]);
+        test.link(&[
             "-out:testx2.dll",
             "-machine:arm64x",
             "arm64-func-sym.obj",
@@ -155,13 +88,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "testx2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DIR4", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--headers", "--coff-load-config", "testx2.dll"], &["-check-prefix=DIR4", "%s"]);
+        test.link(&[
             "-out:testx3.dll",
             "-machine:arm64x",
             "x86_64-func-sym.obj",
@@ -169,13 +98,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "testx3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DIR5", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--headers", "--coff-load-config", "testx3.dll"], &["-check-prefix=DIR5", "%s"]);
+        test.link(&[
             "-out:test5.dll",
             "-machine:arm64ec",
             "x86_64-func-sym.obj",
@@ -183,18 +108,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test5.dll"]),
-            cmd(&["FileCheck", "-check-prefix=LOADCFG2", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-readobj", "--headers", "test5.dll"]), cmd(&["FileCheck", "-check-prefix=DIR2", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test5.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA3", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test5.dll"], &["-check-prefix=LOADCFG2", "%s"]);
+        test.readobj(&["--headers", "test5.dll"], &["-check-prefix=DIR2", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test5.dll"], &["-check-prefix=DATA3", "%s"]);
+        test.link(&[
             "-out:test6.dll",
             "-machine:arm64x",
             "arm64ec-func-sym.obj",
@@ -204,17 +122,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "test6.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DIR3", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test6.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA4", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--headers", "--coff-load-config", "test6.dll"], &["-check-prefix=DIR3", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test6.dll"], &["-check-prefix=DATA4", "%s"]);
+        test.link(&[
             "-out:test7.dll",
             "-machine:arm64x",
             "x86_64-func-sym.obj",
@@ -224,15 +135,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "test7.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DIR3", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.pdata", "test7.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DATA4", "%s"]),
-        ]);
+        test.readobj(&["--headers", "--coff-load-config", "test7.dll"], &["-check-prefix=DIR3", "%s"]);
+        test.objdump(&["-s", "--section=.pdata", "test7.dll"], &["-check-prefix=DATA4", "%s"]);
     }
 );
 
@@ -243,13 +148,12 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb_comdat_main.yaml", "-o", "pdb_comdat_main.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb_comdat_bar.yaml", "-o", "pdb_comdat_bar.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%S/Inputs/pdb_comdat_main.yaml", "-o", "pdb_comdat_main.obj"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb_comdat_bar.yaml", "-o", "pdb_comdat_bar.obj"]);
+        test.link(&[
             "pdb_comdat_main.obj",
             "pdb_comdat_bar.obj",
             "-out:%t.exe",
@@ -257,10 +161,9 @@ case!(
             "-pdb:%t.pdb",
             "-nodefaultlib",
             "-entry:main",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-l", "-symbols", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.pdbutil(&["dump", "-l", "-symbols", "-globals", "%t.pdb"], &["%s"]);
+        test.link(&[
             "pdb_comdat_bar.obj",
             "pdb_comdat_main.obj",
             "-out:t.exe",
@@ -268,23 +171,15 @@ case!(
             "-pdb:t.pdb",
             "-nodefaultlib",
             "-entry:main",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-l", "t.pdb"]), cmd(&["FileCheck", "%s", "--check-prefix=REORDER"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "pdb_comdat_main.obj",
-            "pdb_comdat_bar.obj",
-            "-out:%t.exe",
-            "-nodefaultlib",
-            "-entry:main",
-        ])]);
+        ]);
+        test.pdbutil(&["dump", "-l", "t.pdb"], &["%s", "--check-prefix=REORDER"]);
+        test.link(&["pdb_comdat_main.obj", "pdb_comdat_bar.obj", "-out:%t.exe", "-nodefaultlib", "-entry:main"]);
     }
 );
 
 case!(test_pdb_debug_f_s, "COFF/pdb-debug-f.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["llvm-mc", "-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"]);
+    test.link(&[
         "-safeseh:no",
         "/subsystem:console",
         "/debug",
@@ -293,8 +188,8 @@ case!(test_pdb_debug_f_s, "COFF/pdb-debug-f.s", &["x86"], &[], |test| {
         "/out:%t.exe",
         "/pdb:%t.pdb",
         "%t.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-fpo", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.pdbutil(&["dump", "-fpo", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -304,20 +199,19 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["lld-link", "-dll", "-noentry", "-debug", "%t.obj", "-out:%t.dll"])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-publics", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.assemble("-triple=x86_64-windows", "%s", "%t.obj");
+        test.link(&["-dll", "-noentry", "-debug", "%t.obj", "-out:%t.dll"]);
+        test.pdbutil(&["dump", "-publics", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_exe_path_dots_test, "COFF/pdb-exe-path-dots.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"])]);
-    test.run(&[cmd(&["rm", "-rf", "%t"])]);
-    test.run(&[cmd(&["mkdir", "%t"])]);
-    test.run(&[cmd(&["mkdir", "%t/foo"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"]);
+    test.exec(&["rm", "-rf", "%t"]);
+    test.exec(&["mkdir", "%t"]);
+    test.exec(&["mkdir", "%t/foo"]);
+    test.link(&[
         "/debug",
         "/pdb:%t/foo/./out.pdb",
         "/out:%t/out.exe",
@@ -325,8 +219,8 @@ case!(test_pdb_exe_path_dots_test, "COFF/pdb-exe-path-dots.test", &[], &[], |tes
         "/nodefaultlib",
         "%t1.obj",
         "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "--coff-debug-directory", "%t/out.exe"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.readobj(&["--coff-debug-directory", "%t/out.exe"], &["%s"]);
 });
 
 case!(
@@ -336,34 +230,17 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-file-statics-a.yaml", "-o", "%t.a.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-file-statics-b.yaml", "-o", "%t.b.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%t.a.obj",
-            "%t.b.obj",
-            "/nodefaultlib",
-            "/entry:main",
-            "/debug",
-            "/pdb:%t.pdb",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-file-statics-a.yaml", "-o", "%t.a.obj"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-file-statics-b.yaml", "-o", "%t.b.obj"]);
+        test.link(&["%t.a.obj", "%t.b.obj", "/nodefaultlib", "/entry:main", "/debug", "/pdb:%t.pdb"]);
+        test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_framedata_yaml, "COFF/pdb-framedata.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "%t.obj",
-        "-debug",
-        "-entry:main",
-        "-nodefaultlib",
-        "-debug",
-        "-out:%t.exe",
-        "-pdb:%t.pdb",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-fpo", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["%t.obj", "-debug", "-entry:main", "-nodefaultlib", "-debug", "-out:%t.exe", "-pdb:%t.pdb"]);
+    test.pdbutil(&["dump", "-fpo", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -373,7 +250,7 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&[
+        test.exec(&[
             "llvm-mc",
             "-filetype=obj",
             "%S/Inputs/pdb-global-constants-a.s",
@@ -381,8 +258,8 @@ case!(
             "%t-a.obj",
             "-triple",
             "x86_64-windows-msvc",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-mc",
             "-filetype=obj",
             "%S/Inputs/pdb-global-constants-b.s",
@@ -390,18 +267,9 @@ case!(
             "%t-b.obj",
             "-triple",
             "x86_64-windows-msvc",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-entry:main",
-            "-nodefaultlib",
-            "%t-a.obj",
-            "%t-b.obj",
-            "-out:%t.exe",
-            "-pdb:%t.pdb",
-            "-debug",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.link(&["-entry:main", "-nodefaultlib", "%t-a.obj", "%t-b.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"]);
+        test.pdbutil(&["dump", "-globals", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -412,8 +280,8 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.exec(&[
             "llvm-mc",
             "%S/Inputs/pdb-global-gc.s",
             "-triple",
@@ -421,9 +289,8 @@ case!(
             "-filetype=obj",
             "-o",
             "%t2.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.link(&[
             "%t.obj",
             "%t2.obj",
             "-debug",
@@ -433,26 +300,17 @@ case!(
             "-out:%t.exe",
             "-pdb:%t.pdb",
             "-verbose",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "-symbols", "-globals", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_global_hashes_test, "COFF/pdb-global-hashes.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb-hashes-1.yaml", "-o", "%t.1.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb-hashes-2.yaml", "-o", "%t.2.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb-hashes-2-missing.yaml", "-o", "%t.2.missing.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/debug",
-        "%t.1.obj",
-        "%t.2.obj",
-        "/entry:main",
-        "/nodefaultlib",
-        "/PDB:%t.nohash.pdb",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/pdb-hashes-1.yaml", "-o", "%t.1.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb-hashes-2.yaml", "-o", "%t.2.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb-hashes-2-missing.yaml", "-o", "%t.2.missing.obj"]);
+    test.link(&["/debug", "%t.1.obj", "%t.2.obj", "/entry:main", "/nodefaultlib", "/PDB:%t.nohash.pdb"]);
+    test.link(&[
         "/debug:ghash",
         "-verbose",
         "%t.1.obj",
@@ -460,28 +318,11 @@ case!(test_pdb_global_hashes_test, "COFF/pdb-global-hashes.test", &[], &[], |tes
         "/entry:main",
         "/nodefaultlib",
         "/PDB:%t.hash.pdb",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/debug:ghash",
-        "%t.1.obj",
-        "%t.2.missing.obj",
-        "/entry:main",
-        "/nodefaultlib",
-        "/PDB:%t.mixed.pdb",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-pdbutil", "dump", "-types", "-ids", "-dont-resolve-forward-refs", "%t.nohash.pdb"]),
-        cmd(&["FileCheck", "%s"]),
     ]);
-    test.run(&[
-        cmd(&["llvm-pdbutil", "dump", "-types", "-ids", "-dont-resolve-forward-refs", "%t.hash.pdb"]),
-        cmd(&["FileCheck", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["llvm-pdbutil", "dump", "-types", "-ids", "-dont-resolve-forward-refs", "%t.mixed.pdb"]),
-        cmd(&["FileCheck", "%s"]),
-    ]);
+    test.link(&["/debug:ghash", "%t.1.obj", "%t.2.missing.obj", "/entry:main", "/nodefaultlib", "/PDB:%t.mixed.pdb"]);
+    test.pdbutil(&["dump", "-types", "-ids", "-dont-resolve-forward-refs", "%t.nohash.pdb"], &["%s"]);
+    test.pdbutil(&["dump", "-types", "-ids", "-dont-resolve-forward-refs", "%t.hash.pdb"], &["%s"]);
+    test.pdbutil(&["dump", "-types", "-ids", "-dont-resolve-forward-refs", "%t.mixed.pdb"], &["%s"]);
 });
 
 case!(
@@ -490,18 +331,16 @@ case!(
     &["diasdk"],
     &[],
     |test| {
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "/debug",
             "/nodefaultlib",
             "/incremental:no",
             "/entry:main",
             "/out:%t.exe",
             "%S/Inputs/globals-dia-func-collision3.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "llvm-pdbutil",
+        ]);
+        test.pdbutil(
+            &[
                 "pretty",
                 "-with-name=LuU",
                 "-with-name=oet",
@@ -524,9 +363,9 @@ case!(
                 "-with-name=bqSuLGQgWa",
                 "-with-name=rbEaPKrlrRwk",
                 "%t.pdb",
-            ]),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+            ],
+            &["%s"],
+        );
     }
 );
 
@@ -536,15 +375,14 @@ case!(
     &["diasdk"],
     &[],
     |test| {
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "/debug",
             "/nodefaultlib",
             "/entry:main",
             "/out:%t.exe",
             "%S/Inputs/globals-dia-vfunc-collision.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "pretty", "-classes", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["pretty", "-classes", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -554,28 +392,20 @@ case!(
     &["diasdk"],
     &[],
     |test| {
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "/debug",
             "/nodefaultlib",
             "/entry:main",
             "/out:%t.exe",
             "%S/Inputs/globals-dia-vfunc-collision2.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "pretty", "-classes", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["pretty", "-classes", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_globals_dia_vfunc_simple_test, "COFF/pdb-globals-dia-vfunc-simple.test", &["diasdk"], &[], |test| {
-    test.run(&[cmd(&[
-        "lld-link",
-        "/debug",
-        "/nodefaultlib",
-        "/entry:main",
-        "/out:%t.exe",
-        "%S/Inputs/globals-dia-vfunc-simple.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "pretty", "-classes", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.link(&["/debug", "/nodefaultlib", "/entry:main", "/out:%t.exe", "%S/Inputs/globals-dia-vfunc-simple.obj"]);
+    test.pdbutil(&["pretty", "-classes", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -585,20 +415,10 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-globals.yaml", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/debug",
-            "/nodefaultlib",
-            "/entry:main",
-            "/force",
-            "/out:%t.exe",
-            "/pdb:%t.pdb",
-            "%t.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-globals.yaml", "-o", "%t.obj"]);
+        test.link(&["/debug", "/nodefaultlib", "/entry:main", "/force", "/out:%t.exe", "/pdb:%t.pdb", "%t.obj"]);
+        test.pdbutil(&["dump", "-symbols", "-globals", "%t.pdb"], &["%s"]);
+        test.link(&[
             "/debug",
             "/nodefaultlib",
             "/entry:main",
@@ -607,10 +427,9 @@ case!(
             "/pdb:%t.pdb",
             "%t.obj",
             "/threads:1",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.pdbutil(&["dump", "-symbols", "-globals", "%t.pdb"], &["%s"]);
+        test.link(&[
             "/debug",
             "/nodefaultlib",
             "/entry:main",
@@ -619,25 +438,15 @@ case!(
             "/pdb:%t.pdb",
             "%t.obj",
             "/threads:2",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "-symbols", "-globals", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_heapsite_yaml, "COFF/pdb-heapsite.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "%t.obj",
-        "-dll",
-        "-debug",
-        "-noentry",
-        "-nodefaultlib",
-        "-debug",
-        "-out:%t.exe",
-        "-pdb:%t.pdb",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["%t.obj", "-dll", "-debug", "-noentry", "-nodefaultlib", "-debug", "-out:%t.exe", "-pdb:%t.pdb"]);
+    test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -647,9 +456,8 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.link(&[
             "%t.obj",
             "%S/Inputs/pdb-import-gc.lib",
             "-debug",
@@ -658,21 +466,21 @@ case!(
             "-opt:ref",
             "-out:%t.exe",
             "-pdb:%t.pdb",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "-globals", "-symbols", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_inlinees_extrafiles_s, "COFF/pdb-inlinees-extrafiles.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "%s", "-o", "%t.obj", "-triple", "x86_64-windows-msvc"])]);
-    test.run(&[cmd(&["lld-link", "-entry:main", "-nodefaultlib", "%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-il", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["llvm-mc", "-filetype=obj", "%s", "-o", "%t.obj", "-triple", "x86_64-windows-msvc"]);
+    test.link(&["-entry:main", "-nodefaultlib", "%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"]);
+    test.pdbutil(&["dump", "-il", "%t.pdb"], &["%s"]);
 });
 
 case!(test_pdb_inlinees_s, "COFF/pdb-inlinees.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "%s", "-o", "%t.obj", "-triple", "x86_64-windows-msvc"])]);
-    test.run(&[cmd(&["lld-link", "-entry:main", "-nodefaultlib", "%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-il", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["llvm-mc", "-filetype=obj", "%s", "-o", "%t.obj", "-triple", "x86_64-windows-msvc"]);
+    test.link(&["-entry:main", "-nodefaultlib", "%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"]);
+    test.pdbutil(&["dump", "-il", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -682,28 +490,17 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"])
-                .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=WARNING"]),
-        ]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "%t.obj",
-                "-out:%t.exe",
-                "-debug",
-                "-debug:ghash",
-                "-pdb:%t.pdb",
-                "-nodefaultlib",
-                "-entry:main",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=WARNING"]),
-        ]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.check_link(
+            &["%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"],
+            &["%s", "--check-prefix=WARNING"],
+        );
+        test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
+        test.check_link(
+            &["%t.obj", "-out:%t.exe", "-debug", "-debug:ghash", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"],
+            &["%s", "--check-prefix=WARNING"],
+        );
+        test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -714,17 +511,9 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%t.obj",
-            "-out:%t.exe",
-            "-debug",
-            "-pdb:%t.pdb",
-            "-nodefaultlib",
-            "-entry:main",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.link(&["%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"]);
+        test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -735,23 +524,14 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=i686-windows-msvc", "%s", "-o", "foo.obj"])]);
-        test.run(&[cmd(&["llc", "%S/Inputs/bar.ll", "-filetype=obj", "-mtriple=i686-windows-msvc", "-o", "bar.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "bar.obj", "-out:bar.lib"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-safeseh:no",
-            "-debug",
-            "-pdb:foo.pdb",
-            "foo.obj",
-            "bar.lib",
-            "-out:foo.exe",
-            "-entry:main",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-modules", "%t/foo.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.assemble("-triple=i686-windows-msvc", "%s", "foo.obj");
+        test.exec(&["llc", "%S/Inputs/bar.ll", "-filetype=obj", "-mtriple=i686-windows-msvc", "-o", "bar.obj"]);
+        test.exec(&["llvm-lib", "bar.obj", "-out:bar.lib"]);
+        test.link(&["-safeseh:no", "-debug", "-pdb:foo.pdb", "foo.obj", "bar.lib", "-out:foo.exe", "-entry:main"]);
+        test.pdbutil(&["dump", "-modules", "%t/foo.pdb"], &["%s"]);
     }
 );
 
@@ -763,8 +543,7 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["echo", "/nodefaultlib"]).output("%t.rsp")]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "/debug",
             "/pdb:%t.pdb",
             "@%t.rsp",
@@ -772,15 +551,9 @@ case!(
             "/manifestuac:level='asInvoker' uiAccess='false'",
             "%S/Inputs/pdb-diff.obj",
             "/force",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "dump", "-modules", "%t.pdb"]),
-            cmd(&["FileCheck", "--check-prefix=MODS", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]),
-            cmd(&["FileCheck", "--check-prefix=SYMS", "%s"]),
-        ]);
+        test.pdbutil(&["dump", "-modules", "%t.pdb"], &["--check-prefix=MODS", "%s"]);
+        test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["--check-prefix=SYMS", "%s"]);
     }
 );
 
@@ -791,7 +564,7 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&[
+        test.exec(&[
             "llvm-mc",
             "-filetype=obj",
             "%S/Inputs/pdb-local-constants.s",
@@ -799,24 +572,15 @@ case!(
             "%t.obj",
             "-triple",
             "x86_64-windows-msvc",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-entry:main",
-            "-nodefaultlib",
-            "%t.obj",
-            "-out:%t.exe",
-            "-pdb:%t.pdb",
-            "-debug",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.link(&["-entry:main", "-nodefaultlib", "%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"]);
+        test.pdbutil(&["dump", "-globals", "-symbols", "%t.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_natvis_test, "COFF/pdb-natvis.test", &["diasdk"], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/generic.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/generic.yaml", "-o", "%t.obj"]);
+    test.link(&[
         "/DEBUG",
         "%t.obj",
         "/nodefaultlib",
@@ -826,22 +590,21 @@ case!(test_pdb_natvis_test, "COFF/pdb-natvis.test", &["diasdk"], &[], |test| {
         "/NATVIS:%p/Inputs/natvis-3.natvis",
         "/OUT:%t.exe",
         "/PDB:%t.pdb",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-pdbutil", "pretty", "-injected-sources", "-injected-source-content", "%t.pdb"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK-FIRST", "%s"]),
     ]);
-    test.run(&[
-        cmd(&["llvm-pdbutil", "pretty", "-injected-sources", "-injected-source-content", "%t.pdb"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK-SECOND", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["llvm-pdbutil", "pretty", "-injected-sources", "-injected-source-content", "%t.pdb"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK-THIRD", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&[
-            "lld-link",
+    test.pdbutil(
+        &["pretty", "-injected-sources", "-injected-source-content", "%t.pdb"],
+        &["--check-prefix=CHECK-FIRST", "%s"],
+    );
+    test.pdbutil(
+        &["pretty", "-injected-sources", "-injected-source-content", "%t.pdb"],
+        &["--check-prefix=CHECK-SECOND", "%s"],
+    );
+    test.pdbutil(
+        &["pretty", "-injected-sources", "-injected-source-content", "%t.pdb"],
+        &["--check-prefix=CHECK-THIRD", "%s"],
+    );
+    test.check_link(
+        &[
             "/DEBUG",
             "%t.obj",
             "/nodefaultlib",
@@ -849,18 +612,16 @@ case!(test_pdb_natvis_test, "COFF/pdb-natvis.test", &["diasdk"], &[], |test| {
             "/NATVIS:%p/Inputs/test2.natvis",
             "/OUT:%t.exe",
             "/PDB:%t.pdb",
-        ])
-        .merge(),
-        cmd(&["FileCheck", "--check-prefix=CHECK-MISSING", "%s"]),
-    ]);
+        ],
+        &["--check-prefix=CHECK-MISSING", "%s"],
+    );
 });
 
 case!(test_pdb_none_test, "COFF/pdb-none.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.pdb", "%t.dll"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"]);
+    test.exec(&["rm", "-f", "%t.pdb", "%t.dll"]);
+    test.link(&[
         "/debug",
         "/debugtype:pdata",
         "/pdb:%t.pdb",
@@ -870,57 +631,37 @@ case!(test_pdb_none_test, "COFF/pdb-none.test", &[], &[], |test| {
         "/nodefaultlib",
         "%t1.obj",
         "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "pdb2yaml", "-pdb-stream", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.pdbutil(&["pdb2yaml", "-pdb-stream", "%t.pdb"], &["%s"]);
 });
 
 case!(test_pdb_options_test, "COFF/pdb-options.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.pdb"])]);
-    test.run(&[cmd(&["lld-link", "/pdb:%t.pdb", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"])]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"]);
+    test.exec(&["rm", "-f", "%t.pdb"]);
+    test.link(&["/pdb:%t.pdb", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"]);
     test.run(&[cmd(&["ls", "%t.pdb"]).fails()]);
-    test.run(&[cmd(&["rm", "-f", "%t.pdb"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/DEBUG",
-        "/pdb:%t.pdb",
-        "/DEBUG:NONE",
-        "/entry:main",
-        "/nodefaultlib",
-        "%t1.obj",
-        "%t2.obj",
-    ])]);
+    test.exec(&["rm", "-f", "%t.pdb"]);
+    test.link(&["/DEBUG", "/pdb:%t.pdb", "/DEBUG:NONE", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"]);
     test.run(&[cmd(&["ls", "%t.pdb"]).fails()]);
-    test.run(&[cmd(&["lld-link", "/DEBUG", "/pdb:%t.pdb", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"])]);
-    test.run(&[cmd(&["ls", "%t.pdb"])]);
-    test.run(&[cmd(&["rm", "%t.pdb"])]);
-    test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
-    test.run(&[cmd(&["cp", "%t1.obj", "%t.dir/1.obj"])]);
-    test.run(&[cmd(&["cp", "%t2.obj", "%t.dir/2.obj"])]);
+    test.link(&["/DEBUG", "/pdb:%t.pdb", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"]);
+    test.exec(&["ls", "%t.pdb"]);
+    test.exec(&["rm", "%t.pdb"]);
+    test.exec(&["mkdir", "-p", "%t.dir"]);
+    test.exec(&["cp", "%t1.obj", "%t.dir/1.obj"]);
+    test.exec(&["cp", "%t2.obj", "%t.dir/2.obj"]);
     test.cd("%t.dir");
-    test.run(&[cmd(&["lld-link", "/DEBUG", "/entry:main", "/nodefaultlib", "%t.dir/1.obj", "%t.dir/2.obj"])]);
-    test.run(&[cmd(&["ls", "%t.dir/1.pdb"])]);
+    test.link(&["/DEBUG", "/entry:main", "/nodefaultlib", "%t.dir/1.obj", "%t.dir/2.obj"]);
+    test.exec(&["ls", "%t.dir/1.pdb"]);
     test.run(&[cmd(&["rm", "-r", "%t*"]).glob(&[2])]);
 });
 
 case!(test_pdb_procid_remapping_test, "COFF/pdb-procid-remapping.test", &[], &[], |test| {
     test.run(&[cmd(&["yaml2obj"]).input("%p/Inputs/pdb1.yaml").output("%t1.obj")]);
     test.run(&[cmd(&["yaml2obj"]).input("%p/Inputs/pdb2.yaml").output("%t2.obj")]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/debug",
-        "/pdb:%t.pdb",
-        "/dll",
-        "/out:%t.dll",
-        "/entry:main",
-        "/nodefaultlib",
-        "%t1.obj",
-        "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.link(&["/debug", "/pdb:%t.pdb", "/dll", "/out:%t.dll", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"]);
+    test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
+    test.link(&[
         "/debug",
         "/debug:ghash",
         "/pdb:%t.pdb",
@@ -930,22 +671,14 @@ case!(test_pdb_procid_remapping_test, "COFF/pdb-procid-remapping.test", &[], &[]
         "/nodefaultlib",
         "%t1.obj",
         "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
 });
 
 case!(test_pdb_publics_hashes_s, "COFF/pdb-publics-hashes.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "%s", "-o", "%t.obj", "-triple", "x86_64-windows-msvc"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-entry:wWinMain",
-        "-nodefaultlib",
-        "%t.obj",
-        "-out:%t.exe",
-        "-pdb:%t.pdb",
-        "-debug",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-publics", "-public-extras", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["llvm-mc", "-filetype=obj", "%s", "-o", "%t.obj", "-triple", "x86_64-windows-msvc"]);
+    test.link(&["-entry:wWinMain", "-nodefaultlib", "%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug"]);
+    test.pdbutil(&["dump", "-publics", "-public-extras", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -955,19 +688,10 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/export.yaml", "-o", "%t1.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/out:%t1.dll",
-            "/dll",
-            "%t1.obj",
-            "/implib:%t1.lib",
-            "/export:exportfn1",
-            "/export:exportfn2",
-        ])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/import.yaml", "-o", "%t2.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%p/Inputs/export.yaml", "-o", "%t1.obj"]);
+        test.link(&["/out:%t1.dll", "/dll", "%t1.obj", "/implib:%t1.lib", "/export:exportfn1", "/export:exportfn2"]);
+        test.exec(&["yaml2obj", "%p/Inputs/import.yaml", "-o", "%t2.obj"]);
+        test.link(&[
             "/out:%t2.exe",
             "/pdb:%t2.pdb",
             "/pdbaltpath:test.pdb",
@@ -975,8 +699,8 @@ case!(
             "/entry:main",
             "%t2.obj",
             "%t1.lib",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "%t2.pdb", "-all"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "%t2.pdb", "-all"], &["%s"]);
     }
 );
 
@@ -987,13 +711,13 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "%t"])]);
-        test.run(&[cmd(&["cp", "lld-link", "%t/lld-link"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "%t"]);
+        test.exec(&["cp", "lld-link", "%t/lld-link"]);
         test.cd("%t");
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb_lines_1_relative.yaml", "-o", "%t/pdb_lines_1_relative.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb_lines_2_relative.yaml", "-o", "%t/pdb_lines_2_relative.obj"])]);
-        test.run(&[cmd(&[
+        test.exec(&["yaml2obj", "%S/Inputs/pdb_lines_1_relative.yaml", "-o", "%t/pdb_lines_1_relative.obj"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb_lines_2_relative.yaml", "-o", "%t/pdb_lines_2_relative.obj"]);
+        test.exec(&[
             "./lld-link",
             "-debug",
             "-pdbsourcepath:c:\\src",
@@ -1003,10 +727,9 @@ case!(
             "-pdb:out.pdb",
             "pdb_lines_1_relative.obj",
             "pdb_lines_2_relative.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "llvm-pdbutil",
+        ]);
+        test.pdbutil(
+            &[
                 "pdb2yaml",
                 "-ipi-stream",
                 "-modules",
@@ -1014,10 +737,10 @@ case!(
                 "-module-syms",
                 "-subsections=lines,fc",
                 "%t/out.pdb",
-            ]),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[cmd(&[
+            ],
+            &["%s"],
+        );
+        test.exec(&[
             "./lld-link",
             "-debug",
             "-pdbsourcepath:/usr/src",
@@ -1027,10 +750,9 @@ case!(
             "-pdb:out.pdb",
             "pdb_lines_1_relative.obj",
             "pdb_lines_2_relative.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "llvm-pdbutil",
+        ]);
+        test.pdbutil(
+            &[
                 "pdb2yaml",
                 "-ipi-stream",
                 "-modules",
@@ -1038,10 +760,10 @@ case!(
                 "-module-syms",
                 "-subsections=lines,fc",
                 "%t/out.pdb",
-            ]),
-            cmd(&["FileCheck", "--check-prefix=POSIX", "%s"]),
-        ]);
-        test.run(&[cmd(&[
+            ],
+            &["--check-prefix=POSIX", "%s"],
+        );
+        test.exec(&[
             "./lld-link",
             "-debug",
             "-entry:main",
@@ -1050,27 +772,19 @@ case!(
             "-pdb:out.pdb",
             "pdb_lines_1_relative.obj",
             "pdb_lines_2_relative.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "llvm-pdbutil",
-                "pdb2yaml",
-                "-modules",
-                "-module-files",
-                "-module-syms",
-                "-subsections=lines,fc",
-                "%t/out.pdb",
-            ]),
-            cmd(&["FileCheck", "--check-prefix=ABSOLUTE", "%s"]),
         ]);
+        test.pdbutil(
+            &["pdb2yaml", "-modules", "-module-files", "-module-syms", "-subsections=lines,fc", "%t/out.pdb"],
+            &["--check-prefix=ABSOLUTE", "%s"],
+        );
         test.allow_failure(&[cmd(&["rm", "-f", "./lld-link"])]);
     }
 );
 
 case!(test_pdb_safeseh_yaml, "COFF/pdb-safeseh.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "-safeseh:no", "-debug", "-entry:main", "-out:%t.exe", "-pdb:%t.pdb", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["-safeseh:no", "-debug", "-entry:main", "-out:%t.exe", "-pdb:%t.pdb", "%t.obj"]);
+    test.pdbutil(&["dump", "-globals", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -1080,15 +794,14 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t1", "%t2"])]);
-        test.run(&[cmd(&["mkdir", "%t1", "%t2"])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1/foo.obj"])]);
-        test.run(&[cmd(&["llvm-ar", "cru", "%t1/foo.lib", "%t1/foo.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2/foo.obj"])]);
-        test.run(&[cmd(&["llvm-ar", "cru", "%t2/foo.lib", "%t2/foo.obj"])]);
-        test.run(&[cmd(&["rm", "-f", "%t.dll", "%t.pdb"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["rm", "-rf", "%t1", "%t2"]);
+        test.exec(&["mkdir", "%t1", "%t2"]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1/foo.obj"]);
+        test.exec(&["llvm-ar", "cru", "%t1/foo.lib", "%t1/foo.obj"]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2/foo.obj"]);
+        test.exec(&["llvm-ar", "cru", "%t2/foo.lib", "%t2/foo.obj"]);
+        test.exec(&["rm", "-f", "%t.dll", "%t.pdb"]);
+        test.link(&[
             "/debug",
             "/pdb:%t.pdb",
             "/dll",
@@ -1097,28 +810,16 @@ case!(
             "/nodefaultlib",
             "%t1/foo.lib",
             "%t2/foo.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "dump", "-modules", "%t.pdb"]),
-            cmd(&["FileCheck", "-check-prefix", "RAW", "%s"]),
         ]);
+        test.pdbutil(&["dump", "-modules", "%t.pdb"], &["-check-prefix", "RAW", "%s"]);
     }
 );
 
 case!(test_pdb_scopes_test, "COFF/pdb-scopes.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-scopes-a.yaml", "-o", "%t-a.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-scopes-b.yaml", "-o", "%t-b.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "%t-a.obj",
-        "%t-b.obj",
-        "-debug",
-        "-entry:main",
-        "-nodefaultlib",
-        "-out:%t.exe",
-        "-pdb:%t.pdb",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%S/Inputs/pdb-scopes-a.yaml", "-o", "%t-a.obj"]);
+    test.exec(&["yaml2obj", "%S/Inputs/pdb-scopes-b.yaml", "-o", "%t-b.obj"]);
+    test.link(&["%t-a.obj", "%t-b.obj", "-debug", "-entry:main", "-nodefaultlib", "-out:%t.exe", "-pdb:%t.pdb"]);
+    test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -1128,9 +829,9 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["lld-link", "-debug", "-entry:main", "-out:%t.exe", "-pdb:%t.pdb", "%t.obj"])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.link(&["-debug", "-entry:main", "-out:%t.exe", "-pdb:%t.pdb", "%t.obj"]);
+        test.pdbutil(&["dump", "-globals", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -1141,11 +842,10 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb_lines_1.yaml", "-o", "%t.pdb_lines_1.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb_lines_2.yaml", "-o", "%t.pdb_lines_2.obj"])]);
-        test.run(&[cmd(&["rm", "-f", "%t.exe", "%t.pdb"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%S/Inputs/pdb_lines_1.yaml", "-o", "%t.pdb_lines_1.obj"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb_lines_2.yaml", "-o", "%t.pdb_lines_2.obj"]);
+        test.exec(&["rm", "-f", "%t.exe", "%t.pdb"]);
+        test.link(&[
             "-debug",
             "-entry:main",
             "-nodefaultlib",
@@ -1153,11 +853,8 @@ case!(
             "-pdb:%t.pdb",
             "%t.pdb_lines_1.obj",
             "%t.pdb_lines_2.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "pdb2yaml", "-modules", "-module-files", "-subsections=lines,fc", "%t.pdb"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
+        test.pdbutil(&["pdb2yaml", "-modules", "-module-files", "-subsections=lines,fc", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -1168,17 +865,9 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%t.obj",
-            "-nodefaultlib",
-            "-entry:main",
-            "-debug",
-            "-out:%t.exe",
-            "-pdb:%t.pdb",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "-globals", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.link(&["%t.obj", "-nodefaultlib", "-entry:main", "-debug", "-out:%t.exe", "-pdb:%t.pdb"]);
+        test.pdbutil(&["dump", "-symbols", "-globals", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -1189,15 +878,14 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
-        test.run(&[cmd(&["opt", "-thinlto-bc", "-o", "main.bc", "%s"])]);
-        test.run(&[cmd(&["opt", "-thinlto-bc", "-o", "foo.bc", "%S/Inputs/lto-dep.ll"])]);
-        test.run(&[cmd(&["rm", "-rf", "thinltocachedir"])]);
-        test.run(&[cmd(&["mkdir", "thinltocachedir"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["opt", "-thinlto-bc", "-o", "main.bc", "%s"]);
+        test.exec(&["opt", "-thinlto-bc", "-o", "foo.bc", "%S/Inputs/lto-dep.ll"]);
+        test.exec(&["rm", "-rf", "thinltocachedir"]);
+        test.exec(&["mkdir", "thinltocachedir"]);
+        test.link(&[
             "/lldltocache:thinltocachedir",
             "/out:main.exe",
             "/entry:main",
@@ -1206,10 +894,9 @@ case!(
             "foo.bc",
             "/debug",
             "/pdb:main.pdb",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "--modules", "main.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.pdbutil(&["dump", "--modules", "main.pdb"], &["%s"]);
+        test.link(&[
             "/lldltocache:thinltocachedir",
             "/out:main.exe",
             "/entry:main",
@@ -1218,52 +905,32 @@ case!(
             "foo.bc",
             "/debug",
             "/pdb:main.pdb",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "--modules", "main.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "--modules", "main.pdb"], &["%s"]);
     }
 );
 
 case!(test_pdb_thunk_yaml, "COFF/pdb-thunk.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "%t.obj",
-        "-dll",
-        "-debug",
-        "-noentry",
-        "-nodefaultlib",
-        "-debug",
-        "-out:%t.exe",
-        "-pdb:%t.pdb",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["%t.obj", "-dll", "-debug", "-noentry", "-nodefaultlib", "-debug", "-out:%t.exe", "-pdb:%t.pdb"]);
+    test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
 });
 
 case!(test_pdb_tpi_aligned_records_test, "COFF/pdb-tpi-aligned-records.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/generic.yaml", "-o", "%t2.obj"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/debug", "/entry:main", "%t.obj", "%t2.obj", "/nodefaultlib"])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "--types", "--type-data", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/debug:ghash", "/entry:main", "%t.obj", "%t2.obj", "/nodefaultlib"])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "--types", "--type-data", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/generic.yaml", "-o", "%t2.obj"]);
+    test.link(&["/out:%t.exe", "/debug", "/entry:main", "%t.obj", "%t2.obj", "/nodefaultlib"]);
+    test.pdbutil(&["dump", "--types", "--type-data", "%t.pdb"], &["%s"]);
+    test.link(&["/out:%t.exe", "/debug:ghash", "/entry:main", "%t.obj", "%t2.obj", "/nodefaultlib"]);
+    test.pdbutil(&["dump", "--types", "--type-data", "%t.pdb"], &["%s"]);
 });
 
 case!(test_pdb_tpi_hash_size_test, "COFF/pdb-tpi-hash-size.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.dll", "%t.pdb"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/debug",
-        "/pdb:%t.pdb",
-        "/dll",
-        "/out:%t.dll",
-        "/entry:main",
-        "/nodefaultlib",
-        "%t1.obj",
-        "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-types", "-type-extras", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"]);
+    test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"]);
+    test.exec(&["rm", "-f", "%t.dll", "%t.pdb"]);
+    test.link(&["/debug", "/pdb:%t.pdb", "/dll", "/out:%t.dll", "/entry:main", "/nodefaultlib", "%t1.obj", "%t2.obj"]);
+    test.pdbutil(&["dump", "-types", "-type-extras", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -1273,40 +940,20 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-type-server-corrupted-a.yaml", "-o", "a.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-type-server-corrupted-b.yaml", "-o", "b.obj"])]);
-        test.run(&[cmd(&["cp", "%S/Inputs/bad-block-size.pdb", "./bad-block-size.pdb"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "a.obj",
-                "b.obj",
-                "-entry:main",
-                "-debug:noghash",
-                "-out:t.exe",
-                "-pdb:t.pdb",
-                "-nodefaultlib",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "a.obj",
-                "b.obj",
-                "-entry:main",
-                "-debug:ghash",
-                "-out:t.exe",
-                "-pdb:t.pdb",
-                "-nodefaultlib",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-type-server-corrupted-a.yaml", "-o", "a.obj"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-type-server-corrupted-b.yaml", "-o", "b.obj"]);
+        test.exec(&["cp", "%S/Inputs/bad-block-size.pdb", "./bad-block-size.pdb"]);
+        test.check_link(
+            &["a.obj", "b.obj", "-entry:main", "-debug:noghash", "-out:t.exe", "-pdb:t.pdb", "-nodefaultlib"],
+            &["%s"],
+        );
+        test.check_link(
+            &["a.obj", "b.obj", "-entry:main", "-debug:ghash", "-out:t.exe", "-pdb:t.pdb", "-nodefaultlib"],
+            &["%s"],
+        );
     }
 );
 
@@ -1316,11 +963,11 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb-type-server-guid-collision-a.yaml", "-o", "a.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb-type-server-guid-collision-b.yaml", "-o", "b.obj"])]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb-type-server-guid-collision-a.yaml", "-o", "a.obj"]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb-type-server-guid-collision-b.yaml", "-o", "b.obj"]);
         test.run(&[
             cmd(&["sed", "s/b.pdb/c.pdb/", "%S/Inputs/pdb-type-server-guid-collision-b.yaml"]),
             cmd(&["sed", "s/b.obj/c.obj/"]),
@@ -1328,28 +975,27 @@ case!(
             cmd(&["sed", "s/Bar/Rab/"]),
             cmd(&["yaml2obj"]).output("c.obj"),
         ]);
-        test.run(&[cmd(&[
+        test.exec(&[
             "llvm-pdbutil",
             "yaml2pdb",
             "%S/Inputs/pdb-type-server-guid-collision-a-pdb.yaml",
             "-pdb",
             "a.pdb",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-pdbutil",
             "yaml2pdb",
             "%S/Inputs/pdb-type-server-guid-collision-b-pdb.yaml",
             "-pdb",
             "b.pdb",
-        ])]);
+        ]);
         test.run(&[
             cmd(&["sed", "s/b.pdb/c.pdb/", "%S/Inputs/pdb-type-server-guid-collision-b-pdb.yaml"]),
             cmd(&["sed", "s/bar_gv/rab_gv/"]),
             cmd(&["sed", "s/Bar/Rab/"]),
             cmd(&["llvm-pdbutil", "yaml2pdb", "-", "-pdb", "c.pdb"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "b.obj",
             "a.obj",
             "c.obj",
@@ -1359,9 +1005,8 @@ case!(
             "-nodefaultlib",
             "/noentry",
             "/dll",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.link(&[
             "a.obj",
             "b.obj",
             "c.obj",
@@ -1371,9 +1016,9 @@ case!(
             "-nodefaultlib",
             "/noentry",
             "/dll",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "collision.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-globals", "collision_noghash.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "-globals", "collision.pdb"], &["%s"]);
+        test.pdbutil(&["dump", "-globals", "collision_noghash.pdb"], &["%s"]);
     }
 );
 
@@ -1383,8 +1028,8 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
         test.run(&[
             cmd(&[
@@ -1418,8 +1063,7 @@ case!(
             ]),
             cmd(&["llvm-pdbutil", "yaml2pdb", "-", "-pdb", "b.pdb"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "a.obj",
             "b.obj",
             "-out:collision.dll",
@@ -1428,11 +1072,8 @@ case!(
             "-nodefaultlib",
             "/noentry",
             "/dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "dump", "-globals", "collision.pdb"]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "DUMP"]),
         ]);
+        test.pdbutil(&["dump", "-globals", "collision.pdb"], &["%s", "-check-prefix", "DUMP"]);
     }
 );
 
@@ -1444,42 +1085,27 @@ case!(
     &[],
     |test| {
         test.cd("%S/Inputs");
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"])
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "%t.obj", "-out:%t.exe", "-debug:ghash", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"])
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.check_link(&["%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"], &["%s"]);
+        test.check_link(
+            &["%t.obj", "-out:%t.exe", "-debug:ghash", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"],
+            &["%s"],
+        );
         test.cd("%S");
         test.cd("%S/Inputs");
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-type-server-valid-signature.yaml", "-o", "%t2.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "%t2.obj", "-out:%t2.exe", "-debug", "-pdb:%t2.pdb", "-nodefaultlib", "-entry:main"])
-                .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix=VALID-SIGNATURE", "-allow-empty"]),
-        ]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-type-server-valid-signature.yaml", "-o", "%t2.obj"]);
+        test.check_link(
+            &["%t2.obj", "-out:%t2.exe", "-debug", "-pdb:%t2.pdb", "-nodefaultlib", "-entry:main"],
+            &["%s", "-check-prefix=VALID-SIGNATURE", "-allow-empty"],
+        );
         test.cd("%S");
-        test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-type-server-invalid-path.yaml", "-o", "%t.dir/3.obj"])]);
-        test.run(&[cmd(&["cp", "%S/Inputs/pdb-diff-cl.pdb", "%t.dir/pdb-diff-cl.pdb"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "%t.dir/3.obj",
-                "-out:%t3.exe",
-                "-debug",
-                "-pdb:%t3.pdb",
-                "-nodefaultlib",
-                "-entry:main",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-DMSG=%errc_ENOENT", "%s", "-check-prefix=INVALID-PATH", "-allow-empty"]),
-        ]);
+        test.exec(&["mkdir", "-p", "%t.dir"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-type-server-invalid-path.yaml", "-o", "%t.dir/3.obj"]);
+        test.exec(&["cp", "%S/Inputs/pdb-diff-cl.pdb", "%t.dir/pdb-diff-cl.pdb"]);
+        test.check_link(
+            &["%t.dir/3.obj", "-out:%t3.exe", "-debug", "-pdb:%t3.pdb", "-nodefaultlib", "-entry:main"],
+            &["-DMSG=%errc_ENOENT", "%s", "-check-prefix=INVALID-PATH", "-allow-empty"],
+        );
     }
 );
 
@@ -1490,39 +1116,18 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t1.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb-type-server-missing-2.yaml", "-o", "%t2.obj"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "%t1.obj",
-                "%t2.obj",
-                "-out:%t.exe",
-                "-debug",
-                "-pdb:%t.pdb",
-                "-nodefaultlib",
-                "-entry:main",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-DMSG=%errc_ENOENT", "%s", "-check-prefix=WARN"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "%t1.obj",
-                "%t2.obj",
-                "-out:%t.exe",
-                "-debug:ghash",
-                "-pdb:%t.pdb",
-                "-nodefaultlib",
-                "-entry:main",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-DMSG=%errc_ENOENT", "%s", "-check-prefix=WARN"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.exec(&["yaml2obj", "%s", "-o", "%t1.obj"]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb-type-server-missing-2.yaml", "-o", "%t2.obj"]);
+        test.check_link(
+            &["%t1.obj", "%t2.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"],
+            &["-DMSG=%errc_ENOENT", "%s", "-check-prefix=WARN"],
+        );
+        test.check_link(
+            &["%t1.obj", "%t2.obj", "-out:%t.exe", "-debug:ghash", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"],
+            &["-DMSG=%errc_ENOENT", "%s", "-check-prefix=WARN"],
+        );
+        test.check_link(
+            &[
                 "%t1.obj",
                 "%t2.obj",
                 "-out:%t.exe",
@@ -1531,29 +1136,15 @@ case!(
                 "-nodefaultlib",
                 "-entry:main",
                 "/ignore:4099",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-DMSG=%errc_ENOENT", "%s", "-check-prefix=IGNORE", "-allow-empty"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "%t1.obj",
-                "%t2.obj",
-                "-out:%t.exe",
-                "-debug",
-                "-pdb:%t.pdb",
-                "-nodefaultlib",
-                "-entry:main",
-                "/WX",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-DMSG=%errc_ENOENT", "%s", "-check-prefix=ERR"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["-DMSG=%errc_ENOENT", "%s", "-check-prefix=IGNORE", "-allow-empty"],
+        );
+        test.reject_link(
+            &["%t1.obj", "%t2.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main", "/WX"],
+            &["-DMSG=%errc_ENOENT", "%s", "-check-prefix=ERR"],
+        );
+        test.check_link(
+            &[
                 "%t1.obj",
                 "%t2.obj",
                 "-out:%t.exe",
@@ -1563,10 +1154,9 @@ case!(
                 "-entry:main",
                 "/ignore:4099",
                 "/WX",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-DMSG=%errc_ENOENT", "%s", "-check-prefix=IGNORE-ERR", "-allow-empty"]),
-        ]);
+            ],
+            &["-DMSG=%errc_ENOENT", "%s", "-check-prefix=IGNORE-ERR", "-allow-empty"],
+        );
     }
 );
 
@@ -1578,12 +1168,8 @@ case!(
     &[],
     |test| {
         test.cd("%S/Inputs");
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"])
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.check_link(&["%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-nodefaultlib", "-entry:main"], &["%s"]);
         test.cd("%S");
     }
 );
@@ -1595,14 +1181,14 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
         test.cd("%t");
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-type-server-simple-a.yaml", "-o", "a.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%S/Inputs/pdb-type-server-simple-b.yaml", "-o", "b.obj"])]);
-        test.run(&[cmd(&["llvm-pdbutil", "yaml2pdb", "%S/Inputs/pdb-type-server-simple-ts.yaml", "-pdb", "ts.pdb"])]);
-        test.run(&[
-            cmd(&[
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-type-server-simple-a.yaml", "-o", "a.obj"]);
+        test.exec(&["yaml2obj", "%S/Inputs/pdb-type-server-simple-b.yaml", "-o", "b.obj"]);
+        test.exec(&["llvm-pdbutil", "yaml2pdb", "%S/Inputs/pdb-type-server-simple-ts.yaml", "-pdb", "ts.pdb"]);
+        test.check(
+            &[
                 "lld-link",
                 "a.obj",
                 "b.obj",
@@ -1612,15 +1198,11 @@ case!(
                 "-pdb:t.pdb",
                 "-nodefaultlib",
                 "-summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "dump", "-symbols", "-types", "-ids", "-globals", "%t/t.pdb"]),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+            ],
+            &["%s", "-check-prefix", "SUMMARY"],
+        );
+        test.pdbutil(&["dump", "-symbols", "-types", "-ids", "-globals", "%t/t.pdb"], &["%s"]);
+        test.link(&[
             "a.obj",
             "b.obj",
             "-entry:main",
@@ -1630,17 +1212,13 @@ case!(
             "-nodefaultlib",
             "-summary",
             "-verbose",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "dump", "-symbols", "-types", "-ids", "-globals", "%t/t.pdb"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
-        test.run(&[cmd(&["mkdir", "-p", "libs"])]);
-        test.run(&[cmd(&["cp", "a.obj", "libs/a.obj"])]);
-        test.run(&[cmd(&["cp", "b.obj", "libs/b.obj"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.pdbutil(&["dump", "-symbols", "-types", "-ids", "-globals", "%t/t.pdb"], &["%s"]);
+        test.exec(&["mkdir", "-p", "libs"]);
+        test.exec(&["cp", "a.obj", "libs/a.obj"]);
+        test.exec(&["cp", "b.obj", "libs/b.obj"]);
+        test.check_link(
+            &[
                 "libs/a.obj",
                 "libs/b.obj",
                 "-entry:main",
@@ -1649,10 +1227,9 @@ case!(
                 "-pdb:t.pdb",
                 "-nodefaultlib",
                 "-summary",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "FAILURE-MISSING-PDBFILE"]),
-        ]);
+            ],
+            &["%s", "-check-prefix", "FAILURE-MISSING-PDBFILE"],
+        );
     }
 );
 
@@ -1663,10 +1240,9 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.exec(&["llvm-mc", "-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"]);
+        test.check_link(
+            &[
                 "-safeseh:no",
                 "-subsystem:console",
                 "-debug",
@@ -1675,11 +1251,10 @@ case!(
                 "-out:%t.exe",
                 "-pdb:%t.pdb",
                 "%t.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=WARNING"]),
-        ]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-symbols", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+            ],
+            &["%s", "--check-prefix=WARNING"],
+        );
+        test.pdbutil(&["dump", "-symbols", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -1690,10 +1265,9 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.exec(&["llvm-mc", "-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"]);
+        test.check_link(
+            &[
                 "-verbose",
                 "-safeseh:no",
                 "-subsystem:console",
@@ -1703,10 +1277,9 @@ case!(
                 "-out:%t.exe",
                 "-pdb:%t.pdb",
                 "%t.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+            ],
+            &["%s"],
+        );
     }
 );
 
@@ -1717,11 +1290,10 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"])]);
-        test.run(&[cmd(&["rm", "-f", "%t.dll", "%t.pdb"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"]);
+        test.exec(&["rm", "-f", "%t.dll", "%t.pdb"]);
+        test.link(&[
             "/debug",
             "/pdb:%t.pdb",
             "/pdbaltpath:test.pdb",
@@ -1731,10 +1303,9 @@ case!(
             "/nodefaultlib",
             "%t1.obj",
             "%t2.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "llvm-pdbutil",
+        ]);
+        test.pdbutil(
+            &[
                 "pdb2yaml",
                 "-stream-metadata",
                 "-stream-directory",
@@ -1743,12 +1314,11 @@ case!(
                 "-ipi-stream",
                 "-tpi-stream",
                 "%t.pdb",
-            ]),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "llvm-pdbutil",
+            ],
+            &["%s"],
+        );
+        test.pdbutil(
+            &[
                 "dump",
                 "-modules",
                 "-section-map",
@@ -1761,84 +1331,41 @@ case!(
                 "-type-extras",
                 "-id-extras",
                 "%t.pdb",
-            ]),
-            cmd(&["FileCheck", "-check-prefix", "RAW", "%s"]),
-        ]);
+            ],
+            &["-check-prefix", "RAW", "%s"],
+        );
     }
 );
 
 case!(test_pdb_char8_t_ll, "COFF/pdb_char8_t.ll", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llc", "-mtriple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t.obj", "%s"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/nodefaultlib",
-        "/noentry",
-        "/dll",
-        "/debug",
-        "/out:%t.exe",
-        "/pdb:%t.pdb",
-        "%t.obj",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-type-index=0x7c", "%t.pdb"])]);
+    test.exec(&["llc", "-mtriple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t.obj", "%s"]);
+    test.link(&["/nodefaultlib", "/noentry", "/dll", "/debug", "/out:%t.exe", "/pdb:%t.pdb", "%t.obj"]);
+    test.exec(&["llvm-pdbutil", "dump", "-type-index=0x7c", "%t.pdb"]);
 });
 
 case!(test_pdbaltpath_test, "COFF/pdbaltpath.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/empty.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:hello.pdb"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "HELLO", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:%_Pdb%"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "PDBVAR", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_ExT%.pdb"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "EXTVAR", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:%_PDB"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "NOCLOSE", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "NOCLOSE2", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB%bar%_EXT"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "CLOSEONE", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB%bar%_EXT%"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "CLOSETWO", "%s"]),
-    ]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/entry:main",
-        "%t.obj",
-        "/out:%t.exe",
-        "/debug",
-        "/pdbaltpath:foo%_PDB%bar%_EXT%a",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "CLOSETWO2", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%FoO%bar%r%a"]).merge(),
-        cmd(&["FileCheck", "--check-prefix", "UNKNOWN-WARN", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-debug-directory", "%t.exe"]),
-        cmd(&["FileCheck", "--check-prefix", "ENVVARS", "%s"]),
-    ]);
+    test.exec(&["yaml2obj", "%p/Inputs/empty.yaml", "-o", "%t.obj"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:hello.pdb"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "HELLO", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:%_Pdb%"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "PDBVAR", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_ExT%.pdb"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "EXTVAR", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:%_PDB"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "NOCLOSE", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "NOCLOSE2", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB%bar%_EXT"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "CLOSEONE", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB%bar%_EXT%"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "CLOSETWO", "%s"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%_PDB%bar%_EXT%a"]);
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "CLOSETWO2", "%s"]);
+    test.check_link(
+        &["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbaltpath:foo%FoO%bar%r%a"],
+        &["--check-prefix", "UNKNOWN-WARN", "%s"],
+    );
+    test.readobj(&["--coff-debug-directory", "%t.exe"], &["--check-prefix", "ENVVARS", "%s"]);
 });
 
 case!(
@@ -1848,43 +1375,30 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/empty.yaml", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:hi"]).fails().merge(),
-            cmd(&["FileCheck", "--check-prefix=INVALID", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:15"]).fails().merge(),
-            cmd(&["FileCheck", "--check-prefix=INVALID", "%s"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:4096"])]);
-        test.run(&[cmd(&["llvm-pdbutil", "pdb2yaml", "%t.pdb"]), cmd(&["FileCheck", "--check-prefix=PAGE4096", "%s"])]);
-        test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:8192"])]);
-        test.run(&[cmd(&["llvm-pdbutil", "pdb2yaml", "%t.pdb"]), cmd(&["FileCheck", "--check-prefix=PAGE8192", "%s"])]);
-        test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:16384"])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "pdb2yaml", "%t.pdb"]),
-            cmd(&["FileCheck", "--check-prefix=PAGE16384", "%s"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:32768"])]);
-        test.run(&[
-            cmd(&["llvm-pdbutil", "pdb2yaml", "%t.pdb"]),
-            cmd(&["FileCheck", "--check-prefix=PAGE32768", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%p/Inputs/empty.yaml", "-o", "%t.obj"]);
+        test.reject_link(
+            &["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:hi"],
+            &["--check-prefix=INVALID", "%s"],
+        );
+        test.reject_link(
+            &["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:15"],
+            &["--check-prefix=INVALID", "%s"],
+        );
+        test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:4096"]);
+        test.pdbutil(&["pdb2yaml", "%t.pdb"], &["--check-prefix=PAGE4096", "%s"]);
+        test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:8192"]);
+        test.pdbutil(&["pdb2yaml", "%t.pdb"], &["--check-prefix=PAGE8192", "%s"]);
+        test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:16384"]);
+        test.pdbutil(&["pdb2yaml", "%t.pdb"], &["--check-prefix=PAGE16384", "%s"]);
+        test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbpagesize:32768"]);
+        test.pdbutil(&["pdb2yaml", "%t.pdb"], &["--check-prefix=PAGE32768", "%s"]);
     }
 );
 
 case!(test_pdbstream_test, "COFF/pdbstream.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/empty.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/entry:main",
-        "%t.obj",
-        "/out:%t.exe",
-        "/debug",
-        "/pdbstream:srcsrv=%p/Inputs/stream.txt",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "export", "-stream=srcsrv", "-out=-", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%p/Inputs/empty.yaml", "-o", "%t.obj"]);
+    test.link(&["/entry:main", "%t.obj", "/out:%t.exe", "/debug", "/pdbstream:srcsrv=%p/Inputs/stream.txt"]);
+    test.pdbutil(&["export", "-stream=srcsrv", "-out=-", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -1894,12 +1408,11 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"])]);
-        test.run(&[cmd(&["rm", "-f", "%t.dll", "%t.pdb"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.exec(&["yaml2obj", "%p/Inputs/pdb1.yaml", "-o", "%t1.obj"]);
+        test.exec(&["yaml2obj", "%p/Inputs/pdb2.yaml", "-o", "%t2.obj"]);
+        test.exec(&["rm", "-f", "%t.dll", "%t.pdb"]);
+        test.check_link(
+            &[
                 "/debug",
                 "/pdb:%t.pdb",
                 "/pdbstripped:%t2.pdb",
@@ -1910,10 +1423,9 @@ case!(
                 "/nodefaultlib",
                 "%t1.obj",
                 "%t2.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+            ],
+            &["%s"],
+        );
     }
 );
 
@@ -1924,13 +1436,8 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "-subsystem:console", "%t.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+        test.reject_link(&["-lldmingw", "-out:%t.exe", "-entry:main", "-subsystem:console", "%t.obj"], &["%s"]);
     }
 );
 
@@ -1941,66 +1448,49 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%t.obj",
-            "-out:%t.exe",
-            "-pdb:%t.pdb",
-            "-debug",
-            "-entry:main",
-            "-subsystem:console",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-publics", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["llvm-mc", "-triple=x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"]);
+        test.link(&["%t.obj", "-out:%t.exe", "-pdb:%t.pdb", "-debug", "-entry:main", "-subsystem:console"]);
+        test.pdbutil(&["dump", "-publics", "%t.pdb"], &["%s"]);
     }
 );
 
-case!(
-    test_pgo_warn_mismatch_ll,
-    "COFF/pgo-warn-mismatch.ll",
-    &["x86"],
-    &[],
-    |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["split-file", "%s", "%t"])]);
-        test.run(&[cmd(&["opt", "-module-summary", "%t/a.ll", "-o", "%t/a.bc"])]);
-        test.run(&[cmd(&["llvm-profdata", "merge", "%t/cs.proftext", "-o", "%t/cs.profdata"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "/dll",
-                "/noentry",
-                "/export:f",
-                "/lto-cs-profile-file:%t/cs.profdata",
-                "/lto-pgo-warn-mismatch",
-                "/opt:lldlto=2",
-                "%t/a.bc",
-                "/out:%t/a.dll",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "/dll",
-                "/noentry",
-                "/export:f",
-                "/lto-cs-profile-file:%t/cs.profdata",
-                "/lto-pgo-warn-mismatch:no",
-                "/opt:lldlto=2",
-                "%t/a.bc",
-                "/out:%t/a.dll",
-            ])
-            .merge(),
-            cmd(&["count", "0"]),
-        ]);
-    }
-);
+case!(test_pgo_warn_mismatch_ll, "COFF/pgo-warn-mismatch.ll", &["x86"], &[], |test| {
+    test.exec(&["rm", "-rf", "%t"]);
+    test.exec(&["split-file", "%s", "%t"]);
+    test.exec(&["opt", "-module-summary", "%t/a.ll", "-o", "%t/a.bc"]);
+    test.exec(&["llvm-profdata", "merge", "%t/cs.proftext", "-o", "%t/cs.profdata"]);
+    test.check_link(
+        &[
+            "/dll",
+            "/noentry",
+            "/export:f",
+            "/lto-cs-profile-file:%t/cs.profdata",
+            "/lto-pgo-warn-mismatch",
+            "/opt:lldlto=2",
+            "%t/a.bc",
+            "/out:%t/a.dll",
+        ],
+        &["%s"],
+    );
+    test.run(&[
+        cmd(&[
+            "lld-link",
+            "/dll",
+            "/noentry",
+            "/export:f",
+            "/lto-cs-profile-file:%t/cs.profdata",
+            "/lto-pgo-warn-mismatch:no",
+            "/opt:lldlto=2",
+            "%t/a.bc",
+            "/out:%t/a.dll",
+        ])
+        .merge(),
+        cmd(&["count", "0"]),
+    ]);
+});
 
 case!(test_precomp_ghash_test, "COFF/precomp-ghash.test", &[], &[], |test| {
-    test.run(&[cmd(&[
-        "lld-link",
+    test.link(&[
         "%p/Inputs/precomp-ghash-precomp.obj",
         "%p/Inputs/precomp-ghash-obj1.obj",
         "%p/Inputs/precomp-ghash-obj2.obj",
@@ -2009,8 +1499,8 @@ case!(test_precomp_ghash_test, "COFF/precomp-ghash.test", &[], &[], |test| {
         "/pdb:%t.pdb",
         "/nodefaultlib",
         "/force",
-    ])]);
-    test.run(&[cmd(&["llvm-pdbutil", "dump", "-types", "-ids", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.pdbutil(&["dump", "-types", "-ids", "%t.pdb"], &["%s"]);
 });
 
 case!(
@@ -2020,8 +1510,8 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[
-            cmd(&[
+        test.check(
+            &[
                 "lld-link",
                 "%S/Inputs/precompb/useprecomp.obj",
                 "%S/Inputs/precompa/precomp.obj",
@@ -2033,10 +1523,10 @@ case!(
                 "/pdb:%t.pdb",
                 "/out:%t.exe",
                 "/summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY"]),
-        ]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-types", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+            ],
+            &["%s", "-check-prefix", "SUMMARY"],
+        );
+        test.pdbutil(&["dump", "-types", "%t.pdb"], &["%s"]);
     }
 );
 
@@ -2047,8 +1537,8 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[
-            cmd(&[
+        test.check(
+            &[
                 "lld-link",
                 "%S/Inputs/precomp-a.obj",
                 "%S/Inputs/precomp-b.obj",
@@ -2061,12 +1551,12 @@ case!(
                 "/opt:ref",
                 "/opt:icf",
                 "/summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY"]),
-        ]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-types", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[
-            cmd(&[
+            ],
+            &["%s", "-check-prefix", "SUMMARY"],
+        );
+        test.pdbutil(&["dump", "-types", "%t.pdb"], &["%s"]);
+        test.check(
+            &[
                 "lld-link",
                 "%S/Inputs/precomp-a.obj",
                 "%S/Inputs/precomp-b.obj",
@@ -2079,12 +1569,12 @@ case!(
                 "/opt:ref",
                 "/opt:icf",
                 "/summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY"]),
-        ]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-types", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[
-            cmd(&[
+            ],
+            &["%s", "-check-prefix", "SUMMARY"],
+        );
+        test.pdbutil(&["dump", "-types", "%t.pdb"], &["%s"]);
+        test.check(
+            &[
                 "lld-link",
                 "%S/Inputs/precomp-a.obj",
                 "%S/Inputs/precomp-b.obj",
@@ -2095,11 +1585,11 @@ case!(
                 "/opt:ref",
                 "/opt:icf",
                 "/summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY-NODEBUG"]),
-        ]);
-        test.run(&[
-            cmd(&[
+            ],
+            &["%s", "-check-prefix", "SUMMARY-NODEBUG"],
+        );
+        test.check(
+            &[
                 "lld-link",
                 "%S/Inputs/precomp-a.obj",
                 "%S/Inputs/precomp-b.obj",
@@ -2110,11 +1600,10 @@ case!(
                 "/opt:ref",
                 "/opt:icf",
                 "/summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY-NODEBUG"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+            ],
+            &["%s", "-check-prefix", "SUMMARY-NODEBUG"],
+        );
+        test.link(&[
             "%S/Inputs/precomp.obj",
             "%S/Inputs/precomp-a.obj",
             "%S/Inputs/precomp-b.obj",
@@ -2125,8 +1614,8 @@ case!(
             "/out:%t.exe",
             "/opt:ref",
             "/opt:icf",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "-types", "%t.pdb"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "-types", "%t.pdb"], &["%s"]);
         test.run(&[cmd(&[
             "lld-link",
             "%S/Inputs/precomp-a.obj",
@@ -2155,9 +1644,8 @@ case!(
             "/opt:icf",
         ])
         .merge()]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.check_link(
+            &[
                 "%S/Inputs/precomp-a.obj",
                 "%S/Inputs/precomp-b.obj",
                 "/nodefaultlib",
@@ -2167,10 +1655,9 @@ case!(
                 "/out:%t.exe",
                 "/opt:ref",
                 "/opt:icf",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "FAILURE-MISSING-PRECOMPOBJ"]),
-        ]);
+            ],
+            &["%s", "-check-prefix", "FAILURE-MISSING-PRECOMPOBJ"],
+        );
         test.run(&[
             cmd(&["obj2yaml", "%S/Inputs/precomp.obj"]),
             cmd(&["grep", "-v", "SectionData: *04000000"]).output("%t.precomp.yaml"),
@@ -2181,9 +1668,9 @@ case!(
         test.run(&[cmd(&["sed", "16,19s/Signature: *545589255/Signature: 0/"])
             .input("%t.precomp.yaml")
             .output("precomp-zero-sig.yaml")]);
-        test.run(&[cmd(&["yaml2obj", "precomp-no-objname.yaml", "-o", "%t.precomp-no-objname.obj"])]);
-        test.run(&[cmd(&["yaml2obj", "precomp-zero-sig.yaml", "-o", "%t.precomp-zero-sig.obj"])]);
-        test.run(&[
+        test.exec(&["yaml2obj", "precomp-no-objname.yaml", "-o", "%t.precomp-no-objname.obj"]);
+        test.exec(&["yaml2obj", "precomp-zero-sig.yaml", "-o", "%t.precomp-zero-sig.obj"]);
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%t.precomp-no-objname.obj",
@@ -2197,9 +1684,9 @@ case!(
             ])
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "WARNING", "--allow-empty"]),
-        ]);
-        test.run(&[
+            &["%s", "-check-prefix", "WARNING", "--allow-empty"],
+        );
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%t.precomp-no-objname.obj",
@@ -2213,9 +1700,9 @@ case!(
             ])
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "WARNING", "--allow-empty"]),
-        ]);
-        test.run(&[
+            &["%s", "-check-prefix", "WARNING", "--allow-empty"],
+        );
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%t.precomp-zero-sig.obj",
@@ -2229,9 +1716,9 @@ case!(
             ])
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "WARNING", "--allow-empty"]),
-        ]);
-        test.run(&[
+            &["%s", "-check-prefix", "WARNING", "--allow-empty"],
+        );
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%t.precomp-zero-sig.obj",
@@ -2245,14 +1732,14 @@ case!(
             ])
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "WARNING", "--allow-empty"]),
-        ]);
-        test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
+            &["%s", "-check-prefix", "WARNING", "--allow-empty"],
+        );
+        test.exec(&["mkdir", "-p", "%t.dir"]);
         test.run(&[cmd(&["sed", "16,19s/Signature: *545589255/Signature: 123456789/"])
             .input("%t.precomp.yaml")
             .output("precomp-wrong-sig.yaml")]);
-        test.run(&[cmd(&["yaml2obj", "precomp-wrong-sig.yaml", "-o", "%t.dir/precomp.obj"])]);
-        test.run(&[
+        test.exec(&["yaml2obj", "precomp-wrong-sig.yaml", "-o", "%t.dir/precomp.obj"]);
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%t.dir/precomp.obj",
@@ -2266,9 +1753,9 @@ case!(
             ])
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "WARNING", "--allow-empty"]),
-        ]);
-        test.run(&[
+            &["%s", "-check-prefix", "WARNING", "--allow-empty"],
+        );
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%t.dir/precomp.obj",
@@ -2282,10 +1769,10 @@ case!(
             ])
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "WARNING", "--allow-empty"]),
-        ]);
-        test.run(&[cmd(&["cp", "%S/Inputs/precomp.obj", "%t.precomp-dup.obj"])]);
-        test.run(&[
+            &["%s", "-check-prefix", "WARNING", "--allow-empty"],
+        );
+        test.exec(&["cp", "%S/Inputs/precomp.obj", "%t.precomp-dup.obj"]);
+        test.check_step(
             cmd(&[
                 "lld-link",
                 "%S/Inputs/precomp.obj",
@@ -2301,8 +1788,8 @@ case!(
             .fails()
             .env(&[("LLD_IN_TEST", "1")])
             .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix", "FAILURE-DUP-SIGNATURE"]),
-        ]);
+            &["%s", "-check-prefix", "FAILURE-DUP-SIGNATURE"],
+        );
     }
 );
 
@@ -2313,12 +1800,12 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "%t"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "%t"]);
         test.run(&[cmd(&["yaml2obj", "-o", "%tprecomp2.obj"]).input("%S/Inputs/precomp2.yaml")]);
         test.run(&[cmd(&["yaml2obj", "-o", "%tprecomp2-a.obj"]).input("%S/Inputs/precomp2-a.yaml")]);
-        test.run(&[
-            cmd(&[
+        test.check(
+            &[
                 "lld-link",
                 "%tprecomp2-a.obj",
                 "%tprecomp2.obj",
@@ -2328,9 +1815,9 @@ case!(
                 "/out:%t.dll",
                 "/debug",
                 "/summary",
-            ]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "SUMMARY"]),
-        ]);
+            ],
+            &["%s", "-check-prefix", "SUMMARY"],
+        );
     }
 );
 
@@ -2341,17 +1828,9 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-triple",
-            "aarch64-windows-msvc",
-            "%s",
-            "-filetype=obj",
-            "-o",
-            "%t.aarch64.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
+        test.exec(&["llvm-mc", "-triple", "aarch64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.aarch64.obj"]);
+        test.check(
+            &[
                 "lld-link",
                 "-dll",
                 "-noentry",
@@ -2361,20 +1840,12 @@ case!(
                 "-libpath:custom-dir",
                 "%t.aarch64.obj",
                 "-print-search-paths",
-            ]),
-            cmd(&["FileCheck", "-DSYSROOT=%t.dir", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-triple",
-            "arm64ec-windows-msvc",
-            "%s",
-            "-filetype=obj",
-            "-o",
-            "%t.arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
+            ],
+            &["-DSYSROOT=%t.dir", "%s"],
+        );
+        test.exec(&["llvm-mc", "-triple", "arm64ec-windows-msvc", "%s", "-filetype=obj", "-o", "%t.arm64ec.obj"]);
+        test.check(
+            &[
                 "lld-link",
                 "-dll",
                 "-noentry",
@@ -2385,9 +1856,9 @@ case!(
                 "%t.arm64ec.obj",
                 "-print-search-paths",
                 "-machine:arm64ec",
-            ]),
-            cmd(&["FileCheck", "-DSYSROOT=%t.dir", "%s"]),
-        ]);
+            ],
+            &["-DSYSROOT=%t.dir", "%s"],
+        );
     }
 );
 
@@ -2398,9 +1869,9 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&[
+        test.exec(&["llvm-mc", "-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+        test.check(
+            &[
                 "lld-link",
                 "-safeseh:no",
                 "/dll",
@@ -2411,12 +1882,12 @@ case!(
                 "/libpath:custom-dir",
                 "%t.obj",
                 "-print-search-paths",
-            ]),
-            cmd(&["FileCheck", "-DSYSROOT=%t.dir", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-mc", "-triple", "i686-windows-msvc", "%s", "-filetype=obj", "-o", "%t_32.obj"])]);
-        test.run(&[
-            cmd(&[
+            ],
+            &["-DSYSROOT=%t.dir", "%s"],
+        );
+        test.exec(&["llvm-mc", "-triple", "i686-windows-msvc", "%s", "-filetype=obj", "-o", "%t_32.obj"]);
+        test.check(
+            &[
                 "lld-link",
                 "-safeseh:no",
                 "/dll",
@@ -2426,8 +1897,8 @@ case!(
                 "/winsdkversion:10.0.1",
                 "%t_32.obj",
                 "-print-search-paths",
-            ]),
-            cmd(&["FileCheck", "-DSYSROOT=%t.dir", "-check-prefix=X86", "%s"]),
-        ]);
+            ],
+            &["-DSYSROOT=%t.dir", "-check-prefix=X86", "%s"],
+        );
     }
 );

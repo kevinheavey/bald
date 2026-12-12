@@ -46,7 +46,7 @@ def run_lines(path):
     assert not pending, path
 
 
-def render_step(command):
+def parse_step(command):
     args = list(command.args)
     flags = ""
     variables = []
@@ -84,7 +84,52 @@ def render_step(command):
                 flags += f".output({target}).merge()"
             case _:
                 raise ValueError(f"unknown redirect {redirect}: {to}")
-    return f"cmd({array(map(str, args))}){flags}"
+    return list(map(str, args)), flags
+
+
+def render_step(args, flags):
+    return f"cmd({array(args)}){flags}"
+
+
+def render_pipeline(steps):
+    """Use the runner's named operations only for exact matches of the full pipeline."""
+    args, flags = steps[0]
+    if len(steps) == 1 and not flags:
+        if (
+            len(args) == 6
+            and args[:2] == ["llvm-mc", "-filetype=obj"]
+            and args[2].startswith("-triple=")
+            and args[4] == "-o"
+        ):
+            return f"assemble({rust(args[2])}, {rust(args[3])}, {rust(args[5])})"
+        if args[:3] == ["lld-link", "/out:%t.exe", "/entry:main"]:
+            return f"link_main({array(args[3:])})"
+        if args[:4] == ["lld-link", "-machine:arm64ec", "-dll", "-noentry"]:
+            return f"arm64ec_dll({array(args[4:])})"
+        if args[:4] == ["lld-link", "-machine:arm64x", "-dll", "-noentry"]:
+            return f"arm64x_dll({array(args[4:])})"
+        if args[0] == "lld-link":
+            return f"link({array(args[1:])})"
+        return f"exec({array(args)})"
+    if len(steps) != 2:
+        return None
+    check, options = steps[1]
+    if check[0] != "FileCheck" or options:
+        return None
+    if args[:2] == ["ld.lld", "-###"] and flags == ".merge()":
+        return f"driver_trace({array(args[2:])}, {array(check[1:])})"
+    method = {
+        ("lld-link", ".merge()"): "check_link",
+        ("lld-link", ".fails().merge()"): "reject_link",
+        ("llvm-readobj", ""): "readobj",
+        ("llvm-objdump", ""): "objdump",
+        ("llvm-pdbutil", ""): "pdbutil",
+    }.get((args[0], flags))
+    if method:
+        return f"{method}({array(args[1:])}, {array(check[1:])})"
+    if flags:
+        return f"check_step({render_step(args, flags)}, {array(check[1:])})"
+    return f"check({array(args)}, {array(check[1:])})"
 
 
 def render_script(node, allow_failure=False):
@@ -104,14 +149,14 @@ def render_script(node, allow_failure=False):
             assert not command.redirects and len(command.args) == 2 and not allow_failure
             yield f"    test.cd({rust(command.args[1])});"
         else:
-            operation = "allow_failure" if allow_failure else "run"
-            steps = [render_step(command) for command in node.commands]
-            if len(steps) == 1:
-                yield f"    test.{operation}(&[{steps[0]}]);"
+            steps = [parse_step(command) for command in node.commands]
+            helper = None if allow_failure else render_pipeline(steps)
+            if helper:
+                yield f"    test.{helper};"
             else:
-                yield f"    test.{operation}(&["
-                yield from (f"        {step}," for step in steps)
-                yield "    ]);"
+                operation = "allow_failure" if allow_failure else "run"
+                commands = ", ".join(render_step(*step) for step in steps)
+                yield f"    test.{operation}(&[{commands}]);"
 
 
 def features(source, field):

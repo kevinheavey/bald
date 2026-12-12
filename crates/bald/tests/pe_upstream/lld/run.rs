@@ -11,6 +11,7 @@ use tempfile::{TempDir, tempfile};
 
 #[derive(Debug)]
 pub(crate) struct Step<'a> {
+    prefix: &'static [&'static str],
     args: &'a [&'a str],
     env: &'static [(&'static str, &'static str)],
     glob: &'static [usize],
@@ -29,7 +30,21 @@ enum Expected {
 }
 
 pub(crate) fn cmd<'a>(args: &'a [&'a str]) -> Step<'a> {
-    Step { args, env: &[], glob: &[], status: Expected::Success, input: None, stdout: None, stderr: None, merge: false }
+    prefixed(&[], args)
+}
+
+fn prefixed<'a>(prefix: &'static [&'static str], args: &'a [&'a str]) -> Step<'a> {
+    Step {
+        prefix,
+        args,
+        env: &[],
+        glob: &[],
+        status: Expected::Success,
+        input: None,
+        stdout: None,
+        stderr: None,
+        merge: false,
+    }
 }
 
 impl Step<'_> {
@@ -238,14 +253,16 @@ impl Case {
     }
 
     fn args(&self, step: &Step<'_>) -> Vec<String> {
-        step.args
-            .iter()
-            .enumerate()
-            .flat_map(|(index, arg)| {
-                let value = self.expand(arg);
-                if step.glob.contains(&index) { expand_glob(&self.cwd, value) } else { vec![value] }
-            })
-            .collect()
+        let mut args = Vec::with_capacity(step.prefix.len() + step.args.len());
+        for (index, arg) in step.prefix.iter().chain(step.args).enumerate() {
+            let value = self.expand(arg);
+            if step.glob.contains(&index) {
+                args.extend(expand_glob(&self.cwd, value));
+            } else {
+                args.push(value);
+            }
+        }
+        args
     }
 
     fn linker(&self, name: &str) -> PathBuf {
@@ -292,6 +309,65 @@ impl Case {
             .env_remove("LLD_REPRODUCE")
             .env_remove("SOURCE_DATE_EPOCH");
         command
+    }
+
+    // Common RUN forms emitted by port-pe-lld-tests.py. Keep the original
+    // argument order, expansions, and stage numbers in the same pipeline.
+    pub(crate) fn exec(&mut self, args: &[&str]) {
+        self.run(&[cmd(args)]);
+    }
+
+    pub(crate) fn assemble(&mut self, triple: &str, source: &str, object: &str) {
+        self.exec(&["llvm-mc", "-filetype=obj", triple, source, "-o", object]);
+    }
+
+    pub(crate) fn link(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link"], args)]);
+    }
+
+    pub(crate) fn link_main(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "/out:%t.exe", "/entry:main"], args)]);
+    }
+
+    pub(crate) fn arm64ec_dll(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "-machine:arm64ec", "-dll", "-noentry"], args)]);
+    }
+
+    pub(crate) fn arm64x_dll(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "-machine:arm64x", "-dll", "-noentry"], args)]);
+    }
+
+    /// Pipe the tool output to FileCheck with the original check arguments.
+    pub(crate) fn check_step(&mut self, step: Step<'_>, checks: &[&str]) {
+        self.run(&[step, prefixed(&["FileCheck"], checks)]);
+    }
+
+    pub(crate) fn check(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(cmd(args), checks);
+    }
+
+    pub(crate) fn check_link(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["lld-link"], args).merge(), checks);
+    }
+
+    pub(crate) fn reject_link(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["lld-link"], args).fails().merge(), checks);
+    }
+
+    pub(crate) fn driver_trace(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["ld.lld", "-###"], args).merge(), checks);
+    }
+
+    pub(crate) fn readobj(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["llvm-readobj"], args), checks);
+    }
+
+    pub(crate) fn objdump(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["llvm-objdump"], args), checks);
+    }
+
+    pub(crate) fn pdbutil(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["llvm-pdbutil"], args), checks);
     }
 
     pub(crate) fn run(&mut self, pipeline: &[Step<'_>]) {

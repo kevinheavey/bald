@@ -177,6 +177,27 @@ def link_output(d, driver, out, inputs, picker, flags=()):
     )
 
 
+class LinkDirectory:
+    """Build each linker's shared libraries and their clients side by side."""
+
+    def __init__(self, d, linker, driver, picker):
+        self.cwd = d
+        self.outdir = os.path.join(d, linker)
+        os.makedirs(self.outdir)
+        self.driver = driver
+        self.picker = picker
+
+    def link(self, name, inputs, *flags, picker=None):
+        out = os.path.join(self.outdir, name)
+        if picker is None:
+            picker = self.picker
+        link_output(self.cwd, self.driver, out, inputs, picker, flags)
+        return out
+
+    def dso(self, name, obj, *flags):
+        return self.link(name, [obj], "-shared", f"-Wl,-soname,{name}", *flags)
+
+
 def expect_run(path, stdout, env=None):
     renv = dict(os.environ)
     if env:
@@ -330,20 +351,11 @@ def semantic_dynamic_imports(d, bald):
     )
     expected_imports = {"used_fn", "used_data", "used_tls"}
     for linker, picker in semantic_linkers(bald):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        used_so = os.path.join(outdir, "libused.so")
-        unused_so = os.path.join(outdir, "libunused.so")
-        link_output(d, "gcc", used_so, [used], picker, ("-shared", "-Wl,-soname,libused.so"))
-        link_output(d, "gcc", unused_so, [unused], picker, ("-shared", "-Wl,-soname,libunused.so"))
-        exe = os.path.join(outdir, "imports")
-        link_output(
-            d,
-            "gcc",
-            exe,
-            [main, used_so, unused_so],
-            picker,
-            ("-pie", "-Wl,--as-needed", "-Wl,-rpath,$ORIGIN"),
+        build = LinkDirectory(d, linker, "gcc", picker)
+        used_so = build.dso("libused.so", used)
+        unused_so = build.dso("libunused.so", unused)
+        exe = build.link(
+            "imports", [main, used_so, unused_so], "-pie", "-Wl,--as-needed", "-Wl,-rpath,$ORIGIN"
         )
         expect_run(exe, "dynamic=55\n")
         custom_needed = {n for n in needed_libraries(exe) if n.startswith("libused") or n.startswith("libunused")}
@@ -386,24 +398,14 @@ def semantic_versioned_exports(d, bald):
         "int main(void){ int v=public_api(); printf(\"version=%d\\n\",v); return v==23?0:1; }\n",
     )
     for linker, picker in semantic_linkers(bald):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libvers.so")
-        link_output(
-            d,
-            "gcc",
-            so,
-            [obj],
-            picker,
-            ("-shared", "-Wl,-soname,libvers.so", f"-Wl,--version-script={version_map}"),
-        )
+        build = LinkDirectory(d, linker, "gcc", picker)
+        so = build.dso("libvers.so", obj, f"-Wl,--version-script={version_map}")
         names = {row[3] for row in dynamic_symbol_rows(so)}
         if "public_api@@LIB_API_1" not in names or any(n.startswith("hidden_api") for n in names):
             raise SemanticFailure(f"{linker}: wrong versioned exports: {sorted(names)}")
         if "LIB_API_1" not in readelf(so, "-VW"):
             raise SemanticFailure(f"{linker}: missing LIB_API_1 version definition")
-        exe = os.path.join(outdir, "version-client")
-        link_output(d, "gcc", exe, [main, so], picker, ("-Wl,-rpath,$ORIGIN",))
+        exe = build.link("version-client", [main, so], "-Wl,-rpath,$ORIGIN")
         expect_run(exe, "version=23\n")
 
 
@@ -430,26 +432,9 @@ def semantic_interposition_relro(d, bald):
     pre_so = os.path.join(d, "libpreload.so")
     link_output(d, "gcc", pre_so, [preload], REF_PICKER, ("-shared",))
     for linker, picker in semantic_linkers(bald):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libinterpose.so")
-        link_output(
-            d,
-            "gcc",
-            so,
-            [lib],
-            picker,
-            ("-shared", "-Wl,-soname,libinterpose.so", "-Wl,-z,relro,-z,now"),
-        )
-        exe = os.path.join(outdir, "interpose")
-        link_output(
-            d,
-            "gcc",
-            exe,
-            [main, so],
-            picker,
-            ("-Wl,-rpath,$ORIGIN", "-Wl,-z,relro,-z,now"),
-        )
+        build = LinkDirectory(d, linker, "gcc", picker)
+        so = build.dso("libinterpose.so", lib, "-Wl,-z,relro,-z,now")
+        exe = build.link("interpose", [main, so], "-Wl,-rpath,$ORIGIN", "-Wl,-z,relro,-z,now")
         expect_run(exe, "interpose=60\n")
         expect_run(exe, "interpose=10050\n", {"LD_PRELOAD": pre_so})
         dynamic = readelf(so, "-dW")
@@ -506,12 +491,9 @@ def semantic_cxx_exceptions(d, bald):
         flags=("-O2",),
     )
     for linker, picker in semantic_linkers(bald):
-        outdir = os.path.join(d, linker)
-        os.makedirs(outdir)
-        so = os.path.join(outdir, "libthrow.so")
-        link_output(d, "g++", so, [thrower], picker, ("-shared", "-Wl,-soname,libthrow.so"))
-        exe = os.path.join(outdir, "catcher")
-        link_output(d, "g++", exe, [main, so], picker, ("-Wl,-rpath,$ORIGIN",))
+        build = LinkDirectory(d, linker, "g++", picker)
+        so = build.dso("libthrow.so", thrower)
+        exe = build.link("catcher", [main, so], "-Wl,-rpath,$ORIGIN")
         expect_run(exe, "caught\n")
 
 

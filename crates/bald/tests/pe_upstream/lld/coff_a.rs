@@ -8,39 +8,27 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-mingw32", "-o", "%t.o", "%s"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-lldmingw",
-                "-entry:main",
-                "-out:%t.exe",
-                "%t.o",
-                "%S/Inputs/alias-implib.lib",
-                "-verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["llvm-mc", "-filetype=obj", "-triple=x86_64-mingw32", "-o", "%t.o", "%s"]);
+        test.check_link(
+            &["-lldmingw", "-entry:main", "-out:%t.exe", "%t.o", "%S/Inputs/alias-implib.lib", "-verbose"],
+            &["%s"],
+        );
     }
 );
 
 case!(test_align_s, "COFF/align.s", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/align:32", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
-    test.run(&[
-        cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/align:32", "%t.obj"]).merge(),
-        cmd(&["FileCheck", "-check-prefix=WARN1", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["lld-link", "/out:%t.exe", "/entry:main", "/align:32", "%t.obj", "/driver"]).merge(),
-        cmd(&["FileCheck", "-check-prefix=WARN2", "--allow-empty", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["lld-link", "/out:%t.exe", "/entry:main", "%t.obj", "/driver"]).merge(),
-        cmd(&["FileCheck", "-check-prefix=WARN2", "--allow-empty", "%s"]),
-    ]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link_main(&["/align:32", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["%s"]);
+    test.check_link(&["/out:%t.exe", "/entry:main", "/align:32", "%t.obj"], &["-check-prefix=WARN1", "%s"]);
+    test.check_link(
+        &["/out:%t.exe", "/entry:main", "/align:32", "%t.obj", "/driver"],
+        &["-check-prefix=WARN2", "--allow-empty", "%s"],
+    );
+    test.check_link(
+        &["/out:%t.exe", "/entry:main", "%t.obj", "/driver"],
+        &["-check-prefix=WARN2", "--allow-empty", "%s"],
+    );
 });
 
 case!(
@@ -50,17 +38,14 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-safeseh:no", "/dll", "/noentry", "/debug", "%t.obj"]).merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.check_link(&["-safeseh:no", "/dll", "/noentry", "/debug", "%t.obj"], &["%s"]);
     }
 );
 
 case!(test_alternatename_alias_s, "COFF/alternatename-alias.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "-dll", "-noentry", "%t.obj", "-alternatename:sym=altsym"])]);
+    test.assemble("-triple=x86_64-windows", "%s", "%t.obj");
+    test.link(&["-dll", "-noentry", "%t.obj", "-alternatename:sym=altsym"]);
 });
 
 case!(
@@ -70,72 +55,53 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-dll", "-noentry", "%t.obj", "-alternatename:sym=altsym"]).fails().merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.assemble("-triple=x86_64-windows", "%s", "%t.obj");
+        test.reject_link(&["-dll", "-noentry", "%t.obj", "-alternatename:sym=altsym"], &["%s"]);
     }
 );
 
-case!(
-    test_alternatename_lib_s,
-    "COFF/alternatename-lib.s",
-    &["x86"],
-    &[],
-    |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-        test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "refab.s", "-o", "refab.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "aa.s", "-o", "aa.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "b.s", "-o", "b.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "antidep.s", "-o", "antidep.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-out:aa.lib", "aa.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-out:b.lib", "b.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-out:out.dll",
-            "-dll",
-            "-noentry",
-            "-machine:amd64",
-            "refab.obj",
-            "aa.lib",
-            "-alternatename:a=aa",
-            "-alternatename:b=undef",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-out:out2.dll",
-            "-dll",
-            "-noentry",
-            "-machine:amd64",
-            "antidep.obj",
-            "refab.obj",
-            "aa.lib",
-            "-alternatename:a=aa",
-            "-alternatename:b=u",
-        ])]);
-    }
-);
+case!(test_alternatename_lib_s, "COFF/alternatename-lib.s", &["x86"], &[], |test| {
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=x86_64-windows", "refab.s", "refab.obj");
+    test.assemble("-triple=x86_64-windows", "aa.s", "aa.obj");
+    test.assemble("-triple=x86_64-windows", "b.s", "b.obj");
+    test.assemble("-triple=x86_64-windows", "antidep.s", "antidep.obj");
+    test.exec(&["llvm-lib", "-out:aa.lib", "aa.obj"]);
+    test.exec(&["llvm-lib", "-out:b.lib", "b.obj"]);
+    test.link(&[
+        "-out:out.dll",
+        "-dll",
+        "-noentry",
+        "-machine:amd64",
+        "refab.obj",
+        "aa.lib",
+        "-alternatename:a=aa",
+        "-alternatename:b=undef",
+    ]);
+    test.link(&[
+        "-out:out2.dll",
+        "-dll",
+        "-noentry",
+        "-machine:amd64",
+        "antidep.obj",
+        "refab.obj",
+        "aa.lib",
+        "-alternatename:a=aa",
+        "-alternatename:b=u",
+    ]);
+});
 
 case!(test_alternatename_lto_ll, "COFF/alternatename-lto.ll", &["x86"], &[], |test| {
-    test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
-    test.run(&[cmd(&["llvm-as", "-o", "%t.obj", "%s"])]);
-    test.run(&[cmd(&["lld-link", "-out:%t.dll", "-dll", "-noentry", "%t.obj", "-export:test"])]);
+    test.exec(&["mkdir", "-p", "%t.dir"]);
+    test.exec(&["llvm-as", "-o", "%t.obj", "%s"]);
+    test.link(&["-out:%t.dll", "-dll", "-noentry", "%t.obj", "-export:test"]);
 });
 
 case!(test_alternatename_test, "COFF/alternatename.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/entry:foo",
-        "/subsystem:console",
-        "/alternatename:foo=main",
-        "/out:%t.exe",
-        "%t.obj",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"]);
+    test.link(&["/entry:foo", "/subsystem:console", "/alternatename:foo=main", "/out:%t.exe", "%t.obj"]);
+    test.link(&[
         "/entry:foo",
         "/subsystem:console",
         "/alternatename:foo=main",
@@ -143,24 +109,16 @@ case!(test_alternatename_test, "COFF/alternatename.test", &[], &[], |test| {
         "/alternatename:nosuchsym1=nosuchsym2",
         "/out:%t.exe",
         "%t.obj",
-    ])]);
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/entry:foo", "/subsystem:console", "/out:%t.exe", "%t.obj"])]);
+    ]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["/entry:foo", "/subsystem:console", "/out:%t.exe", "%t.obj"]);
 });
 
 case!(test_ar_comdat_test, "COFF/ar-comdat.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t2.obj"])]);
-    test.run(&[cmd(&["llvm-lib", "/out:%t.lib", "%t1.obj", "%t2.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/out:%t.exe",
-        "/lldmap:%t.map",
-        "/entry:main",
-        "/subsystem:console",
-        "%p/Inputs/ret42.obj",
-        "%t.lib",
-    ])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t1.obj"]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t2.obj"]);
+    test.exec(&["llvm-lib", "/out:%t.lib", "%t1.obj", "%t2.obj"]);
+    test.link(&["/out:%t.exe", "/lldmap:%t.map", "/entry:main", "/subsystem:console", "%p/Inputs/ret42.obj", "%t.lib"]);
     test.run(&[cmd(&["FileCheck", "%s"]).input("%t.map")]);
 });
 
@@ -171,14 +129,14 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=thumbv7a-windows-gnu", "%s", "-o", "%t.obj"])]);
-        test.run(&[
+        test.assemble("-triple=thumbv7a-windows-gnu", "%s", "%t.obj");
+        test.check_step(
             cmd(&["lld-link", "-entry:_start", "-subsystem:console", "%t.obj", "-out:%t.exe"])
                 .fails()
                 .env(&[("LLD_IN_TEST", "1")])
                 .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+            &["%s"],
+        );
     }
 );
 
@@ -189,33 +147,19 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=thumbv7-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-verbose"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "llvm-objdump",
-                "--no-print-imm-hex",
-                "-d",
-                "%t.exe",
-                "--start-address=0x403000",
-                "--stop-address=0x403008",
-            ]),
-            cmd(&["FileCheck", "--check-prefix=FUNC01", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "llvm-objdump",
-                "--no-print-imm-hex",
-                "-d",
-                "%t.exe",
-                "--start-address=0x404ffa",
-                "--stop-address=0x405012",
-            ]),
-            cmd(&["FileCheck", "--check-prefix=FUNC01-THUNKS", "%s"]),
-        ]);
+        test.assemble("-triple=thumbv7-windows", "%s", "%t.obj");
+        test.check_link(
+            &["-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-verbose"],
+            &["-check-prefix=VERBOSE", "%s"],
+        );
+        test.objdump(
+            &["--no-print-imm-hex", "-d", "%t.exe", "--start-address=0x403000", "--stop-address=0x403008"],
+            &["--check-prefix=FUNC01", "%s"],
+        );
+        test.objdump(
+            &["--no-print-imm-hex", "-d", "%t.exe", "--start-address=0x404ffa", "--stop-address=0x405012"],
+            &["--check-prefix=FUNC01-THUNKS", "%s"],
+        );
     }
 );
 
@@ -226,21 +170,11 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=thumbv7-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-entry:main",
-                "-subsystem:console",
-                "%t.obj",
-                "-out:%t.exe",
-                "-debug",
-                "-pdb:%t.pdb",
-                "-verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=VERBOSE"]),
-        ]);
+        test.assemble("-triple=thumbv7-windows", "%s", "%t.obj");
+        test.check_link(
+            &["-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-debug", "-pdb:%t.pdb", "-verbose"],
+            &["%s", "--check-prefix=VERBOSE"],
+        );
     }
 );
 
@@ -251,45 +185,29 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=thumbv7-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-map", "-verbose"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "llvm-objdump",
-                "--no-print-imm-hex",
-                "-d",
-                "%t.exe",
-                "--start-address=0x401000",
-                "--stop-address=0x401022",
-            ]),
-            cmd(&["FileCheck", "--check-prefix=MAIN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "llvm-objdump",
-                "--no-print-imm-hex",
-                "-d",
-                "%t.exe",
-                "--start-address=0x501022",
-                "--stop-address=0x501032",
-            ]),
-            cmd(&["FileCheck", "--check-prefix=FUNC1", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe", "--start-address=0x601032"]),
-            cmd(&["FileCheck", "--check-prefix=FUNC2", "%s"]),
-        ]);
+        test.assemble("-triple=thumbv7-windows", "%s", "%t.obj");
+        test.check_link(
+            &["-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-map", "-verbose"],
+            &["-check-prefix=VERBOSE", "%s"],
+        );
+        test.objdump(
+            &["--no-print-imm-hex", "-d", "%t.exe", "--start-address=0x401000", "--stop-address=0x401022"],
+            &["--check-prefix=MAIN", "%s"],
+        );
+        test.objdump(
+            &["--no-print-imm-hex", "-d", "%t.exe", "--start-address=0x501022", "--stop-address=0x501032"],
+            &["--check-prefix=FUNC1", "%s"],
+        );
+        test.objdump(
+            &["--no-print-imm-hex", "-d", "%t.exe", "--start-address=0x601032"],
+            &["--check-prefix=FUNC2", "%s"],
+        );
     }
 );
 
 case!(test_arm64_delayimport_yaml, "COFF/arm64-delayimport.yaml", &["aarch64"], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&[
         "/entry:main",
         "/subsystem:console",
         "/out:%t.exe",
@@ -297,15 +215,9 @@ case!(test_arm64_delayimport_yaml, "COFF/arm64-delayimport.yaml", &["aarch64"], 
         "%p/Inputs/library-arm64.lib",
         "/alternatename:__delayLoadHelper2=main",
         "/delayload:library.dll",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-        cmd(&["FileCheck", "%s", "--check-prefix", "DISASM"]),
     ]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]),
-        cmd(&["FileCheck", "%s", "-check-prefix", "IMPORTS"]),
-    ]);
+    test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "DISASM"]);
+    test.readobj(&["--coff-imports", "%t.exe"], &["%s", "-check-prefix", "IMPORTS"]);
 });
 
 case!(
@@ -315,31 +227,15 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-entry:_start", "-subsystem:console", "%t.obj", "-out:%t.exe", "-dynamicbase:no"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-entry:_start",
-                "-subsystem:console",
-                "%t.obj",
-                "-out:%t.exe",
-                "-dynamicbase:no",
-                "-machine:arm64ec",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix=ARM64EC"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.assemble("-triple=aarch64-windows", "%s", "%t.obj");
+        test.reject_link(&["-entry:_start", "-subsystem:console", "%t.obj", "-out:%t.exe", "-dynamicbase:no"], &["%s"]);
+        test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
+        test.reject_link(
+            &["-entry:_start", "-subsystem:console", "%t.obj", "-out:%t.exe", "-dynamicbase:no", "-machine:arm64ec"],
+            &["%s", "-check-prefix=ARM64EC"],
+        );
+        test.reject_link(
+            &[
                 "-entry:_start",
                 "-subsystem:console",
                 "%t.obj",
@@ -348,11 +244,9 @@ case!(
                 "-machine:arm64x",
                 "-dll",
                 "-noentry",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "%s", "-check-prefix=ARM64X"]),
-        ]);
+            ],
+            &["%s", "-check-prefix=ARM64X"],
+        );
     }
 );
 
@@ -363,60 +257,37 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.obj"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+        test.link(&[
             "/entry:main",
             "/subsystem:console",
             "/out:%t.exe",
             "%t.obj",
             "%p/Inputs/library-arm64.lib",
             "%p/Inputs/library2-arm64.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]),
-            cmd(&["FileCheck", "%s", "-check-prefix", "IMPORTS"]),
-        ]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
+        test.readobj(&["--coff-imports", "%t.exe"], &["%s", "-check-prefix", "IMPORTS"]);
     }
 );
 
 case!(test_arm64_localimport_align_s, "COFF/arm64-localimport-align.s", &["aarch64"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe"])]);
+    test.assemble("-triple=aarch64-windows", "%s", "%t.obj");
+    test.link(&["-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe"]);
 });
 
 case!(test_arm64_magic_yaml, "COFF/arm64-magic.yaml", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:mainCRTStartup", "/subsystem:console", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.link(&["/out:%t.exe", "/entry:mainCRTStartup", "/subsystem:console", "%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["%s"]);
 });
 
 case!(test_arm64_relocs_imports_test, "COFF/arm64-relocs-imports.test", &["aarch64"], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.obj"]),
-        cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"]),
-    ]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "/entry:main",
-        "/subsystem:console",
-        "/out:%t.exe",
-        "%t.obj",
-        "%p/Inputs/library-arm64.lib",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-        cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"]),
-    ]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.objdump(&["--no-print-imm-hex", "-d", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+    test.link(&["/entry:main", "/subsystem:console", "/out:%t.exe", "%t.obj", "%p/Inputs/library-arm64.lib"]);
+    test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
 });
 
 case!(
@@ -426,16 +297,12 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-map", "-verbose"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM", "%s"]),
-        ]);
+        test.assemble("-triple=aarch64-windows", "%s", "%t.obj");
+        test.check_link(
+            &["-entry:main", "-subsystem:console", "%t.obj", "-out:%t.exe", "-map", "-verbose"],
+            &["-check-prefix=VERBOSE", "%s"],
+        );
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["--check-prefix=DISASM", "%s"]);
     }
 );
 
@@ -446,119 +313,43 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "ext.s", "-o", "ext.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "ext-mangled.s",
-            "-o",
-            "ext-mangled.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "impl.s", "-o", "impl.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "impl-cpp.s", "-o", "impl-cpp.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out1.dll",
-            "ext.obj",
-            "loadconfig.obj",
-            "-alternatename:#func=altsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out1.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out1.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out2.dll",
-            "ext.obj",
-            "loadconfig.obj",
-            "-alternatename:func=altsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out2.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM2", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC2", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out3.dll",
-            "impl.obj",
-            "loadconfig.obj",
-            "-alternatename:func=altsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out3.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out3.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out4.dll",
-            "impl-cpp.obj",
-            "loadconfig.obj",
-            "-alternatename:func=altsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out4.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out4.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "ext.s", "ext.obj");
+        test.assemble("-triple=arm64ec-windows", "ext-mangled.s", "ext-mangled.obj");
+        test.assemble("-triple=arm64ec-windows", "impl.s", "impl.obj");
+        test.assemble("-triple=arm64ec-windows", "impl-cpp.s", "impl-cpp.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig.obj");
+        test.arm64ec_dll(&["-out:out1.dll", "ext.obj", "loadconfig.obj", "-alternatename:#func=altsym"]);
+        test.objdump(&["-d", "out1.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out1.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:out2.dll", "ext.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
+        test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM2", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out2.dll"], &["--check-prefix=TESTSEC2", "%s"]);
+        test.arm64ec_dll(&["-out:out3.dll", "impl.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
+        test.objdump(&["-d", "out3.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out3.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:out4.dll", "impl-cpp.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
+        test.objdump(&["-d", "out4.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out4.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:out5.dll",
             "ext-mangled.obj",
             "loadconfig.obj",
             "-alternatename:#func=#altsym",
             "-alternatename:func=altsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out5.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out5.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "out5.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out5.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:out6.dll",
             "ext.obj",
             "loadconfig.obj",
             "-alternatename:#func=#altsym",
             "-alternatename:func=altsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out6.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM2", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out6.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC2", "%s"]),
         ]);
+        test.objdump(&["-d", "out6.dll"], &["--check-prefix=DISASM2", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out6.dll"], &["--check-prefix=TESTSEC2", "%s"]);
     }
 );
 
@@ -569,91 +360,20 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64-windows",
-            "arm64-func-sym.s",
-            "-o",
-            "arm64-func-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-func-sym.s",
-            "-o",
-            "arm64ec-func-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-func-sym2.s",
-            "-o",
-            "arm64ec-func-sym2.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "data-sec.s", "-o", "data-sec.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "data-sec2.s",
-            "-o",
-            "data-sec2.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "empty-sec.s",
-            "-o",
-            "arm64ec-empty-sec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "entry-thunk.s",
-            "-o",
-            "entry-thunk.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "x86_64-func-sym.s",
-            "-o",
-            "x86_64-func-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "empty-sec.s",
-            "-o",
-            "x86_64-empty-sec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64-windows", "arm64-func-sym.s", "arm64-func-sym.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-func-sym.s", "arm64ec-func-sym.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-func-sym2.s", "arm64ec-func-sym2.obj");
+        test.assemble("-triple=arm64ec-windows", "data-sec.s", "data-sec.obj");
+        test.assemble("-triple=arm64ec-windows", "data-sec2.s", "data-sec2.obj");
+        test.assemble("-triple=arm64ec-windows", "empty-sec.s", "arm64ec-empty-sec.obj");
+        test.assemble("-triple=arm64ec-windows", "entry-thunk.s", "entry-thunk.obj");
+        test.assemble("-triple=x86_64-windows", "x86_64-func-sym.s", "x86_64-func-sym.obj");
+        test.assemble("-triple=x86_64-windows", "empty-sec.s", "x86_64-empty-sec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.link(&[
             "-out:test.dll",
             "-machine:arm64ec",
             "arm64ec-func-sym.obj",
@@ -661,14 +381,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAP", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test.dll"], &["-check-prefix=CODEMAP", "%s"]);
+        test.objdump(&["-d", "test.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-out:test2.dll",
             "-machine:arm64ec",
             "x86_64-func-sym.obj",
@@ -676,14 +392,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAP", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test2.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test2.dll"], &["-check-prefix=CODEMAP", "%s"]);
+        test.objdump(&["-d", "test2.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-out:testx.dll",
             "-machine:arm64x",
             "arm64-func-sym.obj",
@@ -693,9 +405,8 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.link(&[
             "-out:test3.dll",
             "-machine:arm64ec",
             "x86_64-empty-sec.obj",
@@ -705,18 +416,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAP", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testx.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAPX", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testx.dll"]), cmd(&["FileCheck", "-check-prefix=DISASMX", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "test3.dll"], &["-check-prefix=CODEMAP", "%s"]);
+        test.readobj(&["--coff-load-config", "testx.dll"], &["-check-prefix=CODEMAPX", "%s"]);
+        test.objdump(&["-d", "testx.dll"], &["-check-prefix=DISASMX", "%s"]);
+        test.link(&[
             "-out:testm.dll",
             "-machine:arm64ec",
             "arm64ec-func-sym.obj",
@@ -725,14 +429,10 @@ case!(
             "-dll",
             "-noentry",
             "-merge:test=.text",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testm.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAPM", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testm.dll"]), cmd(&["FileCheck", "-check-prefix=DISASMM", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "testm.dll"], &["-check-prefix=CODEMAPM", "%s"]);
+        test.objdump(&["-d", "testm.dll"], &["-check-prefix=DISASMM", "%s"]);
+        test.link(&[
             "-out:testdm.dll",
             "-machine:arm64ec",
             "arm64ec-func-sym.obj",
@@ -744,14 +444,10 @@ case!(
             "-noentry",
             "-merge:.testdata=.text",
             "-merge:.rdata=test",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testdm.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAPDM", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testdm.dll"]), cmd(&["FileCheck", "-check-prefix=DISASMDM", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "testdm.dll"], &["-check-prefix=CODEMAPDM", "%s"]);
+        test.objdump(&["-d", "testdm.dll"], &["-check-prefix=DISASMDM", "%s"]);
+        test.link(&[
             "-out:testcm.dll",
             "-machine:arm64ec",
             "x86_64-func-sym.obj",
@@ -761,14 +457,10 @@ case!(
             "-noentry",
             "-merge:test=.testdata",
             "-merge:.text=.testdata",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testcm.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAPCM", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testcm.dll"]), cmd(&["FileCheck", "-check-prefix=DISASMCM", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "testcm.dll"], &["-check-prefix=CODEMAPCM", "%s"]);
+        test.objdump(&["-d", "testcm.dll"], &["-check-prefix=DISASMCM", "%s"]);
+        test.link(&[
             "-out:testms.dll",
             "-machine:arm64ec",
             "arm64ec-func-sym.obj",
@@ -776,14 +468,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testms.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAPMS", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testms.dll"]), cmd(&["FileCheck", "-check-prefix=DISASMMS", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "testms.dll"], &["-check-prefix=CODEMAPMS", "%s"]);
+        test.objdump(&["-d", "testms.dll"], &["-check-prefix=DISASMMS", "%s"]);
+        test.link(&[
             "-out:testpad.dll",
             "-machine:arm64ec",
             "entry-thunk.obj",
@@ -791,11 +479,8 @@ case!(
             "-dll",
             "-noentry",
             "-include:func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testpad.dll"]),
-            cmd(&["FileCheck", "-check-prefix=CODEMAPPAD", "%s"]),
         ]);
+        test.readobj(&["--coff-load-config", "testpad.dll"], &["-check-prefix=CODEMAPPAD", "%s"]);
     }
 );
 
@@ -806,21 +491,13 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "func.s", "-o", "func.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "hp-func.s", "-o", "hp-func.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "thunk.s", "-o", "thunk.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "func.s", "func.obj");
+        test.assemble("-triple=arm64ec-windows", "hp-func.s", "hp-func.obj");
+        test.assemble("-triple=x86_64-windows", "thunk.s", "thunk.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.link(&[
             "-out:out.dll",
             "-machine:arm64ec",
             "func.obj",
@@ -829,18 +506,11 @@ case!(
             "-dll",
             "-noentry",
             "-export:#func,EXPORTAS,func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=DISASM,DISASM-EXP", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-p", "out.dll"]), cmd(&["FileCheck", "--check-prefix=EXPORT", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=CHPE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out.dll"], &["--check-prefixes=DISASM,DISASM-EXP", "%s"]);
+        test.objdump(&["-p", "out.dll"], &["--check-prefix=EXPORT", "%s"]);
+        test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=CHPE", "%s"]);
+        test.link(&[
             "-out:out2.dll",
             "-machine:arm64ec",
             "hp-func.obj",
@@ -848,12 +518,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out2.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=CHPE", "%s"]),
         ]);
+        test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "out2.dll"], &["--check-prefix=CHPE", "%s"]);
     }
 );
 
@@ -864,40 +531,15 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "helper-mangled.s",
-            "-o",
-            "helper-mangled.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "helper-demangled.s",
-            "-o",
-            "helper-demangled.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2-arm64ec.lib"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+        test.assemble("-triple=arm64ec-windows", "helper-mangled.s", "helper-mangled.obj");
+        test.assemble("-triple=arm64ec-windows", "helper-demangled.s", "helper-demangled.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2-arm64ec.lib"]);
+        test.arm64ec_dll(&[
             "-out:out.dll",
             "loadconfig-arm64ec.obj",
             "test.obj",
@@ -906,38 +548,16 @@ case!(
             "test2-arm64ec.lib",
             "-delayload:test.dll",
             "-map",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS", "%s"]),
-        ]);
+        test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.readobj(&["--coff-imports", "out.dll"], &["--check-prefix=IMPORTS", "%s"]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=MAP", "%s"]).input("out.map")]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=RDATA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=RELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.pdata", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=PDATA", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--hex-dump=.rdata", "out.dll"], &["--check-prefix=RDATA", "%s"]);
+        test.readobj(&["--coff-basereloc", "out.dll"], &["--check-prefix=RELOC", "%s"]);
+        test.readobj(&["--hex-dump=.pdata", "out.dll"], &["--check-prefix=PDATA", "%s"]);
+        test.arm64ec_dll(&[
             "-out:out2.dll",
             "loadconfig-arm64ec.obj",
             "test.obj",
@@ -945,14 +565,10 @@ case!(
             "test-arm64ec.lib",
             "test2-arm64ec.lib",
             "-delayload:test.dll",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out2.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:helper.lib", "helper-mangled.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        ]);
+        test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:helper.lib", "helper-mangled.obj"]);
+        test.arm64ec_dll(&[
             "-out:out3.dll",
             "loadconfig-arm64ec.obj",
             "test.obj",
@@ -960,8 +576,8 @@ case!(
             "test-arm64ec.lib",
             "test2-arm64ec.lib",
             "-delayload:test.dll",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out3.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
+        ]);
+        test.objdump(&["-d", "out3.dll"], &["--check-prefix=DISASM", "%s"]);
     }
 );
 
@@ -972,185 +588,89 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "demangled-dll-main.s",
-            "-o",
-            "demangled-dll-main.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "mangled-dll-main.s",
-            "-o",
-            "mangled-dll-main.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "demangled-func.s",
-            "-o",
-            "demangled-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "mangled-func.s",
-            "-o",
-            "mangled-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "ref-demangled.s",
-            "-o",
-            "ref-demangled.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "demangled-entry-drectve.s",
-            "-o",
-            "demangled-entry-drectve.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "demangled-dll-main.s",
-            "-o",
-            "x64-dll-main.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "ref-demangled.s",
-            "-o",
-            "ref-x64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "mangled-func.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:dllmain.lib", "mangled-dll-main.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "demangled-dll-main.s", "demangled-dll-main.obj");
+        test.assemble("-triple=arm64ec-windows", "mangled-dll-main.s", "mangled-dll-main.obj");
+        test.assemble("-triple=arm64ec-windows", "demangled-func.s", "demangled-func.obj");
+        test.assemble("-triple=arm64ec-windows", "mangled-func.s", "mangled-func.obj");
+        test.assemble("-triple=arm64ec-windows", "ref-demangled.s", "ref-demangled.obj");
+        test.assemble("-triple=arm64ec-windows", "demangled-entry-drectve.s", "demangled-entry-drectve.obj");
+        test.assemble("-triple=x86_64-windows", "demangled-dll-main.s", "x64-dll-main.obj");
+        test.assemble("-triple=x86_64-windows", "ref-demangled.s", "ref-x64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "mangled-func.obj"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:dllmain.lib", "mangled-dll-main.obj"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:demangled-main.dll",
             "demangled-dll-main.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "demangled-main.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "demangled-main.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-dllmain.dll",
             "mangled-dll-main.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-dllmain.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-dllmain.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-lib-dllmain.dll",
             "dllmain.lib",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-lib-dllmain.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-lib-dllmain.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:demangled-entry.dll",
             "demangled-func.obj",
             "loadconfig-arm64ec.obj",
             "-entry:func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "demangled-entry.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "demangled-entry.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-entry.dll",
             "mangled-func.obj",
             "loadconfig-arm64ec.obj",
             "-entry:func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-entry.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-entry.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-entry.dll",
             "mangled-func.obj",
             "loadconfig-arm64ec.obj",
             "demangled-entry-drectve.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-entry.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-entry.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-lib-entry.dll",
             "func.lib",
             "loadconfig-arm64ec.obj",
             "-entry:func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-lib-entry.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-lib-entry.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-entry2.dll",
             "mangled-func.obj",
             "loadconfig-arm64ec.obj",
             "-entry:#func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-entry2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-entry2.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:demangled-export.dll",
@@ -1158,13 +678,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-noentry",
             "-export:func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "demangled-export.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "demangled-export.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-export.dll",
@@ -1172,13 +688,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-noentry",
             "-export:func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-export.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "mangled-export.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-dll",
             "-out:mangled-export2.dll",
@@ -1186,68 +698,33 @@ case!(
             "loadconfig-arm64ec.obj",
             "-noentry",
             "-export:#func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "mangled-export2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "mangled-export2.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.arm64ec_dll(&[
             "-out:demangled-export-ref.dll",
             "mangled-func.obj",
             "ref-demangled.obj",
             "loadconfig-arm64ec.obj",
             "-export:#func",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "demangled-export-ref.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:x64-ref.dll",
-            "mangled-func.obj",
-            "ref-x64.obj",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "x64-ref.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM2", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:x64-lib-ref.dll",
-            "func.lib",
-            "ref-x64.obj",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "x64-lib-ref.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.objdump(&["-d", "demangled-export-ref.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.arm64ec_dll(&["-out:x64-ref.dll", "mangled-func.obj", "ref-x64.obj", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "x64-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
+        test.arm64ec_dll(&["-out:x64-lib-ref.dll", "func.lib", "ref-x64.obj", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "x64-lib-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
+        test.reject_link(
+            &[
                 "-machine:arm64ec",
                 "-dll",
                 "-out:test.dll",
                 "demangled-func.obj",
                 "loadconfig-arm64ec.obj",
                 "-entry:#func",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNC-NOT-FOUND", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["-check-prefix=FUNC-NOT-FOUND", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-machine:arm64ec",
                 "-dll",
                 "-out:test.dll",
@@ -1255,20 +732,11 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "-noentry",
                 "-export:#func",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNC-NOT-FOUND", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-out:test.dll",
-            "x64-dll-main.obj",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM-X64", "%s"])]);
+            ],
+            &["-check-prefix=FUNC-NOT-FOUND", "%s"],
+        );
+        test.link(&["-machine:arm64ec", "-dll", "-out:test.dll", "x64-dll-main.obj", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "test.dll"], &["-check-prefix=DISASM-X64", "%s"]);
     }
 );
 
@@ -1279,186 +747,41 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadcfg.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "native-loadcfg.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-simple.s",
-            "-o",
-            "test-simple.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-simple.dll",
-            "loadcfg.obj",
-            "test-simple.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-simple.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--sections", "out-simple.dll"]),
-            cmd(&["FileCheck", "--check-prefix=HYBMP", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out-simplex.dll",
-            "native-loadcfg.obj",
-            "loadcfg.obj",
-            "test-simple.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-simplex.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-split-func.s",
-            "-o",
-            "test-split-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-split-thunk.s",
-            "-o",
-            "test-split-thunk.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-split-hybmp.s",
-            "-o",
-            "test-split-hybmp.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-split-data.s",
-            "-o",
-            "test-split-data.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadcfg.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "native-loadcfg.obj");
+        test.assemble("-triple=arm64ec-windows", "test-simple.s", "test-simple.obj");
+        test.arm64ec_dll(&["-out:out-simple.dll", "loadcfg.obj", "test-simple.obj"]);
+        test.objdump(&["-d", "out-simple.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--sections", "out-simple.dll"], &["--check-prefix=HYBMP", "%s"]);
+        test.arm64x_dll(&["-out:out-simplex.dll", "native-loadcfg.obj", "loadcfg.obj", "test-simple.obj"]);
+        test.objdump(&["-d", "out-simplex.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.assemble("-triple=arm64ec-windows", "test-split-func.s", "test-split-func.obj");
+        test.assemble("-triple=arm64ec-windows", "test-split-thunk.s", "test-split-thunk.obj");
+        test.assemble("-triple=arm64ec-windows", "test-split-hybmp.s", "test-split-hybmp.obj");
+        test.assemble("-triple=arm64ec-windows", "test-split-data.s", "test-split-data.obj");
+        test.arm64ec_dll(&[
             "-out:out-split.dll",
             "loadcfg.obj",
             "test-split-func.obj",
             "test-split-thunk.obj",
             "test-split-data.obj",
             "test-split-hybmp.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-split.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-align.s",
-            "-o",
-            "test-align.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-align.dll",
-            "loadcfg.obj",
-            "test-align.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-align.dll"]), cmd(&["FileCheck", "--check-prefix=ALIGN", "%s"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-icf-thunk.s",
-            "-o",
-            "test-icf-thunk.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-icf-thunk.dll",
-            "loadcfg.obj",
-            "test-icf-thunk.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-icf-thunk.dll"]),
-            cmd(&["FileCheck", "--check-prefix=ICF-THUNK", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-icf-diff-thunk.s",
-            "-o",
-            "test-icf-diff-thunk.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-icf-diff-thunk.dll",
-            "loadcfg.obj",
-            "test-icf-diff-thunk.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-icf-diff-thunk.dll"]),
-            cmd(&["FileCheck", "--check-prefix=ICF-DIFF-THUNK", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-icf-both.s",
-            "-o",
-            "test-icf-both.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-icf-both.dll",
-            "loadcfg.obj",
-            "test-icf-both.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-icf-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM", "%s"]),
-        ]);
+        test.objdump(&["-d", "out-split.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.assemble("-triple=arm64ec-windows", "test-align.s", "test-align.obj");
+        test.arm64ec_dll(&["-out:out-align.dll", "loadcfg.obj", "test-align.obj"]);
+        test.objdump(&["-d", "out-align.dll"], &["--check-prefix=ALIGN", "%s"]);
+        test.assemble("-triple=arm64ec-windows", "test-icf-thunk.s", "test-icf-thunk.obj");
+        test.arm64ec_dll(&["-out:out-icf-thunk.dll", "loadcfg.obj", "test-icf-thunk.obj"]);
+        test.objdump(&["-d", "out-icf-thunk.dll"], &["--check-prefix=ICF-THUNK", "%s"]);
+        test.assemble("-triple=arm64ec-windows", "test-icf-diff-thunk.s", "test-icf-diff-thunk.obj");
+        test.arm64ec_dll(&["-out:out-icf-diff-thunk.dll", "loadcfg.obj", "test-icf-diff-thunk.obj"]);
+        test.objdump(&["-d", "out-icf-diff-thunk.dll"], &["--check-prefix=ICF-DIFF-THUNK", "%s"]);
+        test.assemble("-triple=arm64ec-windows", "test-icf-both.s", "test-icf-both.obj");
+        test.arm64ec_dll(&["-out:out-icf-both.dll", "loadcfg.obj", "test-icf-both.obj"]);
+        test.objdump(&["-d", "out-icf-both.dll"], &["--check-prefix=DISASM", "%s"]);
     }
 );
 
@@ -1469,58 +792,15 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-data.s",
-            "-o",
-            "arm64ec-data.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-func.s",
-            "-o",
-            "arm64ec-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "antidep-func.s",
-            "-o",
-            "antidep-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-data-sym.s",
-            "-o",
-            "arm64ec-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "x86_64-func.s",
-            "-o",
-            "x86_64-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "arm64ec-data.s", "arm64ec-data.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-func.s", "arm64ec-func.obj");
+        test.assemble("-triple=arm64ec-windows", "antidep-func.s", "antidep-func.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-data-sym.s", "arm64ec-data-sym.obj");
+        test.assemble("-triple=x86_64-windows", "x86_64-func.s", "x86_64-func.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.link(&[
             "-out:exports.dll",
             "-machine:arm64ec",
             "arm64ec-func.obj",
@@ -1533,27 +813,14 @@ case!(
             "-export:func=arm64ec_func",
             "-export:x86_64_func",
             "-export:data_sym,DATA",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "exports.dll"]), cmd(&["FileCheck", "-check-prefix=EXP-DISASM", "%s"])]);
-        test.run(&[cmd(&["llvm-objdump", "-p", "exports.dll"]), cmd(&["FileCheck", "-check-prefix=EXP-EXPORT", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "exports.dll"]),
-            cmd(&["FileCheck", "-check-prefix=EXP-CHPE", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--sections", "exports.dll"]),
-            cmd(&["FileCheck", "--check-prefix=A64XRM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.a64xrm", "exports.dll"]),
-            cmd(&["FileCheck", "--check-prefix=A64XRM-DUMP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.test", "exports.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXP-DATA", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "exports.dll"], &["-check-prefix=EXP-DISASM", "%s"]);
+        test.objdump(&["-p", "exports.dll"], &["-check-prefix=EXP-EXPORT", "%s"]);
+        test.readobj(&["--coff-load-config", "exports.dll"], &["-check-prefix=EXP-CHPE", "%s"]);
+        test.readobj(&["--sections", "exports.dll"], &["--check-prefix=A64XRM", "%s"]);
+        test.readobj(&["--hex-dump=.a64xrm", "exports.dll"], &["--check-prefix=A64XRM-DUMP", "%s"]);
+        test.objdump(&["-s", "--section=.test", "exports.dll"], &["--check-prefix=EXP-DATA", "%s"]);
+        test.link(&[
             "-out:exports2.dll",
             "-machine:arm64ec",
             "antidep-func.obj",
@@ -1566,40 +833,23 @@ case!(
             "-export:func=arm64ec_func",
             "-export:x86_64_func",
             "-export:data_sym,DATA",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "exports2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=EXP-DISASM", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-p", "exports2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=EXP-EXPORT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-s", "--section=.test", "exports2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXP-DATA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "exports2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=EXP-CHPE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "exports2.dll"], &["-check-prefix=EXP-DISASM", "%s"]);
+        test.objdump(&["-p", "exports2.dll"], &["-check-prefix=EXP-EXPORT", "%s"]);
+        test.objdump(&["-s", "--section=.test", "exports2.dll"], &["--check-prefix=EXP-DATA", "%s"]);
+        test.readobj(&["--coff-load-config", "exports2.dll"], &["-check-prefix=EXP-CHPE", "%s"]);
+        test.link(&[
             "-out:entry.dll",
             "-machine:arm64ec",
             "arm64ec-func.obj",
             "loadconfig-arm64ec.obj",
             "-dll",
             "-entry:arm64ec_func",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "entry.dll"]), cmd(&["FileCheck", "-check-prefix=ENTRY-DISASM", "%s"])]);
-        test.run(&[cmd(&["llvm-readobj", "--headers", "entry.dll"]), cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "entry.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ENTRY-CHPE", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "entry.dll"], &["-check-prefix=ENTRY-DISASM", "%s"]);
+        test.readobj(&["--headers", "entry.dll"], &["-check-prefix=ENTRY", "%s"]);
+        test.readobj(&["--coff-load-config", "entry.dll"], &["-check-prefix=ENTRY-CHPE", "%s"]);
+        test.link(&[
             "-out:data-func.dll",
             "-machine:arm64ec",
             "arm64ec-data-sym.obj",
@@ -1607,17 +857,10 @@ case!(
             "-dll",
             "-noentry",
             "-export:data_sym",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "data-func.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DATAFUNC-TEST", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "--hex-dump=.test", "data-func.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DATAFUNC-EXP", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.test", "data-func.dll"], &["--check-prefix=DATAFUNC-TEST", "%s"]);
+        test.readobj(&["--coff-exports", "--hex-dump=.test", "data-func.dll"], &["--check-prefix=DATAFUNC-EXP", "%s"]);
+        test.link(&[
             "-out:export-all.dll",
             "-machine:arm64ec",
             "arm64ec-func.obj",
@@ -1625,11 +868,8 @@ case!(
             "-dll",
             "-noentry",
             "-lldmingw",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "export-all.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORT-ALL", "%s"]),
         ]);
+        test.objdump(&["-d", "export-all.dll"], &["--check-prefix=EXPORT-ALL", "%s"]);
     }
 );
 
@@ -1640,20 +880,12 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "drectve.s", "-o", "drectve.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+        test.assemble("-triple=arm64ec-windows", "drectve.s", "drectve.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.link(&[
             "-out:out.dll",
             "test.obj",
             "loadconfig-arm64ec.obj",
@@ -1666,14 +898,10 @@ case!(
             "-export:?cxx_func@@$$hYAHXZ",
             "-export:data_sym,DATA",
             "-export:#mangled_data_sym,DATA",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXP", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-nm", "--print-armap", "out.lib"]), cmd(&["FileCheck", "--check-prefix=IMPLIB", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-exports", "out.dll"], &["--check-prefix=EXP", "%s"]);
+        test.check(&["llvm-nm", "--print-armap", "out.lib"], &["--check-prefix=IMPLIB", "%s"]);
+        test.link(&[
             "-out:out2.dll",
             "test.obj",
             "loadconfig-arm64ec.obj",
@@ -1681,12 +909,9 @@ case!(
             "-noentry",
             "-machine:arm64ec",
             "drectve.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "out2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXP", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-nm", "--print-armap", "out2.lib"]), cmd(&["FileCheck", "--check-prefix=IMPLIB", "%s"])]);
+        test.readobj(&["--coff-exports", "out2.dll"], &["--check-prefix=EXP", "%s"]);
+        test.check(&["llvm-nm", "--print-armap", "out2.lib"], &["--check-prefix=IMPLIB", "%s"]);
     }
 );
 
@@ -1697,90 +922,38 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "text-func.s",
-            "-o",
-            "text-func.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "text-func.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNC-NON-COMDAT", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "offset-func.s",
-            "-o",
-            "offset-func.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "offset-func.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNC-NON-COMDAT", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "undef-func.s",
-            "-o",
-            "undef-func.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "undef-func.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=UNDEF-FUNC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "undef-thunk.s",
-            "-o",
-            "undef-thunk.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "undef-thunk.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=UNDEF-THUNK", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "invalid-type.s",
-            "-o",
-            "invalid-type.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "invalid-type.obj"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=INVALID-TYPE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "invalid-size.s",
-            "-o",
-            "invalid-size.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "invalid-size.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=INVALID-SIZE", "%s"]),
-        ]);
+        test.assemble("-triple=arm64ec-windows", "text-func.s", "text-func.obj");
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "text-func.obj"],
+            &["-check-prefix=FUNC-NON-COMDAT", "%s"],
+        );
+        test.assemble("-triple=arm64ec-windows", "offset-func.s", "offset-func.obj");
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "offset-func.obj"],
+            &["-check-prefix=FUNC-NON-COMDAT", "%s"],
+        );
+        test.assemble("-triple=arm64ec-windows", "undef-func.s", "undef-func.obj");
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "undef-func.obj"],
+            &["-check-prefix=UNDEF-FUNC", "%s"],
+        );
+        test.assemble("-triple=arm64ec-windows", "undef-thunk.s", "undef-thunk.obj");
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "undef-thunk.obj"],
+            &["-check-prefix=UNDEF-THUNK", "%s"],
+        );
+        test.assemble("-triple=arm64ec-windows", "invalid-type.s", "invalid-type.obj");
+        test.check_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "invalid-type.obj"],
+            &["-check-prefix=INVALID-TYPE", "%s"],
+        );
+        test.assemble("-triple=arm64ec-windows", "invalid-size.s", "invalid-size.obj");
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", "invalid-size.obj"],
+            &["-check-prefix=INVALID-SIZE", "%s"],
+        );
     }
 );
 
@@ -1791,29 +964,13 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test.lib"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out.dll",
-            "loadconfig-arm64ec.obj",
-            "test.obj",
-            "test.lib",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
+        test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test.lib"]);
+        test.arm64ec_dll(&["-out:out.dll", "loadconfig-arm64ec.obj", "test.obj", "test.lib"]);
+        test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
     }
 );
 
@@ -1824,28 +981,17 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "icall.s", "-o", "icall.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "hybmp.s", "-o", "hybmp.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "test.s", "-o", "test-x86_64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2-arm64ec.lib"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:x64", "-def:test.def", "-out:test-x86_64.lib"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+        test.assemble("-triple=arm64ec-windows", "icall.s", "icall.obj");
+        test.assemble("-triple=arm64ec-windows", "hybmp.s", "hybmp.obj");
+        test.assemble("-triple=x86_64-windows", "test.s", "test-x86_64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2-arm64ec.lib"]);
+        test.exec(&["llvm-lib", "-machine:x64", "-def:test.def", "-out:test-x86_64.lib"]);
+        test.arm64ec_dll(&[
             "-out:out.dll",
             "loadconfig-arm64ec.obj",
             "icall.obj",
@@ -1854,12 +1000,8 @@ case!(
             "test-arm64ec.lib",
             "test2-arm64ec.lib",
             "-map",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        ]);
+        test.arm64ec_dll(&[
             "-out:out2.dll",
             "loadconfig-arm64ec.obj",
             "icall.obj",
@@ -1868,12 +1010,8 @@ case!(
             "test-x86_64.lib",
             "test2-arm64ec.lib",
             "-map",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        ]);
+        test.arm64ec_dll(&[
             "-out:out3.dll",
             "loadconfig-arm64ec.obj",
             "icall.obj",
@@ -1882,87 +1020,32 @@ case!(
             "test-arm64ec.lib",
             "test2-arm64ec.lib",
             "-map",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out2.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out3.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC-X64", "%s"]),
-        ]);
+        test.readobj(&["--coff-imports", "out.dll"], &["--check-prefix=IMPORTS", "%s"]);
+        test.readobj(&["--coff-imports", "out2.dll"], &["--check-prefix=IMPORTS", "%s"]);
+        test.readobj(&["--coff-imports", "out3.dll"], &["-check-prefix=IMPORTS", "%s"]);
+        test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.objdump(&["-d", "out3.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out2.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out3.dll"], &["-check-prefix=TESTSEC-X64", "%s"]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=MAP", "%s"]).input("out.map")]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=MAP", "%s"]).input("out2.map")]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=MAP", "%s"]).input("out3.map")]);
-        test.run(&[cmd(&["llvm-readobj", "--headers", "out.dll"]), cmd(&["FileCheck", "-check-prefix=HEADERS", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "out2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=HEADERS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "out3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=HEADERS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "-check-prefix=LOADCONFIG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=LOADCONFIG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=LOADCONFIG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RDATA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RDATA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RDATA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "out.dll"]),
-            cmd(&["FileCheck", "-check-prefix=BASERELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "out2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=BASERELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "out3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=BASERELOC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--headers", "out.dll"], &["-check-prefix=HEADERS", "%s"]);
+        test.readobj(&["--headers", "out2.dll"], &["-check-prefix=HEADERS", "%s"]);
+        test.readobj(&["--headers", "out3.dll"], &["-check-prefix=HEADERS", "%s"]);
+        test.readobj(&["--coff-load-config", "out.dll"], &["-check-prefix=LOADCONFIG", "%s"]);
+        test.readobj(&["--coff-load-config", "out2.dll"], &["-check-prefix=LOADCONFIG", "%s"]);
+        test.readobj(&["--coff-load-config", "out3.dll"], &["-check-prefix=LOADCONFIG", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "out.dll"], &["-check-prefix=RDATA", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "out2.dll"], &["-check-prefix=RDATA", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "out3.dll"], &["-check-prefix=RDATA", "%s"]);
+        test.readobj(&["--coff-basereloc", "out.dll"], &["-check-prefix=BASERELOC", "%s"]);
+        test.readobj(&["--coff-basereloc", "out2.dll"], &["-check-prefix=BASERELOC", "%s"]);
+        test.readobj(&["--coff-basereloc", "out3.dll"], &["-check-prefix=BASERELOC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:out-size.dll",
             "loadconfig-arm64ec.obj",
             "icall.obj",
@@ -1971,11 +1054,8 @@ case!(
             "test-arm64ec.lib",
             "test2-arm64ec.lib",
             "-filealign:8",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "out-size.dll"]),
-            cmd(&["FileCheck", "--check-prefix=RDATA-HEADER", "%s"]),
         ]);
+        test.readobj(&["--headers", "out-size.dll"], &["--check-prefix=RDATA-HEADER", "%s"]);
     }
 );
 
@@ -1986,23 +1066,14 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "%t-loadconfig.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-export:?func", "%t-loadconfig.obj", "%t.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:%t.lib", "%t.obj"])]);
-        test.run(&[cmd(&["lld-link", "-machine:arm64ec", "-dll", "-noentry", "%t-loadconfig.obj", "%t.lib"])]);
+        test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig.obj");
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-export:?func", "%t-loadconfig.obj", "%t.obj"],
+            &["%s"],
+        );
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:%t.lib", "%t.obj"]);
+        test.arm64ec_dll(&["%t-loadconfig.obj", "%t.lib"]);
     }
 );
 
@@ -2013,134 +1084,45 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "symref.s",
-            "-o",
-            "symref-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "nsymref.s",
-            "-o",
-            "nsymref-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "nsymref.s",
-            "-o",
-            "nsymref-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "sym.s", "-o", "sym-arm64ec.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "sym.s", "-o", "sym-x86_64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "nsym.s", "-o", "nsym-aarch64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "ref-alias.s",
-            "-o",
-            "ref-alias.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "ref-thunk.s",
-            "-o",
-            "ref-thunk.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "func.s", "-o", "func.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "func-x86_64.s",
-            "-o",
-            "func-x86_64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-lib",
-            "-machine:arm64ec",
-            "-out:sym-arm64ec.lib",
-            "sym-arm64ec.obj",
-            "nsym-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:amd64", "-out:sym-x86_64.lib", "sym-x86_64.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "func.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:func-x86_64.lib", "func-x86_64.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:func-imp.lib", "-def:func.def"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:test.dll",
-            "symref-arm64ec.obj",
-            "sym-arm64ec.lib",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:test2.dll",
-            "symref-arm64ec.obj",
-            "sym-x86_64.lib",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "symref.s", "symref-arm64ec.obj");
+        test.assemble("-triple=arm64ec-windows", "nsymref.s", "nsymref-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "nsymref.s", "nsymref-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "sym.s", "sym-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "sym.s", "sym-x86_64.obj");
+        test.assemble("-triple=aarch64-windows", "nsym.s", "nsym-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "ref-alias.s", "ref-alias.obj");
+        test.assemble("-triple=arm64ec-windows", "ref-thunk.s", "ref-thunk.obj");
+        test.assemble("-triple=arm64ec-windows", "func.s", "func.obj");
+        test.assemble("-triple=x86_64-windows", "func-x86_64.s", "func-x86_64.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:sym-arm64ec.lib", "sym-arm64ec.obj", "nsym-aarch64.obj"]);
+        test.exec(&["llvm-lib", "-machine:amd64", "-out:sym-x86_64.lib", "sym-x86_64.obj"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "func.obj"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func-x86_64.lib", "func-x86_64.obj"]);
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func-imp.lib", "-def:func.def"]);
+        test.arm64ec_dll(&["-out:test.dll", "symref-arm64ec.obj", "sym-arm64ec.lib", "loadconfig-arm64ec.obj"]);
+        test.arm64ec_dll(&["-out:test2.dll", "symref-arm64ec.obj", "sym-x86_64.lib", "loadconfig-arm64ec.obj"]);
+        test.arm64x_dll(&[
             "-out:test3.dll",
             "symref-arm64ec.obj",
             "nsymref-aarch64.obj",
             "sym-arm64ec.lib",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        ]);
+        test.arm64ec_dll(&[
             "-out:test3ec.dll",
             "symref-arm64ec.obj",
             "nsymref-aarch64.obj",
             "sym-arm64ec.lib",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        ]);
+        test.reject_link(
+            &[
                 "-machine:arm64ec",
                 "-dll",
                 "-noentry",
@@ -2148,179 +1130,67 @@ case!(
                 "nsymref-arm64ec.obj",
                 "sym-arm64ec.lib",
                 "loadconfig-arm64ec.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:ref-alias-1.dll",
-            "ref-alias.obj",
-            "func.lib",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-alias-1.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-alias-1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:ref-alias-2.dll",
-            "func.lib",
-            "ref-alias.obj",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-alias-2.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-alias-2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:ref-thunk-1.dll",
-            "ref-thunk.obj",
-            "func.lib",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-thunk-1.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-thunk-1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:ref-thunk-2.dll",
-            "func.lib",
-            "ref-thunk.obj",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-thunk-2.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-thunk-2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+            ],
+            &["--check-prefix=ERR", "%s"],
+        );
+        test.arm64ec_dll(&["-out:ref-alias-1.dll", "ref-alias.obj", "func.lib", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "ref-alias-1.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-alias-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:ref-alias-2.dll", "func.lib", "ref-alias.obj", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "ref-alias-2.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-alias-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:ref-thunk-1.dll", "ref-thunk.obj", "func.lib", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "ref-thunk-1.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-thunk-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:ref-thunk-2.dll", "func.lib", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "ref-thunk-2.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-thunk-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:ref-thunk-3.dll",
             "func.lib",
             "loadconfig-arm64ec.obj",
             "func-x86_64.lib",
             "func-imp.lib",
             "ref-thunk.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-thunk-3.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-thunk-3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "ref-thunk-3.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-thunk-3.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:ref-thunk-4.dll",
             "ref-thunk.obj",
             "func.lib",
             "loadconfig-arm64ec.obj",
             "func-x86_64.lib",
             "func-imp.lib",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-thunk-4.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-thunk-4.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:ref-x86-1.dll",
-            "ref-thunk.obj",
-            "func-x86_64.lib",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "ref-x86-1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM-X86", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-x86-1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:ref-x86-2.dll",
-            "func-x86_64.lib",
-            "ref-thunk.obj",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "ref-x86-2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=DISASM-X86", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-x86-2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "ref-thunk-4.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-thunk-4.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:ref-x86-1.dll", "ref-thunk.obj", "func-x86_64.lib", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "ref-x86-1.dll"], &["-check-prefix=DISASM-X86", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-x86-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&["-out:ref-x86-2.dll", "func-x86_64.lib", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
+        test.objdump(&["-d", "ref-x86-2.dll"], &["-check-prefix=DISASM-X86", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-x86-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:ref-x86-2.dll",
             "func-x86_64.lib",
             "func.obj",
             "ref-thunk.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-x86-2.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-x86-2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "ref-x86-2.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-x86-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:start-lib-1.dll",
             "ref-thunk.obj",
             "-start-lib",
             "func.obj",
             "-end-lib",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "start-lib-1.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "start-lib-1.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "start-lib-1.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "start-lib-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:start-lib-2.dll",
             "ref-thunk.obj",
             "-start-lib",
@@ -2331,12 +1201,9 @@ case!(
             "func-x86_64.obj",
             "-end-lib",
             "func-imp.lib",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "ref-thunk-3.dll"]), cmd(&["FileCheck", "-check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "ref-thunk-3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=TESTSEC", "%s"]),
         ]);
+        test.objdump(&["-d", "ref-thunk-3.dll"], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "ref-thunk-3.dll"], &["-check-prefix=TESTSEC", "%s"]);
     }
 );
 
@@ -2347,36 +1214,12 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "%t-loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "%t.obj",
-            "%t-loadconfig.obj",
-            "-out:%t.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "%t.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "%t.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.a64xrm", "%t.dll"]),
-            cmd(&["FileCheck", "--check-prefix=A64XRM", "%s"]),
-        ]);
+        test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig.obj");
+        test.arm64ec_dll(&["%t.obj", "%t-loadconfig.obj", "-out:%t.dll"]);
+        test.readobj(&["--coff-load-config", "%t.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.readobj(&["--hex-dump=.test", "%t.dll"], &["--check-prefix=TEST", "%s"]);
+        test.readobj(&["--hex-dump=.a64xrm", "%t.dll"], &["--check-prefix=A64XRM", "%s"]);
     }
 );
 
@@ -2387,43 +1230,14 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-patchable.s",
-            "-o",
-            "arm64ec-patchable.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-alias.s",
-            "-o",
-            "arm64ec-alias.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test-sec.s", "-o", "test-sec.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "arm64ec-patchable.s", "arm64ec-patchable.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-alias.s", "arm64ec-alias.obj");
+        test.assemble("-triple=arm64ec-windows", "test-sec.s", "test-sec.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.link(&[
             "-out:test.dll",
             "-machine:arm64ec",
             "arm64ec-patchable.obj",
@@ -2431,18 +1245,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test.dll"]), cmd(&["FileCheck", "-check-prefix=PATCH-DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RVA", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=PATCH-CHPE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "test.dll"], &["-check-prefix=PATCH-DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test.dll"], &["-check-prefix=RVA", "%s"]);
+        test.readobj(&["--coff-load-config", "test.dll"], &["-check-prefix=PATCH-CHPE", "%s"]);
+        test.link(&[
             "-out:test2.dll",
             "-machine:arm64ec",
             "arm64ec-alias.obj",
@@ -2450,18 +1257,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test2.dll"]), cmd(&["FileCheck", "-check-prefix=PATCH-DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RVA", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=PATCH-CHPE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "test2.dll"], &["-check-prefix=PATCH-DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test2.dll"], &["-check-prefix=RVA", "%s"]);
+        test.readobj(&["--coff-load-config", "test2.dll"], &["-check-prefix=PATCH-CHPE", "%s"]);
+        test.link(&[
             "-out:test3.dll",
             "-machine:arm64ec",
             "arm64ec-alias.obj",
@@ -2470,32 +1270,15 @@ case!(
             "-dll",
             "-noentry",
             "-export:patchable_func",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test3.dll"]), cmd(&["FileCheck", "-check-prefix=PATCH-DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RVA", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test3.dll"]),
-            cmd(&["FileCheck", "-check-prefix=PATCH-CHPE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-out:test4.dll",
-                "-machine:arm64ec",
-                "test-sec.obj",
-                "loadconfig-arm64ec.obj",
-                "-dll",
-                "-noentry",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "test3.dll"], &["-check-prefix=PATCH-DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test3.dll"], &["-check-prefix=RVA", "%s"]);
+        test.readobj(&["--coff-load-config", "test3.dll"], &["-check-prefix=PATCH-CHPE", "%s"]);
+        test.reject_link(
+            &["-out:test4.dll", "-machine:arm64ec", "test-sec.obj", "loadconfig-arm64ec.obj", "-dll", "-noentry"],
+            &["--check-prefix=ERR", "%s"],
+        );
+        test.link(&[
             "-out:testx.dll",
             "-machine:arm64x",
             "arm64ec-patchable.obj",
@@ -2504,14 +1287,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testx.dll"]), cmd(&["FileCheck", "-check-prefix=PATCH-DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testx.dll"]),
-            cmd(&["FileCheck", "-check-prefix=PATCH-CHPE", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "testx.dll"], &["-check-prefix=PATCH-DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "testx.dll"], &["-check-prefix=PATCH-CHPE", "%s"]);
+        test.link(&[
             "-out:testx2.dll",
             "-machine:arm64x",
             "arm64ec-alias.obj",
@@ -2519,15 +1298,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "testx2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=PATCH-DISASM", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testx2.dll"]),
-            cmd(&["FileCheck", "-check-prefix=PATCH-CHPE", "%s"]),
-        ]);
+        test.objdump(&["-d", "testx2.dll"], &["-check-prefix=PATCH-DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "testx2.dll"], &["-check-prefix=PATCH-CHPE", "%s"]);
     }
 );
 
@@ -2538,35 +1311,13 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-arm64ec.s",
-            "-o",
-            "test-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "test-x86_64.s",
-            "-o",
-            "test-x86_64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-out:test.lib", "-def:test.def", "-machine:arm64ec"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "test-arm64ec.s", "test-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "test-x86_64.s", "test-x86_64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["llvm-lib", "-out:test.lib", "-def:test.def", "-machine:arm64ec"]);
+        test.link(&[
             "-out:out.dll",
             "-debug",
             "-machine:arm64ec",
@@ -2576,8 +1327,8 @@ case!(
             "test-x86_64.obj",
             "loadconfig-arm64ec.obj",
             "test.lib",
-        ])]);
-        test.run(&[cmd(&["llvm-pdbutil", "dump", "out.pdb", "-all"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.pdbutil(&["dump", "out.pdb", "-all"], &["%s"]);
     }
 );
 
@@ -2588,52 +1339,16 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "funcs.s",
-            "-o",
-            "funcs-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "native-funcs.s",
-            "-o",
-            "funcs-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "space.s", "-o", "space-x86_64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "space.s",
-            "-o",
-            "space-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.assemble("-triple=arm64ec-windows", "funcs.s", "funcs-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "native-funcs.s", "funcs-aarch64.obj");
+        test.assemble("-triple=x86_64-windows", "space.s", "space-x86_64.obj");
+        test.assemble("-triple=aarch64-windows", "space.s", "space-aarch64.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.check_link(
+            &[
                 "-machine:arm64ec",
                 "-noentry",
                 "-dll",
@@ -2642,18 +1357,13 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "-out:test.dll",
                 "-verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "test.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "test.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["-check-prefix=VERBOSE", "%s"],
+        );
+        test.objdump(&["-d", "test.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "test.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.check_link(
+            &[
                 "-machine:arm64x",
                 "-noentry",
                 "-dll",
@@ -2663,18 +1373,13 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "-out:testx.dll",
                 "-verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testx.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testx.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFGX", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["-check-prefix=VERBOSE", "%s"],
+        );
+        test.objdump(&["-d", "testx.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "testx.dll"], &["--check-prefix=LOADCFGX", "%s"]);
+        test.check_link(
+            &[
                 "-machine:arm64x",
                 "-noentry",
                 "-dll",
@@ -2684,13 +1389,11 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "-out:testx2.dll",
                 "-verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSEX", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["-check-prefix=VERBOSEX", "%s"],
+        );
+        test.check_link(
+            &[
                 "-machine:arm64ec",
                 "-noentry",
                 "-dll",
@@ -2700,20 +1403,13 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "-out:testx2ec.dll",
                 "-verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSEX", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testx2.dll"]), cmd(&["FileCheck", "--check-prefix=DISASMX", "%s"])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "testx2ec.dll"]), cmd(&["FileCheck", "--check-prefix=DISASMX", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testx2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFGX2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "testx2ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFGX2", "%s"]),
-        ]);
+            ],
+            &["-check-prefix=VERBOSEX", "%s"],
+        );
+        test.objdump(&["-d", "testx2.dll"], &["--check-prefix=DISASMX", "%s"]);
+        test.objdump(&["-d", "testx2ec.dll"], &["--check-prefix=DISASMX", "%s"]);
+        test.readobj(&["--coff-load-config", "testx2.dll"], &["--check-prefix=LOADCFGX2", "%s"]);
+        test.readobj(&["--coff-load-config", "testx2ec.dll"], &["--check-prefix=LOADCFGX2", "%s"]);
     }
 );
 
@@ -2724,41 +1420,20 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-data-sym.s",
-            "-o",
-            "arm64ec-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "x86_64-data-sym.s",
-            "-o",
-            "x86_64-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "arm64ec-data-sym.s", "arm64ec-data-sym.obj");
+        test.assemble("-triple=x86_64-windows", "x86_64-data-sym.s", "x86_64-data-sym.obj");
+        test.link(&[
             "-out:test.dll",
             "-machine:arm64ec",
             "arm64ec-data-sym.obj",
             "x86_64-data-sym.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.data", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64EC-DATA", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=RELOCS", "%s"]),
-        ]);
+        test.readobj(&["--hex-dump=.data", "test.dll"], &["-check-prefix=ARM64EC-DATA", "%s"]);
+        test.readobj(&["--coff-basereloc", "test.dll"], &["-check-prefix=RELOCS", "%s"]);
     }
 );
 
@@ -2769,60 +1444,18 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "symref.s",
-            "-o",
-            "symref-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "symref.s",
-            "-o",
-            "symref-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "sym.s", "-o", "sym-arm64ec.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "sym.s", "-o", "sym-aarch64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "undefref.s",
-            "-o",
-            "undefref-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "undefref.s",
-            "-o",
-            "undefref-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["rm", "-f", "thin.lib"])]);
-        test.run(&[cmd(&[
+        test.assemble("-triple=arm64ec-windows", "symref.s", "symref-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "symref.s", "symref-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "sym.s", "sym-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "sym.s", "sym-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "undefref.s", "undefref-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "undefref.s", "undefref-aarch64.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.exec(&["rm", "-f", "thin.lib"]);
+        test.exec(&[
             "llvm-ar",
             "rcs",
             "--thin",
@@ -2833,60 +1466,15 @@ case!(
             "undefref-aarch64.obj",
             "loadconfig-arm64ec.obj",
             "loadconfig-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:test-arm64ec.dll",
-            "symref-arm64ec.obj",
-            "thin.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "test-arm64ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-ARM64EC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:test-arm64x.dll",
-            "symref-arm64ec.obj",
-            "symref-aarch64.obj",
-            "thin.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "test-arm64x.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-ARM64X", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:test-arm64x-ecref.dll",
-            "symref-arm64ec.obj",
-            "thin.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "test-arm64x-ecref.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-ARM64X2", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:test-arm64x-nativeref.dll",
-            "symref-aarch64.obj",
-            "thin.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "test-arm64x-nativeref.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-ARM64X3", "%s"]),
-        ]);
+        test.arm64ec_dll(&["-out:test-arm64ec.dll", "symref-arm64ec.obj", "thin.lib"]);
+        test.readobj(&["--coff-exports", "test-arm64ec.dll"], &["--check-prefix=EXPORTS-ARM64EC", "%s"]);
+        test.arm64x_dll(&["-out:test-arm64x.dll", "symref-arm64ec.obj", "symref-aarch64.obj", "thin.lib"]);
+        test.readobj(&["--coff-exports", "test-arm64x.dll"], &["--check-prefix=EXPORTS-ARM64X", "%s"]);
+        test.arm64x_dll(&["-out:test-arm64x-ecref.dll", "symref-arm64ec.obj", "thin.lib"]);
+        test.readobj(&["--coff-exports", "test-arm64x-ecref.dll"], &["--check-prefix=EXPORTS-ARM64X2", "%s"]);
+        test.arm64x_dll(&["-out:test-arm64x-nativeref.dll", "symref-aarch64.obj", "thin.lib"]);
+        test.readobj(&["--coff-exports", "test-arm64x-nativeref.dll"], &["--check-prefix=EXPORTS-ARM64X3", "%s"]);
     }
 );
 
@@ -2897,25 +1485,10 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "%t-loadcfg.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "%t.obj",
-            "%t-loadcfg.obj",
-            "-out:%t.dll",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "%t.dll"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadcfg.obj");
+        test.arm64ec_dll(&["%t.obj", "%t-loadcfg.obj", "-out:%t.dll"]);
+        test.objdump(&["-d", "%t.dll"], &["%s"]);
     }
 );
 
@@ -2926,61 +1499,19 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-data-sym.s",
-            "-o",
-            "arm64-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-data-sym.s",
-            "-o",
-            "arm64ec-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "x86_64-data-sym.s",
-            "-o",
-            "x86_64-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=i686-windows",
-            "x86_64-data-sym.s",
-            "-o",
-            "i686-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-cvtres", "-machine:arm64x", "-out:arm64x-resource.obj", "%S/Inputs/resource.res"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-out:test.dll",
-            "-machine:arm64ec",
-            "arm64ec-data-sym.obj",
-            "-dll",
-            "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--file-headers", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64EC-HEADER", "%s"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "-out:test.dll", "-machine:arm64x", "arm64x-resource.obj", "-dll", "-noentry"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--file-headers", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64X-HEADER", "%s"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "-out:test.dll", "-machine:arm64", "arm64x-resource.obj", "-dll", "-noentry"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "arm64-data-sym.s", "arm64-data-sym.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-data-sym.s", "arm64ec-data-sym.obj");
+        test.assemble("-triple=x86_64-windows", "x86_64-data-sym.s", "x86_64-data-sym.obj");
+        test.assemble("-triple=i686-windows", "x86_64-data-sym.s", "i686-data-sym.obj");
+        test.exec(&["llvm-cvtres", "-machine:arm64x", "-out:arm64x-resource.obj", "%S/Inputs/resource.res"]);
+        test.link(&["-out:test.dll", "-machine:arm64ec", "arm64ec-data-sym.obj", "-dll", "-noentry"]);
+        test.readobj(&["--file-headers", "test.dll"], &["-check-prefix=ARM64EC-HEADER", "%s"]);
+        test.link(&["-out:test.dll", "-machine:arm64x", "arm64x-resource.obj", "-dll", "-noentry"]);
+        test.readobj(&["--file-headers", "test.dll"], &["-check-prefix=ARM64X-HEADER", "%s"]);
+        test.link(&["-out:test.dll", "-machine:arm64", "arm64x-resource.obj", "-dll", "-noentry"]);
+        test.link(&[
             "-out:test.dll",
             "-machine:arm64ec",
             "arm64ec-data-sym.obj",
@@ -2988,17 +1519,10 @@ case!(
             "arm64x-resource.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--file-headers", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64EC-HEADER", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.data", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64EC-DATA", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--file-headers", "test.dll"], &["-check-prefix=ARM64EC-HEADER", "%s"]);
+        test.readobj(&["--hex-dump=.data", "test.dll"], &["-check-prefix=ARM64EC-DATA", "%s"]);
+        test.link(&[
             "-out:test.dll",
             "-machine:arm64x",
             "x86_64-data-sym.obj",
@@ -3007,17 +1531,10 @@ case!(
             "arm64x-resource.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--file-headers", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64X-HEADER", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.data", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64X-DATA", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--file-headers", "test.dll"], &["-check-prefix=ARM64X-HEADER", "%s"]);
+        test.readobj(&["--hex-dump=.data", "test.dll"], &["-check-prefix=ARM64X-DATA", "%s"]);
+        test.link(&[
             "-out:test.dll",
             "-machine:arm64ec",
             "x86_64-data-sym.obj",
@@ -3026,67 +1543,34 @@ case!(
             "arm64x-resource.obj",
             "-dll",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--file-headers", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64EC-HEADER", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.data", "test.dll"]),
-            cmd(&["FileCheck", "-check-prefix=ARM64X-DATA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-out:test.dll",
-                "-machine:arm64",
-                "arm64-data-sym.obj",
-                "arm64ec-data-sym.obj",
-                "-dll",
-                "-noentry",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT1", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-out:test.dll",
-                "-machine:arm64",
-                "arm64-data-sym.obj",
-                "x86_64-data-sym.obj",
-                "-dll",
-                "-noentry",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT3", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-out:test.dll", "arm64ec-data-sym.obj", "-dll", "-noentry"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT4", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-out:test.dll", "x86_64-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT4", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-out:test.dll", "arm64-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT4", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-out:test.dll", "i686-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT5", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--file-headers", "test.dll"], &["-check-prefix=ARM64EC-HEADER", "%s"]);
+        test.readobj(&["--hex-dump=.data", "test.dll"], &["-check-prefix=ARM64X-DATA", "%s"]);
+        test.reject_link(
+            &["-out:test.dll", "-machine:arm64", "arm64-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"],
+            &["-check-prefix=INCOMPAT1", "%s"],
+        );
+        test.reject_link(
+            &["-out:test.dll", "-machine:arm64", "arm64-data-sym.obj", "x86_64-data-sym.obj", "-dll", "-noentry"],
+            &["-check-prefix=INCOMPAT3", "%s"],
+        );
+        test.reject_link(
+            &["-out:test.dll", "arm64ec-data-sym.obj", "-dll", "-noentry"],
+            &["-check-prefix=INCOMPAT4", "%s"],
+        );
+        test.reject_link(
+            &["-out:test.dll", "x86_64-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"],
+            &["-check-prefix=INCOMPAT4", "%s"],
+        );
+        test.reject_link(
+            &["-out:test.dll", "arm64-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"],
+            &["-check-prefix=INCOMPAT4", "%s"],
+        );
+        test.reject_link(
+            &["-out:test.dll", "i686-data-sym.obj", "arm64ec-data-sym.obj", "-dll", "-noentry"],
+            &["-check-prefix=INCOMPAT5", "%s"],
+        );
+        test.link(&[
             "-out:test.dll",
             "-dll",
             "-noentry",
@@ -3094,35 +1578,15 @@ case!(
             "arm64-data-sym.obj",
             "x86_64-data-sym.obj",
             "arm64ec-data-sym.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-out:test.dll",
-                "-dll",
-                "-noentry",
-                "arm64-data-sym.obj",
-                "arm64x-resource.obj",
-                "x86_64-data-sym.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT3", "%s"]),
         ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-out:test.dll",
-                "-dll",
-                "-noentry",
-                "arm64-data-sym.obj",
-                "arm64x-resource.obj",
-                "arm64ec-data-sym.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=INCOMPAT4", "%s"]),
-        ]);
+        test.reject_link(
+            &["-out:test.dll", "-dll", "-noentry", "arm64-data-sym.obj", "arm64x-resource.obj", "x86_64-data-sym.obj"],
+            &["-check-prefix=INCOMPAT3", "%s"],
+        );
+        test.reject_link(
+            &["-out:test.dll", "-dll", "-noentry", "arm64-data-sym.obj", "arm64x-resource.obj", "arm64ec-data-sym.obj"],
+            &["-check-prefix=INCOMPAT4", "%s"],
+        );
     }
 );
 
@@ -3133,29 +1597,14 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "test.s", "-o", "test-arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test-arm64ec.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "drectve.s",
-            "-o",
-            "drectve-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "drectve.s",
-            "-o",
-            "drectve-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.assemble("-triple=aarch64-windows", "test.s", "test-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "test.s", "test-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "drectve.s", "drectve-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "drectve.s", "drectve-arm64ec.obj");
+        test.reject_link(
+            &[
                 "-out:out.dll",
                 "-machine:arm64x",
                 "-dll",
@@ -3163,14 +1612,11 @@ case!(
                 "test-arm64.obj",
                 "test-arm64ec.obj",
                 "-alternatename:sym=altsym",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-NATIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-NATIVE", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-out:out.dll",
                 "-machine:arm64ec",
                 "-dll",
@@ -3178,14 +1624,11 @@ case!(
                 "test-arm64.obj",
                 "test-arm64ec.obj",
                 "-alternatename:sym=altsym",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-NATIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-NATIVE", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-out:out.dll",
                 "-machine:arm64x",
                 "-dll",
@@ -3193,14 +1636,11 @@ case!(
                 "test-arm64.obj",
                 "test-arm64ec.obj",
                 "drectve-arm64ec.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-NATIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-NATIVE", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-out:out.dll",
                 "-machine:arm64ec",
                 "-dll",
@@ -3208,14 +1648,11 @@ case!(
                 "test-arm64.obj",
                 "test-arm64ec.obj",
                 "drectve-arm64ec.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-NATIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-NATIVE", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-out:out.dll",
                 "-machine:arm64x",
                 "-dll",
@@ -3223,14 +1660,11 @@ case!(
                 "test-arm64.obj",
                 "test-arm64ec.obj",
                 "drectve-arm64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-EC", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-out:out.dll",
                 "-machine:arm64ec",
                 "-dll",
@@ -3238,13 +1672,10 @@ case!(
                 "test-arm64.obj",
                 "test-arm64ec.obj",
                 "drectve-arm64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-EC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+            ],
+            &["--check-prefix=ERR-EC", "%s"],
+        );
+        test.link(&[
             "-out:out.dll",
             "-machine:arm64x",
             "-dll",
@@ -3253,7 +1684,7 @@ case!(
             "test-arm64ec.obj",
             "drectve-arm64.obj",
             "drectve-arm64ec.obj",
-        ])]);
+        ]);
     }
 );
 
@@ -3264,34 +1695,12 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-triple=aarch64-windows", "-filetype=obj", "-o", "%t-arm64.obj", "%s"])]);
-        test.run(&[cmd(&["llvm-mc", "-triple=arm64ec-windows", "-filetype=obj", "-o", "%t-arm64ec.obj", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "%t-arm64.obj",
-            "%t-arm64ec.obj",
-            "-debug",
-            "-build-id",
-            "-Brepro",
-            "-out:%t.dll",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "%t.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "%t-arm64.obj",
-            "%t-arm64ec.obj",
-            "-debug",
-            "-build-id",
-            "-Brepro",
-            "-out:%t-ec.dll",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "%t-ec.dll"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["llvm-mc", "-triple=aarch64-windows", "-filetype=obj", "-o", "%t-arm64.obj", "%s"]);
+        test.exec(&["llvm-mc", "-triple=arm64ec-windows", "-filetype=obj", "-o", "%t-arm64ec.obj", "%s"]);
+        test.arm64x_dll(&["%t-arm64.obj", "%t-arm64ec.obj", "-debug", "-build-id", "-Brepro", "-out:%t.dll"]);
+        test.readobj(&["--hex-dump=.test", "%t.dll"], &["%s"]);
+        test.arm64ec_dll(&["%t-arm64.obj", "%t-arm64ec.obj", "-debug", "-build-id", "-Brepro", "-out:%t-ec.dll"]);
+        test.readobj(&["--hex-dump=.test", "%t-ec.dll"], &["%s"]);
     }
 );
 
@@ -3302,10 +1711,9 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows-gnu", "%s", "-o", "%t-arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows-gnu", "%s", "-o", "%t-arm64ec.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows-gnu", "%s", "%t-arm64.obj");
+        test.assemble("-triple=arm64ec-windows-gnu", "%s", "%t-arm64ec.obj");
+        test.link(&[
             "-machine:arm64x",
             "-lldmingw",
             "-dll",
@@ -3313,10 +1721,9 @@ case!(
             "-out:%t.dll",
             "%t-arm64.obj",
             "%t-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "%t.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.readobj(&["--hex-dump=.test", "%t.dll"], &["%s"]);
+        test.link(&[
             "-machine:arm64ec",
             "-lldmingw",
             "-dll",
@@ -3324,8 +1731,8 @@ case!(
             "-out:%t-ec.dll",
             "%t-arm64.obj",
             "%t-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "%t-ec.dll"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.readobj(&["--hex-dump=.test", "%t-ec.dll"], &["%s"]);
     }
 );
 
@@ -3336,42 +1743,13 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "crt1-arm64.s",
-            "-o",
-            "crt1-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "crt2-arm64.s",
-            "-o",
-            "crt2-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "crt1-arm64ec.s",
-            "-o",
-            "crt1-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "crt2-amd64.s",
-            "-o",
-            "crt2-amd64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "crt1-arm64.s", "crt1-arm64.obj");
+        test.assemble("-triple=aarch64-windows", "crt2-arm64.s", "crt2-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "crt1-arm64ec.s", "crt1-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "crt2-amd64.s", "crt2-amd64.obj");
+        test.link(&[
             "-out:out.dll",
             "-machine:arm64x",
             "-dll",
@@ -3380,10 +1758,9 @@ case!(
             "crt2-arm64.obj",
             "crt1-arm64ec.obj",
             "crt2-amd64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.CRT", "out.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.readobj(&["--hex-dump=.CRT", "out.dll"], &["%s"]);
+        test.link(&[
             "-out:out2.dll",
             "-machine:arm64x",
             "-dll",
@@ -3392,10 +1769,9 @@ case!(
             "crt1-arm64ec.obj",
             "crt2-arm64.obj",
             "crt2-amd64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.CRT", "out2.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.readobj(&["--hex-dump=.CRT", "out2.dll"], &["%s"]);
+        test.link(&[
             "-out:out3.dll",
             "-machine:arm64x",
             "-dll",
@@ -3404,10 +1780,9 @@ case!(
             "crt1-arm64ec.obj",
             "crt2-arm64.obj",
             "crt1-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.CRT", "out3.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.readobj(&["--hex-dump=.CRT", "out3.dll"], &["%s"]);
+        test.link(&[
             "-out:out4.dll",
             "-machine:arm64ec",
             "-dll",
@@ -3416,8 +1791,8 @@ case!(
             "crt1-arm64ec.obj",
             "crt2-arm64.obj",
             "crt1-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.CRT", "out4.dll"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.readobj(&["--hex-dump=.CRT", "out4.dll"], &["%s"]);
     }
 );
 
@@ -3428,44 +1803,15 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "ctor1-arm64.s",
-            "-o",
-            "ctor1-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "ctor2-arm64.s",
-            "-o",
-            "ctor2-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "ctor1-arm64ec.s",
-            "-o",
-            "ctor1-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "ctor2-amd64.s",
-            "-o",
-            "ctor2-amd64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "test.s", "-o", "test-arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test-arm64ec.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "ctor1-arm64.s", "ctor1-arm64.obj");
+        test.assemble("-triple=aarch64-windows", "ctor2-arm64.s", "ctor2-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "ctor1-arm64ec.s", "ctor1-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "ctor2-amd64.s", "ctor2-amd64.obj");
+        test.assemble("-triple=aarch64-windows", "test.s", "test-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "test.s", "test-arm64ec.obj");
+        test.link(&[
             "-out:out.dll",
             "-machine:arm64x",
             "-lldmingw",
@@ -3477,13 +1823,9 @@ case!(
             "ctor2-arm64.obj",
             "ctor1-arm64ec.obj",
             "ctor2-amd64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "--hex-dump=.test", "out.dll"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.rdata", "--hex-dump=.test", "out.dll"], &["%s"]);
+        test.link(&[
             "-out:out2.dll",
             "-machine:arm64x",
             "-lldmingw",
@@ -3495,13 +1837,9 @@ case!(
             "ctor2-amd64.obj",
             "ctor1-arm64.obj",
             "ctor2-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "--hex-dump=.test", "out2.dll"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.rdata", "--hex-dump=.test", "out2.dll"], &["%s"]);
+        test.link(&[
             "-out:out3.dll",
             "-machine:arm64x",
             "-lldmingw",
@@ -3513,13 +1851,9 @@ case!(
             "ctor1-arm64ec.obj",
             "ctor2-amd64.obj",
             "ctor1-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "--hex-dump=.test", "out3.dll"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.rdata", "--hex-dump=.test", "out3.dll"], &["%s"]);
+        test.link(&[
             "-out:out4.dll",
             "-machine:arm64ec",
             "-lldmingw",
@@ -3531,11 +1865,8 @@ case!(
             "ctor1-arm64ec.obj",
             "ctor2-amd64.obj",
             "ctor1-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "--hex-dump=.test", "out4.dll"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
+        test.readobj(&["--hex-dump=.rdata", "--hex-dump=.test", "out4.dll"], &["%s"]);
     }
 );
 
@@ -3546,63 +1877,17 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "test-arm64ec.s",
-            "-o",
-            "test-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "test-arm64.s",
-            "-o",
-            "test-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-helper.s",
-            "-o",
-            "arm64ec-helper.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-helper.s",
-            "-o",
-            "arm64-helper.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64", "-def:test.def", "-out:test-arm64.lib"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "test-arm64ec.s", "test-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "test-arm64.s", "test-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-helper.s", "arm64ec-helper.obj");
+        test.assemble("-triple=aarch64-windows", "arm64-helper.s", "arm64-helper.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"]);
+        test.exec(&["llvm-lib", "-machine:arm64", "-def:test.def", "-out:test-arm64.lib"]);
+        test.arm64x_dll(&[
             "-out:out.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -3613,33 +1898,14 @@ case!(
             "test-arm64.lib",
             "test-arm64ec.lib",
             "-delayload:test.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSECA", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=AUXIAT", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "out.dll"], &["--check-prefix=IMPORTS", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "out.dll"], &["--check-prefix=TESTSECA", "%s"]);
+        test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "out.dll"], &["--check-prefix=AUXIAT", "%s"]);
+        test.arm64x_dll(&[
             "-out:out-native.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -3649,32 +1915,13 @@ case!(
             "test-arm64.lib",
             "test-arm64ec.lib",
             "-delayload:test.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE-IMPORTS", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE-TESTSECA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE-DISASM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE-LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE-AUXIAT", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "out-native.dll"], &["--check-prefix=NATIVE-IMPORTS", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "out-native.dll"], &["--check-prefix=NATIVE-TESTSECA", "%s"]);
+        test.objdump(&["-d", "out-native.dll"], &["--check-prefix=NATIVE-DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "out-native.dll"], &["--check-prefix=NATIVE-LOADCFG", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "out-native.dll"], &["--check-prefix=NATIVE-AUXIAT", "%s"]);
+        test.arm64x_dll(&[
             "-out:out-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -3684,24 +1931,12 @@ case!(
             "test-arm64.lib",
             "test-arm64ec.lib",
             "-delayload:test.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC-IMPORTS", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC-TESTSEC", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-ec.dll"]), cmd(&["FileCheck", "--check-prefix=EC-DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC-LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC-AUXIAT", "%s"]),
-        ]);
+        test.readobj(&["--coff-imports", "out-ec.dll"], &["--check-prefix=EC-IMPORTS", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out-ec.dll"], &["--check-prefix=EC-TESTSEC", "%s"]);
+        test.objdump(&["-d", "out-ec.dll"], &["--check-prefix=EC-DISASM", "%s"]);
+        test.readobj(&["--coff-load-config", "out-ec.dll"], &["--check-prefix=EC-LOADCFG", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "out-ec.dll"], &["--check-prefix=EC-AUXIAT", "%s"]);
     }
 );
 
@@ -3712,90 +1947,19 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-dllmain.s",
-            "-o",
-            "arm64ec-dllmain.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-dllmain.s",
-            "-o",
-            "arm64-dllmain.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "amd64-dllmain.s",
-            "-o",
-            "amd64-dllmain.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-func.s",
-            "-o",
-            "arm64ec-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-func.s",
-            "-o",
-            "arm64-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64-drectve.s",
-            "-o",
-            "arm64ec-drectve.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-drectve.s",
-            "-o",
-            "arm64-drectve.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "loadconfig-min.s",
-            "-o",
-            "loadconfig-min.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "arm64ec-dllmain.s", "arm64ec-dllmain.obj");
+        test.assemble("-triple=aarch64-windows", "arm64-dllmain.s", "arm64-dllmain.obj");
+        test.assemble("-triple=x86_64-windows", "amd64-dllmain.s", "amd64-dllmain.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-func.s", "arm64ec-func.obj");
+        test.assemble("-triple=aarch64-windows", "arm64-func.s", "arm64-func.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64-drectve.s", "arm64ec-drectve.obj");
+        test.assemble("-triple=aarch64-windows", "arm64-drectve.s", "arm64-drectve.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "loadconfig-min.s", "loadconfig-min.obj");
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out.dll",
@@ -3803,14 +1967,10 @@ case!(
             "arm64-dllmain.obj",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=READOBJ", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--headers", "--coff-load-config", "out.dll"], &["--check-prefix=READOBJ", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out2.dll",
@@ -3819,14 +1979,10 @@ case!(
             "arm64ec-drectve.obj",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out2.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "out2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=READOBJ", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--headers", "--coff-load-config", "out2.dll"], &["--check-prefix=READOBJ", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out3.dll",
@@ -3835,14 +1991,10 @@ case!(
             "arm64-drectve.obj",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out3.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "out3.dll"]),
-            cmd(&["FileCheck", "--check-prefix=READOBJ", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out3.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--headers", "--coff-load-config", "out3.dll"], &["--check-prefix=READOBJ", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out4.dll",
@@ -3851,14 +2003,10 @@ case!(
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
             "-entry:func",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out4.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "out4.dll"]),
-            cmd(&["FileCheck", "--check-prefix=READOBJ", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out4.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--headers", "--coff-load-config", "out4.dll"], &["--check-prefix=READOBJ", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-x86.dll",
@@ -3866,14 +2014,10 @@ case!(
             "arm64-dllmain.obj",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-load-config", "out-x86.dll"]),
-            cmd(&["FileCheck", "--check-prefix=READOBJ-X86", "%s"]),
         ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.readobj(&["--headers", "--coff-load-config", "out-x86.dll"], &["--check-prefix=READOBJ-X86", "%s"]);
+        test.check_link(
+            &[
                 "-machine:arm64x",
                 "-dll",
                 "-out:out-warn.dll",
@@ -3881,10 +2025,9 @@ case!(
                 "arm64-dllmain.obj",
                 "loadconfig-arm64.obj",
                 "loadconfig-min.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=WARN", "%s"]),
-        ]);
+            ],
+            &["--check-prefix=WARN", "%s"],
+        );
     }
 );
 
@@ -3895,26 +2038,11 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "%s", "-o", "%t.arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "%s", "-o", "%t.arm64ec.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "%t-loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "%t-loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "%s", "%t.arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%s", "%t.arm64ec.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "%t-loadconfig-arm64.obj");
+        test.link(&[
             "-machine:arm64x",
             "-lldmingw",
             "-dll",
@@ -3924,13 +2052,9 @@ case!(
             "%t.arm64ec.obj",
             "%t-loadconfig-arm64.obj",
             "%t-loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "%t.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXP", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-exports", "%t.dll"], &["--check-prefix=EXP", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-lldmingw",
             "-dll",
@@ -3941,11 +2065,8 @@ case!(
             "-export:sym",
             "%t-loadconfig-arm64.obj",
             "%t-loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "%t2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXP2", "%s"]),
         ]);
+        test.readobj(&["--coff-exports", "%t2.dll"], &["--check-prefix=EXP2", "%s"]);
     }
 );
 
@@ -3956,67 +2077,17 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-func.s",
-            "-o",
-            "arm64ec-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-func.s",
-            "-o",
-            "arm64-func.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func-drectve.s",
-            "-o",
-            "arm64ec-drectve.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func-drectve.s",
-            "-o",
-            "arm64-drectve.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "edata.s", "-o", "arm64-edata.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "edata.s",
-            "-o",
-            "arm64ec-edata.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "arm64ec-func.s", "arm64ec-func.obj");
+        test.assemble("-triple=aarch64-windows", "arm64-func.s", "arm64-func.obj");
+        test.assemble("-triple=arm64ec-windows", "func-drectve.s", "arm64ec-drectve.obj");
+        test.assemble("-triple=aarch64-windows", "func-drectve.s", "arm64-drectve.obj");
+        test.assemble("-triple=aarch64-windows", "edata.s", "arm64-edata.obj");
+        test.assemble("-triple=arm64ec-windows", "edata.s", "arm64ec-edata.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-cmd.dll",
@@ -4027,19 +2098,12 @@ case!(
             "-noentry",
             "-export:func",
             "-output-def:out.def",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-cmd.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM-EC", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-cmd.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "out-cmd.lib"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]),
-        ]);
+        test.objdump(&["-d", "out-cmd.dll"], &["--check-prefix=DISASM-EC", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-cmd.dll"], &["--check-prefix=EXPORTS-EC", "%s"]);
+        test.readobj(&["out-cmd.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=OUT-DEF", "%s"]).input("out.def")]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-drectve-ec.dll",
@@ -4049,21 +2113,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "arm64ec-drectve.obj",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-drectve-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-drectve-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "out-drectve-ec.lib"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-drectve-ec.dll"], &["--check-prefix=DISASM-EC", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-drectve-ec.dll"], &["--check-prefix=EXPORTS-EC", "%s"]);
+        test.readobj(&["out-drectve-ec.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-def-ec.dll",
@@ -4073,21 +2127,11 @@ case!(
             "loadconfig-arm64ec.obj",
             "-def:func.def",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-def-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-def-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "out-def-ec.lib"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-def-ec.dll"], &["--check-prefix=DISASM-EC", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-def-ec.dll"], &["--check-prefix=EXPORTS-EC", "%s"]);
+        test.readobj(&["out-def-ec.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-edata-ec.dll",
@@ -4097,17 +2141,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "arm64ec-edata.obj",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-edata-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-EDATA-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-edata-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-EDATA-EC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-edata-ec.dll"], &["--check-prefix=DISASM-EDATA-EC", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-edata-ec.dll"], &["--check-prefix=EXPORTS-EDATA-EC", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-drectve-native.dll",
@@ -4117,21 +2154,14 @@ case!(
             "loadconfig-arm64ec.obj",
             "arm64-drectve.obj",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-drectve-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-NATIVE", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-drectve-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-NATIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "out-drectve-native.lib"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPLIB-HEADER,IMPLIB-NATIVE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-drectve-native.dll"], &["--check-prefix=DISASM-NATIVE", "%s"]);
+        test.readobj(
+            &["--headers", "--coff-exports", "out-drectve-native.dll"],
+            &["--check-prefix=EXPORTS-NATIVE", "%s"],
+        );
+        test.readobj(&["out-drectve-native.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-NATIVE", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-edata.dll",
@@ -4141,17 +2171,10 @@ case!(
             "loadconfig-arm64ec.obj",
             "arm64-edata.obj",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-edata.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-NATIVE", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-edata.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-NATIVE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-edata.dll"], &["--check-prefix=DISASM-NATIVE", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-edata.dll"], &["--check-prefix=EXPORTS-NATIVE", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-both.dll",
@@ -4162,21 +2185,11 @@ case!(
             "arm64-drectve.obj",
             "arm64ec-drectve.obj",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-BOTH", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-BOTH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "out-both.lib"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPLIB-HEADER,IMPLIB-EC,IMPLIB-NATIVE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-both.dll"], &["--check-prefix=DISASM-BOTH", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-both.dll"], &["--check-prefix=EXPORTS-BOTH", "%s"]);
+        test.readobj(&["out-both.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC,IMPLIB-NATIVE", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-def-both.dll",
@@ -4187,21 +2200,11 @@ case!(
             "-def:func.def",
             "-defarm64native:func.def",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-def-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-BOTH", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-def-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-BOTH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "out-def-both.lib"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPLIB-HEADER,IMPLIB-EC,IMPLIB-NATIVE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-d", "out-def-both.dll"], &["--check-prefix=DISASM-BOTH", "%s"]);
+        test.readobj(&["--headers", "--coff-exports", "out-def-both.dll"], &["--check-prefix=EXPORTS-BOTH", "%s"]);
+        test.readobj(&["out-def-both.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC,IMPLIB-NATIVE", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-def-native.dll",
@@ -4211,11 +2214,8 @@ case!(
             "loadconfig-arm64ec.obj",
             "-defarm64native:func.def",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-def-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NO-EXPORT", "%s"]),
         ]);
+        test.readobj(&["--headers", "--coff-exports", "out-def-native.dll"], &["--check-prefix=NO-EXPORT", "%s"]);
         test.run(&[
             cmd(&[
                 "lld-link",
@@ -4230,8 +2230,7 @@ case!(
             .merge(),
             cmd(&["count", "0"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out-edata-both.dll",
@@ -4242,11 +2241,11 @@ case!(
             "arm64-edata.obj",
             "arm64ec-edata.obj",
             "-noentry",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "--coff-exports", "out-edata-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EXPORTS-EDATA-BOTH", "%s"]),
         ]);
+        test.readobj(
+            &["--headers", "--coff-exports", "out-edata-both.dll"],
+            &["--check-prefix=EXPORTS-EDATA-BOTH", "%s"],
+        );
     }
 );
 
@@ -4257,82 +2256,18 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func-gfids.s",
-            "-o",
-            "func-gfids-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func-gfids.s",
-            "-o",
-            "func-gfids-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func-exp.s",
-            "-o",
-            "func-exp-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func-exp.s",
-            "-o",
-            "func-exp-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "dllmain.s",
-            "-o",
-            "dllmain-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "dllmain.s",
-            "-o",
-            "dllmain-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "func-amd64.s",
-            "-o",
-            "func-amd64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "func-gfids.s", "func-gfids-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "func-gfids.s", "func-gfids-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func-exp.s", "func-exp-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "func-exp.s", "func-exp-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "dllmain.s", "dllmain-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "dllmain.s", "dllmain-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "func-amd64.s", "func-amd64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.link(&[
             "-dll",
             "-noentry",
             "-machine:arm64x",
@@ -4343,13 +2278,9 @@ case!(
             "-out:out.dll",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=LOADCFG,LOADCFGX", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefixes=LOADCFG,LOADCFGX", "%s"]);
+        test.link(&[
             "-dll",
             "-noentry",
             "-machine:arm64ec",
@@ -4360,13 +2291,9 @@ case!(
             "-out:out-ec.dll",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "out-ec.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.link(&[
             "-dll",
             "-noentry",
             "-machine:arm64x",
@@ -4376,13 +2303,9 @@ case!(
             "-out:out-exp.dll",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-exp.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=LOADCFG,LOADCFGX", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "out-exp.dll"], &["--check-prefixes=LOADCFG,LOADCFGX", "%s"]);
+        test.link(&[
             "-dll",
             "-noentry",
             "-machine:arm64ec",
@@ -4392,13 +2315,9 @@ case!(
             "-out:out-exp-ec.dll",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-exp-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=LOADCFG", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "out-exp-ec.dll"], &["--check-prefixes=LOADCFG", "%s"]);
+        test.link(&[
             "-dll",
             "-machine:arm64x",
             "dllmain-arm64.obj",
@@ -4407,13 +2326,9 @@ case!(
             "-out:out-entry.dll",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-entry.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "out-entry.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.link(&[
             "-dll",
             "-noentry",
             "-machine:arm64x",
@@ -4421,11 +2336,8 @@ case!(
             "-out:out-nocfg.dll",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-nocfg.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG-INST", "%s"]),
         ]);
+        test.readobj(&["--coff-load-config", "out-nocfg.dll"], &["--check-prefix=LOADCFG-INST", "%s"]);
     }
 );
 
@@ -4436,158 +2348,55 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "sym.s", "-o", "sym-arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "sym.s", "-o", "sym-arm64ec.obj"])]);
-        test.run(&[cmd(&[
+        test.assemble("-triple=aarch64-windows", "sym.s", "sym-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "sym.s", "sym-arm64ec.obj");
+        test.exec(&[
             "llvm-objcopy",
             "--add-section=.obj.arm64ec=sym-arm64ec.obj",
             "--set-section-flags=.obj.arm64ec=exclude",
             "sym-arm64.obj",
             "sym.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "ref.s", "-o", "ref-arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "ref.s", "-o", "ref-arm64ec.obj"])]);
-        test.run(&[cmd(&[
+        ]);
+        test.assemble("-triple=aarch64-windows", "ref.s", "ref-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "ref.s", "ref-arm64ec.obj");
+        test.exec(&[
             "llvm-objcopy",
             "--add-section=.obj.arm64ec=ref-arm64ec.obj",
             "--set-section-flags=.obj.arm64ec=exclude",
             "ref-arm64.obj",
             "ref.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.exec(&[
             "llvm-objcopy",
             "--add-section=.obj.arm64ec=loadconfig-arm64ec.obj",
             "--set-section-flags=.obj.arm64ec=exclude",
             "loadconfig-arm64.obj",
             "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out.dll",
-            "sym.obj",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-exports", "out.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-ec.dll",
-            "sym.obj",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=ARM64EC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64",
-            "-dll",
-            "-noentry",
-            "-out:out-native.dll",
-            "sym.obj",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-ar", "cr", "sym.lib", "sym.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out2.dll",
-            "ref.obj",
-            "sym.lib",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-exports", "out2.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-ec2.dll",
-            "sym.obj",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "out-ec2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=ARM64EC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64",
-            "-dll",
-            "-noentry",
-            "-out:out-native2.dll",
-            "sym.obj",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-exports", "out-native2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-ar", "cr", "--thin", "sym-thin.lib", "sym.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out3.dll",
-            "ref.obj",
-            "sym-thin.lib",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-exports", "out3.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out4.dll",
-            "-wholearchive:sym-thin.lib",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-exports", "out4.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out5.dll",
-            "ref.obj",
-            "-start-lib",
-            "sym.obj",
-            "loadconfig.obj",
-            "-end-lib",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-exports", "out5.dll"]), cmd(&["FileCheck", "%s"])]);
+        test.arm64x_dll(&["-out:out.dll", "sym.obj", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out.dll"], &["%s"]);
+        test.arm64ec_dll(&["-out:out-ec.dll", "sym.obj", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out-ec.dll"], &["--check-prefix=ARM64EC", "%s"]);
+        test.link(&["-machine:arm64", "-dll", "-noentry", "-out:out-native.dll", "sym.obj", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out-native.dll"], &["--check-prefix=NATIVE", "%s"]);
+        test.exec(&["llvm-ar", "cr", "sym.lib", "sym.obj"]);
+        test.arm64x_dll(&["-out:out2.dll", "ref.obj", "sym.lib", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out2.dll"], &["%s"]);
+        test.arm64ec_dll(&["-out:out-ec2.dll", "sym.obj", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out-ec2.dll"], &["--check-prefix=ARM64EC", "%s"]);
+        test.link(&["-machine:arm64", "-dll", "-noentry", "-out:out-native2.dll", "sym.obj", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out-native2.dll"], &["--check-prefix=NATIVE", "%s"]);
+        test.exec(&["llvm-ar", "cr", "--thin", "sym-thin.lib", "sym.obj"]);
+        test.arm64x_dll(&["-out:out3.dll", "ref.obj", "sym-thin.lib", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out3.dll"], &["%s"]);
+        test.arm64x_dll(&["-out:out4.dll", "-wholearchive:sym-thin.lib", "loadconfig.obj"]);
+        test.readobj(&["--coff-exports", "out4.dll"], &["%s"]);
+        test.arm64x_dll(&["-out:out5.dll", "ref.obj", "-start-lib", "sym.obj", "loadconfig.obj", "-end-lib"]);
+        test.readobj(&["--coff-exports", "out5.dll"], &["%s"]);
     }
 );
 
@@ -4598,34 +2407,12 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func-arm64ec.s",
-            "-o",
-            "func-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func-arm64.s",
-            "-o",
-            "func-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out.dll",
-            "func-arm64ec.obj",
-            "func-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "%s"])]);
+        test.assemble("-triple=arm64ec-windows", "func-arm64ec.s", "func-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func-arm64.s", "func-arm64.obj");
+        test.arm64x_dll(&["-out:out.dll", "func-arm64ec.obj", "func-arm64.obj"]);
+        test.objdump(&["-d", "out.dll"], &["%s"]);
     }
 );
 
@@ -4636,162 +2423,55 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func12-thunks-arm64ec.s",
-            "-o",
-            "func12-thunks-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func12-thunks-arm64.s",
-            "-o",
-            "func12-thunks-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func12-arm64ec.s",
-            "-o",
-            "func12-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func123-arm64.s",
-            "-o",
-            "func123-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func123-arm64ec.s",
-            "-o",
-            "func123-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func12-arm64.s",
-            "-o",
-            "func12-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func234-arm64.s",
-            "-o",
-            "func234-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func12o-arm64ec.s",
-            "-o",
-            "func12o-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func34-arm64.s",
-            "-o",
-            "func34-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func34o-arm64.s",
-            "-o",
-            "func34o-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "funco-arm64.s",
-            "-o",
-            "funco-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "icall.s", "-o", "icall.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-def:imp.def", "-out:imp-arm64ec.lib"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64", "-def:imp.def", "-out:imp-arm64.lib"])]);
-        test.run(&[cmd(&[
-            "llvm-lib",
-            "-machine:arm64x",
-            "-def:imp.def",
-            "-defArm64Native:imp.def",
-            "-out:imp-arm64x.lib",
-        ])]);
-        test.run(&[cmd(&[
+        test.assemble("-triple=arm64ec-windows", "func12-thunks-arm64ec.s", "func12-thunks-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func12-thunks-arm64.s", "func12-thunks-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "func12-arm64ec.s", "func12-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func123-arm64.s", "func123-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "func123-arm64ec.s", "func123-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func12-arm64.s", "func12-arm64.obj");
+        test.assemble("-triple=aarch64-windows", "func234-arm64.s", "func234-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "func12o-arm64ec.s", "func12o-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func34-arm64.s", "func34-arm64.obj");
+        test.assemble("-triple=aarch64-windows", "func34o-arm64.s", "func34o-arm64.obj");
+        test.assemble("-triple=aarch64-windows", "funco-arm64.s", "funco-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "icall.s", "icall.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-def:imp.def", "-out:imp-arm64ec.lib"]);
+        test.exec(&["llvm-lib", "-machine:arm64", "-def:imp.def", "-out:imp-arm64.lib"]);
+        test.exec(&["llvm-lib", "-machine:arm64x", "-def:imp.def", "-defArm64Native:imp.def", "-out:imp-arm64x.lib"]);
+        test.exec(&[
             "llvm-lib",
             "-machine:arm64x",
             "-def:imp-ord10.def",
             "-defArm64Native:imp.def",
             "-out:imp-ecord.lib",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-lib",
             "-machine:arm64x",
             "-def:imp-ord10.def",
             "-defArm64Native:imp-ord20.def",
             "-out:imp-ecord.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-lib",
-            "-machine:arm64x",
-            "-def:imp2.def",
-            "-defArm64Native:imp2.def",
-            "-out:imp2.lib",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&["llvm-lib", "-machine:arm64x", "-def:imp2.def", "-defArm64Native:imp2.def", "-out:imp2.lib"]);
+        test.exec(&[
             "llvm-lib",
             "-machine:arm64x",
             "-def:noname-ec.def",
             "-defArm64Native:noname-native.def",
             "-out:noname.lib",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-lib",
             "-machine:arm64x",
             "-def:dup-ec.def",
             "-defArm64Native:dup-native.def",
             "-out:dup.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        ]);
+        test.arm64x_dll(&[
             "-out:test-12-thunks.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4800,28 +2480,12 @@ case!(
             "func12-thunks-arm64.obj",
             "imp-arm64ec.lib",
             "imp-arm64.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "test-12-thunks.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-12T", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-12-thunks.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPORTS-12,IMPORTS-12-EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test-12-thunks.dll"]),
-            cmd(&["FileCheck", "--check-prefix=FUNC-12-THUNKS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test-12-thunks.dll"]),
-            cmd(&["FileCheck", "--check-prefix=FUNC-12-THUNKSA", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "test-12-thunks.dll"], &["--check-prefix=DISASM-12T", "%s"]);
+        test.readobj(&["--coff-imports", "test-12-thunks.dll"], &["--check-prefixes=IMPORTS-12,IMPORTS-12-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test-12-thunks.dll"], &["--check-prefix=FUNC-12-THUNKS", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test-12-thunks.dll"], &["--check-prefix=FUNC-12-THUNKSA", "%s"]);
+        test.arm64ec_dll(&[
             "-out:test-12-thunks-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4830,28 +2494,12 @@ case!(
             "func12-thunks-arm64.obj",
             "imp-arm64ec.lib",
             "imp-arm64.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "test-12-thunks-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-12T", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test-12-thunks-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=FUNC-12-THUNKS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test-12-thunks-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=FUNC-12-THUNKSA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-12-thunks-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-12-EC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "test-12-thunks-ec.dll"], &["--check-prefix=DISASM-12T", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test-12-thunks-ec.dll"], &["--check-prefix=FUNC-12-THUNKS", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test-12-thunks-ec.dll"], &["--check-prefix=FUNC-12-THUNKSA", "%s"]);
+        test.readobj(&["--coff-imports", "test-12-thunks-ec.dll"], &["--check-prefix=IMPORTS-12-EC", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-12-thunks-ord.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4859,16 +2507,9 @@ case!(
             "func12-thunks-arm64ec.obj",
             "func12-thunks-arm64.obj",
             "imp-ecord.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-12-thunks-ord.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-ORD", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-12-thunks-ord.dll"], &["--check-prefix=IMPORTS-ORD", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-noname.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4876,16 +2517,9 @@ case!(
             "func12-thunks-arm64ec.obj",
             "func12-thunks-arm64.obj",
             "noname.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-noname.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-ORD2", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-noname.dll"], &["--check-prefix=IMPORTS-ORD2", "%s"]);
+        test.arm64x_dll(&[
             "-out:test2.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4893,28 +2527,12 @@ case!(
             "func12-arm64ec.obj",
             "func123-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test2.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPORTS-123-12,IMPORTS-123-12-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-123-12", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-123-12A", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "test2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-123-12AUX", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test2.dll"], &["--check-prefixes=IMPORTS-123-12,IMPORTS-123-12-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test2.dll"], &["--check-prefix=TEST-123-12", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test2.dll"], &["--check-prefix=TEST-123-12A", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "test2.dll"], &["--check-prefix=TEST-123-12AUX", "%s"]);
+        test.arm64ec_dll(&[
             "-out:test2-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4922,28 +2540,12 @@ case!(
             "func12-arm64ec.obj",
             "func123-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test2-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-123-12-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test2-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-123-12", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test2-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-123-12A", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "test2-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-123-12AUX", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test2-ec.dll"], &["--check-prefix=IMPORTS-123-12-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test2-ec.dll"], &["--check-prefix=TEST-123-12", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test2-ec.dll"], &["--check-prefix=TEST-123-12A", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "test2-ec.dll"], &["--check-prefix=TEST-123-12AUX", "%s"]);
+        test.arm64x_dll(&[
             "-out:func-12-123.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4951,28 +2553,15 @@ case!(
             "func123-arm64ec.obj",
             "func12-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "func-12-123.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPORTS-12-123,IMPORTS-12-123-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "func-12-123.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-12-123", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "func-12-123.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-12-123A", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "func-12-123.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-12-123AUX", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(
+            &["--coff-imports", "func-12-123.dll"],
+            &["--check-prefixes=IMPORTS-12-123,IMPORTS-12-123-EC", "%s"],
+        );
+        test.readobj(&["--hex-dump=.test", "func-12-123.dll"], &["--check-prefix=TEST-12-123", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "func-12-123.dll"], &["--check-prefix=TEST-12-123A", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "func-12-123.dll"], &["--check-prefix=TEST-12-123AUX", "%s"]);
+        test.arm64ec_dll(&[
             "-out:func-12-123-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -4980,28 +2569,12 @@ case!(
             "func123-arm64ec.obj",
             "func12-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "func-12-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-12-123-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "func-12-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-12-123", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "func-12-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-12-123A", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.rdata", "func-12-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-12-123AUX", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "func-12-123-ec.dll"], &["--check-prefix=IMPORTS-12-123-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "func-12-123-ec.dll"], &["--check-prefix=TEST-12-123", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "func-12-123-ec.dll"], &["--check-prefix=TEST-12-123A", "%s"]);
+        test.readobj(&["--hex-dump=.rdata", "func-12-123-ec.dll"], &["--check-prefix=TEST-12-123AUX", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-234-123.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5009,24 +2582,14 @@ case!(
             "func123-arm64ec.obj",
             "func234-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-234-123.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPORTS-234-123,IMPORTS-234-123-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test-234-123.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-234-123", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test-234-123.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-234-123A", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(
+            &["--coff-imports", "test-234-123.dll"],
+            &["--check-prefixes=IMPORTS-234-123,IMPORTS-234-123-EC", "%s"],
+        );
+        test.readobj(&["--hex-dump=.test", "test-234-123.dll"], &["--check-prefix=TEST-234-123", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test-234-123.dll"], &["--check-prefix=TEST-234-123A", "%s"]);
+        test.arm64ec_dll(&[
             "-out:test-234-123-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5034,24 +2597,11 @@ case!(
             "func123-arm64ec.obj",
             "func234-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-234-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-234-123-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test-234-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-234-123", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test-234-123-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-234-123A", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-234-123-ec.dll"], &["--check-prefix=IMPORTS-234-123-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test-234-123-ec.dll"], &["--check-prefix=TEST-234-123", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test-234-123-ec.dll"], &["--check-prefix=TEST-234-123A", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-34-12.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5060,24 +2610,11 @@ case!(
             "func34o-arm64.obj",
             "imp-arm64x.lib",
             "imp2.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-34-12.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPORTS-34-12,IMPORTS-34-12-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test-34-12.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-23-12", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test-34-12.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-23-12A", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-34-12.dll"], &["--check-prefixes=IMPORTS-34-12,IMPORTS-34-12-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test-34-12.dll"], &["--check-prefix=TEST-23-12", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test-34-12.dll"], &["--check-prefix=TEST-23-12A", "%s"]);
+        test.arm64ec_dll(&[
             "-out:test-34-12-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5086,24 +2623,11 @@ case!(
             "func34o-arm64.obj",
             "imp-arm64x.lib",
             "imp2.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-34-12-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-34-12-EC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "test-34-12-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-23-12", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.testa", "test-34-12-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TEST-23-12A", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-34-12-ec.dll"], &["--check-prefix=IMPORTS-34-12-EC", "%s"]);
+        test.readobj(&["--hex-dump=.test", "test-34-12-ec.dll"], &["--check-prefix=TEST-23-12", "%s"]);
+        test.readobj(&["--hex-dump=.testa", "test-34-12-ec.dll"], &["--check-prefix=TEST-23-12A", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-ec12.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5112,46 +2636,25 @@ case!(
             "funco-arm64.obj",
             "imp-arm64x.lib",
             "imp2.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-ec12.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-EC12", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-ec12.dll"], &["--check-prefix=IMPORTS-EC12", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-n12.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
             "func12-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-n12.dll"]),
-            cmd(&["FileCheck", "--check-prefixes=IMPORTS-N12,IMPORTS-N12-EC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-n12.dll"], &["--check-prefixes=IMPORTS-N12,IMPORTS-N12-EC", "%s"]);
+        test.arm64ec_dll(&[
             "-out:test-n12-ec.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
             "func12-arm64.obj",
             "imp-arm64x.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-n12-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-N12-EC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.readobj(&["--coff-imports", "test-n12-ec.dll"], &["--check-prefix=IMPORTS-N12-EC", "%s"]);
+        test.arm64x_dll(&[
             "-out:test-dup.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5159,11 +2662,8 @@ case!(
             "func12-arm64ec.obj",
             "func34-arm64.obj",
             "dup.lib",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "test-dup.dll"]),
-            cmd(&["FileCheck", "--check-prefix=IMPORTS-DUP", "%s"]),
         ]);
+        test.readobj(&["--coff-imports", "test-dup.dll"], &["--check-prefix=IMPORTS-DUP", "%s"]);
     }
 );
 
@@ -5174,59 +2674,16 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "sym-arm64ec.s",
-            "-o",
-            "sym-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "sym-aarch64.s",
-            "-o",
-            "sym-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "drectve.s",
-            "-o",
-            "drectve-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "drectve.s",
-            "-o",
-            "drectve-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64x", "-out:sym.lib", "sym-arm64ec.obj", "sym-aarch64.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=arm64ec-windows", "sym-arm64ec.s", "sym-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "sym-aarch64.s", "sym-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "drectve.s", "drectve-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "drectve.s", "drectve-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.exec(&["llvm-lib", "-machine:arm64x", "-out:sym.lib", "sym-arm64ec.obj", "sym-aarch64.obj"]);
+        test.link(&[
             "-machine:arm64x",
             "-out:out-arg.dll",
             "-dll",
@@ -5235,13 +2692,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "sym.lib",
             "-include:sym",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-arg.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.test", "out-arg.dll"], &["--check-prefix=EC", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-out:out-native.dll",
             "-dll",
@@ -5250,13 +2703,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "sym.lib",
             "drectve-aarch64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.test", "out-native.dll"], &["--check-prefix=NATIVE", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-out:out-ec.dll",
             "-dll",
@@ -5265,13 +2714,9 @@ case!(
             "loadconfig-arm64ec.obj",
             "sym.lib",
             "drectve-arm64ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.test", "out-ec.dll"], &["--check-prefix=EC", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-out:out-arg-native.dll",
             "-dll",
@@ -5281,13 +2726,9 @@ case!(
             "sym.lib",
             "-include:sym",
             "drectve-aarch64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-arg-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=BOTH", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--hex-dump=.test", "out-arg-native.dll"], &["--check-prefix=BOTH", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-out:out-both.dll",
             "-dll",
@@ -5297,14 +2738,10 @@ case!(
             "sym.lib",
             "drectve-arm64ec.obj",
             "drectve-aarch64.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=BOTH", "%s"]),
         ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.readobj(&["--hex-dump=.test", "out-both.dll"], &["--check-prefix=BOTH", "%s"]);
+        test.reject_link(
+            &[
                 "-machine:arm64x",
                 "-out:err.dll",
                 "-dll",
@@ -5313,14 +2750,11 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "-include:sym",
                 "sym-aarch64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-EC", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-machine:arm64x",
                 "-out:err.dll",
                 "-dll",
@@ -5329,14 +2763,11 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "drectve-arm64ec.obj",
                 "sym-aarch64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=ERR-EC", "%s"],
+        );
+        test.reject_link(
+            &[
                 "-machine:arm64x",
                 "-out:err.dll",
                 "-dll",
@@ -5345,11 +2776,9 @@ case!(
                 "loadconfig-arm64ec.obj",
                 "drectve-aarch64.obj",
                 "sym-arm64ec.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=ERR-NATIVE", "%s"]),
-        ]);
+            ],
+            &["--check-prefix=ERR-NATIVE", "%s"],
+        );
     }
 );
 
@@ -5360,25 +2789,11 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "%s", "-o", "%t.arm64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "%s", "-o", "%t.arm64ec.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "%t-loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "%t-loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
+        test.assemble("-triple=aarch64-windows", "%s", "%t.arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%s", "%t.arm64ec.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "%t-loadconfig-arm64.obj");
+        test.exec(&[
             "llvm-lib",
             "-machine:arm64x",
             "-out:%t-test.lib",
@@ -5386,27 +2801,11 @@ case!(
             "%t.arm64ec.obj",
             "%t-loadconfig-arm64ec.obj",
             "%t-loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:%t.dll",
-            "%t-test.lib",
-            "-includeoptional:sym",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "%t.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:%t-glob.dll",
-            "%t-test.lib",
-            "-includeglob:sym",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "%t-glob.dll"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.arm64x_dll(&["-out:%t.dll", "%t-test.lib", "-includeoptional:sym"]);
+        test.readobj(&["--hex-dump=.test", "%t.dll"], &["%s"]);
+        test.arm64x_dll(&["-out:%t-glob.dll", "%t-test.lib", "-includeglob:sym"]);
+        test.readobj(&["--hex-dump=.test", "%t-glob.dll"], &["%s"]);
     }
 );
 
@@ -5417,102 +2816,42 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "test.s", "-o", "test.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "chpe.s", "-o", "chpe.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "loadconfig.s",
-            "-o",
-            "loadconfig.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "loadconfig-ec.s",
-            "-o",
-            "loadconfig-ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "loadconfig-short.s",
-            "-o",
-            "loadconfig-short.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "loadconfig-short.s",
-            "-o",
-            "loadconfig-short-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-lib",
-            "-machine:arm64x",
-            "-out:loadconfig.lib",
-            "loadconfig.obj",
-            "loadconfig-ec.obj",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64x", "-out:out-warn.dll", "-dll", "-noentry", "test.obj"]).merge(),
-            cmd(&["FileCheck", "--check-prefixes=WARN-LOADCFG,WARN-EC-LOADCFG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-out:out-nonative.dll",
-                "-dll",
-                "-noentry",
-                "loadconfig-ec.obj",
-                "chpe.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "--check-prefixes=WARN-LOADCFG", "--implicit-check-not", "EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64ec", "-out:out-ec.dll", "-dll", "-noentry", "chpe.obj"]).merge(),
-            cmd(&["FileCheck", "--check-prefixes=WARN-EC-LOADCFG", "--implicit-check-not", "native", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64x", "-out:out.dll", "-dll", "-noentry", "loadconfig.obj", "test.obj"])
-                .merge(),
-            cmd(&["FileCheck", "--check-prefixes=WARN-EC-LOADCFG", "--implicit-check-not", "native", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DYNRELOCS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--headers", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=HEADERS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:arm64x", "-out:out-short.dll", "-dll", "-noentry", "loadconfig-short.obj"])
-                .merge(),
-            cmd(&["FileCheck", "--check-prefix=WARN-RELOC-SIZE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-out:out-short.dll",
-                "-dll",
-                "-noentry",
-                "loadconfig-short-arm64ec.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=WARN-RELOC-SIZE", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "test.s", "test.obj");
+        test.assemble("-triple=arm64ec-windows", "chpe.s", "chpe.obj");
+        test.assemble("-triple=aarch64-windows", "loadconfig.s", "loadconfig.obj");
+        test.assemble("-triple=arm64ec-windows", "loadconfig-ec.s", "loadconfig-ec.obj");
+        test.assemble("-triple=aarch64-windows", "loadconfig-short.s", "loadconfig-short.obj");
+        test.assemble("-triple=arm64ec-windows", "loadconfig-short.s", "loadconfig-short-arm64ec.obj");
+        test.exec(&["llvm-lib", "-machine:arm64x", "-out:loadconfig.lib", "loadconfig.obj", "loadconfig-ec.obj"]);
+        test.check_link(
+            &["-machine:arm64x", "-out:out-warn.dll", "-dll", "-noentry", "test.obj"],
+            &["--check-prefixes=WARN-LOADCFG,WARN-EC-LOADCFG", "%s"],
+        );
+        test.check_link(
+            &["-machine:arm64x", "-out:out-nonative.dll", "-dll", "-noentry", "loadconfig-ec.obj", "chpe.obj"],
+            &["--check-prefixes=WARN-LOADCFG", "--implicit-check-not", "EC", "%s"],
+        );
+        test.check_link(
+            &["-machine:arm64ec", "-out:out-ec.dll", "-dll", "-noentry", "chpe.obj"],
+            &["--check-prefixes=WARN-EC-LOADCFG", "--implicit-check-not", "native", "%s"],
+        );
+        test.check_link(
+            &["-machine:arm64x", "-out:out.dll", "-dll", "-noentry", "loadconfig.obj", "test.obj"],
+            &["--check-prefixes=WARN-EC-LOADCFG", "--implicit-check-not", "native", "%s"],
+        );
+        test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
+        test.readobj(&["--headers", "out.dll"], &["--check-prefix=HEADERS", "%s"]);
+        test.check_link(
+            &["-machine:arm64x", "-out:out-short.dll", "-dll", "-noentry", "loadconfig-short.obj"],
+            &["--check-prefix=WARN-RELOC-SIZE", "%s"],
+        );
+        test.check_link(
+            &["-machine:arm64x", "-out:out-short.dll", "-dll", "-noentry", "loadconfig-short-arm64ec.obj"],
+            &["--check-prefix=WARN-RELOC-SIZE", "%s"],
+        );
+        test.link(&[
             "-machine:arm64x",
             "-out:out-hyb.dll",
             "-dll",
@@ -5521,17 +2860,10 @@ case!(
             "loadconfig-ec.obj",
             "chpe.obj",
             "test.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-hyb.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "out-hyb.dll"]),
-            cmd(&["FileCheck", "--check-prefix=BASERELOC", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.readobj(&["--coff-load-config", "out-hyb.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.readobj(&["--coff-basereloc", "out-hyb.dll"], &["--check-prefix=BASERELOC", "%s"]);
+        test.link(&[
             "-machine:arm64x",
             "-out:out-hyb-lib.dll",
             "-dll",
@@ -5539,15 +2871,9 @@ case!(
             "loadconfig.lib",
             "chpe.obj",
             "test.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-hyb-lib.dll"]),
-            cmd(&["FileCheck", "--check-prefix=LOADCFG", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-basereloc", "out-hyb-lib.dll"]),
-            cmd(&["FileCheck", "--check-prefix=BASERELOC", "%s"]),
-        ]);
+        test.readobj(&["--coff-load-config", "out-hyb-lib.dll"], &["--check-prefix=LOADCFG", "%s"]);
+        test.readobj(&["--coff-basereloc", "out-hyb-lib.dll"], &["--check-prefix=BASERELOC", "%s"]);
     }
 );
 
@@ -5558,26 +2884,11 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "arm64-data-sym.s",
-            "-o",
-            "arm64-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "arm64ec-data-sym.s",
-            "-o",
-            "arm64ec-data-sym.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.assemble("-triple=aarch64-windows", "arm64-data-sym.s", "arm64-data-sym.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec-data-sym.s", "arm64ec-data-sym.obj");
+        test.link(&[
             "-machine:arm64x",
             "-dll",
             "-out:out.dll",
@@ -5585,7 +2896,7 @@ case!(
             "-mapinfo:exports",
             "arm64-data-sym.obj",
             "arm64ec-data-sym.obj",
-        ])]);
+        ]);
         test.run(&[cmd(&["FileCheck", "%s"]).input("out.map")]);
     }
 );
@@ -5597,70 +2908,17 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "func-arm64ec.s",
-            "-o",
-            "func-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "func-arm64.s",
-            "-o",
-            "func-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "ref-arm64ec.s",
-            "-o",
-            "ref-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "ref-arm64.s",
-            "-o",
-            "ref-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "drectve.s", "-o", "drectve.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "drectve.s",
-            "-o",
-            "drectve-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "func-arm64ec.s", "func-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "func-arm64.s", "func-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "ref-arm64ec.s", "ref-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "ref-arm64.s", "ref-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "drectve.s", "drectve.obj");
+        test.assemble("-triple=aarch64-windows", "drectve.s", "drectve-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.arm64x_dll(&[
             "-out:out.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5669,21 +2927,11 @@ case!(
             "ref-arm64.obj",
             "ref-arm64ec.obj",
             "drectve.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DYNRELOCS", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
+        test.arm64x_dll(&[
             "-out:out-cmd.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5692,21 +2940,11 @@ case!(
             "ref-arm64.obj",
             "ref-arm64ec.obj",
             "-arm64xsameaddress:func",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-cmd.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-cmd.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-cmd.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DYNRELOCS", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "out-cmd.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out-cmd.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.readobj(&["--coff-load-config", "out-cmd.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
+        test.arm64x_dll(&[
             "-out:out-both.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5716,21 +2954,11 @@ case!(
             "ref-arm64ec.obj",
             "drectve.obj",
             "-arm64xsameaddress:func",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "out-both.dll"]), cmd(&["FileCheck", "--check-prefix=DISASM", "%s"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--hex-dump=.test", "out-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=TESTSEC", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-load-config", "out-both.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DYNRELOCS", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "out-both.dll"], &["--check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", "out-both.dll"], &["--check-prefix=TESTSEC", "%s"]);
+        test.readobj(&["--coff-load-config", "out-both.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
+        test.arm64x_dll(&[
             "-out:out-live1.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5738,16 +2966,9 @@ case!(
             "func-arm64ec.obj",
             "ref-arm64ec.obj",
             "drectve.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-live1.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-LIVE1", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.objdump(&["-d", "out-live1.dll"], &["--check-prefix=DISASM-LIVE1", "%s"]);
+        test.arm64x_dll(&[
             "-out:out-live2.dll",
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
@@ -5755,24 +2976,11 @@ case!(
             "func-arm64ec.obj",
             "ref-arm64.obj",
             "drectve.obj",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "-d", "out-live2.dll"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM-LIVE2", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out-ec.dll",
-            "loadconfig-arm64ec.obj",
-            "func-arm64ec.obj",
-            "drectve.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.objdump(&["-d", "out-live2.dll"], &["--check-prefix=DISASM-LIVE2", "%s"]);
+        test.arm64ec_dll(&["-out:out-ec.dll", "loadconfig-arm64ec.obj", "func-arm64ec.obj", "drectve.obj"]);
+        test.check_link(
+            &[
                 "-machine:arm64x",
                 "-dll",
                 "-noentry",
@@ -5782,13 +2990,11 @@ case!(
                 "func-arm64.obj",
                 "func-arm64ec.obj",
                 "drectve-arm64.obj",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=WARN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            ],
+            &["--check-prefix=WARN", "%s"],
+        );
+        test.check_link(
+            &[
                 "-machine:arm64",
                 "-dll",
                 "-noentry",
@@ -5796,10 +3002,9 @@ case!(
                 "loadconfig-arm64.obj",
                 "func-arm64.obj",
                 "-arm64xsameaddress:func",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=WARN2", "%s"]),
-        ]);
+            ],
+            &["--check-prefix=WARN2", "%s"],
+        );
     }
 );
 
@@ -5810,296 +3015,89 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "sym.s", "-o", "sym-aarch64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "sym.s", "-o", "sym-arm64ec.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "sym.s", "-o", "sym-x86_64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "symref.s",
-            "-o",
-            "symref-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "symref.s",
-            "-o",
-            "symref-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "symref.s",
-            "-o",
-            "symref-x86_64.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-as", "sym.ll", "-o", "sym.ll.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64x", "-out:sym.lib", "sym-aarch64.obj", "sym-arm64ec.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:amd64", "-out:sym-x86_64.lib", "sym-x86_64.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:amd64", "-out:sym-ll.lib", "sym.ll.obj"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:amd64", "-out:sym-imp.lib", "-def:sym.def"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64", "-out:sym-aarch64.lib", "sym-aarch64.obj"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-dll",
-                "-noentry",
-                "-out:err1.dll",
-                "symref-aarch64.obj",
-                "sym-arm64ec.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64ec",
-                "-dll",
-                "-noentry",
-                "-out:err1.dll",
-                "symref-aarch64.obj",
-                "sym-arm64ec.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-dll",
-                "-noentry",
-                "-out:out.dll",
-                "symref-arm64ec.obj",
-                "sym-aarch64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEFEC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64ec",
-                "-dll",
-                "-noentry",
-                "-out:out.dll",
-                "symref-arm64ec.obj",
-                "sym-aarch64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEFEC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-dll",
-                "-noentry",
-                "-out:out.dll",
-                "symref-x86_64.obj",
-                "sym-aarch64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEFX86", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64ec",
-                "-dll",
-                "-noentry",
-                "-out:out.dll",
-                "symref-x86_64.obj",
-                "sym-aarch64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEFX86", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-dll",
-                "-noentry",
-                "-out:err2.dll",
-                "symref-aarch64.obj",
-                "sym-x86_64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64ec",
-                "-dll",
-                "-noentry",
-                "-out:err2.dll",
-                "symref-aarch64.obj",
-                "sym-x86_64.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEF", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=aarch64-windows", "sym.s", "sym-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "sym.s", "sym-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "sym.s", "sym-x86_64.obj");
+        test.assemble("-triple=aarch64-windows", "symref.s", "symref-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "symref.s", "symref-arm64ec.obj");
+        test.assemble("-triple=x86_64-windows", "symref.s", "symref-x86_64.obj");
+        test.exec(&["llvm-as", "sym.ll", "-o", "sym.ll.obj"]);
+        test.exec(&["llvm-lib", "-machine:arm64x", "-out:sym.lib", "sym-aarch64.obj", "sym-arm64ec.obj"]);
+        test.exec(&["llvm-lib", "-machine:amd64", "-out:sym-x86_64.lib", "sym-x86_64.obj"]);
+        test.exec(&["llvm-lib", "-machine:amd64", "-out:sym-ll.lib", "sym.ll.obj"]);
+        test.exec(&["llvm-lib", "-machine:amd64", "-out:sym-imp.lib", "-def:sym.def"]);
+        test.exec(&["llvm-lib", "-machine:arm64", "-out:sym-aarch64.lib", "sym-aarch64.obj"]);
+        test.reject_link(
+            &["-machine:arm64x", "-dll", "-noentry", "-out:err1.dll", "symref-aarch64.obj", "sym-arm64ec.obj"],
+            &["--check-prefix=UNDEF", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:err1.dll", "symref-aarch64.obj", "sym-arm64ec.obj"],
+            &["--check-prefix=UNDEF", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64x", "-dll", "-noentry", "-out:out.dll", "symref-arm64ec.obj", "sym-aarch64.obj"],
+            &["--check-prefix=UNDEFEC", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:out.dll", "symref-arm64ec.obj", "sym-aarch64.obj"],
+            &["--check-prefix=UNDEFEC", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64x", "-dll", "-noentry", "-out:out.dll", "symref-x86_64.obj", "sym-aarch64.obj"],
+            &["--check-prefix=UNDEFX86", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:out.dll", "symref-x86_64.obj", "sym-aarch64.obj"],
+            &["--check-prefix=UNDEFX86", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64x", "-dll", "-noentry", "-out:err2.dll", "symref-aarch64.obj", "sym-x86_64.obj"],
+            &["--check-prefix=UNDEF", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:err2.dll", "symref-aarch64.obj", "sym-x86_64.obj"],
+            &["--check-prefix=UNDEF", "%s"],
+        );
+        test.arm64x_dll(&[
             "-out:out.dll",
             "symref-aarch64.obj",
             "sym-aarch64.obj",
             "symref-arm64ec.obj",
             "sym-x86_64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        ]);
+        test.arm64ec_dll(&[
             "-out:out.dll",
             "symref-aarch64.obj",
             "sym-aarch64.obj",
             "symref-arm64ec.obj",
             "sym-x86_64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out2.dll",
-            "symref-aarch64.obj",
-            "symref-arm64ec.obj",
-            "sym.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out2.dll",
-            "symref-aarch64.obj",
-            "symref-arm64ec.obj",
-            "sym.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out3.dll",
-            "symref-arm64ec.obj",
-            "sym-x86_64.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out4.dll",
-            "symref-arm64ec.obj",
-            "sym-ll.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out5.dll",
-            "symref-arm64ec.obj",
-            "sym-imp.lib",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-dll",
-                "-noentry",
-                "-out:err3.dll",
-                "symref-aarch64.obj",
-                "sym-x86_64.lib",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEF", "%s"]),
         ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64ec",
-                "-dll",
-                "-noentry",
-                "-out:err3.dll",
-                "symref-aarch64.obj",
-                "sym-x86_64.lib",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEF", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "-out:out6.dll",
-            "symref-aarch64.obj",
-            "sym-aarch64.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
-            "-out:out6.dll",
-            "symref-aarch64.obj",
-            "sym-aarch64.lib",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64x",
-                "-dll",
-                "-noentry",
-                "-out:err4.dll",
-                "symref-arm64ec.obj",
-                "sym-aarch64.lib",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEFEC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:arm64ec",
-                "-dll",
-                "-noentry",
-                "-out:err4.dll",
-                "symref-arm64ec.obj",
-                "sym-aarch64.lib",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNDEFEC", "%s"]),
-        ]);
+        test.arm64x_dll(&["-out:out2.dll", "symref-aarch64.obj", "symref-arm64ec.obj", "sym.lib"]);
+        test.arm64ec_dll(&["-out:out2.dll", "symref-aarch64.obj", "symref-arm64ec.obj", "sym.lib"]);
+        test.arm64x_dll(&["-out:out3.dll", "symref-arm64ec.obj", "sym-x86_64.lib"]);
+        test.arm64x_dll(&["-out:out4.dll", "symref-arm64ec.obj", "sym-ll.lib"]);
+        test.arm64x_dll(&["-out:out5.dll", "symref-arm64ec.obj", "sym-imp.lib"]);
+        test.reject_link(
+            &["-machine:arm64x", "-dll", "-noentry", "-out:err3.dll", "symref-aarch64.obj", "sym-x86_64.lib"],
+            &["--check-prefix=UNDEF", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:err3.dll", "symref-aarch64.obj", "sym-x86_64.lib"],
+            &["--check-prefix=UNDEF", "%s"],
+        );
+        test.arm64x_dll(&["-out:out6.dll", "symref-aarch64.obj", "sym-aarch64.lib"]);
+        test.arm64ec_dll(&["-out:out6.dll", "symref-aarch64.obj", "sym-aarch64.lib"]);
+        test.reject_link(
+            &["-machine:arm64x", "-dll", "-noentry", "-out:err4.dll", "symref-arm64ec.obj", "sym-aarch64.lib"],
+            &["--check-prefix=UNDEFEC", "%s"],
+        );
+        test.reject_link(
+            &["-machine:arm64ec", "-dll", "-noentry", "-out:err4.dll", "symref-arm64ec.obj", "sym-aarch64.lib"],
+            &["--check-prefix=UNDEFEC", "%s"],
+        );
     }
 );
 
@@ -6110,44 +3108,16 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "aarch64.s", "-o", "aarch64.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "arm64ec.s", "-o", "arm64ec.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "tls-aarch64.s",
-            "-o",
-            "tls-aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "tls-arm64ec.s",
-            "-o",
-            "tls-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&["rm", "-f", "tls.lib"])]);
-        test.run(&[cmd(&[
+        test.assemble("-triple=aarch64-windows", "aarch64.s", "aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "arm64ec.s", "arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "tls-aarch64.s", "tls-aarch64.obj");
+        test.assemble("-triple=arm64ec-windows", "tls-arm64ec.s", "tls-arm64ec.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.exec(&["rm", "-f", "tls.lib"]);
+        test.exec(&[
             "llvm-lib",
             "-machine:arm64x",
             "-out:tls.lib",
@@ -6155,47 +3125,13 @@ case!(
             "tls-arm64ec.obj",
             "loadconfig-arm64ec.obj",
             "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "aarch64.obj",
-            "arm64ec.obj",
-            "tls.lib",
-            "-out:out.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-tls-directory", "--hex-dump=.ec", "--hex-dump=.a64", "out.dll"]),
-            cmd(&["FileCheck", "%s"]),
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "arm64ec.obj",
-            "tls.lib",
-            "-out:out-ec.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-tls-directory", "out-ec.dll"]),
-            cmd(&["FileCheck", "--check-prefix=EC-ONLY", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
-            "aarch64.obj",
-            "tls.lib",
-            "-out:out-native.dll",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-tls-directory", "out-native.dll"]),
-            cmd(&["FileCheck", "--check-prefix=NATIVE-ONLY", "%s"]),
-        ]);
+        test.arm64x_dll(&["aarch64.obj", "arm64ec.obj", "tls.lib", "-out:out.dll"]);
+        test.readobj(&["--coff-tls-directory", "--hex-dump=.ec", "--hex-dump=.a64", "out.dll"], &["%s"]);
+        test.arm64x_dll(&["arm64ec.obj", "tls.lib", "-out:out-ec.dll"]);
+        test.readobj(&["--coff-tls-directory", "out-ec.dll"], &["--check-prefix=EC-ONLY", "%s"]);
+        test.arm64x_dll(&["aarch64.obj", "tls.lib", "-out:out-native.dll"]);
+        test.readobj(&["--coff-tls-directory", "out-native.dll"], &["--check-prefix=NATIVE-ONLY", "%s"]);
     }
 );
 
@@ -6206,40 +3142,15 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=arm64ec-windows", "test.s", "-o", "test-arm64ec.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "test.s", "-o", "test-arm64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "other.s",
-            "-o",
-            "other-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=aarch64-windows", "other.s", "-o", "other-arm64.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64x",
-            "-dll",
-            "-noentry",
+        test.assemble("-triple=arm64ec-windows", "test.s", "test-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "test.s", "test-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "other.s", "other-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "other.s", "other-arm64.obj");
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.arm64x_dll(&[
             "test-arm64.obj",
             "test-arm64ec.obj",
             "other-arm64.obj",
@@ -6249,13 +3160,9 @@ case!(
             "-out:out.dll",
             "-wrap:sym",
             "-wrap:nosuchsym",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "out.dll"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:arm64ec",
-            "-dll",
-            "-noentry",
+        ]);
+        test.readobj(&["--hex-dump=.test", "out.dll"], &["%s"]);
+        test.arm64ec_dll(&[
             "test-arm64.obj",
             "test-arm64ec.obj",
             "other-arm64.obj",
@@ -6265,8 +3172,8 @@ case!(
             "-out:out-ec.dll",
             "-wrap:sym",
             "-wrap:nosuchsym",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--hex-dump=.test", "out-ec.dll"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.readobj(&["--hex-dump=.test", "out-ec.dll"], &["%s"]);
     }
 );
 
@@ -6277,16 +3184,10 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.obj"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "/entry:function", "/subsystem:console", "/out:%t.exe", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+        test.link(&["/entry:function", "/subsystem:console", "/out:%t.exe", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
     }
 );
 
@@ -6297,16 +3198,10 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.obj"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "/entry:function", "/subsystem:console", "/out:%t.exe", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+        test.link(&["/entry:function", "/subsystem:console", "/out:%t.exe", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
     }
 );
 
@@ -6317,20 +3212,11 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/armnt-executable.obj.yaml", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "/out:%t.exe",
-                "/entry:mainCRTStartup",
-                "/subsystem:console",
-                "%t.obj",
-                "/dynamicbase:no",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%p/Inputs/armnt-executable.obj.yaml", "-o", "%t.obj"]);
+        test.reject_link(
+            &["/out:%t.exe", "/entry:mainCRTStartup", "/subsystem:console", "%t.obj", "/dynamicbase:no"],
+            &["%s"],
+        );
     }
 );
 
@@ -6341,9 +3227,9 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/armnt-executable.obj.yaml", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:mainCRTStartup", "/subsystem:console", "%t.obj"])]);
-        test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%p/Inputs/armnt-executable.obj.yaml", "-o", "%t.obj"]);
+        test.link(&["/out:%t.exe", "/entry:mainCRTStartup", "/subsystem:console", "%t.obj"]);
+        test.readobj(&["--file-headers", "%t.exe"], &["%s"]);
     }
 );
 
@@ -6354,16 +3240,9 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/out:%t.exe",
-            "/subsystem:console",
-            "%t.obj",
-            "/entry:mainCRTStartup",
-            "%p/Inputs/library.lib",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.link(&["/out:%t.exe", "/subsystem:console", "%t.obj", "/entry:mainCRTStartup", "%p/Inputs/library.lib"]);
+        test.readobj(&["--coff-imports", "%t.exe"], &["%s"]);
     }
 );
 
@@ -6374,16 +3253,10 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.obj"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "/out:%t.exe", "/subsystem:console", "/entry:get_function", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+        test.link(&["/out:%t.exe", "/subsystem:console", "/entry:get_function", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
     }
 );
 
@@ -6394,16 +3267,10 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.obj"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"]),
-        ]);
-        test.run(&[cmd(&["lld-link", "/entry:get_buffer", "/subsystem:console", "/out:%t.exe", "%t.obj"])]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+        test.link(&["/entry:get_buffer", "/subsystem:console", "/out:%t.exe", "%t.obj"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
     }
 );
 
@@ -6414,10 +3281,10 @@ case!(
     &["arm"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.obj"]), cmd(&["FileCheck", "%s", "--check-prefix", "BEFORE"])]);
-        test.run(&[cmd(&["lld-link", "/entry:function", "/subsystem:console", "/out:%t.exe", "%t.obj"])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "%s", "--check-prefix", "AFTER"])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.objdump(&["-s", "%t.obj"], &["%s", "--check-prefix", "BEFORE"]);
+        test.link(&["/entry:function", "/subsystem:console", "/out:%t.exe", "%t.obj"]);
+        test.objdump(&["-s", "%t.exe"], &["%s", "--check-prefix", "AFTER"]);
     }
 );
 
@@ -6428,30 +3295,16 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "/include:symbol", "/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.reject_link(&["/include:symbol", "/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"], &["%s"]);
     }
 );
 
 case!(test_associative_comdat_mingw_i386_s, "COFF/associative-comdat-mingw-i386.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&[
-        "llvm-mc",
-        "-triple=i686-windows-gnu",
-        "%s",
-        "-defsym",
-        "stdcall=0",
-        "-filetype=obj",
-        "-o",
-        "%t.obj",
-    ])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe"])]);
-    test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
-    test.run(&[cmd(&[
+    test.exec(&["llvm-mc", "-triple=i686-windows-gnu", "%s", "-defsym", "stdcall=0", "-filetype=obj", "-o", "%t.obj"]);
+    test.link(&["-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe"]);
+    test.objdump(&["-s", "%t.exe"], &["%s"]);
+    test.exec(&[
         "llvm-mc",
         "-triple=i686-windows-gnu",
         "%s",
@@ -6460,30 +3313,30 @@ case!(test_associative_comdat_mingw_i386_s, "COFF/associative-comdat-mingw-i386.
         "-filetype=obj",
         "-o",
         "%t.stdcall.obj",
-    ])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-entry:main", "%t.stdcall.obj", "-out:%t.stdcall.exe"])]);
-    test.run(&[cmd(&["llvm-objdump", "-s", "%t.stdcall.exe"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.link(&["-lldmingw", "-entry:main", "%t.stdcall.obj", "-out:%t.stdcall.exe"]);
+    test.objdump(&["-s", "%t.stdcall.exe"], &["%s"]);
 });
 
 case!(test_associative_comdat_mingw_weak_s, "COFF/associative-comdat-mingw-weak.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--symbols", "%t.obj"]), cmd(&["FileCheck", "%s", "--check-prefix=SYMBOL"])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe", "-lldmap:%t.map", "-verbose"])]);
-    test.run(&[cmd(&["llvm-readobj", "--sections", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.readobj(&["--symbols", "%t.obj"], &["%s", "--check-prefix=SYMBOL"]);
+    test.link(&["-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe", "-lldmap:%t.map", "-verbose"]);
+    test.readobj(&["--sections", "%t.exe"], &["%s"]);
 });
 
 case!(test_associative_comdat_mingw_s, "COFF/associative-comdat-mingw.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&[
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t1.obj"]);
+    test.exec(&[
         "llvm-mc",
         "-triple=x86_64-windows-gnu",
         "%S/Inputs/associative-comdat-mingw-2.s",
         "-filetype=obj",
         "-o",
         "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-entry:main", "%t1.obj", "%t2.obj", "-out:%t.gc.exe", "-verbose"])]);
-    test.run(&[cmd(&["llvm-readobj", "--sections", "%t.gc.exe"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.link(&["-lldmingw", "-entry:main", "%t1.obj", "%t2.obj", "-out:%t.gc.exe", "-verbose"]);
+    test.readobj(&["--sections", "%t.gc.exe"], &["%s"]);
 });
 
 case!(
@@ -6494,42 +3347,32 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["sed", "-e", "s/ASSOC1/2/", "-e", "s/ASSOC2/3/", "%s"]), cmd(&["yaml2obj"]).output("%t.obj")]);
-        test.run(&[
-            cmd(&["lld-link", "/include:symbol", "/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "--check-prefix=FORWARD", "%s"]),
-        ]);
+        test.reject_link(
+            &["/include:symbol", "/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"],
+            &["--check-prefix=FORWARD", "%s"],
+        );
         test.run(&[cmd(&["sed", "-e", "s/ASSOC1/3/", "-e", "s/ASSOC2/1/", "%s"]), cmd(&["yaml2obj"]).output("%t.obj")]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/include:symbol",
-            "/dll",
-            "/noentry",
-            "/nodefaultlib",
-            "%t.obj",
-            "/out:%t.exe",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=BACKWARD", "%s"])]);
-        test.run(&[cmd(&["lld-link", "/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=BACKWARDDROP", "%s"])]);
+        test.link(&["/include:symbol", "/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"]);
+        test.objdump(&["-s", "%t.exe"], &["--check-prefix=BACKWARD", "%s"]);
+        test.link(&["/dll", "/noentry", "/nodefaultlib", "%t.obj", "/out:%t.exe"]);
+        test.objdump(&["-s", "%t.exe"], &["--check-prefix=BACKWARDDROP", "%s"]);
     }
 );
 
 case!(test_associative_comdat_s, "COFF/associative-comdat.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t1.obj"])]);
-    test.run(&[cmd(&[
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t1.obj"]);
+    test.exec(&[
         "llvm-mc",
         "-triple=x86_64-windows-msvc",
         "%S/Inputs/associative-comdat-2.s",
         "-filetype=obj",
         "-o",
         "%t2.obj",
-    ])]);
-    test.run(&[cmd(&["lld-link", "-entry:main", "%t1.obj", "%t2.obj", "-out:%t.gc.exe"])]);
-    test.run(&[cmd(&["llvm-readobj", "--sections", "%t.gc.exe"]), cmd(&["FileCheck", "%s"])]);
-    test.run(&[cmd(&["lld-link", "-entry:main", "%t1.obj", "%t2.obj", "-opt:noref", "-out:%t.nogc.exe"])]);
-    test.run(&[cmd(&["llvm-readobj", "--sections", "%t.nogc.exe"]), cmd(&["FileCheck", "%s"])]);
+    ]);
+    test.link(&["-entry:main", "%t1.obj", "%t2.obj", "-out:%t.gc.exe"]);
+    test.readobj(&["--sections", "%t.gc.exe"], &["%s"]);
+    test.link(&["-entry:main", "%t1.obj", "%t2.obj", "-opt:noref", "-out:%t.nogc.exe"]);
+    test.readobj(&["--sections", "%t.nogc.exe"], &["%s"]);
 });
 
 case!(
@@ -6540,13 +3383,10 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.thumb\\n.text\\nDllMainCRTStartup:\\nbx lr\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-        test.run(&[cmd(&["llvm-mc", "-triple=armv7-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-        test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-        test.run(&[cmd(&["llvm-mc", "-triple=armv7-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib"]).fails().merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["llvm-mc", "-triple=armv7-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+        test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+        test.exec(&["llvm-mc", "-triple=armv7-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+        test.reject_link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib"], &["%s"]);
     }
 );
 
@@ -6558,15 +3398,12 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.thumb\\n.text\\nDllMainCRTStartup:\\nbx lr\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-        test.run(&[cmd(&["llvm-mc", "-triple=armv7-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-        test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-        test.run(&[cmd(&["llvm-mc", "-triple=armv7-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
+        test.exec(&["llvm-mc", "-triple=armv7-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+        test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+        test.exec(&["llvm-mc", "-triple=armv7-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+        test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+        test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
+        test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
     }
 );
 
@@ -6578,24 +3415,21 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.text\\nDllMainCRTStartup:\\nret\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-        test.run(&[cmd(&["llvm-mc", "-triple=aarch64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-        test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-        test.run(&[cmd(&["llvm-mc", "-triple=aarch64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib"]).fails().merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.exec(&["llvm-mc", "-triple=aarch64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+        test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+        test.exec(&["llvm-mc", "-triple=aarch64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+        test.reject_link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib"], &["%s"]);
     }
 );
 
 case!(test_autoimport_arm64_data_s, "COFF/autoimport-arm64-data.s", &["aarch64"], &[], |test| {
     test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.text\\nDllMainCRTStartup:\\nret\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-    test.run(&[cmd(&["llvm-mc", "-triple=aarch64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-    test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-    test.run(&[cmd(&["llvm-mc", "-triple=aarch64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"])]);
-    test.run(&[cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"])]);
-    test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
+    test.exec(&["llvm-mc", "-triple=aarch64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+    test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+    test.exec(&["llvm-mc", "-triple=aarch64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+    test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
+    test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
 });
 
 case!(
@@ -6605,20 +3439,12 @@ case!(
     &["aarch64", "x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-lib", "-machine:arm64ec", "-out:libtest.a", "-def:test.def"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-triple=arm64ec-windows-gnu",
-            "arm64ec.s",
-            "-filetype=obj",
-            "-o",
-            "arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-mc", "-triple=arm64ec-windows-gnu", "x86_64.s", "-filetype=obj", "-o", "x86_64.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["llvm-lib", "-machine:arm64ec", "-out:libtest.a", "-def:test.def"]);
+        test.exec(&["llvm-mc", "-triple=arm64ec-windows-gnu", "arm64ec.s", "-filetype=obj", "-o", "arm64ec.obj"]);
+        test.exec(&["llvm-mc", "-triple=arm64ec-windows-gnu", "x86_64.s", "-filetype=obj", "-o", "x86_64.obj"]);
+        test.link(&[
             "-machine:arm64ec",
             "-out:out.dll",
             "-dll",
@@ -6627,12 +3453,9 @@ case!(
             "arm64ec.obj",
             "libtest.a",
             "-lldmingw",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out.dll"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "out.dll"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
+        test.readobj(&["--coff-imports", "out.dll"], &["-check-prefix=IMPORTS", "%s"]);
+        test.objdump(&["-s", "out.dll"], &["--check-prefix=CONTENTS", "%s"]);
     }
 );
 
@@ -6643,49 +3466,14 @@ case!(
     &["aarch64"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&[
-            "llvm-lib",
-            "-machine:arm64x",
-            "-out:libtest.a",
-            "-defArm64Native:test.def",
-            "-def:test.def",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-triple=arm64ec-windows-gnu",
-            "arm64ec.s",
-            "-filetype=obj",
-            "-o",
-            "arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-triple=aarch64-windows-gnu",
-            "aarch64.s",
-            "-filetype=obj",
-            "-o",
-            "aarch64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=arm64ec-windows",
-            "%S/Inputs/loadconfig-arm64ec.s",
-            "-o",
-            "loadconfig-arm64ec.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=aarch64-windows",
-            "%S/Inputs/loadconfig-arm64.s",
-            "-o",
-            "loadconfig-arm64.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["llvm-lib", "-machine:arm64x", "-out:libtest.a", "-defArm64Native:test.def", "-def:test.def"]);
+        test.exec(&["llvm-mc", "-triple=arm64ec-windows-gnu", "arm64ec.s", "-filetype=obj", "-o", "arm64ec.obj"]);
+        test.exec(&["llvm-mc", "-triple=aarch64-windows-gnu", "aarch64.s", "-filetype=obj", "-o", "aarch64.obj"]);
+        test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+        test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
+        test.link(&[
             "-machine:arm64x",
             "-out:out.dll",
             "-dll",
@@ -6696,43 +3484,18 @@ case!(
             "loadconfig-arm64.obj",
             "loadconfig-arm64ec.obj",
             "-lldmingw",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "out.dll"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "out.dll"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
+        test.readobj(&["--coff-imports", "out.dll"], &["-check-prefix=IMPORTS", "%s"]);
+        test.objdump(&["-s", "out.dll"], &["--check-prefix=CONTENTS", "%s"]);
     }
 );
 
 case!(test_autoimport_debug_s, "COFF/autoimport-debug.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-    test.run(&[cmd(&[
-        "llvm-mc",
-        "-triple=x86_64-windows-gnu",
-        "%t.dir/lib.s",
-        "-filetype=obj",
-        "-o",
-        "%t.dir/lib.obj",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-out:%t.dir/lib.dll",
-        "-dll",
-        "%t.dir/lib.obj",
-        "-lldmingw",
-        "-implib:%t.dir/lib.lib",
-    ])]);
-    test.run(&[cmd(&[
-        "llvm-mc",
-        "-triple=x86_64-windows-gnu",
-        "%t.dir/main.s",
-        "-filetype=obj",
-        "-o",
-        "%t.dir/main.obj",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t.dir/lib.s", "-filetype=obj", "-o", "%t.dir/lib.obj"]);
+    test.link(&["-out:%t.dir/lib.dll", "-dll", "%t.dir/lib.obj", "-lldmingw", "-implib:%t.dir/lib.lib"]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t.dir/main.s", "-filetype=obj", "-o", "%t.dir/main.obj"]);
+    test.link(&[
         "-lldmingw",
         "-out:%t.dir/main.exe",
         "-entry:main",
@@ -6741,37 +3504,15 @@ case!(test_autoimport_debug_s, "COFF/autoimport-debug.s", &["x86"], &[], |test| 
         "-opt:noref",
         "-debug:dwarf",
         "-runtime-pseudo-reloc:no",
-    ])]);
+    ]);
 });
 
 case!(test_autoimport_gc_s, "COFF/autoimport-gc.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-    test.run(&[cmd(&[
-        "llvm-mc",
-        "-triple=x86_64-windows-gnu",
-        "%t.dir/lib.s",
-        "-filetype=obj",
-        "-o",
-        "%t.dir/lib.obj",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-out:%t.dir/lib.dll",
-        "-dll",
-        "%t.dir/lib.obj",
-        "-lldmingw",
-        "-implib:%t.dir/lib.lib",
-    ])]);
-    test.run(&[cmd(&[
-        "llvm-mc",
-        "-triple=x86_64-windows-gnu",
-        "%t.dir/main.s",
-        "-filetype=obj",
-        "-o",
-        "%t.dir/main.obj",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t.dir/lib.s", "-filetype=obj", "-o", "%t.dir/lib.obj"]);
+    test.link(&["-out:%t.dir/lib.dll", "-dll", "%t.dir/lib.obj", "-lldmingw", "-implib:%t.dir/lib.lib"]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t.dir/main.s", "-filetype=obj", "-o", "%t.dir/main.obj"]);
+    test.link(&[
         "-lldmingw",
         "-out:%t.dir/main.exe",
         "-entry:main",
@@ -6779,7 +3520,7 @@ case!(test_autoimport_gc_s, "COFF/autoimport-gc.s", &["x86"], &[], |test| {
         "%t.dir/lib.lib",
         "-opt:ref",
         "-debug:dwarf",
-    ])]);
+    ]);
 });
 
 case!(
@@ -6789,48 +3530,36 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&[
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%p/Inputs/gnu-implib-head.s",
             "-filetype=obj",
             "-o",
             "%t-dabcdh.o",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%p/Inputs/gnu-implib-data.s",
             "-filetype=obj",
             "-o",
             "%t-dabcds00000.o",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%p/Inputs/gnu-implib-tail.s",
             "-filetype=obj",
             "-o",
             "%t-dabcdt.o",
-        ])]);
-        test.run(&[cmd(&["rm", "-f", "%t-implib.a"])]);
-        test.run(&[cmd(&["llvm-ar", "rcs", "%t-implib.a", "%t-dabcdh.o", "%t-dabcds00000.o", "%t-dabcdt.o"])]);
-        test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-lldmingw",
-            "-debug:symtab",
-            "-out:%t.exe",
-            "-entry:main",
-            "%t.obj",
-            "%t-implib.a",
-            "-verbose",
-        ])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
         ]);
-        test.run(&[cmd(&["llvm-nm", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=SYMBOLS", "%s"])]);
+        test.exec(&["rm", "-f", "%t-implib.a"]);
+        test.exec(&["llvm-ar", "rcs", "%t-implib.a", "%t-dabcdh.o", "%t-dabcds00000.o", "%t-dabcdt.o"]);
+        test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+        test.link(&["-lldmingw", "-debug:symtab", "-out:%t.exe", "-entry:main", "%t.obj", "%t-implib.a", "-verbose"]);
+        test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
+        test.check(&["llvm-nm", "%t.exe"], &["-check-prefix=SYMBOLS", "%s"]);
     }
 );
 
@@ -6841,8 +3570,8 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-        test.run(&[cmd(&[
+        test.exec(&["split-file", "%s", "%t.dir"]);
+        test.exec(&[
             "llvm-dlltool",
             "-m",
             "i386:x86-64",
@@ -6852,69 +3581,67 @@ case!(
             "lib.dll",
             "-l",
             "%t.dir/lib.lib",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%t.dir/main.s",
             "-filetype=obj",
             "-o",
             "%t.dir/main.obj",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%t.dir/func.s",
             "-filetype=obj",
             "-o",
             "%t.dir/func.obj",
-        ])]);
-        test.run(&[
+        ]);
+        test.check_step(
             cmd(&["lld-link", "-lldmingw", "-out:%t.dir/main.exe", "-entry:main", "%t.dir/main.obj", "%t.dir/lib.lib"])
                 .fails()
                 .env(&[("LLD_IN_TEST", "1")])
                 .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=ERR"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+            &["%s", "--check-prefix=ERR"],
+        );
+        test.check_link(
+            &[
                 "-lldmingw",
                 "-out:%t.dir/main.exe",
                 "-entry:main",
                 "%t.dir/main.obj",
                 "%t.dir/func.obj",
                 "%t.dir/lib.lib",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=NOERR", "--allow-empty"]),
-        ]);
+            ],
+            &["%s", "--check-prefix=NOERR", "--allow-empty"],
+        );
     }
 );
 
 case!(test_autoimport_list_ptrs_s, "COFF/autoimport-list-ptrs.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "-verbose"])]);
-    test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "-verbose"]);
+    test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
 });
 
 case!(test_autoimport_lto_ll, "COFF/autoimport-lto.ll", &["x86"], &[], |test| {
     test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.text\\nDllMainCRTStartup:\\nret\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-    test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-    test.run(&[cmd(&["llvm-as", "-o", "%t.obj", "%s"])]);
-    test.run(&[cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:entry", "%t.obj", "%t-lib.lib"])]);
-    test.run(&[cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"])]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+    test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+    test.exec(&["llvm-as", "-o", "%t.obj", "%s"]);
+    test.link(&["-lldmingw", "-out:%t.exe", "-entry:entry", "%t.obj", "%t-lib.lib"]);
+    test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
 });
 
 case!(test_autoimport_nowarn_s, "COFF/autoimport-nowarn.s", &["x86"], &[], |test| {
     test.run(&[cmd(&["echo", "-e", "EXPORTS\\nvariable"]).output("%t-lib.def")]);
-    test.run(&[cmd(&["llvm-dlltool", "-m", "i386", "-d", "%t-lib.def", "-D", "lib.dll", "-l", "%t-lib.lib"])]);
-    test.run(&[cmd(&["llvm-mc", "-triple=i386-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-    test.run(&[
-        cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]).merge(),
-        cmd(&["FileCheck", "--allow-empty", "%s"]),
-    ]);
+    test.exec(&["llvm-dlltool", "-m", "i386", "-d", "%t-lib.def", "-D", "lib.dll", "-l", "%t-lib.lib"]);
+    test.exec(&["llvm-mc", "-triple=i386-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.check_link(
+        &["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"],
+        &["--allow-empty", "%s"],
+    );
 });
 
 case!(
@@ -6925,9 +3652,9 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.text\\nDllMainCRTStartup:\\nret\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-        test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-        test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-        test.run(&[cmd(&[
+        test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+        test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%s",
@@ -6936,18 +3663,12 @@ case!(
             "-filetype=obj",
             "-o",
             "%t.obj",
-        ])]);
-        test.run(&[cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"])]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
         ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
-        test.run(&[cmd(&[
+        test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+        test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["--check-prefix=DISASM", "%s"]);
+        test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "%s",
@@ -6956,41 +3677,27 @@ case!(
             "-filetype=obj",
             "-o",
             "%t.noptrs.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.link(&[
             "-lldmingw",
             "-runtime-pseudo-reloc:no",
             "-out:%t.exe",
             "-entry:main",
             "%t.noptrs.obj",
             "%t-lib.lib",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-lldmingw",
-                "-auto-import:no",
-                "-out:%t.exe",
-                "-entry:main",
-                "%t.noptrs.obj",
-                "%t-lib.lib",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=NO-AUTOIMPORT", "%s"]),
         ]);
+        test.reject_link(
+            &["-lldmingw", "-auto-import:no", "-out:%t.exe", "-entry:main", "%t.noptrs.obj", "%t-lib.lib"],
+            &["--check-prefix=NO-AUTOIMPORT", "%s"],
+        );
     }
 );
 
 case!(test_autoimport_warn_s, "COFF/autoimport-warn.s", &["x86"], &[], |test| {
     test.run(&[cmd(&["echo", "-e", "EXPORTS\\nvariable1 DATA\\nvariable2 DATA"]).output("%t-lib.def")]);
-    test.run(&[cmd(&["llvm-dlltool", "-m", "i386:x86-64", "-d", "%t-lib.def", "-D", "lib.dll", "-l", "%t-lib.lib"])]);
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"])]);
-    test.run(&[
-        cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]).merge(),
-        cmd(&["FileCheck", "%s"]),
-    ]);
+    test.exec(&["llvm-dlltool", "-m", "i386:x86-64", "-d", "%t-lib.def", "-D", "lib.dll", "-l", "%t-lib.lib"]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.check_link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"], &["%s"]);
 });
 
 case!(
@@ -7001,9 +3708,9 @@ case!(
     &[],
     |test| {
         test.run(&[cmd(&["echo", "-e", ".global variable\\n.global DllMainCRTStartup\\n.text\\nDllMainCRTStartup:\\nret\\n.data\\nvariable:\\n.long 42"]).output("%t-lib.s")]);
-        test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"])]);
-        test.run(&[cmd(&["lld-link", "-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"])]);
-        test.run(&[cmd(&[
+        test.exec(&["llvm-mc", "-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
+        test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "-defsym",
@@ -7012,18 +3719,9 @@ case!(
             "-filetype=obj",
             "-o",
             "%t.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-lldmingw",
-            "-debug:symtab",
-            "-out:%t.exe",
-            "-entry:main",
-            "%t.obj",
-            "%t-lib.lib",
-            "-verbose",
-        ])]);
-        test.run(&[cmd(&[
+        ]);
+        test.link(&["-lldmingw", "-debug:symtab", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+        test.exec(&[
             "llvm-mc",
             "-triple=x86_64-windows-gnu",
             "-defsym",
@@ -7032,10 +3730,9 @@ case!(
             "-filetype=obj",
             "-o",
             "%t.noptrs.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        ]);
+        test.reject_link(
+            &[
                 "-lldmingw",
                 "-runtime-pseudo-reloc:no",
                 "-debug:symtab",
@@ -7043,20 +3740,12 @@ case!(
                 "-entry:main",
                 "%t.noptrs.obj",
                 "%t-lib.lib",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "--check-prefix=DISABLED", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]),
-            cmd(&["FileCheck", "-check-prefix=IMPORTS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t.exe"]),
-            cmd(&["FileCheck", "--check-prefix=DISASM", "%s"]),
-        ]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "%t.exe"]), cmd(&["FileCheck", "--check-prefix=CONTENTS", "%s"])]);
-        test.run(&[cmd(&["llvm-nm", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=SYMBOLS", "%s"])]);
+            ],
+            &["--check-prefix=DISABLED", "%s"],
+        );
+        test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
+        test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["--check-prefix=DISASM", "%s"]);
+        test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
+        test.check(&["llvm-nm", "%t.exe"], &["-check-prefix=SYMBOLS", "%s"]);
     }
 );
