@@ -1762,6 +1762,7 @@ dependencies = [
  "bald-vfs-overlay",
  "bald-wasm-binary",
  "bald-wasm-frontend",
+ "bald-wasm-parse",
  "bald-wasm-sections",
  "bald-wasm-value-types",
  "libfuzzer-sys",
