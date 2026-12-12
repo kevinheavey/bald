@@ -44,7 +44,7 @@ Each script's `--help` (or docstring) has its options.
 | Compare native CTF links with GNU | `cargo test --locked -p bald --test elf_debug_unwind native_ctf_ -- --nocapture` | See [Native CTF differential tests](#native-ctf-differential-tests) for toolchain and artifact options. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
-| Gate performance | `scripts/perf-gate.sh CONTROL_BINARY` | |
+| Gate performance | `scripts/perf-gate.sh [--synthetic-only] CONTROL_BINARY` | Needs the benchmark corpus, except with `--synthetic-only`, which runs only the generated 2000-input rows (cold, and a warm relink with explicit `--cache`) at a 0.05% tolerance. |
 | Measure Wasm final links | `scripts/bench-wasm-final.py` | |
 | Profile Wasm runtime costs | `scripts/profile-wasm-runtime.py` | |
 | Screen or confirm wall-time changes | `target/release/bald-bench screen\|confirm PLAN REPORT ...` | See [usage](bench-replicas.md). |
