@@ -33,11 +33,30 @@ pub static LARGE_PAGE_NANOS: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 #[cfg(windows)]
 pub static LARGE_PAGE_MIB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Whether a failed [`allocate_large_pages`] only waited too long behind
-/// another request (`GetLastError()` just after it).
 #[cfg(windows)]
-pub fn busy(error: u32) -> bool {
-    error == windows_sys::Win32::Foundation::ERROR_BUSY
+#[derive(Debug, PartialEq, Eq)]
+pub enum LargePageError {
+    Busy,
+    AddressConflict,
+    Unavailable,
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug)]
+pub struct LargePageMinimum(std::num::NonZeroUsize);
+
+#[cfg(windows)]
+impl LargePageMinimum {
+    pub fn new(size: usize) -> Option<Self> {
+        size.is_power_of_two().then(|| Self(std::num::NonZeroUsize::new(size).unwrap()))
+    }
+    pub fn bytes(self) -> usize {
+        self.0.get()
+    }
+    fn round(self, size: usize) -> Option<usize> {
+        let mask = self.bytes() - 1;
+        size.checked_add(mask).map(|n| n & !mask)
+    }
 }
 
 /// Whether a large-page request is in flight.
@@ -94,19 +113,11 @@ pub fn large_page_report() -> (u64, f64, bool) {
 }
 
 /// Reserve large pages at the requested address, or let Windows choose when zero.
-/// Null with [`busy`] last error: another request held them up, so take
-/// ordinary pages this once without giving large pages up.
 #[cfg(windows)]
-pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
+pub fn allocate_large_pages(base: usize, size: usize) -> Result<std::ptr::NonNull<std::ffi::c_void>, LargePageError> {
     use windows_sys::Win32::{
-        Foundation::{ERROR_BUSY, ERROR_NOT_ENOUGH_MEMORY, GetLastError, SetLastError},
+        Foundation::{ERROR_BUSY, ERROR_INVALID_ADDRESS, GetLastError},
         System::Memory::{MEM_COMMIT, MEM_LARGE_PAGES, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc},
-    };
-    let refuse = |error| {
-        unsafe {
-            SetLastError(error);
-        }
-        std::ptr::null_mut()
     };
     // One request at a time. Windows zeroes (and, with physical memory
     // fragmented, first gathers) a large page in the requesting thread, at
@@ -123,14 +134,14 @@ pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
     let mut waited = None;
     loop {
         if LARGE_PAGES_SLOW.load(Ordering::Relaxed) {
-            return refuse(ERROR_NOT_ENOUGH_MEMORY);
+            return Err(LargePageError::Unavailable);
         }
         if IN_FLIGHT.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
             break;
         }
         let since = *waited.get_or_insert_with(std::time::Instant::now);
         if since.elapsed() > std::time::Duration::from_millis(1) {
-            return refuse(ERROR_BUSY);
+            return Err(LargePageError::Busy);
         }
         // Neither allocates nor blocks.
         std::thread::yield_now();
@@ -146,7 +157,11 @@ pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
     };
     // Preserve address-collision errors across timing: the sparse arena must
     // never commit an unrelated reservation after a failed large-page request.
-    let error = unsafe { GetLastError() };
+    let result = std::ptr::NonNull::new(address).ok_or_else(|| match unsafe { GetLastError() } {
+        ERROR_BUSY => LargePageError::Busy,
+        ERROR_INVALID_ADDRESS => LargePageError::AddressConflict,
+        _ => LargePageError::Unavailable,
+    });
     // Isolated slow calls also occur in otherwise fast Clang/LLD links. Use
     // cumulative time relative to acquired memory, allowing 64 ms of initial
     // slack plus 0.15 ms/MiB. Publish byte credit before elapsed cost.
@@ -159,10 +174,7 @@ pub fn allocate_large_pages(base: usize, size: usize) -> *mut std::ffi::c_void {
     if all_nanos as u128 > 64_000_000 + all_mib as u128 * 150_000 {
         LARGE_PAGES_SLOW.store(true, Ordering::Relaxed);
     }
-    unsafe {
-        SetLastError(error);
-    }
-    address
+    result
 }
 
 /// Set when a large buffer could not have large pages: later ones take
@@ -176,7 +188,9 @@ static LARGE_PAGES_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::At
 #[cfg(windows)]
 #[inline]
 fn ordinary_pages() -> bool {
-    large_page_minimum() == 0 || LARGE_PAGES_SLOW.load(Ordering::Relaxed) || LARGE_PAGES_FAILED.load(Ordering::Relaxed)
+    large_page_minimum().is_none()
+        || LARGE_PAGES_SLOW.load(Ordering::Relaxed)
+        || LARGE_PAGES_FAILED.load(Ordering::Relaxed)
 }
 
 #[cfg(windows)]
@@ -189,7 +203,7 @@ pub fn virtual_layout(layout: Layout) -> bool {
 /// only the current process token, never machine/account policy. The Win32 calls
 /// and OnceLock initializer must not allocate through the global allocator.
 #[cfg(windows)]
-pub fn large_page_minimum() -> usize {
+pub fn large_page_minimum() -> Option<LargePageMinimum> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_SUCCESS, GetLastError},
         Security::{
@@ -201,19 +215,18 @@ pub fn large_page_minimum() -> usize {
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
     };
-    static MINIMUM: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static MINIMUM: std::sync::OnceLock<Option<LargePageMinimum>> = std::sync::OnceLock::new();
     *MINIMUM.get_or_init(|| unsafe {
         let off = |reason| {
             LARGE_PAGES_OFF.store(reason, Ordering::Relaxed);
-            0
+            None
         };
         if bald_env::large_pages_disabled() {
             return off(OFF_DISABLED);
         }
-        let size = GetLargePageMinimum();
-        if !size.is_power_of_two() {
+        let Some(size) = LargePageMinimum::new(GetLargePageMinimum()) else {
             return off(OFF_UNSUPPORTED);
-        }
+        };
         let mut token = std::ptr::null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) == 0 {
             return off(OFF_NO_RIGHT);
@@ -227,7 +240,7 @@ pub fn large_page_minimum() -> usize {
             && AdjustTokenPrivileges(token, 0, &privileges, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0
             && GetLastError() == ERROR_SUCCESS;
         CloseHandle(token);
-        if enabled { size } else { off(OFF_NO_RIGHT) }
+        if enabled { Some(size) } else { off(OFF_NO_RIGHT) }
     })
 }
 
@@ -245,25 +258,15 @@ fn predicted_slow(size: usize) -> bool {
 }
 
 #[cfg(windows)]
-pub fn try_large_pages(size: usize, minimum: usize) -> *mut u8 {
-    // Match the magazine cutoff. Leaving 2–8 MiB buffers on ordinary pages
-    // faults large temporary arrays page by page during parallel PE/PDB work.
-    let rounded = size.checked_add(minimum.wrapping_sub(1)).map(|n| n & !(minimum.wrapping_sub(1)));
-    match rounded {
-        Some(rounded) if size >= SYS_BIG && minimum != 0 && predicted_slow(rounded) => {
-            // Ordinary pages this once (see [`busy`]).
-            unsafe { windows_sys::Win32::Foundation::SetLastError(windows_sys::Win32::Foundation::ERROR_BUSY) };
-            std::ptr::null_mut()
-        }
-        Some(rounded) if size >= SYS_BIG && minimum != 0 => allocate_large_pages(0, rounded).cast(),
-        _ => {
-            // Never [`busy`]: these sizes never get large pages.
-            unsafe {
-                windows_sys::Win32::Foundation::SetLastError(windows_sys::Win32::Foundation::ERROR_NOT_ENOUGH_MEMORY)
-            };
-            std::ptr::null_mut()
-        }
+pub fn try_large_pages(size: usize, minimum: LargePageMinimum) -> Result<std::ptr::NonNull<u8>, LargePageError> {
+    if size < SYS_BIG {
+        return Err(LargePageError::Unavailable);
     }
+    let rounded = minimum.round(size).ok_or(LargePageError::Unavailable)?;
+    if predicted_slow(rounded) {
+        return Err(LargePageError::Busy);
+    }
+    allocate_large_pages(0, rounded).map(std::ptr::NonNull::cast)
 }
 
 /// Large Windows buffers have independent page reservations. This avoids NT
@@ -290,15 +293,13 @@ pub unsafe fn outside_alloc<const ZEROED: bool>(layout: Layout) -> *mut u8 {
             return kept;
         }
         if !LARGE_PAGES_FAILED.load(Ordering::Relaxed) {
-            let minimum = large_page_minimum();
-            let large = try_large_pages(layout.size(), minimum);
-            if !large.is_null() {
-                return large;
-            }
-            // Fragmented or exhausted physical memory can make repeated large
-            // page attempts expensive. Use pageable buffers after the first miss.
-            if !busy(unsafe { windows_sys::Win32::Foundation::GetLastError() }) {
-                LARGE_PAGES_FAILED.store(true, Ordering::Relaxed);
+            match large_page_minimum()
+                .ok_or(LargePageError::Unavailable)
+                .and_then(|minimum| try_large_pages(layout.size(), minimum))
+            {
+                Ok(large) => return large.as_ptr(),
+                Err(LargePageError::Busy | LargePageError::AddressConflict) => {}
+                Err(LargePageError::Unavailable) => LARGE_PAGES_FAILED.store(true, Ordering::Relaxed),
             }
         }
         return unsafe {
