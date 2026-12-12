@@ -1728,3 +1728,48 @@ fn failed_image_or_pdb_write_cleans_up_both_outputs() {
         }
     }
 }
+
+/// A compiler PDB this link's objects share with other links (Godot's MSVC
+/// build compiles every object into one `vc140.pdb`) grows when another
+/// link's object is recompiled. With none of its own objects changed, the
+/// link patches: what it copied from that PDB is all still there.
+#[test]
+fn a_shared_compiler_pdb_another_link_grew_keeps_the_patch() {
+    if !has("cl.exe") {
+        eprintln!("skipping: MSVC compiler unavailable");
+        return;
+    }
+    let t = P::new();
+    let compiler_pdb = t.path("shared.pdb");
+    let compile = |name: &str, source: &str| {
+        let cpp = t.path(&format!("{name}.cpp"));
+        fs::write(&cpp, source).unwrap();
+        run(Command::new("cl.exe")
+            .args(["/nologo", "/c", "/Zi", "/Od", "/GS-", "/GR-"])
+            .arg(format!("/Fd{}", compiler_pdb.display()))
+            .arg(format!("/Fo{}", t.path(&format!("{name}.obj")).display()))
+            .arg(cpp));
+    };
+    compile("mine", "struct Mine { int value; };\nextern \"C\" int entry(){volatile Mine m={42};return m.value;}\n");
+    compile("theirs", "struct Theirs { int value; };\nint theirs(){volatile Theirs t={1};return t.value;}\n");
+    let pdb = t.path("mine.pdb");
+    let mut linker = Command::new(env!("CARGO_BIN_EXE_bald"));
+    linker
+        .args(["/incremental", "--stats", "--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console"])
+        .args(["/nodefaultlib", "/debug:full"])
+        .arg(format!("/out:{}", t.path("mine.exe").display()))
+        .arg(format!("/pdb:{}", pdb.display()))
+        .arg(t.path("mine.obj"));
+    run(&mut linker);
+    // Another link's object gains a type, which cl appends to the shared PDB.
+    compile(
+        "theirs",
+        "struct Theirs { int value; };\nstruct Grown { long long wide; };\n\
+         int theirs(){volatile Theirs t={1};volatile Grown g={2};return t.value+(int)g.wide;}\n",
+    );
+    let log = link_log(&mut linker);
+    assert!(log.contains("patch-link:") && !log.contains("declined"), "{log}");
+    assert_eq!(Command::new(t.path("mine.exe")).status().unwrap().code(), Some(42));
+    let text = pdbutil(&["dump", "-types"], &pdb);
+    assert!(text.contains("Mine") && !text.contains("<unknown UDT>"), "{text}");
+}

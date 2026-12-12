@@ -14933,6 +14933,7 @@ dependencies = [
 name = "bald-pe-incr"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-cache-generation",
  "bald-coff",
  "bald-coff-archive",
@@ -14940,6 +14941,8 @@ dependencies = [
  "bald-input-cache-manifest",
  "bald-input-cache-state",
  "bald-parallel-reads",
+ "bald-pdb-incremental-servers",
+ "bald-pdb-msf",
  "bald-pe-incr-absolute",
  "bald-pe-incr-budget",
  "bald-pe-incr-cold",
