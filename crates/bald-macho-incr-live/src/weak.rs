@@ -1,8 +1,3 @@
-//! Weak definitions in a patch, resolved as the full link resolved them:
-//! the first strong copy, else the first weak one, in link order. A copy
-//! that loses is not placed, and references reach the winner. A weak name
-//! stays visible unless every copy, winning or not, is hidden.
-
 use bald_id::NonMaxU32;
 use bald_macho_core::Def;
 use bald_macho_incr_state::{Global, GlobalState, StateView};
@@ -68,8 +63,11 @@ impl Copies {
 
     /// The copies of global `index` the unchanged objects hold.
     pub fn outside(&self, state: &StateView<'_>, index: usize) -> Outside {
-        let (copies, visible) = state.weak_copy_counts(index);
-        let (gone, gone_visible) = self.0.get(&index).copied().unwrap_or_default();
+        Self::subtract(state.weak_copy_counts(index), self.0.get(&index).copied().unwrap_or_default())
+    }
+
+    #[inline(always)]
+    fn subtract((copies, visible): (u32, u32), (gone, gone_visible): (u32, u32)) -> Outside {
         Outside {
             was_visible: visible != 0,
             copies: copies.saturating_sub(gone),
@@ -145,78 +143,34 @@ pub fn choose_weak<'state>(
         let winner = if strong.contains_key(&name) {
             None
         } else {
-            match global_of(name) {
-                // New weak copies may prevent archive extraction. A dropped
-                // archive definition must be resolved again even for old copies.
-                Some(global)
-                    if global.definer.is_some_and(|definer| {
-                        definer.index() < state.object_count() && !replaced.contains(&definer.get()) && {
-                            let provider = state.object_name(definer.index());
-                            provider.ends_with(')') && provider.contains('(')
-                        }
-                    }) && (global.addr == 0 && global.flags & GlobalState::ABSOLUTE == 0
-                        || copies.iter().any(|&(object, _)| !had_copy(old.owner(object), global.name))) =>
-                {
-                    return Err(format!("weak {} may change its archive selection", global.name));
-                }
-                // A copy no changed object holds won, and is in the image.
-                Some(global)
-                    if !global.definer.is_some_and(|definer| replaced.contains(&definer.get()))
-                        && (global.addr != 0 || global.flags & GlobalState::ABSOLUTE != 0) =>
-                {
-                    let Some(definer) = global.definer else {
-                        return Err(format!("{} is weak and linker-made", global.name));
-                    };
-                    // A new earlier weak copy can replace this winner. Added
-                    // objects have appended state indices, not link-order ranks.
-                    // A previously added archive member can acquire a copy later.
-                    if global.flags & GlobalState::WEAK != 0
-                        && copies.iter().any(|&(object, _)| {
-                            old.owner(object) < definer.index()
-                                || old.recorded_owner(object).is_none()
-                                || (state.object_name(old.owner(object)).contains('(')
-                                    && !had_copy(old.owner(object), global.name))
-                        })
-                    {
-                        return Err(format!("another copy of weak {} may win", global.name));
+            let global = global_of(name);
+            // New weak copies may prevent archive extraction. A dropped
+            // archive definition must be resolved again even for old copies.
+            if let Some(global) = &global
+                && global.definer.is_some_and(|definer| {
+                    definer.index() < state.object_count() && !replaced.contains(&definer.get()) && {
+                        let provider = state.object_name(definer.index());
+                        provider.ends_with(')') && provider.contains('(')
                     }
-                    // Its symbol and export are the image's, which a patch
-                    // leaves be.
-                    if global.flags & GlobalState::WEAK != 0 && visible != rest.was_visible {
-                        return Err(format!(
-                            "weak {} becomes {}",
-                            global.name,
-                            if visible { "visible" } else { "hidden" }
-                        ));
-                    }
-                    let def = if global.flags & GlobalState::ABSOLUTE != 0 {
-                        Def::Absolute { value: global.addr }
-                    } else {
-                        Def::Common { addr: global.addr }
-                    };
-                    choice.globals.push((name, def));
-                    None
-                }
-                // A changed object's copy won. Another changed object's
-                // copy taking over may instead lose to an unchanged
-                // object's copy between them in link order.
-                Some(global)
-                    if global.addr != 0
-                        && rest.copies != 0
-                        && copies
-                            .first()
-                            .is_some_and(|&(object, _)| NonMaxU32::new(old.owner(object) as u32) != global.definer) =>
-                {
-                    return Err(format!("another copy of weak {} would win", global.name));
-                }
-                // A changed object's strong copy turned weak: an unchanged
-                // object's weak copy, which lost to it, may come first in
-                // link order.
-                Some(global) if global.addr != 0 && rest.copies != 0 && global.flags & GlobalState::WEAK == 0 => {
-                    return Err(format!("{} is weak now, and an earlier weak copy may win", global.name));
-                }
-                _ => copies.first().copied(),
+                })
+                && (global.addr == 0 && global.flags & GlobalState::ABSOLUTE == 0
+                    || copies.iter().any(|&(object, _)| !had_copy(old.owner(object), global.name)))
+            {
+                return Err(format!("weak {} may change its archive selection", global.name));
             }
+            elect(
+                global,
+                rest,
+                visible,
+                &copies,
+                |d| replaced.contains(&d),
+                |oi| old.owner(oi),
+                |object, name| {
+                    old.recorded_owner(object).is_none()
+                        || (state.object_name(old.owner(object)).contains('(') && !had_copy(old.owner(object), name))
+                },
+                |def| choice.globals.push((name, def)),
+            )?
         };
         if let Some((object, symbol)) = winner {
             let defining = &objects[object].symbols[symbol];
@@ -236,4 +190,68 @@ pub fn choose_weak<'state>(
         choice.dropped.extend(copies.into_iter().filter(|&copy| Some(copy) != winner).map(atom));
     }
     Ok(choice)
+}
+
+#[inline(always)]
+#[expect(clippy::too_many_arguments)]
+fn elect(
+    global: Option<Global<'_>>,
+    rest: Outside,
+    visible: bool,
+    copies: &[(usize, usize)],
+    replaced: impl Fn(u32) -> bool,
+    owner: impl Fn(usize) -> usize,
+    mut uncertain: impl FnMut(usize, &str) -> bool,
+    retain: impl FnOnce(Def),
+) -> Result<Option<(usize, usize)>, String> {
+    Ok(match global {
+        // A copy no changed object holds won, and is in the image.
+        Some(global)
+            if !global.definer.is_some_and(|definer| replaced(definer.get()))
+                && (global.addr != 0 || global.flags & GlobalState::ABSOLUTE != 0) =>
+        {
+            let Some(definer) = global.definer else {
+                return Err(format!("{} is weak and linker-made", global.name));
+            };
+            // A new earlier weak copy can replace this winner. Added
+            // objects have appended state indices, not link-order ranks.
+            // A previously added archive member can acquire a copy later.
+            if global.flags & GlobalState::WEAK != 0
+                && copies.iter().any(|&(object, _)| owner(object) < definer.index() || uncertain(object, global.name))
+            {
+                return Err(format!("another copy of weak {} may win", global.name));
+            }
+            // Its symbol and export are the image's, which a patch
+            // leaves be.
+            if global.flags & GlobalState::WEAK != 0 && visible != rest.was_visible {
+                return Err(format!("weak {} becomes {}", global.name, if visible { "visible" } else { "hidden" }));
+            }
+            let def = if global.flags & GlobalState::ABSOLUTE != 0 {
+                Def::Absolute { value: global.addr }
+            } else {
+                Def::Common { addr: global.addr }
+            };
+            retain(def);
+            None
+        }
+        // A changed object's copy won. Another changed object's
+        // copy taking over may instead lose to an unchanged
+        // object's copy between them in link order.
+        Some(global)
+            if global.addr != 0
+                && rest.copies != 0
+                && copies
+                    .first()
+                    .is_some_and(|&(object, _)| NonMaxU32::new(owner(object) as u32) != global.definer) =>
+        {
+            return Err(format!("another copy of weak {} would win", global.name));
+        }
+        // A changed object's strong copy turned weak: an unchanged
+        // object's weak copy, which lost to it, may come first in
+        // link order.
+        Some(global) if global.addr != 0 && rest.copies != 0 && global.flags & GlobalState::WEAK == 0 => {
+            return Err(format!("{} is weak now, and an earlier weak copy may win", global.name));
+        }
+        _ => copies.first().copied(),
+    })
 }
