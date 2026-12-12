@@ -657,7 +657,7 @@ pub fn emit(
                 })
             })
             .collect();
-        reports::map(opts, &out.bytes, counts[0], counts[2], rows)?;
+        bald_par::temp_root(|par| reports::map(par, opts, &out.bytes, counts[0], counts[2], rows))?;
     }
     Ok(out.bytes)
 }

@@ -35,11 +35,7 @@ pub struct CodeFillLayout<'view, 'link> {
 /// Fill the padding between an executable section's contributions with
 /// no-ops, and under `--filler` the gaps between sections with its byte. A
 /// reused output already has the first: its copy jobs rewrite that padding.
-pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
-    bald_par::temp_root(|par| write_code_fill_in(par, out, files, layout, reused));
-}
-
-fn write_code_fill_in(par: &Par, out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
+pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
     if let Some(byte) = layout.image.filler {
         write_filler(out, &layout, byte);
     }

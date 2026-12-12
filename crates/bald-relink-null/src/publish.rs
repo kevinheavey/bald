@@ -10,15 +10,14 @@ use std::io::{Error, Result};
 /// A normal cache wire image with a complete input manifest and no derived
 /// records. Publication follows successful output commit and uses the identity
 /// captured before release, including the existing fork/coarse-time safeguards.
-pub fn publish(finalized: FinalizedCache<'_>) -> Result<()> {
+pub fn publish(par: &bald_par::Par, finalized: FinalizedCache<'_>) -> Result<()> {
     let (cache, mut pending) = finalized.into_parts();
     let reject = || Error::other("cold null proof unavailable");
     if !cfg!(unix) || !null_allowed(cache.read()) || !pending.records.is_empty() {
         return Err(reject());
     }
     let out = cache.output_path().ok_or_else(reject)?;
-    let output =
-        bald_par::temp_root(|par| bald_input_cache_store::output_identity(par, cache, out)).ok_or_else(reject)?;
+    let output = bald_input_cache_store::output_identity(par, cache, out).ok_or_else(reject)?;
     if output.digest().is_none() || output.identity().size > 64 << 20 {
         return Err(reject());
     }

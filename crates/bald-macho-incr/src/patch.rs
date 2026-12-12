@@ -484,8 +484,9 @@ pub fn patch(
     } else {
         Vec::new()
     };
-    let mut relocated =
-        bald_macho_incr_tables::relocate::relocate(&mini, &image, request.optimize_hints, &borrowed_inputs)?;
+    let mut relocated = bald_par::temp_root(|par| {
+        bald_macho_incr_tables::relocate::relocate(par, &mini, &image, request.optimize_hints, &borrowed_inputs)
+    })?;
     let (writes, fixups) = bald_macho_incr_imports::contents(&slots, &image)?;
     let mut replaced_fixups =
         bald_macho_incr_body::repair(&mini, &state, &image, &mut relocated, entry_target, init_target)?;
@@ -665,7 +666,9 @@ pub fn patch(
             bald_macho_incr_linkedit::linkedit::Dyld::Chained(chained)
         }
     };
-    bald_macho_incr_tables::unwind::rewrite(&mini, &image, &mut overlay, &relocated.frames)?;
+    bald_par::temp_root(|par| {
+        bald_macho_incr_tables::unwind::rewrite(par, &mini, &image, &mut overlay, &relocated.frames)
+    })?;
     let (trie_at, trie_len) = bald_macho_incr_linkedit::linkedit::export_trie(&image);
     // Borrowed from the image's map: an unchanged trie is only looked up.
     let (map, read);
@@ -679,15 +682,20 @@ pub fn patch(
             &read
         }
     };
-    let exports = bald_macho_incr_exports::rewrite(&bald_macho_incr_exports::Request {
-        trie,
-        mini: &mini,
-        state: &state,
-        exported: request.symbols.exported,
-        unexported: request.symbols.unexported,
-        aliases: request.symbols.aliases,
-        base: image.base(),
-        weak_defines: header_flags & 0x8000 != 0,
+    let exports = bald_par::temp_root(|par| {
+        bald_macho_incr_exports::rewrite(
+            par,
+            &bald_macho_incr_exports::Request {
+                trie,
+                mini: &mini,
+                state: &state,
+                exported: request.symbols.exported,
+                unexported: request.symbols.unexported,
+                aliases: request.symbols.aliases,
+                base: image.base(),
+                weak_defines: header_flags & 0x8000 != 0,
+            },
+        )
     })?;
     crate::coalescing::check(request, &image, &state, &mini, exports.as_deref().unwrap_or(trie), trie)?;
     let has_weak_exports = if let Some(exports) = &exports {

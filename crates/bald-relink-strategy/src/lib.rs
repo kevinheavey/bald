@@ -361,7 +361,7 @@ impl<'link> Strategy<'link> {
         let result = match result {
             Ok(finalized) => {
                 if self.route.cold() {
-                    let _ = bald_relink_null::publish::publish(finalized);
+                    let _ = bald_par::temp_root(|par| bald_relink_null::publish::publish(par, finalized));
                     beside.into_iter().for_each(|job| job());
                 } else {
                     // `beside` copies the output for the next link, which

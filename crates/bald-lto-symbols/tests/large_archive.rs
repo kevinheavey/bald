@@ -17,7 +17,7 @@ fn large_archive_without_kept_providers_preserves_every_member() {
     let mut inputs: Vec<_> = (0..100_000).map(|_| RawInput::Member(&member)).collect();
     let names: Vec<_> = (0u32..16_384).map(u32::to_le_bytes).collect();
     let references: Vec<_> = names.iter().map(|name| name.as_slice()).collect();
-    preserve(&mut inputs, &references);
+    bald_test_support_par::par(|par| preserve(par, &mut inputs, &references));
     assert!(inputs.iter().all(|input| matches!(input, RawInput::Member(unit) if std::ptr::eq(*unit, &member))));
-    preserve(&mut inputs, &[]);
+    bald_test_support_par::par(|par| preserve(par, &mut inputs, &[]));
 }

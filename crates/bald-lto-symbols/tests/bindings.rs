@@ -22,8 +22,17 @@ fn original_strong_ir_binding_strengthens_only_existing_native_weak_uses() {
             let mut inputs = [RawInput::Object(object)];
             let strong = if original_strong { vec![b"optional".as_slice()] } else { vec![] };
             let weak: FxHashSet<_> = [b"optional".as_slice()].into_iter().collect();
-            apply_bindings(&storage, &mut inputs, &FxHashMap::default(), &strong, native_weak_known.then_some(&weak))
-                .unwrap();
+            bald_test_support_par::par(|par| {
+                apply_bindings(
+                    par,
+                    &storage,
+                    &mut inputs,
+                    &FxHashMap::default(),
+                    &strong,
+                    native_weak_known.then_some(&weak),
+                )
+            })
+            .unwrap();
             let RawInput::Object(actual) = &inputs[0] else { panic!("object changed kind") };
             let changed = original_strong && native_weak_known;
             assert_eq!(actual.symbols[actual.first_global].binding(), if changed { 1 } else { 2 });
@@ -72,7 +81,10 @@ fn settled_native_definitions_do_not_reopen_lazy_providers_after_codegen() {
                     meta: summary.metadata,
                 };
                 let mut raw = [RawInput::Member(&member)];
-                bald_lto_symbols::lld::preserve(&storage, &mut raw, &[3], None, &[], (keep_commons, &native)).unwrap();
+                bald_test_support_par::par(|par| {
+                    bald_lto_symbols::lld::preserve(par, &storage, &mut raw, &[3], None, &[], (keep_commons, &native))
+                })
+                .unwrap();
                 let RawInput::Member(actual) = &raw[0] else { panic!("lazy provider changed kind") };
                 let has = |name: &[u8]| {
                     actual
@@ -123,8 +135,17 @@ fn late_member_definition_strength_and_duplicate_policy_survive_codegen() {
                         RawInput::Object(generated),
                     ];
                     let prevailing = [(b"target".to_vec(), ir_kind)].into_iter().collect();
-                    bald_lto_symbols::order::suppress_native(&storage, &mut raw, 1..2, &prevailing, allow_multiple)
-                        .unwrap();
+                    bald_test_support_par::par(|par| {
+                        bald_lto_symbols::order::suppress_native(
+                            par,
+                            &storage,
+                            &mut raw,
+                            1..2,
+                            &prevailing,
+                            allow_multiple,
+                        )
+                    })
+                    .unwrap();
                     let rewritten = match &raw[0] {
                         RawInput::Object(object) => object.symbols[object.first_global].is_undef(),
                         RawInput::Member(member) => matches!(
@@ -173,7 +194,10 @@ fn settled_shared_definitions_do_not_reopen_lazy_providers_after_codegen() {
             meta: summary.metadata,
         };
         let mut raw = [RawInput::Member(&member)];
-        bald_lto_symbols::lld::preserve(&storage, &mut raw, &[3], None, &[], (false, &native)).unwrap();
+        bald_test_support_par::par(|par| {
+            bald_lto_symbols::lld::preserve(par, &storage, &mut raw, &[3], None, &[], (false, &native))
+        })
+        .unwrap();
         let RawInput::Member(actual) = &raw[0] else { panic!("lazy provider changed kind") };
         let definitions: Vec<_> = actual
             .syms
@@ -213,7 +237,10 @@ fn late_weak_definition_survives_an_internalized_ir_winner() {
         };
         let mut raw = [RawInput::Member(&member)];
         let prevailing = [(b"target".to_vec(), ir_kind)].into_iter().collect();
-        bald_lto_symbols::order::suppress_native(&storage, &mut raw, 0..0, &prevailing, false).unwrap();
+        bald_test_support_par::par(|par| {
+            bald_lto_symbols::order::suppress_native(par, &storage, &mut raw, 0..0, &prevailing, false)
+        })
+        .unwrap();
         let RawInput::Member(actual) = &raw[0] else { panic!("lazy provider changed kind") };
         assert!(matches!(actual.syms[0], LazySym::Def(b"target")), "IR={ir_kind}");
         assert_eq!(actual.data.as_ptr(), bytes.as_ptr(), "keep the late member's own weak definition");

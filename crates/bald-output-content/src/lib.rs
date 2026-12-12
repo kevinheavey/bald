@@ -250,7 +250,7 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
         // content and are disjoint from the copy arm's writes.
         let output = unsafe { output_view.as_mut_slice() };
         if !defer_fill {
-            bald_output_code_fill::write_code_fill(output, copy.inputs.files, fill, copy.mode.reused);
+            bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, copy.mode.reused);
         }
         if let Some(gate) = &gate {
             gate.fill_done(par);
@@ -347,7 +347,7 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
     });
     result?;
     if defer_fill {
-        bald_output_code_fill::write_code_fill(output, copy.inputs.files, fill, true);
+        bald_par::temp_root(|par| bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, true));
     }
     if let Some(error) = copy_error.into_inner() {
         return Err(bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).into_anyhow());
