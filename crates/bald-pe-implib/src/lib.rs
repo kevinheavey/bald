@@ -203,12 +203,12 @@ pub fn gnu_import_library(
         String::from_utf8_lossy(dll_name).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let mut names: Vec<_> = (0..members.len())
         .map(|index| {
-            let order = if index == 2 {
-                members.len() - 1
-            } else if index > 2 {
-                index - 1
-            } else {
-                index
+            // GNU ld orders each `.idata$N` by member name: the head first,
+            // then the imports, then the tail that ends the tables.
+            let order = match index {
+                0 => 0,
+                1 => members.len() - 1,
+                _ => index - 1,
             };
             (index, format!("{stem}_d{order:06}.o"))
         })

@@ -674,3 +674,37 @@ fn auto_imports_use_an_already_defined_import_slot() {
     // the lazy scan of the same archive must not load that member again.
     gnu(&["-e", "entry", "-u", "g2", "o1.obj", "o2.obj", "-L.", "--whole-archive", "-lva", "--no-whole-archive"]);
 }
+
+/// GNU import libraries bald writes can be `--whole-archive`d together, as
+/// GNU ld's can: their members define no external name in common.
+#[test]
+fn gnu_import_libraries_link_together_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let gnu = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bald-pe"));
+        command.current_dir(dir.path()).args(["-m", "i386pep"]).args(args);
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    for name in ["fa", "fb"] {
+        object(
+            &dir.path().join(format!("{name}.obj")),
+            0x8664,
+            &[Section(".text", vec![0xc3], 0x60000020, vec![])],
+            &[symbol(name, 0, 1)],
+        );
+        let (input, dll, implib) = (format!("{name}.obj"), format!("{name}.dll"), format!("lib{name}.a"));
+        gnu(&["--shared", "-e", "0", &input, "-o", &dll, "--out-implib", &implib]);
+    }
+    // entry: call fa; call fb; ret. The symbols are untyped, so the DLLs
+    // export data, which auto-import reaches through the MinGW runtime's
+    // relocator.
+    let code = vec![0xe8, 0, 0, 0, 0, 0xe8, 0, 0, 0, 0, 0xc3, 0xc3];
+    object(
+        &dir.path().join("main.obj"),
+        0x8664,
+        &[Section(".text", code, 0x60000020, vec![(1, 1, 4), (6, 2, 4)])],
+        &[symbol("entry", 0, 1), symbol("fa", 0, 0), symbol("fb", 0, 0), symbol("_pei386_runtime_relocator", 11, 1)],
+    );
+    gnu(&["-e", "entry", "main.obj", "-L.", "--whole-archive", "-lfa", "-lfb", "--no-whole-archive", "-o", "out.exe"]);
+}

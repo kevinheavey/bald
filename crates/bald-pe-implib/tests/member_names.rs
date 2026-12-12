@@ -15,7 +15,7 @@ fn long_dll_names_go_through_the_long_name_table() {
     let name = "averylonglibraryname1.dll";
     let archive = import_library(IMAGE_FILE_MACHINE_AMD64, name.as_bytes(), &[symbol("run"), data]).unwrap();
     let parsed = bald_test_support_par::par(|par| bald_coff_archive::Archive::parse(par, &archive)).unwrap();
-    assert_eq!(parsed.members.len(), 8);
+    assert_eq!(parsed.members.len(), 7);
     let header = |at: usize| &archive[at..at + 16];
     let mut at = 8;
     let mut names = Vec::new();
@@ -28,7 +28,13 @@ fn long_dll_names_go_through_the_long_name_table() {
     assert!(names[3..].iter().all(|name| name.starts_with('/')));
     let actual: Vec<_> = parsed.names.iter().skip(3).map(|name| name.as_bytes()).collect();
     assert!(actual.contains(&b"averylonglibraryname1_dll_d000000.o".as_slice()));
-    assert!(actual.contains(&b"averylonglibraryname1_dll_d000004.o".as_slice()));
+    assert!(actual.contains(&b"averylonglibraryname1_dll_d000003.o".as_slice()));
+    // GNU ld orders `.idata$N` by member name, so the tail ending the
+    // import tables, which defines `<dll>_iname`, must sort after the imports.
+    let tail = parsed.index.iter().find(|(symbol, _)| *symbol == b"averylonglibraryname1_dll_iname").unwrap().1;
+    let at = parsed.members.iter().position(|(offset, _)| *offset == tail).unwrap();
+    let tail_name = &parsed.names[at + parsed.names.len() - parsed.members.len()];
+    assert_eq!(tail_name.as_bytes(), actual.iter().copied().max().unwrap());
     assert!(archive.windows(name.len() + 1).any(|b| b == format!("{name}\0").as_bytes()));
     let index: Vec<&[u8]> = parsed.index.iter().map(|(symbol, _)| *symbol).collect();
     assert!(index.contains(&b"run".as_slice()));

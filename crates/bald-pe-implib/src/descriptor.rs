@@ -31,7 +31,8 @@ pub(crate) struct Section<'a> {
 /// Name, section number (0 undefined), storage class.
 type Symbol<'a> = (&'a [u8], i16, u8);
 
-/// The three members and the symbols each defines, in archive order.
+/// The members (three, or GNU's two) and the symbols each defines, in
+/// archive order.
 pub(crate) fn members<const GNU: bool>(machine: u16, dll_name: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
     // llvm's sys::path::stem: `nd.dll` is `nd`.
     let library = dll_name.rfind_byte(b'.').map_or(dll_name, |at| &dll_name[..at]);
@@ -44,7 +45,7 @@ pub(crate) fn members<const GNU: bool>(machine: u16, dll_name: &[u8]) -> Result<
     }
     let library = if GNU { gnu_library.as_slice() } else { library };
     let descriptor = if GNU { gnu_descriptor_name(library, machine) } else { descriptor_name::<false>(library) };
-    let null_descriptor = if GNU { b"_head_bald_null_iname".to_vec() } else { b"__NULL_IMPORT_DESCRIPTOR".to_vec() };
+    let null_descriptor = b"__NULL_IMPORT_DESCRIPTOR".to_vec();
     let null_thunk = if GNU {
         bstr::concat([library, b"_iname".as_slice()])
     } else {
@@ -114,11 +115,6 @@ pub(crate) fn members<const GNU: bool>(machine: u16, dll_name: &[u8]) -> Result<
             ],
         )?
     };
-    let terminator = object(
-        machine,
-        &[Section { name: b".idata$3", data: vec![0; 20], relocations: Vec::new(), characteristics: ALIGN_4 | DATA }],
-        &[(&null_descriptor, 1, IMAGE_SYM_CLASS_EXTERNAL)],
-    )?;
     let slot = |name| Section {
         name,
         data: vec![0; if wide { 8 } else { 4 }],
@@ -144,6 +140,18 @@ pub(crate) fn members<const GNU: bool>(machine: u16, dll_name: &[u8]) -> Result<
     } else {
         object(machine, &[slot(b".idata$5"), slot(b".idata$4")], &[(&null_thunk, 1, IMAGE_SYM_CLASS_EXTERNAL)])?
     };
+    if GNU {
+        // The tail member's `.idata$3` ends the descriptors, as in GNU ld's
+        // import libraries. A separate terminator would define one name in
+        // every library: nothing references it, but `--whole-archive` of
+        // two libraries would define it twice.
+        return Ok(vec![(head, descriptor), (thunk, null_thunk)]);
+    }
+    let terminator = object(
+        machine,
+        &[Section { name: b".idata$3", data: vec![0; 20], relocations: Vec::new(), characteristics: ALIGN_4 | DATA }],
+        &[(&null_descriptor, 1, IMAGE_SYM_CLASS_EXTERNAL)],
+    )?;
     Ok(vec![(head, descriptor), (terminator, null_descriptor), (thunk, null_thunk)])
 }
 
