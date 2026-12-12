@@ -293,9 +293,11 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.ld64_syntax = true;
             let platform = version_min_platform(s).unwrap_or(1);
             let minos = parse_deployment_version(next(arg)?).map_err(|e| context_error(e, arg.to_owned()))?;
-            let sdk = state.macho.sdk_version.unwrap_or(minos);
-            state.macho.set_platform_version((platform, minos, sdk))?;
-            state.macho.legacy_platform_version = true;
+            if !state.macho.explicit_platform_version || state.macho.legacy_platform_version {
+                let sdk = state.macho.sdk_version.unwrap_or(minos);
+                state.macho.set_platform_version((platform, minos, sdk))?;
+                state.macho.legacy_platform_version = true;
+            }
         }
         // ld64 ignores -sdk_version beside -platform_version, which names
         // the SDK itself.

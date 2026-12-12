@@ -395,6 +395,10 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
         (imported, rustc_hash::FxHashSet::default())
     };
     for (object_index, object) in objects.iter().enumerate() {
+        // GNU auto-export visits input definitions, not linker assignments.
+        if object_index == 0 && !filter.lld && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
+            continue;
+        }
         for (index, symbol) in object.symbols.iter().enumerate() {
             let definition = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                 *symbol
