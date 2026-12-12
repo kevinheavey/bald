@@ -21,6 +21,51 @@ use bald_elf_types::{
 use bald_input_name::{name_bytes_hash, name_confirm};
 use rustc_hash::FxHashSet;
 
+mod checked {
+    use super::{FxHashSet, Image, Symbol, loaded_at};
+
+    pub(super) struct UnreferencedSection(usize);
+    impl UnreferencedSection {
+        pub(super) fn check(
+            section: usize,
+            known: impl FnOnce(usize) -> bool,
+            siblings: &FxHashSet<Vec<u8>>,
+            uses: &FxHashSet<&[u8]>,
+            live: impl FnOnce() -> Result<bool, String>,
+        ) -> Result<Option<Self>, String> {
+            if known(section) || siblings.iter().any(|n| uses.contains(n.as_slice())) || !siblings.is_empty() && live()?
+            {
+                return Ok(None);
+            }
+            Ok(Some(Self(section)))
+        }
+        pub(super) fn index(self) -> usize {
+            self.0
+        }
+    }
+
+    pub(super) struct PrevailingWeak<'a> {
+        section: usize,
+        name: &'a [u8],
+    }
+    impl<'a> PrevailingWeak<'a> {
+        pub(super) fn check(
+            image: &Image<'_>,
+            offset: u64,
+            s: &Symbol,
+            name: &'a [u8],
+            winner: &Symbol,
+        ) -> Option<Self> {
+            (loaded_at(image, offset)?.checked_add(s.value)? == winner.value)
+                .then_some(Self { section: s.shndx as usize, name })
+        }
+        pub(super) fn register(self, defines: &mut rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>) {
+            defines.entry(self.section).or_default().push(self.name.to_vec());
+        }
+    }
+}
+use checked::{PrevailingWeak, UnreferencedSection};
+
 /// The objects followed before the link runs in full instead.
 const MOST: usize = 8;
 
@@ -123,14 +168,17 @@ pub fn harmless(
                 .filter(|&other| other != name)
                 .map(<[u8]>::to_vec)
                 .collect();
-            if known(path, section)
-                || siblings.iter().any(|n| laid_out_uses.contains(n.as_slice()))
-                || !siblings.is_empty()
-                    && !shelf.live_users(&siblings, (skip, keys, &still)).ok_or_else(untold)?.is_empty()
-            {
+            let Some(start) = UnreferencedSection::check(
+                section,
+                |i| known(path, i),
+                &siblings,
+                laid_out_uses,
+                || Ok(!shelf.live_users(&siblings, (skip, keys, &still)).ok_or_else(untold)?.is_empty()),
+            )?
+            else {
                 break;
-            }
-            let sections = reached((&elf, &symbols), symbol.shndx as usize, &kept);
+            };
+            let sections = reached((&elf, &symbols), start, &kept);
             if sections.iter().any(|&section| elf.sections[section].flags & SHF_TLS != 0) {
                 return Err(format!("{} loses its last use, and thread-local data with it", lossy(&name)));
             }
@@ -267,8 +315,12 @@ fn relocations(elf: &Elf<'_>, sections: &[usize]) -> Vec<u32> {
 
 /// The loaded sections of an object the link placed (`kept`) that are
 /// reached from `start` through what the object defines itself.
-fn reached((elf, symbols): (&Elf<'_>, &[Symbol]), start: usize, kept: &dyn Fn(usize) -> bool) -> Vec<usize> {
-    let mut sections = vec![start];
+fn reached(
+    (elf, symbols): (&Elf<'_>, &[Symbol]),
+    start: UnreferencedSection,
+    kept: &dyn Fn(usize) -> bool,
+) -> Vec<usize> {
+    let mut sections = vec![start.index()];
     let mut next = 0;
     while let Some(&section) = sections.get(next) {
         next += 1;
@@ -316,9 +368,9 @@ impl Facts {
                 let section = s.shndx as usize;
                 if let Some(Some(winner)) = winners.get(name)
                     && let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
-                    && loaded_at(image, offset).and_then(|base| base.checked_add(s.value)) == Some(winner.value)
+                    && let Some(definition) = PrevailingWeak::check(image, offset, s, name, winner)
                 {
-                    defines.entry(section).or_default().push(name.to_vec());
+                    definition.register(&mut defines);
                 }
             }
         }

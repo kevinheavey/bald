@@ -27,6 +27,33 @@ pub const SECTION: u32 = 2;
 /// Set with the index of a file that keeps a section by itself.
 pub const FILE: u32 = 1 << 31;
 
+#[derive(Copy, Clone, Eq, PartialEq, Hash)]
+struct CacheOwner(u32);
+#[derive(Copy, Clone)]
+struct FileSlot(usize);
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct FlatSection(u32);
+struct SectionInFile(usize);
+
+#[repr(transparent)]
+struct ParentWord(u32);
+enum Parent {
+    Unknown,
+    Root,
+    Section(FlatSection),
+    File(FileSlot),
+}
+impl ParentWord {
+    fn decode(self) -> Parent {
+        match self.0 {
+            UNKNOWN => Parent::Unknown,
+            ROOT => Parent::Root,
+            word if word & FILE != 0 => Parent::File(FileSlot((word & !FILE) as usize)),
+            word => Parent::Section(FlatSection(word - SECTION)),
+        }
+    }
+}
+
 /// Whether the object of an owner changes.
 type Changed<'a> = &'a dyn Fn(u32) -> bool;
 /// Whether a section (by its object's owner and index) is kept all the same.
@@ -71,7 +98,7 @@ pub struct Reach {
     map: memmap2::Mmap,
     files: usize,
     /// The first file of each owner: a patch asks of thousands of sections.
-    by_owner: std::collections::HashMap<u32, usize>,
+    by_owner: std::collections::HashMap<CacheOwner, FileSlot>,
 }
 
 impl Reach {
@@ -84,12 +111,13 @@ impl Reach {
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         let files = usize::try_from(Le::read::<u64>(&map, 24)?).ok()?;
         let sound = map.get(..8)? == MAGIC && map.get(8..24)? == generation && map.len() % 4 == 0;
-        let mut reach = (sound && map.len() >= 32 + (files * 2 + 1) * 4).then_some(Self {
+        let mut reach = (sound && map.len() >= 36usize.checked_add(files.checked_mul(8)?)?).then_some(Self {
             map,
             files,
             by_owner: std::collections::HashMap::new(),
         })?;
         for file in (0..files).rev() {
+            let file = FileSlot(file);
             let owner = reach.owner(file)?;
             reach.by_owner.insert(owner, file);
         }
@@ -97,31 +125,28 @@ impl Reach {
     }
 
     fn word(&self, index: usize) -> Option<u32> {
-        let at = 32 + index.checked_mul(4)?;
+        let at = 32usize.checked_add(index.checked_mul(4)?)?;
         Le::read::<u32>(&self.map, at)
     }
 
-    fn owner(&self, file: usize) -> Option<u32> {
-        self.word(file).filter(|_| file < self.files)
+    fn owner(&self, file: FileSlot) -> Option<CacheOwner> {
+        (file.0 < self.files).then(|| self.word(file.0))?.map(CacheOwner)
     }
-
-    fn base(&self, file: usize) -> Option<u32> {
-        self.word(self.files + file).filter(|_| file <= self.files)
+    fn base(&self, file: FileSlot) -> Option<FlatSection> {
+        self.word(self.files + file.0).filter(|_| file.0 <= self.files).map(FlatSection)
     }
-
-    fn parent(&self, section: u32) -> Option<u32> {
-        self.word(self.files * 2 + 1 + section as usize)
+    fn parent(&self, section: FlatSection) -> Option<Parent> {
+        Some(ParentWord(self.word((self.files * 2 + 1).checked_add(section.0 as usize)?)?).decode())
     }
-
     /// The file whose sections start at or before `section`, the last of
     /// those.
-    fn file_of(&self, section: u32) -> Option<usize> {
+    fn file_of(&self, section: FlatSection) -> Option<FileSlot> {
         let (mut low, mut high) = (0, self.files);
         while low < high {
             let middle = (low + high) / 2;
-            if self.base(middle + 1)? <= section { low = middle + 1 } else { high = middle }
+            if self.base(FileSlot(middle + 1))? <= section { low = middle + 1 } else { high = middle }
         }
-        (low < self.files).then_some(low)
+        (low < self.files).then_some(FileSlot(low))
     }
 
     /// Whether the chain on record for section `section` of the object
@@ -129,7 +154,7 @@ impl Reach {
     /// through no object `changed` holds of (by that entry too), the
     /// section's own aside.
     pub fn holds(&self, owner: u32, section: usize, changed: &dyn Fn(u32) -> bool) -> bool {
-        self.walk(owner, section, (changed, None), None)
+        self.walk(CacheOwner(owner), SectionInFile(section), (changed, None), None)
     }
 
     #[cfg(test)]
@@ -156,52 +181,53 @@ impl Reach {
         if noted.is_empty() {
             noted.resize(self.map.len() / 4, 0);
         }
-        self.walk(owner, section, (changed, Some(rescued)), Some(noted))
+        self.walk(CacheOwner(owner), SectionInFile(section), (changed, Some(rescued)), Some(noted))
     }
 
     /// The owner of the object that has section `at`, and its index in it.
-    fn place(&self, at: u32) -> Option<(u32, usize)> {
+    fn place(&self, at: FlatSection) -> Option<(CacheOwner, SectionInFile)> {
         let file = self.file_of(at)?;
-        Some((self.owner(file)?, (at - self.base(file)?) as usize))
+        Some((self.owner(file)?, SectionInFile(at.0.checked_sub(self.base(file)?.0)? as usize)))
     }
 
     fn walk(
         &self,
-        owner: u32,
-        section: usize,
+        owner: CacheOwner,
+        section: SectionInFile,
         (changed, rescued): (Changed<'_>, Option<Rescued<'_>>),
         mut noted: Option<&mut Vec<u8>>,
     ) -> bool {
-        let file = self.by_owner.get(&owner).copied().filter(|_| owner != u32::MAX);
+        let file = self.by_owner.get(&owner).copied().filter(|_| owner.0 != u32::MAX);
         let start = file.and_then(|file| {
-            let (first, next) = (self.base(file)?, self.base(file + 1)?);
-            u32::try_from(section).ok().map(|within| first + within).filter(|&at| at < next)
+            let (first, next) = (self.base(file)?, self.base(FileSlot(file.0 + 1))?);
+            first.0.checked_add(u32::try_from(section.0).ok()?).map(FlatSection).filter(|&at| at < next)
         });
         // A section the record does not have, as one kept for a reason not
         // on record.
         let Some(mut at) = start else {
-            return owner != u32::MAX && rescued.is_some_and(|rescued| rescued(owner, section));
+            return owner.0 != u32::MAX && rescued.is_some_and(|rescued| rescued(owner.0, section.0));
         };
-        let unchanged = |file: usize| self.owner(file).is_some_and(|owner| owner != u32::MAX && !changed(owner));
+        let unchanged = |file: FileSlot| self.owner(file).is_some_and(|owner| owner.0 != u32::MAX && !changed(owner.0));
         let mut chain = Vec::new();
         let mut held = false;
         // Each step is to a section marked earlier: a chain ends.
         for _ in 0..=self.map.len() / 4 {
-            if let Some(&known) = noted.as_ref().and_then(|noted| noted.get(at as usize)).filter(|&&known| known != 0) {
+            if let Some(&known) = noted.as_ref().and_then(|noted| noted.get(at.0 as usize)).filter(|&&known| known != 0)
+            {
                 held = known == HELD;
                 break;
             }
             chain.push(at);
             match self.parent(at) {
-                Some(ROOT) => held = true,
-                Some(file) if file & FILE != 0 => held = unchanged((file & !FILE) as usize),
-                Some(parent) if parent >= SECTION && self.file_of(parent - SECTION).is_some_and(unchanged) => {
-                    at = parent - SECTION;
+                Some(Parent::Root) => held = true,
+                Some(Parent::File(file)) => held = unchanged(file),
+                Some(Parent::Section(parent)) if self.file_of(parent).is_some_and(unchanged) => {
+                    at = parent;
                     continue;
                 }
                 // Kept for a reason not on record, or through an object that
                 // changes: what the changed objects refer to now may hold it.
-                Some(_) | None => {}
+                Some(Parent::Unknown | Parent::Section(_)) | None => {}
             }
             break;
         }
@@ -212,9 +238,9 @@ impl Reach {
                 && let Some(rescue) = rescued
                 && let Some((owner, section)) = self.place(at)
             {
-                held = rescue(owner, section);
+                held = rescue(owner.0, section.0);
             }
-            if let Some(known) = noted.as_mut().and_then(|noted| noted.get_mut(at as usize)) {
+            if let Some(known) = noted.as_mut().and_then(|noted| noted.get_mut(at.0 as usize)) {
                 *known = if held { HELD } else { HELD + 1 };
             }
         }
