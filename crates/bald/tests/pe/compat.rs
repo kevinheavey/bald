@@ -1478,3 +1478,38 @@ fn many_input_links_report_through_the_early_exit_worker() {
     assert!(stderr.contains("undefined symbol") && stderr.contains("missing"), "{stderr}");
     assert!(!t.path("bad.exe").exists());
 }
+
+#[test]
+fn explicit_def_does_not_enable_positional_section_directives() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let object = t.cc(
+        "mixed.c",
+        r#"
+#pragma section("protect$A",read,write)
+__declspec(allocate("protect$A")) volatile int first=42;
+#pragma section("other$A",read,write)
+__declspec(allocate("other$A")) volatile int second=43;
+int entry(void){return first + second;}
+"#,
+    );
+    let plain = t.path("plain.def");
+    let explicit = t.path("explicit.def");
+    std::fs::write(&plain, "SECTIONS protect READ\n").unwrap();
+    std::fs::write(&explicit, "SECTIONS other READ\n").unwrap();
+    let image = t.path("mixed.exe");
+    let mut inputs = [plain.into_os_string(), format!("/DEF:{}", explicit.display()).into()];
+    for _ in 0..2 {
+        run(Command::new(bald_executable())
+            .args(["--no-fork", "-e", "entry", "-o"])
+            .arg(&image)
+            .arg(&object)
+            .args(&inputs));
+        let dump = readobj(&["--sections"], &image);
+        assert!(section_block(&dump, "protect").contains("IMAGE_SCN_MEM_WRITE"), "{dump}");
+        assert!(!section_block(&dump, "other").contains("IMAGE_SCN_MEM_WRITE"), "{dump}");
+        inputs.reverse();
+    }
+}
