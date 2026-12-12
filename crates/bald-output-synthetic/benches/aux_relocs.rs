@@ -106,7 +106,9 @@ fn main() {
     })()
     .err()
     .map(|e| e.to_string());
-    let error = write_auxiliary(&mut out, arch, &sections, &relocs, &[]).err().map(|e| e.to_string());
+    let error = bald_test_support_par::par(|par| write_auxiliary(par, &mut out, arch, &sections, &relocs, &[]))
+        .err()
+        .map(|e| e.to_string());
     assert_eq!(error, reference);
     assert_eq!(out, expected);
     if args.iter().any(|s| s == "--capture") {
@@ -118,8 +120,9 @@ fn main() {
     let mut elapsed = Duration::ZERO;
     for _ in 0..iterations {
         let start = Instant::now();
-        let result =
-            write_auxiliary(black_box(&mut out), black_box(arch), black_box(&sections), black_box(&relocs), &[]);
+        let result = bald_test_support_par::par(|par| {
+            write_auxiliary(par, black_box(&mut out), black_box(arch), black_box(&sections), black_box(&relocs), &[])
+        });
         elapsed += start.elapsed();
         black_box(result).ok();
         black_box(&out);

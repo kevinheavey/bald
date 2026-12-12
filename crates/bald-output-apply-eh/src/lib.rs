@@ -571,15 +571,17 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
 /// The scratch allocation is bounded by the largest FDE, never the image.
 #[cold]
 pub fn fde_locations<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     layout: EhLayout<'_, 'link>,
     mut visit: impl FnMut(u64, u64) -> Result<()>,
 ) -> Result<()> {
-    fde_ranges(files, layout, |pc, record, _| visit(pc, record))
+    fde_ranges(par, files, layout, |pc, record, _| visit(pc, record))
 }
 /// The same relocated replay, retaining GNU ranges for overlap validation.
 #[cold]
 pub fn fde_ranges<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     layout: EhLayout<'_, 'link>,
     mut visit: impl FnMut(u64, u64, u64) -> Result<()>,
@@ -597,8 +599,7 @@ pub fn fde_ranges<'link>(
     } else {
         vec![&layout.eh.frags[..]]
     };
-    // Phase B: `fde_ranges` takes the caller's `Par`.
-    let written = bald_par::temp_root(|par| {
+    let written = {
         par.into_iter(runs)
             .map(|frags| -> Result<WrittenRun> {
                 let largest = (frags.iter())
@@ -614,7 +615,7 @@ pub fn fde_ranges<'link>(
                 }
             })
             .collect::<Result<Vec<_>>>()
-    })?;
+    }?;
     for run in written {
         for (index, (pc, record)) in run.fdes.into_iter().enumerate() {
             visit(pc, record, run.ranges.get(index).copied().unwrap_or(0))?;
@@ -632,16 +633,6 @@ pub fn fde_ranges<'link>(
     Ok(())
 }
 pub fn write_eh_frame<'link>(
-    cache_session: cache::CacheRecorder<'_>,
-    preserve: bool,
-    out: &mut [u8],
-    files: &[FileRef<'link>],
-    layout: EhLayout<'_, 'link>,
-) -> Result<()> {
-    bald_par::temp_root(|par| write_eh_frame_in(par, cache_session, preserve, out, files, layout))
-}
-
-fn write_eh_frame_in<'link>(
     par: &Par,
     cache_session: cache::CacheRecorder<'_>,
     preserve: bool,

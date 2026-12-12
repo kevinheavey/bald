@@ -35,5 +35,8 @@ bald-wasm-options.workspace = true
 bald-wasm-parse.workspace = true
 bald-wasm-room.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

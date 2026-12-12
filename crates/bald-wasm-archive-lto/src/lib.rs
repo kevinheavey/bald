@@ -251,27 +251,30 @@ pub fn compile(round: Round<'_, '_, '_>) -> Result<Action> {
                 .map(|s| s.name.as_bytes().to_vec()),
         );
     }
-    let generated = lto.compile(
-        opts,
-        // Reuse this link's bounded archive-pool policy, including its
-        // environment override. Direct-only links use the common
-        // topology policy; LLVM starts workers only for available tasks.
-        archive_pool
-            .as_ref()
-            .map_or_else(|| bald_pool::threads(environment, opts.threads), |pool| pool.current_num_threads()),
-        bald_wasm_lto::lto::Resolution {
-            native: &native,
-            native_comdats: &native_comdats,
-            input_order,
-            first_met,
-            shared_weak,
-            module_order: bitcode_parse,
-            comdat_order: &parse_rank[objects.len()..],
-            visible: &visible,
-        },
-        &skipped,
-        diagnostics,
-    )?;
+    let generated = bald_par::temp_root(|par| {
+        lto.compile(
+            par,
+            opts,
+            // Reuse this link's bounded archive-pool policy, including its
+            // environment override. Direct-only links use the common
+            // topology policy; LLVM starts workers only for available tasks.
+            archive_pool
+                .as_ref()
+                .map_or_else(|| bald_pool::threads(environment, opts.threads), |pool| pool.current_num_threads()),
+            bald_wasm_lto::lto::Resolution {
+                native: &native,
+                native_comdats: &native_comdats,
+                input_order,
+                first_met,
+                shared_weak,
+                module_order: bitcode_parse,
+                comdat_order: &parse_rank[objects.len()..],
+                visible: &visible,
+            },
+            &skipped,
+            diagnostics,
+        )
+    })?;
     timer.phase("wasm-lto-adapter");
     for (object, active) in objects.iter_mut().zip(active.iter()) {
         if *active {

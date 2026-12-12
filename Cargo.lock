@@ -21457,6 +21457,7 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-relink-reason",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-incr-reframe",

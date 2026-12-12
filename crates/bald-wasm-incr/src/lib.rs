@@ -24,6 +24,7 @@ type Writes = Vec<(u64, Vec<u8>)>;
 /// A supplied map must describe the old output. Prepare its replay before
 /// changing the image, keeping the old report available for rollback.
 pub fn patch<T>(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     opts: &Options,
@@ -70,7 +71,7 @@ pub fn patch<T>(
         let mut found = false;
         for record in (snapshot.files.iter_mut()).filter(|file| file.path == changed.cache_path) {
             found = true;
-            patch_file(context, &mut patch, record, changed)?;
+            patch_file(par, context, &mut patch, record, changed)?;
         }
         if !found {
             return Err("a changed input is not one the snapshot recorded".into());
@@ -87,9 +88,9 @@ pub fn patch<T>(
         build_id::refresh(id, &mut file, &mut writes, output_size)?;
     }
     let report = prepare_report(reframed.map.as_deref())?;
-    write_staged(&opts.output, file, &writes, output_size)?;
+    write_staged(par, &opts.output, file, &writes, output_size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
-    bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty));
+    bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     // The snapshot names the output as the commit left it.
     match bald_output_stat::stat_output(&opts.output) {
@@ -112,6 +113,7 @@ pub fn patch<T>(
 /// rolls back, removing the working file, and the fallback full link writes
 /// a fresh output.
 pub fn write_staged(
+    par: &bald_par::Par,
     path: &std::path::Path,
     file: std::fs::File,
     writes: &[(u64, Vec<u8>)],
@@ -129,8 +131,7 @@ pub fn write_staged(
     bald_output_patch_write::write_ranges(&file, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())), Some(size))
         .map_err(|_| String::from("the output cannot be written"))?;
     drop(file);
-    bald_par::temp_root(|par| transaction.commit(par))
-        .map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
+    transaction.commit(par).map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
     bald_input_cache_io::touch_modified(path).map_err(|_| String::from("the output cannot be touched"))
 }
 
@@ -161,6 +162,7 @@ impl Patch<'_> {
 }
 
 fn patch_file(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     patch: &mut Patch<'_>,
     record: &mut FileRecord,
@@ -180,10 +182,8 @@ fn patch_file(
             }
             // The link named members for its whole life; so does this.
             let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
-            let members = bald_par::temp_root(|par| {
-                bald_input_archive::parse_archive_with_unique_names_serial(par, context, name, changed.data)
-            })
-            .map_err(|_| String::from("a changed archive does not parse"))?;
+            let members = bald_input_archive::parse_archive_with_unique_names_serial(par, context, name, changed.data)
+                .map_err(|_| String::from("a changed archive does not parse"))?;
             if members.len() != record.members.len() {
                 return Err("a changed archive gained or lost members".into());
             }
@@ -450,7 +450,7 @@ mod tests {
         let writes = vec![(5, b"new".to_vec())];
         // Staged, then refused at the first write.
         assert_eq!(
-            write_staged(&path, file, &writes, b"\0asm-new-bytes".len() as u64),
+            bald_test_support_par::par(|par| write_staged(par, &path, file, &writes, b"\0asm-new-bytes".len() as u64)),
             Err(String::from("the output cannot be written"))
         );
         // The output's storage was reused: no output, and no working file.
@@ -464,7 +464,8 @@ mod tests {
         let (path, _) = output("written");
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         let writes = vec![(5, b"new".to_vec())];
-        write_staged(&path, file, &writes, b"\0asm-new-bytes".len() as u64).unwrap();
+        bald_test_support_par::par(|par| write_staged(par, &path, file, &writes, b"\0asm-new-bytes".len() as u64))
+            .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"\0asm-new-bytes");
         std::fs::remove_file(&path).unwrap();
     }

@@ -230,7 +230,9 @@ pub struct NoteLayout<'a> {
     pub arch: Arch,
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write(
+    par: &bald_par::Par,
     out: &mut [u8],
     debug_blobs: &[DebugBlob],
     outsecs: &[OutputSection],
@@ -247,7 +249,7 @@ pub fn write(
         if matches!(iplt.arch, Arch::Riscv64 | Arch::Riscv64Be) && !reach {
             anyhow::bail!("the .iplt at {stubs:#x} cannot reach .igot at {slots:#x}");
         }
-        bald_par::temp_root(|par| write_iplt(par, out, iplt))?;
+        write_iplt(par, out, iplt)?;
     }
     write_veneers(out, veneers)?;
     write_notes(out, notes, linker_contents);
@@ -720,18 +722,21 @@ fn reloc_fields(arch: Arch) -> bald_elf_byteorder::Fields {
 /// `--emit-relocs` tables and a script's `BYTE`/`SHORT`/`LONG`/`QUAD` data,
 /// both in the target's byte order.
 pub fn write_auxiliary(
+    par: &bald_par::Par,
     out: &mut [u8],
     arch: Arch,
     outsecs: &[OutputSection],
     emit_relocs: &[OutputRelocationSection],
     script_writes: &[ScriptWrite],
 ) -> anyhow::Result<()> {
-    write_auxiliary_remapped(out, arch, outsecs, emit_relocs, script_writes, None, None)
+    write_auxiliary_remapped(par, out, arch, outsecs, emit_relocs, script_writes, None, None)
 }
 
 type ExidxOffsets = Vec<(u64, Option<u64>)>;
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write_auxiliary_remapped(
+    par: &bald_par::Par,
     out: &mut [u8],
     arch: Arch,
     outsecs: &[OutputSection],
@@ -778,7 +783,7 @@ pub fn write_auxiliary_remapped(
             let table = &mut out[start..start + bytes.len()];
             table.copy_from_slice(bytes);
             if arch.big_endian() {
-                bald_par::temp_root(|par| swap_records(par, table, reloc_fields(arch)));
+                swap_records(par, table, reloc_fields(arch));
             }
         }
     }

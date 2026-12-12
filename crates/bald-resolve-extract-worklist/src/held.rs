@@ -15,6 +15,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// An original IR name whose referrer became native weak cannot guarantee
 /// that a conditional DSO settles the archive lookup before code generation.
 pub fn defer_replaced_ir<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     (keys, files, seeds, live): (
         &NameHashKeys,
         &[T],
@@ -53,9 +54,7 @@ pub fn defer_replaced_ir<'link, T: ExtractionInput<'link>>(
     if libraries.is_empty() {
         return;
     }
-    let kept = bald_par::temp_root(|par| {
-        bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, scan)
-    });
+    let kept = bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, scan);
     let Some(scan) = scan else { return };
     for (library, kept) in libraries.into_iter().zip(kept) {
         if kept {
@@ -77,6 +76,7 @@ pub fn defer_replaced_ir<'link, T: ExtractionInput<'link>>(
 /// GNU's explicit undefined entry contributes regular flags to its first default alias.
 /// A weak IR declaration or a command root alone contributes no retention demand.
 pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     (keys, files, lazy): (&NameHashKeys, &[T], Option<&LazyTable>),
     roots: bald_resolve_extract_types::Roots<'_>,
     libraries: &[usize],
@@ -155,7 +155,7 @@ pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
     let mut asked: Vec<_> = candidates.iter().map(|&(_, input)| input).collect();
     asked.sort_unstable();
     asked.dedup();
-    bald_par::temp_root(|par| bald_resolve_extract_demand::first_read_libraries(par, keys, files, &asked, live, scan));
+    bald_resolve_extract_demand::first_read_libraries(par, keys, files, &asked, live, scan);
     if let Some(scan) = scan {
         for (name, input) in candidates {
             scan.root_ir_reference(keys, name, input);
@@ -166,6 +166,7 @@ pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
 /// Command roots bind only when another demand independently retains the library.
 /// Native first-read keepers still make that DSO an ordinary binding provider.
 pub fn command_ir_roots<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     (keys, files, seeds, live): (
         &NameHashKeys,
         &[T],
@@ -227,17 +228,13 @@ pub fn command_ir_roots<'link, T: ExtractionInput<'link>>(
         return;
     }
     let mut native_scan = scan.clone();
-    bald_par::temp_root(|par| {
-        bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, &mut native_scan)
-    });
+    bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, &mut native_scan);
     if let Some(scan) = &mut native_scan {
         for name in root_names {
             scan.omit_ir_reference(keys, name);
         }
     }
-    let kept = bald_par::temp_root(|par| {
-        bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, &mut native_scan)
-    });
+    let kept = bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, &mut native_scan);
     for root in queue {
         let key = root.entry.key();
         if !root.early || !roots.contains(&key) {
@@ -255,6 +252,7 @@ pub fn command_ir_roots<'link, T: ExtractionInput<'link>>(
 /// Apply the same binding proof to positional EXTERNs without moving their read boundary.
 /// Tracked expression reads use only the settled original regular-definition history.
 pub fn queue_script_seeds<'link, 'table, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     (keys, files, seeds, shadows, scan): (
         &NameHashKeys,
@@ -283,7 +281,7 @@ pub fn queue_script_seeds<'link, 'table, T: ExtractionInput<'link>>(
                 entry
             })
             .collect();
-        command_ir_roots((keys, files, seeds, live), (shadows, scan), (lazy, &mut probes));
+        command_ir_roots(par, (keys, files, seeds, live), (shadows, scan), (lazy, &mut probes));
         for (seed, probe) in script.iter_mut().zip(probes) {
             seed.entry.local = probe.local;
         }
@@ -312,35 +310,34 @@ pub fn queue_script_seeds<'link, 'table, T: ExtractionInput<'link>>(
 }
 
 pub fn at_read<'a, 'link, T: ExtractionInput<'link>>(
+    par: &'a bald_par::Par,
     keys: &'a NameHashKeys,
     files: &'a [T],
     live: &'a [bool],
     scan: &'a mut Option<DemandScan>,
 ) -> impl FnMut(usize) -> Option<usize> + 'a {
-    move |library| visible_at(keys, files, library, live, scan)
+    move |library| visible_at(par, keys, files, library, live, scan)
 }
 
 fn visible_at<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     library: usize,
     live: &[bool],
     scan: &mut Option<DemandScan>,
 ) -> Option<usize> {
-    if bald_par::temp_root(|par| {
-        bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, library, live, scan)
-    }) {
+    if bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, library, live, scan) {
         return Some(library);
     }
     let end = bald_resolve_extract_types::demand::group_limit(files, library);
-    (end > library
-        && bald_par::temp_root(|par| as_needed_libraries_demanded(par, keys, files, &[library], live, scan)).first()
-            == Some(&true))
-    .then(|| end - 1)
+    (end > library && as_needed_libraries_demanded(par, keys, files, &[library], live, scan).first() == Some(&true))
+        .then(|| end - 1)
 }
 
 /// Provisional expression expansion must not observe references of dropped libraries.
 pub fn retain_libraries<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     values: &[bald_resolve_extract_types::expressions::Provide],
@@ -362,7 +359,7 @@ pub fn retain_libraries<'link, T: ExtractionInput<'link>>(
                     || dso.refs.iter().any(|reference| !reference.versioned && reference.name == *name)
             })
         {
-            retained.push((index, visible_at(keys, files, index, live, scan).is_some()));
+            retained.push((index, visible_at(par, keys, files, index, live, scan).is_some()));
         }
     }
     for (library, retained) in retained {
@@ -385,7 +382,9 @@ pub fn script_scan(scan: &Option<DemandScan>, live: &[bool], loads: &[(usize, us
 }
 
 /// A member loaded before the script can retain a definition-only DSO too.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn script_replay<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     proofs: &[(usize, Option<usize>)],
@@ -401,7 +400,10 @@ pub fn script_replay<'link, T: ExtractionInput<'link>>(
     if let Some(scan) = &mut actual {
         scan.script_events(keys, events);
     }
-    proofs.iter().any(|&(library, kept)| visible_at(keys, files, library, live, &mut actual) != kept).then_some(actual)
+    proofs
+        .iter()
+        .any(|&(library, kept)| visible_at(par, keys, files, library, live, &mut actual) != kept)
+        .then_some(actual)
 }
 
 pub fn keeps(lazy: &LazyTable, entry: &QueueEntry<'_>, commons: &FxHashMap<usize, usize>) -> bool {
@@ -462,6 +464,7 @@ fn commons<'link, T: ExtractionInput<'link>>(
 /// Replay only when an already-needed library lost a forward provider to
 /// definitions selected before its deferred references were released.
 pub fn requires_replay<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     seeds: &[bald_resolve_extract_seed_inputs::FileSeed<'link, '_>],
@@ -474,33 +477,27 @@ pub fn requires_replay<'link, T: ExtractionInput<'link>>(
             && seed.queue.iter().any(|entry| {
                 !entry.expression && !entry.after_provider && !entry.blocked && (!live[entry.target()] || unordered)
             })
-            && bald_par::temp_root(|par| {
+            && {
                 bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, index, live, scan)
-            })
+            }
     })
 }
 pub fn defer_unneeded<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     live: &[bool],
     scan: &mut Option<bald_resolve_extract_demand::DemandScan>,
     held: &mut Vec<HeldReferences<'_, 'link, '_>>,
 ) {
-    held.retain(|library| {
-        !bald_par::temp_root(|par| {
-            bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(
-                par,
-                keys,
-                files,
-                library.library,
-                live,
-                scan,
-            )
-        })
+    held.retain(|library| !{
+        bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, library.library, live, scan)
     });
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&'link [u8]>>(
+    par: &bald_par::Par,
     (name_hash_keys, files, shadows): (&NameHashKeys, &[T], &DsoShadows),
     want_why: bool,
     held: &mut Vec<HeldReferences<'_, 'link, 'table>>,
@@ -523,9 +520,7 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
         return false;
     }
     let libraries: Vec<usize> = held.iter().map(|library| library.library).collect();
-    let demanded = bald_par::temp_root(|par| {
-        as_needed_libraries_demanded(par, name_hash_keys, files, &libraries, &worklist.live, scan)
-    });
+    let demanded = as_needed_libraries_demanded(par, name_hash_keys, files, &libraries, &worklist.live, scan);
     let mut demanded = demanded.into_iter();
     worklist.queue.clear();
     worklist.causes.clear();
