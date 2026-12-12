@@ -1626,7 +1626,7 @@ CMake 3.31's MSVC Debug build (`/ZI` objects in static libraries, CMake's
 | Every link of these, and of Clang and Godot, tripped "too slow" on large pages; `BALD_LARGE_PAGES=0` was 5-15% faster (Clang up to 45 s of thread time stalled in acquisition) | 50e858bd07: one request in flight, reuse and an ordinary run with prefault after the trip; quiet-host medians within 0.96-1.04 of before, stalls gone |
 | The early-exit worker inherited rustc's pipes to cargo, so cargo waited for Bald's teardown: a ruff edit took 5.2 s with `/INCREMENTAL` (2.6 s without) | aa6c07144a: an explicit inherit list; 2.2 s either way |
 | cargo's uplift hard link (`target/debug/ruff.exe`) made every patch decline | ba29cf8bc2: the uplift counts as a name a patch writes through |
-| MSVC's `??_E` vector deleting destructor, a weak alias of a `??_G` whose COMDAT copy another member supplied, read as "an archive member defines" it: no re-placing patch of the CMake build | fde1ff4b78 (5af07fea07 on main) |
+| MSVC's `??_E` vector deleting destructor, a weak alias of a `??_G` whose COMDAT copy another member supplied, read as "an archive member defines" it: no re-placing patch of the CMake build | fde1ff4b78 |
 | `place` scanned every ordered-table row per kept section: 49 s of a patch replaying 844 Debug objects | same commit: rows by key |
 
 Still open:
