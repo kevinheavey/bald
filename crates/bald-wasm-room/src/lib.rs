@@ -211,3 +211,6 @@ pub fn reserve(image: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

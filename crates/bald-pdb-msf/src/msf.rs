@@ -917,3 +917,8 @@ mod tests {
         })
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/msf.rs");
+}

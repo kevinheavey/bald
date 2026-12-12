@@ -90,3 +90,6 @@ mod tests {
         assert!(Counters::new(usize::MAX).is_none());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -85,14 +85,25 @@ fn check_segment_index<const ELEMENT: bool>(
 fn overlaps(rows: Relocs<'_>, indexed: &HashMap<usize, Reloc>, start: usize, end: usize) -> bool {
     // Small tables keep their linear scan. Duplicate starts are rejected by
     // parsing, but preserve the scan's behavior for synthesized objects too.
-    if rows.iter().len() <= 128 || indexed.len() != rows.iter().len() {
+    if !use_index(rows.iter().len(), indexed.len()) {
         return rows.iter().any(|r| r.offset < end && start < r.offset + r.width());
     }
+    indexed_overlap(start, end, |offset| indexed.get(&offset).map(|r| r.width()))
+}
+#[inline(always)]
+fn use_index(rows: usize, keys: usize) -> bool {
+    rows > 128 && keys == rows
+}
+#[inline(always)]
+fn indexed_overlap(start: usize, end: usize, width: impl Fn(usize) -> Option<usize>) -> bool {
     // Relocation fields are at most ten bytes wide. Reuse the map already
     // built for type/function operands, probing only starts that can overlap.
     // A segment-index operand is at most five bytes, so at most 14 probes.
-    (start.saturating_sub(9)..end).any(|offset| indexed.get(&offset).is_some_and(|r| start < offset + r.width()))
+    (start.saturating_sub(9)..end).any(|offset| width(offset).is_some_and(|n| start < offset + n))
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

@@ -94,6 +94,13 @@ pub fn swap_code(
         .collect();
     par.sort_unstable_by_key(&mut ranges, |&(start, _, _)| start);
     // Carve the image into the disjoint ranges, then swap them in parallel.
+    par.into_iter(split_code(out, ranges)).for_each_par(|par, (piece, width)| {
+        bald_elf_byteorder::swap_words(par, piece, width);
+    });
+}
+
+#[inline(always)]
+fn split_code(out: &mut [u8], ranges: Vec<(usize, usize, usize)>) -> Vec<(&mut [u8], usize)> {
     let mut pieces = Vec::with_capacity(ranges.len());
     let mut rest = out;
     let mut at = 0;
@@ -107,9 +114,7 @@ pub fn swap_code(
         rest = tail;
         at = end;
     }
-    par.into_iter(pieces).for_each_par(|par, (piece, width)| {
-        bald_elf_byteorder::swap_words(par, piece, width);
-    });
+    pieces
 }
 
 #[cfg(test)]
@@ -126,3 +131,6 @@ mod tests {
         assert!(kind(b"$").is_none());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

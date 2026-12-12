@@ -118,10 +118,15 @@ pub(super) fn reaches_with_margin(
         return false;
     }
     let delta = i128::from(at) + i128::from(site.addend()) - i128::from(source.off) - i128::from(site.offset);
+    fits_margin(delta, site.bits, margin)
+}
+
+#[inline(always)]
+fn fits_margin(delta: i128, bits: u32, margin: u64) -> bool {
     i64::try_from(delta).is_ok_and(|delta| {
-        arm64_branch_offset_fits(delta, site.bits)
-            && i128::from(delta) >= -i128::from((1u64 << (site.bits - 1)).saturating_sub(margin))
-            && i128::from(delta) < i128::from((1u64 << (site.bits - 1)).saturating_sub(margin))
+        arm64_branch_offset_fits(delta, bits)
+            && i128::from(delta) >= -i128::from((1u64 << (bits - 1)).saturating_sub(margin))
+            && i128::from(delta) < i128::from((1u64 << (bits - 1)).saturating_sub(margin))
     })
 }
 
@@ -132,3 +137,6 @@ pub(super) fn reaches(
 ) -> bool {
     reaches_with_margin(site, target, plan, 0)
 }
+
+#[cfg(kani)]
+mod proofs;

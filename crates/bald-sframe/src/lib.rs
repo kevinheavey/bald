@@ -646,7 +646,6 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     relocations.copy_from_slice(&new_offsets);
     Ok(true)
 }
-
 // Sequential descriptors (including repeated interior fields) need no bisection.
 // Sparse jumps retain the predecessor lookup instead of walking skipped FDEs.
 #[inline(never)]
@@ -669,15 +668,12 @@ fn ordered_offsets<const STRIDE: usize>(fdes: &[Fde], relocations: &[u64]) -> Op
         })
         .collect()
 }
-
 #[cfg(test)]
 mod merge_tests;
-
 #[cfg(test)]
 mod tests {
     use super::{CFA_SP, FDE, HEADER, MAGIC, Reader, VERSION_2, header, merge_relocatable, table};
     use bald_binary_read::endian::{ByteOrder, Le};
-
     /// A little-endian table of `n` FDEs with one 3-byte FRE each, whose
     /// CFA offsets are `first`, `first + 1`, ...
     fn tiny(n: u32, first: u8) -> Vec<u8> {
@@ -745,4 +741,9 @@ mod tests {
         // Everything the parse reads is there, but not the entry's padding.
         assert!(parse(&bytes[..HEADER + 17]).is_err());
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/lib.rs");
 }
