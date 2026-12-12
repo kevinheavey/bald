@@ -994,3 +994,6 @@ mod relink_proofs {
         kani::cover!(a != b, "embedded nonempty symbol name");
     }
 }
+
+#[cfg(kani)]
+include!("../tests/kani/tails.rs");
