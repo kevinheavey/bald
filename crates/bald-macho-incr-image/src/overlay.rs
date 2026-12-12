@@ -70,24 +70,28 @@ impl<'f, 'i> Overlay<'f, 'i> {
     /// Page `index` as the patch leaves it, read from the file if it is
     /// not loaded yet.
     pub fn page_mut(&mut self, index: u64) -> Option<&mut [u8]> {
-        if !self.pages.contains_key(&index) {
-            let start = index * PAGE;
-            let len = (start + PAGE).min(self.limit).checked_sub(start).filter(|&len| len > 0)?;
-            let mut bytes = vec![0; len as usize];
-            let present = self.file_len.saturating_sub(start).min(len) as usize;
-            if let Some(mapped) = &self.mapped {
-                if present != 0 {
-                    bytes[..present].copy_from_slice(mapped.get(start as usize..start as usize + present)?);
+        use std::collections::btree_map::Entry;
+        let (_, current) = match self.pages.entry(index) {
+            Entry::Occupied(page) => page.into_mut(),
+            Entry::Vacant(page) => {
+                let start = index * PAGE;
+                let len = self.limit.checked_sub(start).filter(|&len| len > 0)?.min(PAGE);
+                let mut bytes = vec![0; len as usize];
+                let present = self.file_len.saturating_sub(start).min(len) as usize;
+                if let Some(mapped) = &self.mapped {
+                    if present != 0 {
+                        bytes[..present].copy_from_slice(mapped.get(start as usize..start as usize + present)?);
+                    }
+                } else {
+                    read_exact_at(self.file, &mut bytes[..present], start).ok()?;
                 }
-            } else {
-                read_exact_at(self.file, &mut bytes[..present], start).ok()?;
+                // A page the old file does not wholly hold is always written,
+                // so that the file grows without holes.
+                let before = (self.mapped.is_none() && present == bytes.len()).then(|| bytes.clone());
+                page.insert((before, Cow::Owned(bytes)))
             }
-            // A page the old file does not wholly hold is always written,
-            // so that the file grows without holes.
-            let before = (self.mapped.is_none() && present == bytes.len()).then(|| bytes.clone());
-            self.pages.insert(index, (before, Cow::Owned(bytes)));
-        }
-        self.pages.get_mut(&index).map(|(_, current)| current.to_mut().as_mut_slice())
+        };
+        Some(current.to_mut().as_mut_slice())
     }
 
     /// Page `index` as the patch leaves it, if it is loaded.
@@ -161,7 +165,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
                 !self.pages.contains_key(&index)
                     && mapped.get(offset as usize..offset as usize + count) == Some(&bytes[done..done + count])
             }) {
-                return Some(count);
+                return Some(());
             }
             // A page written whole need not be read first: it counts as
             // changed, as a page past the old end of the file does.
@@ -175,7 +179,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
                     let mut before = vec![0; PAGE as usize];
                     read_exact_at(self.file, &mut before, index * PAGE).ok()?;
                     if before == whole {
-                        return Some(count);
+                        return Some(());
                     }
                     Some(before)
                 } else {
@@ -184,10 +188,10 @@ impl<'f, 'i> Overlay<'f, 'i> {
                 let after =
                     input.map_or_else(|| Cow::Owned(whole.to_vec()), |input| Cow::Borrowed(&input[done..done + count]));
                 self.pages.insert(index, (before, after));
-                return Some(count);
+                return Some(());
             }
             let page = self.page_mut(index)?;
-            Some(copy_partial(page, within, &bytes[done..]))
+            copy_partial(page, within, &bytes[done..done + count])
         })
     }
 
@@ -295,13 +299,11 @@ impl<'f, 'i> Overlay<'f, 'i> {
     }
 }
 
-// The backing page can be shorter than PAGE at the patch limit.
-// Advance by the number actually written.
 #[inline(always)]
-fn copy_partial(page: &mut [u8], within: usize, bytes: &[u8]) -> usize {
-    let count = (page.len() - within).min(bytes.len());
-    page[within..within + count].copy_from_slice(&bytes[..count]);
-    count
+fn copy_partial(page: &mut [u8], within: usize, bytes: &[u8]) -> Option<()> {
+    // A cached last page can still be short after the limit is lifted.
+    page.get_mut(within..within + bytes.len())?.copy_from_slice(bytes);
+    Some(())
 }
 
 #[inline(always)]
@@ -309,7 +311,7 @@ fn write_chunks<const SIZE: u64>(
     at: u64,
     len: usize,
     limit: u64,
-    mut write: impl FnMut(u64, u64, usize, usize, usize) -> Option<usize>,
+    mut write: impl FnMut(u64, u64, usize, usize, usize) -> Option<()>,
 ) -> Option<()> {
     if at.checked_add(len as u64)? > limit {
         return None;
@@ -318,8 +320,10 @@ fn write_chunks<const SIZE: u64>(
     while done < len {
         let offset = at + done as u64;
         let within = (offset % SIZE) as usize;
-        let count = (SIZE as usize - within).min((limit - offset) as usize).min(len - done);
-        done += write(offset, offset / SIZE, within, done, count)?;
+        // The entire write already fits the limit. Every step makes progress.
+        let count = (SIZE as usize - within).min(len - done);
+        write(offset, offset / SIZE, within, done, count)?;
+        done += count;
     }
     Some(())
 }
@@ -344,6 +348,8 @@ mod tests {
             assert!(overlay.write(PAGE, b"bad").is_none());
             assert!(overlay.write(u64::MAX, b"bad").is_none());
             assert_eq!(overlay.read(PAGE - 3, 5).unwrap(), b"\x07axyz");
+            overlay.allow_linkedit_writes();
+            assert!(overlay.write(PAGE + 2, b"!").is_none());
         }
     }
 
