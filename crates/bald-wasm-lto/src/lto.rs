@@ -25,9 +25,7 @@ fn trace(name: &str, metadata: &Metadata<'_>, opts: &crate::Options) {
     }
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct NativeDefinition {
-    #[serde(default)]
     pub comdat: Option<String>,
     pub rank: u8,
     pub order: usize,
@@ -63,7 +61,6 @@ struct Opened {
 
 #[derive(Default)]
 pub struct Lto<'a> {
-    pub rounds: Vec<crate::replay::Round>,
     opened: Option<Opened>,
     memory64: Option<bool>,
     inputs: Vec<(&'a [u8], Metadata<'a>)>,
@@ -403,19 +400,6 @@ impl<'a> Lto<'a> {
         skipped: &[String],
         diagnostics: &bald_args_diagnostics::Diagnostics,
     ) -> Result<Vec<Vec<u8>>> {
-        let replay = opts.archive_order_reuse.as_ref().map(|_| crate::replay::Round {
-            inputs: self.names.clone(),
-            native_comdats: resolution.native_comdats.iter().map(|(n, &v)| (n.clone(), v)).collect(),
-            native: resolution.native.iter().map(|(n, v)| (n.clone(), v.clone())).collect(),
-            input_order: resolution.input_order.iter().map(|(n, v)| (n.clone(), *v)).collect(),
-            first_met: resolution.first_met.iter().map(|(n, v)| (n.clone(), *v)).collect(),
-            shared_weak: resolution.shared_weak.iter().cloned().collect(),
-            module_order: resolution.module_order.to_vec(),
-            comdat_order: resolution.comdat_order.to_vec(),
-            visible: resolution.visible.iter().cloned().collect(),
-            skipped: skipped.to_vec(),
-            generated: Vec::new(),
-        });
         let module_order: Vec<_> = if resolution.module_order.is_empty() {
             (0..self.inputs.len()).collect()
         } else {
@@ -616,13 +600,8 @@ impl<'a> Lto<'a> {
                     .with_context(|| format!("writing LTO object {}", path.display()))?;
             }
         }
-        let output: Vec<_> = output.into_values().collect();
-        if let Some(mut replay) = replay {
-            replay.generated = output.clone();
-            self.rounds.push(replay);
-        }
         self.dirty = false;
-        Ok(output)
+        Ok(output.into_values().collect())
     }
 }
 

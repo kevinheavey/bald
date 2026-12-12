@@ -42,7 +42,6 @@ pub struct Resolved<'a> {
     pub duplicate_warnings: Vec<String>,
     pub extraction_rows: Vec<(String, String, String)>,
     pub lazy: Vec<Lazy<'a>>,
-    pub lto_rounds: Vec<bald_wasm_lto::replay::Round>,
     /// What chose the compiler, when LTO ran.
     pub lto_toolchain: Option<bald_wasm_lto::lto::Toolchain>,
     pub objects: Vec<Object<'a>>,
@@ -614,7 +613,6 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     Ok(Some(Resolved {
         lazy_data,
         lto_toolchain: lto.toolchain(),
-        lto_rounds: lto.rounds,
         stubs,
         active,
         archive_pool,
