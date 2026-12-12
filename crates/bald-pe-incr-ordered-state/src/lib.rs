@@ -322,6 +322,8 @@ pub struct Groups<'a> {
     /// replaying them, sorted; and where each row went. Local to a patch.
     pub moved: MovableOwners,
     pub moves: Vec<Move>,
+    /// The objects a patch must replay first when it cannot copy them so.
+    pub fallback: Vec<u32>,
 }
 /// An unchanged owner's table row a reflow moved, in its output section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,6 +356,7 @@ impl<'a> Groups<'a> {
             changed_rows: std::collections::BTreeMap::new(),
             moved: MovableOwners::default(),
             moves: Vec::new(),
+            fallback: Vec::new(),
         }
     }
     pub fn owner(&self, id: u32) -> Option<Option<Owner>> {
@@ -546,33 +549,17 @@ pub struct OldOffset(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewOffset(pub u64);
 
-/// Only CRT-only contributors with no outstanding users may bypass replay.
+/// Unchanged owners a callbacks reflow may keep out of the patch, their
+/// rows copied (`bald_pe_incr_ordered::moved`). A TLS reflow replays them.
 #[derive(Default, Clone)]
 pub struct MovableOwners(Vec<u32>);
 impl MovableOwners {
-    pub fn prove(
-        active: ActiveGroups,
-        previous: &[Row],
-        mut missing: Vec<u32>,
-        users: impl FnOnce(&[Row], &[u32]) -> Option<Vec<u32>>,
-    ) -> Result<Self, Vec<u32>> {
-        if missing.is_empty() {
-            return Ok(Self::default());
-        }
+    pub fn prove(active: ActiveGroups, mut missing: Vec<u32>) -> Result<Self, Vec<u32>> {
         missing.sort_unstable();
-        if !active.callbacks_only()
-            || previous
-                .iter()
-                .filter(|row| missing.binary_search(&row.owner).is_ok())
-                .any(|row| !bald_coff_types::section_family::is_crt_table(&row.name))
-        {
+        if !missing.is_empty() && !active.callbacks_only() {
             return Err(missing);
         }
-        match users(previous, &missing) {
-            Some(found) if found.is_empty() => Ok(Self(missing)),
-            Some(found) => Err(found),
-            None => Err(missing),
-        }
+        Ok(Self(missing))
     }
     pub fn ids(&self) -> &[u32] {
         &self.0
@@ -586,29 +573,11 @@ impl MovableOwners {
 }
 
 #[test]
-fn move_requires_callbacks_and_accounted_users() {
+fn move_requires_a_callbacks_reflow_only() {
     let mut active = ActiveGroups::default();
     active.insert(CALLBACKS);
-    let mut row = Row {
-        owner: 1,
-        ordinal: 0,
-        output: 0,
-        alignment: 8,
-        offset: 8,
-        len: 8,
-        key: vec![1],
-        name: b".CRT$XCU".to_vec(),
-        definitions: Vec::new(),
-    };
-    let check =
-        |active, row: &Row, users| MovableOwners::prove(active, std::slice::from_ref(row), vec![1], |_, _| users);
-    assert!(check(active, &row, None).is_err());
-    assert_eq!(check(active, &row, Some(vec![2])).err(), Some(vec![2]));
-    assert!(check(active, &row, Some(vec![])).unwrap().contains(1));
-    let crt = row.name.clone();
-    row.name = b".other$X".to_vec();
-    assert!(check(active, &row, Some(vec![])).is_err());
-    row.name = crt;
+    assert_eq!(MovableOwners::prove(active, vec![3, 1]).unwrap().ids(), &[1, 3]);
     active.insert(TLS);
-    assert!(check(active, &row, Some(vec![])).is_err());
+    assert_eq!(MovableOwners::prove(active, vec![3, 1]).err(), Some(vec![1, 3]));
+    assert!(MovableOwners::prove(active, Vec::new()).unwrap().is_empty());
 }

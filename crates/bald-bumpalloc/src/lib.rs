@@ -360,27 +360,12 @@ fn reserve_region(size: usize) -> usize {
 #[cfg(windows)]
 #[inline]
 fn commit_chunk(base: usize) -> bool {
-    static LARGE_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    use windows_sys::Win32::Foundation::{ERROR_INVALID_ADDRESS, GetLastError};
-    let sparse = SPARSE_REGION.load(Ordering::Relaxed);
-    let mut address = std::ptr::null_mut();
-    if sparse && !LARGE_FAILED.load(Ordering::Relaxed) {
-        let minimum = bald_alloc_pages::large_page_minimum();
-        if minimum != 0 && CHUNK.is_multiple_of(minimum) {
-            address = bald_alloc_pages::allocate_large_pages(base, CHUNK);
-        }
-        if address.is_null() {
-            // A foreign mapping can occupy an unclaimed hole. Do not touch
-            // it or confuse its address collision with large-page exhaustion.
-            if unsafe { GetLastError() } == ERROR_INVALID_ADDRESS {
-                return false;
-            }
-            LARGE_FAILED.store(true, Ordering::Relaxed);
-        }
-    }
-    if address.is_null() {
-        address = bald_alloc_pages::prefault::commit(base, CHUNK, sparse, &TOP, &END);
-    }
+    let address = if SPARSE_REGION.load(Ordering::Relaxed) {
+        let window = (BASE.load(Ordering::Relaxed), END.load(Ordering::Relaxed));
+        bald_alloc_pages::run::commit_sparse(base, CHUNK, &TOP, window, REGION_MIN)
+    } else {
+        bald_alloc_pages::prefault::commit(base, CHUNK, false, &TOP, &END)
+    };
     if address.is_null() {
         return false;
     }
@@ -739,8 +724,10 @@ mod tests {
         if !SPARSE_REGION.load(Ordering::Relaxed) {
             return;
         }
-        // Far from magazines concurrently acquired by the allocator tests.
-        let address = END.load(Ordering::Relaxed) - CHUNK;
+        // Far from magazines concurrently acquired by the allocator tests,
+        // and below the ordinary run once large pages have backed off.
+        let run = bald_alloc_pages::run::start();
+        let address = if run != 0 { run - 2 * CHUNK } else { END.load(Ordering::Relaxed) - CHUNK };
         let foreign =
             unsafe { VirtualAlloc(address as *const _, CHUNK, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>();
         assert_eq!(foreign as usize, address);
@@ -825,6 +812,20 @@ mod tests {
         // Exercise ordinary-page magazine reservation and collision handling
         // inside the already initialized sparse large-page address window.
         sparse_arena_does_not_claim_or_overwrite_foreign_mappings();
+        if SPARSE_REGION.load(Ordering::Relaxed) {
+            // Chunks carved after the backoff come from one ordinary run.
+            let layout = Layout::from_size_align(CHUNK / 2, 16).unwrap();
+            let blocks: Vec<_> = (0..8).map(|_| unsafe { Bump.alloc(layout) }).collect();
+            assert_ne!(bald_alloc_pages::run::start(), 0);
+            assert!(blocks.iter().any(|&block| bald_alloc_pages::run::contains(block as usize & !(CHUNK - 1), CHUNK)));
+            for block in blocks {
+                assert!(in_region(block));
+                unsafe {
+                    std::ptr::write_bytes(block, 0x5a, layout.size());
+                    Bump.dealloc(block, layout);
+                }
+            }
+        }
     }
 
     #[test]
