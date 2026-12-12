@@ -236,6 +236,13 @@ reference linkers and known limitations.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.
+- In LLD mode a script's sections that would open a PT_LOAD with no file
+  bytes (empty or NOBITS sections, after a flag change or the RELRO end) on
+  the previous PT_LOAD's page stay in that PT_LOAD. ld.lld 18 opens a new
+  one, and Linux maps zero pages from its page start over the earlier
+  segment's code or RELRO data, so those images crash or read zeros. The
+  PT_GNU_RELRO likewise starts at the first page holding no writable data,
+  so the loader never makes such data read-only.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.

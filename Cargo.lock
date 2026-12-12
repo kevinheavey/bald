@@ -9174,6 +9174,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-script-relro"
+version = "1.0.0"
+dependencies = [
+ "bald-address-domains",
+ "bald-elf-types",
+ "bald-layout-builtin-segments",
+ "bald-layout-merge-types",
+ "bald-layout-script-state",
+ "bald-output-section-bits",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-layout-script-replay"
 version = "3.0.0"
 dependencies = [
@@ -9209,6 +9222,7 @@ dependencies = [
  "bald-layout-script-output",
  "bald-layout-script-phdr",
  "bald-layout-script-phdr-members",
+ "bald-layout-script-relro",
  "bald-layout-script-state",
  "bald-output-section-bits",
  "bald-script-empty-policy",

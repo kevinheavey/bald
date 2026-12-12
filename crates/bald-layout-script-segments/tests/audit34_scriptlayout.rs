@@ -74,9 +74,26 @@ fn lld_kept_empty_sections_are_load_members() {
         output(b".text", 0x1000, 1, SHF_ALLOC | SHF_EXECINSTR, false),
         output(b".a", 0x1001, 1, SHF_ALLOC | SHF_EXECINSTR, false),
         output(b".data", 0x1002, 0, SHF_ALLOC | SHF_WRITE, false),
-        output(b".b", 0x1008, 8, SHF_ALLOC | SHF_WRITE, true),
+        output(b".b", 0x1008, 8, SHF_ALLOC | SHF_WRITE, false),
     ];
     let loads = lld_layout(&mut outputs, Paging::Demand);
     let summary: Vec<_> = loads.iter().filter(|s| s.offset != 0).map(|s| (s.vaddr, s.memsz)).collect();
     assert_eq!(summary, [(0x1000, 2), (0x1002, 0xe)], "{summary:#x?}");
+}
+
+/// Where the new PT_LOAD would hold no file bytes (here `.b` is NOBITS) and
+/// start on the previous one's page, ld.lld 18 still opens it, and Linux's
+/// `elf_load` maps zero pages from its page start over the code there: that
+/// image segfaults. Bald keeps such sections in the previous PT_LOAD.
+#[test]
+fn lld_fileless_sections_on_a_shared_page_stay_in_the_previous_load() {
+    let mut outputs = vec![
+        output(b".text", 0x1000, 1, SHF_ALLOC | SHF_EXECINSTR, false),
+        output(b".a", 0x1001, 1, SHF_ALLOC | SHF_EXECINSTR, false),
+        output(b".data", 0x1002, 0, SHF_ALLOC | SHF_WRITE, false),
+        output(b".b", 0x1008, 8, SHF_ALLOC | SHF_WRITE, true),
+    ];
+    let loads = lld_layout(&mut outputs, Paging::Demand);
+    let summary: Vec<_> = loads.iter().filter(|s| s.offset != 0).map(|s| (s.vaddr, s.memsz)).collect();
+    assert_eq!(summary, [(0x1000, 0x10)], "{summary:#x?}");
 }
