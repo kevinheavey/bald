@@ -24,7 +24,7 @@ impl Sink for Decoded {
     #[inline]
     fn reference(&mut self, mut reference: Reference) {
         reference.start = self.bytes.len();
-        if reference.signed {
+        if reference.kind == super::Operand::SignedHeapType {
             self.i64(i64::from(reference.index));
         } else {
             self.u32(reference.index);

@@ -325,7 +325,9 @@ pub fn image(
     })?;
     let target_address = |r: Ref, addend: i64| {
         let symbol = &objects[r.0].symbols[r.1];
-        let (global, value) = if let Some(&global) = dynamic_got.get(&r) {
+        use bald_wasm_shared::shared::Address;
+        let got = dynamic_got.get(&r).copied();
+        let (global, value) = if let Some(global) = got {
             (Some(global), 0)
         } else if symbol.kind == 0 {
             // A missing weak function's null address is absolute, even with
@@ -350,7 +352,12 @@ pub fn image(
                 .and_then(|offset| strings.address((r.0, symbol.index as usize), offset))
                 .unwrap_or(offset);
         }
-        bald_wasm_shared::shared::Address { global, offset: offset & address_limit, got: dynamic_got.contains_key(&r) }
+        let offset = offset & address_limit;
+        match global {
+            None => Address::Absolute(offset),
+            Some(global) if got.is_some() => Address::GotPlus { global, offset },
+            Some(global) => Address::BasePlus { global, offset },
+        }
     };
     // Ordinary data acquired addresses monotonically in layout order. Pooled
     // strings and common symbols are appended separately and still need sorting.
@@ -508,16 +515,18 @@ pub fn image(
             blob(&mut tail, &body);
         }
         if tls_id.is_some() {
-            blob(&mut tail, &bald_wasm_runtime::runtime::init_tls(&segments, &tls, memory64));
+            blob(&mut tail, &bald_wasm_runtime::runtime::init_tls(&segments, &tls, memory64)?);
         }
         let middle_start = tail.len();
         for _ in &weak_functions {
             blob(&mut tail, TRAP_BODY);
         }
-        let append_memory_init = |tail: &mut Vec<u8>| {
+        let append_memory_init = |tail: &mut Vec<u8>| -> Result<()> {
             use bald_wasm_memory_types::Initialization;
             let base = opts.pic().then_some(memory_base);
-            let Some(init) = initializer else { return };
+            let Some(init) = initializer else {
+                return Ok(());
+            };
             let body = match init.action {
                 Initialization::Shared { flag } => {
                     bald_wasm_runtime::runtime::init_memory(&segments, flag, &tls, memory64, base)
@@ -526,14 +535,14 @@ pub fn image(
                     bald_wasm_runtime::runtime::init_memory_cooperative(&segments, &tls, clear_bss, memory64, base)
                 }
                 Initialization::ImportedBss => bald_wasm_runtime::runtime::init_bss(&segments, memory64, base),
-            };
+            }?;
             blob(tail, &body);
+            Ok(())
         };
         if opts.pic() {
             // Without shared memory the TLS block is ordinary module data:
             // __tls_base and TLS GOT entries are __memory_base-relative.
-            let tls_base =
-                bald_wasm_shared::shared::Address { global: Some(memory_base), offset: tls_base, got: false };
+            let tls_base = bald_wasm_shared::shared::Address::BasePlus { global: memory_base, offset: tls_base };
             let initializers: Vec<_> = (startup_tls_base.then_some((tls.global, tls_base)))
                 .into_iter()
                 .chain(
@@ -567,7 +576,7 @@ pub fn image(
                     &bald_wasm_shared::shared::apply_relocations(&[], &stores, Some(memory_base), memory64),
                 );
             }
-            append_memory_init(&mut tail);
+            append_memory_init(&mut tail)?;
             if let Some(global_relocs_id) = global_relocs_id {
                 blob(
                     &mut tail,
@@ -606,7 +615,7 @@ pub fn image(
                 }
                 blob(&mut tail, &bald_wasm_shared::shared::apply_relocations(&[], &stores, None, memory64));
             }
-            append_memory_init(&mut tail);
+            append_memory_init(&mut tail)?;
         }
         Ok((tail, middle_start))
     })();

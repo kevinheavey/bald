@@ -30,12 +30,8 @@ impl<'a> Definitions<'a> {
     pub fn new() -> Self {
         Self::Serial(HashMap::new())
     }
-    pub fn reserve(&mut self, count: usize) {
-        match self {
-            Self::Serial(table) => table.reserve(count),
-            Self::Sharded { .. } => unreachable!("reserve before parallel construction"),
-            Self::Interned { slots, .. } => slots.reserve(count),
-        }
+    pub fn with_capacity(count: usize) -> Self {
+        Self::Serial(HashMap::with_capacity(count))
     }
     pub fn entry(&mut self, key: &'a str) -> Entry<'_, &'a str, Ref, DefaultHashBuilder> {
         // Ordered diagnostic selection starts with a serial table. Retain the

@@ -14,10 +14,10 @@ pub(super) trait Sink {
 }
 
 #[inline(always)]
-fn reference(reader: &mut Reader<'_>, kind: u8) -> Result<Reference> {
+fn reference(reader: &mut Reader<'_>, kind: super::Operand) -> Result<Reference> {
     let start = reader.pos;
     let index = reader.u32()?;
-    Ok(Reference { start, end: reader.pos, kind, index, signed: false })
+    Ok(Reference { start, end: reader.pos, kind, index })
 }
 
 #[inline]
@@ -40,7 +40,10 @@ pub(super) fn read<const GLOBAL: bool>(reader: &mut Reader<'_>, passive: bool, s
                 sink.u32(12);
                 sink.bytes(reader.take(16)?);
             }
-            0x23 | 0xd2 => sink.reference(reference(reader, if opcode == 0x23 { 2 } else { 0 })?),
+            0x23 | 0xd2 => sink.reference(reference(
+                reader,
+                if opcode == 0x23 { super::Operand::Global } else { super::Operand::Function },
+            )?),
             0xd0 => {
                 let start = reader.pos;
                 let heap = if GLOBAL {
@@ -54,7 +57,12 @@ pub(super) fn read<const GLOBAL: bool>(reader: &mut Reader<'_>, passive: bool, s
                 if heap < 0 {
                     sink.i64(heap);
                 } else {
-                    sink.reference(Reference { start, end: reader.pos, kind: 6, index: heap as u32, signed: true });
+                    sink.reference(Reference {
+                        start,
+                        end: reader.pos,
+                        kind: super::Operand::SignedHeapType,
+                        index: heap as u32,
+                    });
                 }
             }
             0xfb => {
@@ -67,7 +75,7 @@ pub(super) fn read<const GLOBAL: bool>(reader: &mut Reader<'_>, passive: bool, s
                 }
                 sink.u32(op);
                 if matches!(op, 0 | 1 | 6 | 7 | 8) {
-                    sink.reference(reference(reader, 6)?);
+                    sink.reference(reference(reader, super::Operand::TypeIndex)?);
                 }
                 if op == 8 {
                     sink.u32(reader.u32()?);

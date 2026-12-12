@@ -94,8 +94,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
         .collect();
     debug_assert!(remaining.is_empty());
     let mut extraction = bald_wasm_archive_index::order(&names, provider_names, &lazy, &member_definitions)?;
-    // The interned prefix includes bitcode metadata; the native definition
-    // count above is only an allocation/unique-provider fast-path estimate.
+    // Include interned bitcode metadata, unlike the native fast-path estimate.
     let lazy_names = names.symbol_count();
     timer.phase("wasm-inputs");
     let mut roots = opts.exports.clone();
@@ -111,9 +110,12 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut processed = 0;
     let mut comdats = HashSet::new();
     let mut native = bald_archive_extract::IdState::new(0)?;
-    // The object just loaded from an archive member whose definitions the
-    // provider scan already interned, and that member.
-    let mut preinterned: Option<(usize, usize)> = None;
+    // Bind preinterned IDs to the single parsed object that proved them.
+    struct Providers<'a> {
+        object: usize,
+        ids: &'a [usize],
+    }
+    let mut preinterned: Option<Providers<'_>> = None;
     let mut retained_definitions = (!opts.relocatable()
         && opts.wrap.is_empty()
         && lto.input_count() == 0
@@ -206,8 +208,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             }
             for (i, o) in objects.iter().enumerate().skip(processed).filter(|(i, _)| active[*i]) {
                 bald_wasm_archive_lto::stubs::inherit(&mut stubs, o);
-                let mut provider_ids = (preinterned.filter(|&(object, _)| object == i))
-                    .map(|(_, member)| member_definitions[member].iter().copied());
+                let mut provider_ids = preinterned.as_ref().filter(|p| p.object == i).map(|p| p.ids.iter().copied());
                 let mut file_ids = symbol_ids.start(i);
                 for (si, s) in o.symbols.iter().enumerate() {
                     ctors_used |= !s.local() && s.name == "__wasm_call_ctors";
@@ -237,7 +238,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                             continue;
                         }
                         let id = if let Some(provider_ids) = &mut provider_ids {
-                            let id = provider_ids.next().expect("validated provider definition");
+                            let id = provider_ids
+                                .next()
+                                .ok_or_else(|| anyhow::anyhow!("archive provider list is incomplete"))?;
                             file_ids.push(load_order::Symbol::new(id, si, true).with_weak(s.weak()));
                             if retained_definitions.is_none() {
                                 continue;
@@ -368,12 +371,10 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     object.lazy = true;
 
                     if object.comdats.is_empty() && opts.wrap.is_empty() {
-                        // The provider scan already interned these exact native
-                        // definitions. Full parsing has now validated the member;
-                        // no COMDAT can discard or change its definition set.
+                        // The parsed member has exactly the scanned definitions.
                         native.add_definitions(member_definitions[index].iter().copied())?;
                         member_definitions[index].iter().for_each(|id| _ = needed.remove(id));
-                        preinterned = Some((objects.len(), index));
+                        preinterned = Some(Providers { object: objects.len(), ids: member_definitions[index] });
                     }
                     member_objects[index] = Some(objects.len());
                     objects.push(object);

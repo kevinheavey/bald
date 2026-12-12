@@ -61,10 +61,10 @@ pub struct Image<'a> {
     pub types: bald_wasm_types::types::InputTypes,
     /// Each type's parameter count, for a plain function type.
     params: Vec<Option<u32>>,
-    pub function_types: Vec<u32>,
+    function_types: Vec<u32>,
     /// Each defined function's body: where its contents (after its size)
     /// start in the file, and how long they are.
-    pub bodies: Vec<(usize, usize)>,
+    bodies: Vec<(usize, usize)>,
     /// Table slots by function index.
     pub table: HashMap<FunctionIndex, TableSlot>,
     /// The function indices the module exports.
@@ -80,7 +80,20 @@ pub struct Image<'a> {
     segments: Vec<(u64, usize, usize)>,
 }
 
+use bald_wasm_replace_check::indices::BodyIndex;
 impl<'a> Image<'a> {
+    pub fn body_count(&self) -> usize {
+        self.bodies.len()
+    }
+    pub fn defined(&self, function: FunctionIndex) -> Option<BodyIndex> {
+        function.body(self.import_count)
+    }
+    pub fn body(&self, index: BodyIndex) -> Option<(usize, usize)> {
+        self.bodies.get(index.0 as usize).copied()
+    }
+    pub fn body_type(&self, index: BodyIndex) -> Option<u32> {
+        self.function_types.get(index.0 as usize).copied()
+    }
     pub fn section<const ID: u8>(&self) -> Option<Section> {
         let id = ID;
         self.sections.iter().copied().find(|s| s.id == id)

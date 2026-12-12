@@ -188,14 +188,21 @@ impl<'a> Custom<'a> {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Payload<'a> {
+    Custom(Custom<'a>),
+    Vector(u32),
+    Start(u32),
+    DataCount(u32),
+    Unknown,
+}
 /// A section, its payload undecoded.
 #[derive(Clone, Copy, Debug)]
 pub struct Section<'a> {
     id: u8,
     offset: usize,
     data: &'a [u8],
-    count: Option<u32>,
-    custom: Option<Custom<'a>>,
+    payload: Payload<'a>,
 }
 
 impl<'a> Section<'a> {
@@ -218,16 +225,22 @@ impl<'a> Section<'a> {
         self.data
     }
 
+    pub const fn payload(&self) -> Payload<'a> {
+        self.payload
+    }
     /// Vector count, or the scalar value for start/data-count sections.
     #[inline]
     pub const fn count(&self) -> Option<u32> {
-        self.count
+        match self.payload {
+            Payload::Vector(n) | Payload::Start(n) | Payload::DataCount(n) => Some(n),
+            Payload::Custom(_) | Payload::Unknown => None,
+        }
     }
 
     /// The name and the rest of the payload, for a custom section.
     #[inline]
     pub const fn custom(&self) -> Option<Custom<'a>> {
-        self.custom
+        if let Payload::Custom(custom) = self.payload { Some(custom) } else { None }
     }
 }
 
@@ -298,11 +311,11 @@ impl<'a> Sections<'a> {
         let offset = self.reader.pos;
         let data = take(&mut self.reader, length).map_err(fault)?;
         let mut content = Reader::new(data);
-        let mut section = Section { id, offset, data, count: None, custom: None };
+        let mut section = Section { id, offset, data, payload: Payload::Unknown };
         if id == 0 {
             let name = blob(&mut content).map_err(fault)?;
             let name = std::str::from_utf8(name).map_err(|_| fail(ErrorKind::MalformedName))?;
-            section.custom = Some(Custom { name, data: &data[content.pos..] });
+            section.payload = Payload::Custom(Custom { name, data: &data[content.pos..] });
             return Ok(section);
         }
         // Unknown sections are bounded but left to the consumer's format policy.
@@ -312,7 +325,11 @@ impl<'a> Sections<'a> {
         ensure(rank > self.order, ErrorKind::OutOfOrderSection(id))?;
         self.order = rank;
         let count = u32(&mut content).map_err(fault)?;
-        section.count = Some(count);
+        section.payload = match id {
+            8 => Payload::Start(count),
+            12 => Payload::DataCount(count),
+            _ => Payload::Vector(count),
+        };
         match id {
             3 => self.functions = count,
             8 => finish(&content).map_err(fault)?,

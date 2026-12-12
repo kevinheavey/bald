@@ -291,11 +291,10 @@ fn select_definitions<'a>(
     lto: &crate::lto::Lto,
     variants: Option<&BTreeMap<String, crate::variants::Resolution>>,
 ) -> Result<Option<Definitions<'a>>> {
-    let mut defs = Definitions::new();
     // Large tables otherwise repeatedly rehash long names while growing.
     // Count eligible definitions, not all symbols (Rust has many locals and
     // declarations). Small inputs retain the single-pass allocation policy.
-    if objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024 {
+    let mut defs = if objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024 {
         let count = objects
             .iter()
             .enumerate()
@@ -304,8 +303,10 @@ fn select_definitions<'a>(
                 o.symbols.iter().filter(|s| !s.undefined() && !s.local() && s.kind != 3 && !o.discarded(s)).count()
             })
             .sum();
-        defs.reserve(count);
-    }
+        Definitions::with_capacity(count)
+    } else {
+        Definitions::new()
+    };
     for (oi, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for (si, s) in
             o.symbols.iter().enumerate().filter(|(_, s)| !s.undefined() && !s.local() && s.kind != 3 && !o.discarded(s))

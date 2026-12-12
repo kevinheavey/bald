@@ -75,8 +75,7 @@ pub fn load<'a>(session: &Session, proof: &Proof, objects: &[Object<'a>]) -> Opt
             return None;
         }
     }
-    let mut defs = Definitions::new();
-    defs.reserve(winners.len());
+    let mut defs = Definitions::with_capacity(winners.len());
     for reference in winners {
         let current = proof.current(reference)?;
         let symbol = objects.get(current.0)?.symbols.get(current.1)?;
