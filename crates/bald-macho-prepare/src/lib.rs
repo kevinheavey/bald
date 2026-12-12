@@ -1,12 +1,11 @@
 use bald_error::{implementation::integer_context as int_context, resolution};
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
-use bald_symbol_pattern::bytes::BytePattern;
 mod atoms;
 mod sections;
 use bald_macho_symbol_plan as symbols;
 
 use anyhow::{Context, Result};
-use bald_macho_core::{Arch, Def, OutSec, OutputKind, OutputMode, validate_architecture, validate_id_capacities};
+use bald_macho_core::{Arch, Def, MachoOpts, OutSec, OutputMode, validate_architecture, validate_id_capacities};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::MachoObject;
@@ -43,44 +42,9 @@ pub struct Prepared<'link> {
     pub hidden_weak: FxHashSet<NameId>,
 }
 
-#[derive(Clone, Copy)]
-pub struct PrepareOptions<'a> {
-    pub previous_dylibs: &'a [bald_macho_types::PreviousDylib],
-    pub lto_references: &'a [(Vec<u8>, bool)],
-    pub lto_strong_references: &'a [Vec<u8>],
-    pub sectcreate: &'a [(String, String, Vec<u8>)],
-    pub kind: OutputKind,
-    pub entry: &'a str,
-    pub demangle: bool,
-    pub order_file: Option<&'a [BytePattern]>,
-    pub icf: bald_macho_atoms::IcfMode,
-    pub flat_namespace: bool,
-    pub dead_strip: bool,
-    pub dead_strip_dylibs: bool,
-    pub undefined_treatment: bald_args_macho::UndefinedTreatment,
-    /// `-U`: names left for dyld to find by flat lookup.
-    pub dynamic_lookup: &'a [String],
-    /// `-bundle_loader`: the loading executable's exports.
-    pub loader_exports: &'a [Vec<u8>],
-    /// `-why_live`: symbols to report the reference chains of.
-    pub why_live: &'a [String],
-    pub header: &'a bald_macho_core::HeaderOptions,
-    pub init_offsets: bool,
-    /// `-u`: names that must be defined, by an object or a dylib.
-    pub undefined: &'a [String],
-    pub exported: Option<&'a [BytePattern]>,
-    pub unexported: Option<&'a [BytePattern]>,
-    /// `-static`: an executable may load no dylib.
-    pub static_executable: bool,
-    pub aliases: &'a [(String, String)],
-    pub explicit_alias_roots: &'a [String],
-    pub init: Option<&'a str>,
-    /// See `MachoOpts::max_default_common_align`.
-    pub max_default_common_align: u8,
-}
-
 pub fn prepare<'link>(
-    opts: PrepareOptions<'_>,
+    opts: &MachoOpts<'_>,
+    explicit_alias_roots: &[String],
     mut objects: Vec<MachoObject<'link>>,
     dylibs: Vec<MachoDylib>,
     dylib_uses: &[bald_macho_core::DylibUse],
@@ -137,7 +101,7 @@ pub fn prepare<'link>(
     // Most symbols repeat a name: half the count bounds a large link's
     // distinct names without regrowing.
     let mut names = NameTable::with_capacity(total_symbols / 2);
-    let routing = bald_macho_section_renames::Routing::new(opts.header)?;
+    let routing = bald_macho_section_renames::Routing::new(&opts.header)?;
     let atom_options = atoms::AtomOptions {
         icf: opts.icf,
         flat_namespace: opts.flat_namespace && dylib,
@@ -146,11 +110,11 @@ pub fn prepare<'link>(
         static_executable: opts.static_executable,
         init: opts.init,
         aliases: opts.aliases,
-        explicit_alias_roots: opts.explicit_alias_roots,
+        explicit_alias_roots,
         why_live: opts.why_live,
         undefined: opts.undefined,
-        exported: opts.exported,
-        unexported: opts.unexported,
+        exported: opts.exported_symbols,
+        unexported: opts.unexported_symbols,
         ordered: opts.order_file.is_some() || profiled,
         incremental: opts.header.incremental,
         deduplicate_strings: opts.header.deduplicate_strings,
@@ -213,7 +177,8 @@ pub fn prepare<'link>(
         &object_names,
     );
     phase("macho-icf");
-    let init_offsets = if opts.init_offsets {
+    let use_init_offsets = opts.header.init_offsets || opts.chained_fixups;
+    let init_offsets = if use_init_offsets {
         bald_macho_init_offsets::convert(&mut objects, live.as_ref(), arch)?
     } else {
         bald_macho_init_offsets::Plan::default()
@@ -226,7 +191,7 @@ pub fn prepare<'link>(
             if routing.active() { routing.input(segment, section) } else { (segment.as_str(), section.as_str()) }
         }))
         .collect();
-    if opts.init_offsets {
+    if use_init_offsets {
         bounded.push(("__TEXT", "__init_offsets"));
     }
     // Section merging and symbol resolution read only the objects and
@@ -240,13 +205,13 @@ pub fn prepare<'link>(
                 &folds,
                 live.as_ref(),
                 (opts.header.incremental, &bounded),
-                opts.header,
+                &opts.header,
             )
         },
         || {
             symbols::resolve(symbols::ResolveInputs {
                 aliases: opts.aliases,
-                exported: opts.exported,
+                exported: opts.exported_symbols,
                 objects: &objects,
                 base,
                 header_symbol: opts.kind.header_symbol(),
@@ -312,7 +277,7 @@ pub fn prepare<'link>(
     }
     // Initial undefined names follow the same policy as object references.
     for (name, source) in opts.undefined.iter().map(|name| (name.as_bytes(), "-u")).chain(
-        opts.exported
+        opts.exported_symbols
             .into_iter()
             .flatten()
             .filter(|name| !name.bytes().any(|b| b"*?[".contains(&b)))
@@ -360,7 +325,9 @@ pub fn prepare<'link>(
         bald_args_macho::UndefinedTreatment::Error | bald_args_macho::UndefinedTreatment::Warning
     ) {
         let mut warned = FxHashSet::default();
-        for name in opts.exported.into_iter().flatten().filter(|name| !name.bytes().any(|b| b"*?[".contains(&b))) {
+        for name in
+            opts.exported_symbols.into_iter().flatten().filter(|name| !name.bytes().any(|b| b"*?[".contains(&b)))
+        {
             if !names.find(name.as_bytes()).is_some_and(|id| {
                 globals.contains_key(&id)
                     || commons.contains_key(&id)
