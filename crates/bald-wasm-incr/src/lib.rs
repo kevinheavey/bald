@@ -308,7 +308,11 @@ fn patch_code(
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
     for ((relocation, &old), &current) in moved.iter().zip(&recorded.offsets).zip(&current_offsets) {
-        patch.fields.insert(output + u64::from(old), (output, u64::from(current)));
+        use bald_wasm_incr_reframe::{BodyOffset, Field, OldBody, OldField};
+        patch.fields.insert(
+            OldField(output + u64::from(old)),
+            Field { body: OldBody(output), offset: BodyOffset(u64::from(current)) },
+        );
         let width = Reloc::width_for(relocation.kind);
         let field = patch.read(output + u64::from(old), width)?;
         body.get_mut(current as usize..current as usize + width)

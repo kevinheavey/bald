@@ -129,8 +129,8 @@ impl Graph<'_, '_> {
             5 => return Some(()),
             _ => return None,
         };
-        for rel in o.relocs(chunk).iter().filter(|r| !matches!(r.kind, 6 | 9)) {
-            self.enqueue((r.0, rel.index()), found);
+        for symbol in o.relocs(chunk).iter().filter(|r| r.kind != 9).filter_map(|r| r.symbol_index()) {
+            self.enqueue((r.0, symbol.0 as usize), found);
         }
         Some(())
     }

@@ -21,7 +21,13 @@ const _: () = assert!(std::mem::size_of::<ExportSymbol>() == std::mem::size_of::
 
 /// Queue the symbols a live chunk references; type-index relocations are not edges.
 fn push_relocs(queue: &mut Vec<(usize, usize)>, object: &Object<'_>, oi: usize, chunk: &Chunk<'_>) {
-    queue.extend(object.relocs(chunk).iter().filter(|r| !matches!(r.kind, 6 | 9)).map(|r| (oi, r.index())));
+    queue.extend(
+        object
+            .relocs(chunk)
+            .iter()
+            .filter(|r| r.kind != 9)
+            .filter_map(|r| r.symbol_index().map(|i| (oi, i.0 as usize))),
+    );
 }
 
 fn local_no_strip(object: &Object<'_>, s: &Symbol<'_>) -> bool {

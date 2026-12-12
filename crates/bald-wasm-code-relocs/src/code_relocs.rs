@@ -25,7 +25,7 @@ pub fn check_code_relocations(object: &mut Object<'_>) -> Result<()> {
                         "GC/typed-reference code type index requires a padded R_WASM_TYPE_INDEX_LEB relocation",
                     )?;
                     ensure!(
-                        reloc.kind == 6 && reloc.index() == index as usize && end - start == 5,
+                        reloc.type_index() == Some(bald_wasm_object::object::TypeIndex(index)) && end - start == 5,
                         "code type index and relocation disagree"
                     );
                 }

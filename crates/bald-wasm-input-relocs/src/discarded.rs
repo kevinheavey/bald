@@ -4,10 +4,10 @@ mod reader;
 use super::{Chunk, Object, Symbol};
 use bald_wasm_binary::binary::Reader;
 
-fn ordinary_list(bytes: &[u8], chunk: &Chunk<'_>, symbols: &[Symbol<'_>]) -> Option<u8> {
+fn ordinary_list(bytes: &[u8], chunk: &Chunk<'_>, symbols: &[Symbol<'_>]) -> Option<bool> {
     let mut reader = reader::Reader::new(bytes);
     let count = reader.u32()?;
-    let mut flags = 0;
+    let mut demand = false;
     // Only indices already checked against this immutable symbol table can
     // hit. Each accepted relocation kind has a distinct expected-kind slot.
     // ULEB32 indices cannot equal the sentinel, including on a 32-bit host.
@@ -31,7 +31,7 @@ fn ordinary_list(bytes: &[u8], chunk: &Chunk<'_>, symbols: &[Symbol<'_>]) -> Opt
         if kind != 13 {
             reader.s32()?;
         } else {
-            flags |= 0x80;
+            demand = true;
         }
         if approved[expected as usize] != index as u64 {
             let symbol_kind = symbols.get(index)?.kind;
@@ -49,7 +49,7 @@ fn ordinary_list(bytes: &[u8], chunk: &Chunk<'_>, symbols: &[Symbol<'_>]) -> Opt
         }
     }
     reader.finish()?;
-    Some(flags)
+    Some(demand)
 }
 
 pub(super) fn filter(object: &mut Object<'_>, sections: usize, lists: &mut Vec<&[u8]>) {
@@ -81,8 +81,10 @@ pub(super) fn filter(object: &mut Object<'_>, sections: usize, lists: &mut Vec<&
         // A unique target and monotonic nonoverlapping fields prove that no
         // later list can introduce an overlap with the records being omitted.
         let chunk = &mut object.custom[index].chunk;
-        if let Some(flags) = ordinary_list(&bytes[reader.pos..], chunk, &object.symbols) {
-            chunk.alignment_and_flags |= flags;
+        if let Some(demand) = ordinary_list(&bytes[reader.pos..], chunk, &object.symbols) {
+            if demand {
+                chunk.alignment_and_flags.require_table_or_got();
+            }
             false
         } else {
             true
@@ -104,7 +106,7 @@ mod tests {
         let chunk = Chunk {
             bytes: &bytes,
             start: 0,
-            alignment_and_flags: 0,
+            alignment_and_flags: Default::default(),
             retain: false,
             relocs: 0..0,
             discarded: false,
@@ -136,7 +138,7 @@ mod tests {
             (5, 1, 36),
         ];
         let encoded = encode(&entries);
-        assert_eq!(ordinary_list(&encoded, &chunk, &symbols), Some(0x80));
+        assert_eq!(ordinary_list(&encoded, &chunk, &symbols), Some(true));
         for end in 0..encoded.len() {
             assert_eq!(ordinary_list(&encoded[..end], &chunk, &symbols), None);
         }

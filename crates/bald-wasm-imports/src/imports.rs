@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
-use bald_wasm_dso::interface::ExternalKind;
+use bald_wasm_dso::dso::ExportType;
 use bald_wasm_import_names::{check_tls_signature, import_names, signature_conflicts, spelling};
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::GotModule;
@@ -233,7 +233,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 .map(|(oi, ci)| (oi, &objects[oi].code[ci]))
                 .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
                 .filter(|&(oi, chunk)| {
-                    (objects[oi].relocs(chunk).iter()).any(|rel| rel.kind != 6 && resolve((oi, rel.index())) == r)
+                    (objects[oi].relocs(chunk).iter())
+                        .any(|rel| rel.symbol_index().is_some_and(|i| resolve((oi, i.0 as usize)) == r))
                 })
                 .map(|(oi, _)| oi)
                 .collect();
@@ -293,29 +294,17 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 "dynamic TLS import {} requires a TLS declaration and --shared-memory",
                 s.name
             );
-            let compatible = match s.kind {
-                0 => {
-                    export.kind == ExternalKind::Func
-                        && (!opts.check_shared_signatures
-                            || library.types.equivalent(
-                                export.type_index,
-                                &o.type_info,
-                                function_type_index(&objects, *r)?,
-                            ))
+            let compatible = match (s.kind, export.kind) {
+                (0, ExportType::Function(index)) => {
+                    !opts.check_shared_signatures
+                        || library.types.equivalent(index, &o.type_info, function_type_index(&objects, *r)?)
                 }
-                1 => export.kind == ExternalKind::Global && export.ty == u32::from(pointer_type),
-                2 => {
-                    export.kind == ExternalKind::Global
-                        && crate::types::same_value(
-                            export.ty,
-                            &library.types,
-                            o.globals[s.index as usize].ty,
-                            &o.type_info,
-                        )
+                (1, ExportType::Global(ty)) => ty == u32::from(pointer_type),
+                (2, ExportType::Global(ty)) => {
+                    crate::types::same_value(ty, &library.types, o.globals[s.index as usize].ty, &o.type_info)
                 }
-                4 => {
-                    export.kind == ExternalKind::Tag
-                        && library.types.equivalent(export.type_index, &o.type_info, o.tag_imports[s.index as usize].ty)
+                (4, ExportType::Tag(index)) => {
+                    library.types.equivalent(index, &o.type_info, o.tag_imports[s.index as usize].ty)
                 }
                 _ => false,
             };

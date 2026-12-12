@@ -146,6 +146,27 @@ pub struct Input<'x> {
 /// reference after it extracts nothing for them.
 pub type Library = ((usize, usize, usize), Vec<usize>);
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+#[repr(transparent)]
+pub struct ParseOrder(Vec<usize>);
+impl ParseOrder {
+    pub fn comdats(&self) -> &[usize] {
+        &self.0
+    }
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+#[repr(transparent)]
+pub struct ListOrder(Vec<usize>);
+impl ListOrder {
+    pub fn layout(&self) -> &[usize] {
+        &self.0
+    }
+    pub fn into_layout(self) -> Vec<usize> {
+        self.0
+    }
+}
 /// Object indices in wasm-ld's parse order, which selects COMDATs, and in its
 /// object list order, which lays out the output.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -158,8 +179,8 @@ pub struct Order {
     pub trace: Vec<Trace>,
     /// Lazy offers (None) and extractions (Some triggering name) in replay order.
     pub extractions: Vec<(usize, Option<usize>)>,
-    pub parse: Vec<usize>,
-    pub list: Vec<usize>,
+    pub parse: ParseOrder,
+    pub list: ListOrder,
     /// Definitions that wasm-ld met first although their object is listed
     /// after another definition of the name: the name and the defining
     /// object, which was still being parsed when a member it extracted
@@ -240,7 +261,7 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     fn begin<const MEMBER: bool>(&mut self, object: usize) {
         if (MEMBER || self.input.active[object]) && self.progress[object] == Parse::Unplaced {
             self.progress[object] = Parse::Open;
-            self.order.parse.push(object);
+            self.order.parse.0.push(object);
             if self.input.bitcode.file_count() != 0 {
                 self.order.file_parse.push(object);
                 self.order.mixed_parse.push(object);
@@ -276,7 +297,7 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                 }
                 if *file < objects {
                     self.order.object_end_ranks[*file] = self.next_symbol_rank;
-                    self.order.list.push(*file);
+                    self.order.list.0.push(*file);
                     self.progress[*file] = Parse::Listed;
                 }
                 self.stack.pop();
@@ -388,8 +409,8 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             object_end_ranks: vec![usize::MAX; objects],
             trace: Vec::new(),
             extractions: Vec::new(),
-            parse: Vec::with_capacity(objects),
-            list: Vec::with_capacity(objects),
+            parse: ParseOrder(Vec::with_capacity(objects)),
+            list: ListOrder(Vec::with_capacity(objects)),
             first_definitions: Vec::new(),
             contested: Vec::new(),
             shared_weak: Vec::new(),
@@ -451,11 +472,11 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
     // Objects the replay did not reach keep their relative order.
     for object in 0..objects {
         if replay.progress[object] == Parse::Unplaced {
-            replay.order.parse.push(object);
+            replay.order.parse.0.push(object);
             if input.bitcode.file_count() != 0 {
                 replay.order.file_parse.push(object);
             }
-            replay.order.list.push(object);
+            replay.order.list.0.push(object);
         }
     }
     // Runtime providers are selected before LTO can expose their references.
@@ -617,8 +638,8 @@ mod tests {
             libraries: &[],
         };
         let order = order(&input);
-        assert_eq!(order.parse, [0, 3, 2, 1]);
-        assert_eq!(order.list, [0, 2, 3, 1]);
+        assert_eq!(order.parse.0, [0, 3, 2, 1]);
+        assert_eq!(order.list.0, [0, 2, 3, 1]);
         // An implicit table inserted after an object's parse belongs at
         // this cursor, before the next name, even across nested extraction.
         assert_eq!(order.object_end_ranks, [2, 4, 3, 3]);
@@ -677,7 +698,7 @@ mod tests {
         };
         let order = order(&input);
         assert_eq!(order.unreached, [0]);
-        assert_eq!(order.list, [2, 0, 1]);
+        assert_eq!(order.list.0, [2, 0, 1]);
     }
 
     #[test]
@@ -740,7 +761,7 @@ mod tests {
             names: 2,
             libraries: &[],
         };
-        assert_eq!(order(&input).list, [1, 0]);
+        assert_eq!(order(&input).list.0, [1, 0]);
     }
 
     #[test]

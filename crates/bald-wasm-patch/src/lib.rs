@@ -138,7 +138,7 @@ impl Patcher<'_, '_> {
                     continue;
                 }
             }
-            let target = if r.kind == 6 { None } else { Some(resolve((oi, r.index()))) };
+            let target = r.symbol_index().map(|index| resolve((oi, index.0 as usize)));
             ensure!(
                 !matches!(r.kind, 21 | 25) || !target.is_some_and(|t| objects[t.0].symbols[t.1].undefined()),
                 "relocation R_WASM_MEMORY_ADDR_TLS_SLEB{} cannot be used against an undefined symbol",
@@ -158,8 +158,8 @@ impl Patcher<'_, '_> {
             let field = &mut bytes[r.offset..r.offset + r.width()];
             // `None` marks a symbol without an output value: a collected
             // function or data symbol, or (for offsets) an imported function.
-            let value = if r.kind == 6 {
-                Some(u64::from(type_maps[oi][r.index()]))
+            let value = if let Some(index) = r.type_index() {
+                Some(u64::from(type_maps[oi][index.0 as usize]))
             } else if matches!(r.kind, 8 | 22) {
                 let target = target.expect("function-offset relocation target");
                 let obj = &objects[target.0];
