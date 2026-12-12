@@ -9,6 +9,7 @@ fn session(path: &Path) -> Arc<Session> {
 }
 fn section(name: &str, flags: u32, text: bool) -> OutSec {
     OutSec {
+        private_tail: 0,
         segname: if text { "__TEXT" } else { "__DATA" }.into(),
         sectname: name.into(),
         flags,

@@ -431,6 +431,7 @@ pub fn prepare(
         .map(|index| {
             let section = state.section(index);
             OutSec {
+                private_tail: 0,
                 zerofill: matches!(section.flags & bald_macho_types::SECTION_TYPE, 0x1 | 0xc | 0x12),
                 segname: section.segname,
                 sectname: section.sectname,
@@ -609,6 +610,9 @@ pub fn prepare(
                 out_secs[out].parts.push((AtomId::from_indices_unchecked(object_index, atom_index), placement.offset));
             }
             let slot = reuse.map_or(need, |(changed, index)| old_atoms[changed][index].slot);
+            if slot != size && bald_macho_core::exact_data(&atom.segname, &atom.sectname, atom.flags) {
+                return fail("a custom section would contain an internal gap");
+            }
             placed.push((
                 object_index,
                 atom_index,
@@ -626,7 +630,11 @@ pub fn prepare(
             ));
         }
     }
-    for section in &mut out_secs {
+    for (i, section) in out_secs.iter_mut().enumerate() {
+        if bald_macho_core::exact_data(&section.segname, &section.sectname, section.flags) {
+            alignments_changed |= cursors[i] != state.section(i).cursor;
+            section.private_tail = section.size.checked_sub(cursors[i]).ok_or("custom section overflow")?;
+        }
         section.parts.sort_unstable_by_key(|(_, offset)| *offset);
     }
     if bald_macho_incr_live::placement::frees_fixed_entry(&old_atoms, &taken, &out_secs) {
