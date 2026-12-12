@@ -92,6 +92,8 @@ fn geometry_fixed(
         return false;
     };
     let keys = bald_pe_incr_model::keys::section_keys(par, object, &roles);
+    let mut old_slot = bald_pe_incr_model::keys::first_by_key(&old.sections, |s| &s.key);
+    let mut new_slot = bald_pe_incr_model::keys::first_by_key(&layout.detail.sections, |s| &s.key);
     let mut previous = usize::MAX;
     object
         .symbols
@@ -113,11 +115,11 @@ fn geometry_fixed(
             let Some(key) = keys.get(si) else {
                 return false;
             };
-            if layout.pdata.contains(&si) {
+            if layout.pdata.binary_search(&si).is_ok() {
                 return false;
             }
-            let a = old.sections.iter().find(|s| &s.key == key);
-            let b = layout.detail.sections.iter().find(|s| &s.key == key);
+            let a = old_slot(key).map(|i| &old.sections[i]);
+            let b = new_slot(key).map(|i| &layout.detail.sections[i]);
             match (a, b) {
                 (Some(a), Some(b)) => a.out == b.out && a.off == b.off,
                 (None, None) => true,

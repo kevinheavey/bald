@@ -3,6 +3,28 @@ use bald_par::Par;
 use bald_pe_comdat::Comdat;
 use rustc_hash::FxHashMap;
 
+/// Preserve the first matching section even when several rows share a key.
+/// Small tables and probes that fail a patch early need no index. Otherwise
+/// switch after scanning the equivalent of two full passes over the rows.
+pub fn first_by_key<'a, T>(rows: &'a [T], key: impl Fn(&'a T) -> &'a [u8]) -> impl FnMut(&[u8]) -> Option<usize> {
+    let mut budget = rows.len().saturating_mul(2);
+    let mut index = FxHashMap::default();
+    move |wanted| {
+        if rows.len() <= 8 || budget != 0 {
+            let found = rows.iter().position(|row| key(row) == wanted);
+            budget = budget.saturating_sub(found.map_or(rows.len(), |i| i + 1));
+            return found;
+        }
+        if index.is_empty() {
+            index.reserve(rows.len());
+            for (i, row) in rows.iter().enumerate() {
+                index.entry(key(row)).or_insert(i);
+            }
+        }
+        index.get(wanted).copied()
+    }
+}
+
 /// Plain and discarded contributions are numbered among equal section names.
 pub fn numbered(role: Option<Comdat<'_>>) -> bool {
     !matches!(role, Some(Comdat::Leader { .. } | Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }))
