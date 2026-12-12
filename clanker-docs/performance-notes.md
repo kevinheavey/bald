@@ -1966,6 +1966,37 @@ pages`.
   but turning off the cache also drops the patching layout of the build's
   binaries. Part of the remaining gap is that cache's background work.
 
+**The edit loop beside rustc (Bald 1cb5850632, with lean links).** The
+scratch relink overstates Bald's cost: ruff's 8 binaries link in full with
+the patching layout every round. Editing `ruff_python_ast` with caches kept
+(68 relinks; blocks of 4 edits per linker, the first of each dropped, 9 kept
+each): Bald patched the 8 binaries and took 26.62 s median against LLD's
+25.45, with less machine CPU (255 s against 274) and less link time (103
+against 129 s). rustc took 398 against 339 G cycles beside them. The
+scratch relink in the same session: Bald 20.66 s, with `BALD_CACHE=0` 20.21,
+LLD 18.63.
+- Counter samples over 4 warm edits each:
+  - rustc: 1,343 G instructions beside either linker, but 0.70 instructions
+    per cycle beside Bald against 0.84 beside LLD. Its own L1 and
+    last-level misses barely moved (24.0 against 23.4 G, 12.1 against 11.4).
+  - Bald's links: 2,380 G instructions in 3,202 G cycles, 42.6 G L1 data
+    misses. LLD's: 4,677 G in 3,787 G, 29.7 G misses. Their last-level
+    misses were alike (13.3 against 12.2 G).
+  So the slowdown is Bald's L1 miss rate (18 per 1,000 instructions against
+  6), which loads the cores rustc shares, not memory volume.
+- Bald's L1 misses there:
+  - `memcpy` 22% inclusive, of which vectors regrowing through the bump
+    allocator are a fifth: the converter's global-record vector 12% of the
+    copies, collection's subsection vectors 4%, the PDB index 4%.
+  - Page faults 13%; type merging 15%; module streams and collection 14%.
+- Short links that start saturated take one worker, as their pools are sized
+  to the capacity at start, and some ran 3-7 s at the end of a build while
+  CPUs freed. Letting such links keep full pools, gated by the jobserver,
+  did not change the scratch relink (20.85 s against 20.71, 4 rounds). Over
+  18 kept edits each it took 26.18 s median against 26.82, but the
+  distributions overlap (24.07-28.79 against 24.25-29.89), so it was not
+  landed.
+
 **Module streams converted in place: not landed.** An experiment (local
 branch `b91-inplace`, cc983230d0) collected each module's symbol subsections
 into one buffer, reserved from its `.debug$S` subsection headers, and
