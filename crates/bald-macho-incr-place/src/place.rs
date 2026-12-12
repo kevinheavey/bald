@@ -37,9 +37,7 @@ pub struct Mini {
     pub dead_strip: bool,
     pub arch: bald_macho_core::Arch,
     pub objects: Vec<MachoObject<'static>>,
-    /// Which recorded object each replaces; one past the state's objects is
-    /// new.
-    pub old: Vec<usize>,
+    pub old: ObjectMap,
     /// Recorded objects that are gone, replaced by nothing.
     pub removed: Vec<usize>,
     pub names: NameTable<'static>,
@@ -733,7 +731,7 @@ pub fn prepare(
         dead_strip: split.dead_strip,
         arch,
         objects,
-        old,
+        old: ObjectMap { owners: old, prior: state.object_count() },
         removed: removed.to_vec(),
         names,
         object_names,
@@ -753,4 +751,31 @@ pub fn prepare(
         old_ranges,
         cursors,
     })
+}
+
+/// Indexed by mini-link object. New owners follow the snapshot in the next state.
+pub struct ObjectMap {
+    owners: Vec<usize>,
+    prior: usize,
+}
+impl ObjectMap {
+    pub fn owner(&self, mini: usize) -> usize {
+        self.owners[mini]
+    }
+    pub fn previous(&self) -> impl Iterator<Item = Option<usize>> + '_ {
+        self.owners.iter().map(|&i| (i < self.prior).then_some(i))
+    }
+    pub fn recorded(&self) -> impl Iterator<Item = &usize> {
+        self.owners.iter().filter(|&&i| i < self.prior)
+    }
+    pub fn contains(&self, old: &usize) -> bool {
+        *old < self.prior && self.owners.contains(old)
+    }
+}
+#[test]
+fn new_owners_have_no_previous_snapshot() {
+    let map = ObjectMap { owners: vec![1, 3, 4, 0], prior: 3 };
+    assert_eq!(map.previous().collect::<Vec<_>>(), [Some(1), None, None, Some(0)]);
+    assert_eq!(map.recorded().copied().collect::<Vec<_>>(), [1, 0]);
+    assert_eq!(map.owner(2), 4);
 }

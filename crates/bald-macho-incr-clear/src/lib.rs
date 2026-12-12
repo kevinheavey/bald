@@ -45,7 +45,7 @@ pub fn fill(
             (code || data) && (section.addr..section.addr + section.size).contains(&address)
         })
     };
-    for object in mini.old.iter().chain(&mini.removed) {
+    for object in mini.old.recorded().chain(&mini.removed) {
         for atom in state.atoms(*object) {
             if (atom.shared && !starts.contains(&atom.addr)) || !cleared(atom.addr) {
                 continue;

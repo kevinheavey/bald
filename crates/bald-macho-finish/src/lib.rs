@@ -278,11 +278,16 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
                         },
                         mode: DyldMode {
                             output: config.mode,
-                            chained: config.chained,
-                            arm64e: config.arm64e,
-                            legacy_chained: !bald_macho_core::offset_chained_pointers(
-                                context.policies.emit.commands.platform_version,
-                            ),
+                            encoding: if config.chained {
+                                bald_macho_finish_dyld::Encoding::Chained {
+                                    arm64e: config.arm64e,
+                                    legacy_chained: !bald_macho_core::offset_chained_pointers(
+                                        context.policies.emit.commands.platform_version,
+                                    ),
+                                }
+                            } else {
+                                bald_macho_finish_dyld::Encoding::Classic
+                            },
                             no_pie: context.policies.emit.commands.header.no_pie,
                         },
                     })

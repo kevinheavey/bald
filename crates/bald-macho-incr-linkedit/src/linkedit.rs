@@ -192,7 +192,7 @@ pub fn rebuild(
     };
 
     let mut resolver = bald_macho_debug::OsoPathResolver::default();
-    let dropped: FxHashSet<Vec<u8>> = (mini.old.iter().chain(&mini.removed))
+    let dropped: FxHashSet<Vec<u8>> = (mini.old.recorded().chain(&mini.removed))
         .filter(|&&index| index < state.object_count())
         .map(|&index| resolved(&mut resolver, state.object_name(index), options.oso_prefix))
         .collect();
@@ -224,7 +224,7 @@ pub fn rebuild(
     };
     // Absolute definitions and public thunks can lie outside their object's
     // physical atom ranges. Replace their old symbols by name as well.
-    let mut absolute: FxHashSet<&[u8]> = (mini.old.iter().chain(&mini.removed))
+    let mut absolute: FxHashSet<&[u8]> = (mini.old.recorded().chain(&mini.removed))
         .flat_map(|&object| state.defines(object))
         .map(|index| state.global_at(index))
         .filter(|global| {
@@ -578,9 +578,17 @@ pub fn rebuild(
     let table_of = |name: &str| image.sections.iter().find(|section| section.sectname == name);
     for slot in slots.iter().filter_map(NewSlots::import) {
         let symbol = undefined_index.get(&slot.name).ok_or("a new import's symbol is missing")? + new_undef;
-        for (address, table, width) in
-            [(slot.stub, "__stubs", image.arch.stub_size() as u64), (slot.got.new.then_some(slot.got.at), "__got", 8)]
-        {
+        for (address, table, width) in [
+            (
+                match slot.kind {
+                    bald_macho_incr_slots::Cell::Regular { stub } => stub,
+                    bald_macho_incr_slots::Cell::Tlv => None,
+                },
+                "__stubs",
+                image.arch.stub_size() as u64,
+            ),
+            (slot.got.new.then_some(slot.got.at), "__got", 8),
+        ] {
             let (Some(address), Some(section)) = (address, table_of(table)) else {
                 continue;
             };

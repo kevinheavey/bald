@@ -38,16 +38,23 @@ pub fn run() {
             };
             let got = Got { at: 0, new: true };
             if shape == "local" {
-                NewSlots::Local(LocalSlot { got, target: 42, rebased: false, source: LocalSource::Name(name) })
+                NewSlots::Local(LocalSlot {
+                    got,
+                    target: bald_macho_incr_slots::LocalTarget::Absolute(42),
+                    source: LocalSource::Name(name),
+                })
             } else {
                 NewSlots::Import(ImportSlots {
                     name,
                     ordinal: 0,
                     weak: false,
                     known: false,
-                    stub: None,
+                    kind: if i % 2 == 0 {
+                        bald_macho_incr_slots::Cell::Tlv
+                    } else {
+                        bald_macho_incr_slots::Cell::Regular { stub: None }
+                    },
                     got,
-                    tlv: i % 2 == 0,
                 })
             }
         })

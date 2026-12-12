@@ -26,8 +26,20 @@ pub struct Request<'a> {
     pub weak_defines: bool,
 }
 
-/// An entry's flags and value.
-type Terminal = (u64, u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Terminal {
+    kind: ExportKind,
+    weak: bool,
+    addr: u64,
+}
+impl Terminal {
+    fn new(kind: ExportKind, weak: bool, addr: u64) -> Self {
+        Self { kind, weak, addr }
+    }
+    fn flags(self) -> u64 {
+        self.kind as u64 | if self.weak { WEAK_DEFINITION } else { 0 }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum ExportBinding {
@@ -40,7 +52,7 @@ impl ExportBinding {
     fn of(entry: Option<Terminal>) -> Self {
         match entry {
             None => Self::Absent,
-            Some((flags, _)) if flags & WEAK_DEFINITION != 0 => Self::Weak,
+            Some(t) if t.weak => Self::Weak,
             Some(_) => Self::Strong,
         }
     }
@@ -109,7 +121,7 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
     // The names whose entries may change: those the changed objects' old
     // selves defined, those they define now, and their aliases.
     let state = request.state;
-    let mut touched: FxHashSet<&[u8]> = (mini.old.iter().chain(&mini.removed))
+    let mut touched: FxHashSet<&[u8]> = (mini.old.recorded().chain(&mini.removed))
         .flat_map(|&object| state.defines(object))
         .map(|index| state.global_at(index).name.as_bytes())
         .collect();
@@ -128,22 +140,9 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
         return Ok(None);
     }
     let kept = decode(request.trie).ok_or("the export trie cannot be read")?;
-    if kept.iter().any(|(_, (flags, _))| flags & 0x08 != 0) {
-        return Err("an image with re-exports must link in full".into());
-    }
     let mut exports: Vec<Export<'_>> = (kept.iter())
         .filter(|(name, _)| !touched.contains(name.as_slice()))
-        .map(|(name, (flags, addr))| Export {
-            name,
-            addr: *addr,
-            weak: flags & WEAK_DEFINITION != 0,
-            kind: match flags & 3 {
-                1 => ExportKind::ThreadLocal,
-                2 => ExportKind::Absolute,
-                _ => ExportKind::Regular,
-            },
-            reexport: None,
-        })
+        .map(|(name, t)| Export { name, addr: t.addr, weak: t.weak, kind: t.kind, reexport: None })
         .collect();
     exports.extend(
         (collected.exports.iter())
@@ -156,28 +155,23 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
 /// Whether the encoded exports require MH_WEAK_DEFINES.
 pub fn has_weak(trie: &[u8]) -> Result<bool, String> {
     let entries = decode(trie).ok_or("the export trie cannot be read")?;
-    Ok(entries.iter().any(|(_, (flags, _))| flags & WEAK_DEFINITION != 0))
+    Ok(entries.iter().any(|(_, t)| t.weak))
 }
 
 /// The strong exports that override a weak definition from a loaded image,
 /// which a classic image's weak-bind stream names.
 pub fn strong_overrides(trie: &[u8], weak: &FxHashSet<Vec<u8>>) -> Result<Vec<Vec<u8>>, String> {
     let entries = decode(trie).ok_or("the export trie cannot be read")?;
-    Ok((entries.into_iter())
-        .filter(|(name, (flags, _))| flags & WEAK_DEFINITION == 0 && weak.contains(name))
-        .map(|(name, _)| name)
-        .collect())
+    Ok((entries.into_iter()).filter(|(name, t)| !t.weak && weak.contains(name)).map(|(name, _)| name).collect())
 }
 
 /// Flags of a named export, for deciding whether references need dyld lookup.
 pub fn flags(trie: &[u8], name: &[u8]) -> Result<Option<u64>, String> {
-    lookup(trie, name).map(|entry| entry.map(|(flags, _)| flags)).ok_or_else(|| "the export trie cannot be read".into())
+    lookup(trie, name).map(|entry| entry.map(Terminal::flags)).ok_or_else(|| "the export trie cannot be read".into())
 }
 
 fn terminal(export: &Export<'_>) -> Terminal {
-    let kind = export.kind as u64;
-    let weak = if export.weak { WEAK_DEFINITION } else { 0 };
-    (kind | weak, export.addr)
+    Terminal::new(export.kind, export.weak, export.addr)
 }
 
 fn uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
@@ -203,11 +197,20 @@ impl TerminalBytes<'_> {
     fn decode(self) -> Option<Terminal> {
         let mut cursor = 0;
         let flags = uleb(self.0, &mut cursor)?;
-        if flags & !(3 | WEAK_DEFINITION) != 0 || flags & 3 == 3 {
+        if flags & !(3 | WEAK_DEFINITION) != 0 {
             return None;
         }
         let value = uleb(self.0, &mut cursor)?;
-        (cursor == self.0.len()).then_some((flags, value))
+        (cursor == self.0.len()).then_some(Terminal::new(
+            match flags & 3 {
+                0 => ExportKind::Regular,
+                1 => ExportKind::ThreadLocal,
+                2 => ExportKind::Absolute,
+                _ => return None,
+            },
+            flags & WEAK_DEFINITION != 0,
+            value,
+        ))
     }
 }
 
@@ -216,7 +219,7 @@ fn terminal_is_bounded_and_has_a_known_kind() {
     assert_eq!(node(&[2, 3, 0, 0], 0), None);
     assert_eq!(node(&[1, 0, 0], 0), None);
     assert_eq!(node(&[2, 0, 128, 0], 0), None);
-    assert_eq!(node(&[2, 6, 7, 0], 0), Some((Some((6, 7)), 3)));
+    assert_eq!(node(&[2, 6, 7, 0], 0), Some((Some(Terminal::new(ExportKind::Absolute, true, 7)), 3)));
 }
 
 /// Each edge of the node whose edges start at `at`: its label and child.

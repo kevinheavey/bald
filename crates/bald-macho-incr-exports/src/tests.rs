@@ -1,6 +1,15 @@
 mod bench;
 
-use super::{decode, lookup};
+type Entry = (u64, u64);
+fn raw(t: super::Terminal) -> Entry {
+    (t.flags(), t.addr)
+}
+fn decode(trie: &[u8]) -> Option<Vec<(Vec<u8>, Entry)>> {
+    Some(super::decode(trie)?.into_iter().map(|(n, t)| (n, raw(t))).collect())
+}
+fn lookup(trie: &[u8], name: &[u8]) -> Option<Option<Entry>> {
+    Some(super::lookup(trie, name)?.map(raw))
+}
 use bald_macho_dyld::Export;
 use std::collections::BTreeMap;
 
