@@ -278,7 +278,7 @@ fn lld_report_lines_use_lld_format() {
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     assert!(text.lines().any(|line| line == "selected section t.o:(.text.a)"), "icf report:\n{text}");
     let out = link(&dir, &["t.o", "-y", "_start", "-o", "t"]);
-    let text = String::from_utf8_lossy(&out.stderr);
+    let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.lines().any(|line| line == "t.o: definition of _start"), "-y trace:\n{text}");
 }
 
