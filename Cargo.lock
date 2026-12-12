@@ -21192,7 +21192,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "4.0.1"
+version = "5.0.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-id",
