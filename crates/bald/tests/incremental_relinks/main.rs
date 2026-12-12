@@ -15,6 +15,7 @@ mod diagnostic_policy;
 mod elf_relink_fuzzing;
 mod elf_replace_admitted_edits;
 mod elf_replace_exhaustive_harness;
+mod elf_replace_gc_survivors;
 mod elf_replace_icf_safe;
 mod elf_replace_loader_facts;
 mod elf_replace_loader_view;
