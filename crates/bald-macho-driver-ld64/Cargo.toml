@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-file-name.workspace = true
-bald-output-stage.workspace = true
 bald-symbol-pattern.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
@@ -20,6 +19,9 @@ bald-macho-input.workspace = true
 bald-macho-types.workspace = true
 
 bald-macho-dylib.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+bald-output-stage.workspace = true
 
 [lints]
 workspace = true

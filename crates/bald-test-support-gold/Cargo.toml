@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
-[dependencies]
+[target.'cfg(not(windows))'.dependencies]
 bald-test-support-base.workspace = true
 
 [lints]
