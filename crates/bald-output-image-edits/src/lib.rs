@@ -88,7 +88,7 @@ impl ImageEdits {
         Prepared {
             arm_relocation_offsets,
             endbr_kept: if self.rewrite_endbr {
-                bald_output_endbr::referenced_in(files, resolution, layout, record)
+                bald_par::temp_root(|par| bald_output_endbr::referenced_in(par, files, resolution, layout, record))
             } else {
                 bald_output_endbr::References::default()
             },
@@ -108,7 +108,9 @@ impl ImageEdits {
         let (cache, reuse) = recording;
         if self.rewrite_endbr {
             let kept = &prepared.endbr_kept;
-            bald_output_endbr::rewrite_image(out, files, resolution, layout, kept, cache, reuse)?;
+            bald_par::temp_root(|par| {
+                bald_output_endbr::rewrite_image(par, out, files, resolution, layout, kept, cache, reuse)
+            })?;
         }
         if self.arm_exidx {
             let sections = &layout.sections;

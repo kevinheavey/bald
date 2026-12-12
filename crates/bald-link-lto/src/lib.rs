@@ -253,11 +253,14 @@ fn claim_inputs<'link: 'names, 'names>(
                     });
                 } else {
                     kept_positions.push(index);
-                    kept.push(bald_link_lto_plugin::fat::selected_native(
-                        storage,
-                        unit,
-                        selection.map_or(0, |s| s.extracted[index]),
-                    )?);
+                    kept.push(bald_par::temp_root(|par| {
+                        bald_link_lto_plugin::fat::selected_native(
+                            par,
+                            storage,
+                            unit,
+                            selection.map_or(0, |s| s.extracted[index]),
+                        )
+                    })?);
                 }
             }
             unit @ (RawInput::Member(_) | RawInput::Object(_)) => {
@@ -405,12 +408,12 @@ pub fn run<'link: 'options, 'options>(
         && !opaque
         && !options.symbols.extraction.ld_lld
         && options.plugin.previous.is_empty()
-        && !bald_link_lto_plugin::requested(input_context, &raw, options.plugin)
+        && !bald_par::temp_root(|par| bald_link_lto_plugin::requested(par, input_context, &raw, options.plugin))
     {
         return Ok(RunOutput::unchanged(raw, Default::default(), None, Vec::new()));
     }
     let reconstructed = if opaque {
-        plugins = load_plugins(input_context, &raw, options.plugin, &plugin_wrap)?;
+        plugins = bald_par::temp_root(|par| load_plugins(par, input_context, &raw, options.plugin, &plugin_wrap))?;
         Some(summaries::claim(
             storage,
             &mut raw,
@@ -482,7 +485,7 @@ pub fn run<'link: 'options, 'options>(
         if options.plugin.lld && !options.symbols.wrap.is_empty() {
             plugin_wrap = bald_link_lto_select::wrapping::optimizer_names(&raw, &plugin_wrap, options.symbols.wrap);
         }
-        plugins = load_plugins(input_context, &raw, options.plugin, &plugin_wrap)?;
+        plugins = bald_par::temp_root(|par| load_plugins(par, input_context, &raw, options.plugin, &plugin_wrap))?;
     }
     if plugins.is_empty() {
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
@@ -497,7 +500,15 @@ pub fn run<'link: 'options, 'options>(
         return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
     }
     let deferred_bindings = if !options.symbols.extraction.ld_lld {
-        bald_link_lto_plugin::runtime::retain_shared(storage, &mut raw, selection.as_mut(), options.symbols.extraction)
+        bald_par::temp_root(|par| {
+            bald_link_lto_plugin::runtime::retain_shared(
+                par,
+                storage,
+                &mut raw,
+                selection.as_mut(),
+                options.symbols.extraction,
+            )
+        })
     } else {
         Vec::new()
     };

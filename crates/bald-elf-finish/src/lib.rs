@@ -524,21 +524,24 @@ pub fn finish_link_expanded<'link>(
         if !args.elf.linking.ld_lld {
             bald_eh_frame_policy::partial_deletions(&files, &mut deletions)?;
         }
-        let mut bin = bald_layout_bin::bin_sections(
-            bald_layout_bin::BinInputs {
-                storage,
-                output_transaction,
-                diagnostics,
-                cache: input_context.cache_recorder(),
-                objects: (&files, &dsos),
-                resolution: &resolution,
-                core_options: bald_layout_build_options::bin_options(&opts),
-                finish_options: bald_layout_build_options::bin_finish_options(&opts),
-                folds: &icf_folds,
-                deletions: &deletions,
-            },
-            &discarded,
-        )?;
+        let mut bin = bald_par::temp_root(|par| {
+            bald_layout_bin::bin_sections(
+                par,
+                bald_layout_bin::BinInputs {
+                    storage,
+                    output_transaction,
+                    diagnostics,
+                    cache: input_context.cache_recorder(),
+                    objects: (&files, &dsos),
+                    resolution: &resolution,
+                    core_options: bald_layout_build_options::bin_options(&opts),
+                    finish_options: bald_layout_build_options::bin_finish_options(&opts),
+                    folds: &icf_folds,
+                    deletions: &deletions,
+                },
+                &discarded,
+            )
+        })?;
         let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
         let script = args.elf.script.script_sections.as_deref();
         let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());

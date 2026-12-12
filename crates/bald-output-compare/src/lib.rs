@@ -111,7 +111,8 @@ fn fill(bytes: &mut [u8], code: Option<(Arch, bool)>, at: usize) -> Result<()> {
 /// # Safety
 /// Jobs/spans/gaps must have passed the ordinary copy preflight: every job's
 /// output length equals its relaxed input, and output/gap ranges are in bounds
-/// and disjoint. The fallback receives only those same validated jobs/gaps.
+/// and disjoint. The fallback receives only those same validated jobs/gaps,
+/// and the `Par` of the worker that runs it.
 pub unsafe fn run<F>(
     par: &bald_par::Par,
     context: &Context<'_, '_>,
@@ -120,7 +121,7 @@ pub unsafe fn run<F>(
     error: &ErrorSlot,
     fallback: F,
 ) where
-    F: Fn(&Job, (JobGap, Option<(Arch, bool)>)) + Sync,
+    F: Fn(&bald_par::Par, &Job, (JobGap, Option<(Arch, bool)>)) + Sync,
 {
     let (all_jobs, spans, gaps) = plan;
     // The sixteen-worker comparison class also covers sub-GiB content.
@@ -168,7 +169,7 @@ pub unsafe fn run<F>(
             })();
             match result {
                 Ok(true) => {}
-                Ok(false) => fallback(job, (gap, code)),
+                Ok(false) => fallback(par, job, (gap, code)),
                 Err(value) => error.with(|error| *error = Some(value)),
             }
         });

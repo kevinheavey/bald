@@ -32,8 +32,9 @@ pub fn prepare<'link>(
     if mixed && let Some((inputs, outputs)) = fixed_inputs(files, &bin, &shape, options, deletions) {
         // Whole aligned slots can move without changing any section geometry.
         bin.link_order_targets.retain(|target| !outputs[target.section.index()]);
-        let mut prepared =
-            prepare_once((reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))?;
+        let mut prepared = bald_par::temp_root(|par| {
+            prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
+        })?;
         let sections = &mut prepared.layout.sections;
         let mut ranks: Vec<_> = sections.outsecs.iter().map(|section| section.addr).collect();
         for (rank, section) in sections.order.iter().enumerate() {
@@ -71,15 +72,18 @@ pub fn prepare<'link>(
             })
             .collect();
         for _ in 0..16 {
-            let mut candidate = prepare_once(
-                (None, diagnostics),
-                files,
-                resolution,
-                bald_par::temp_root(|par| bin.duplicate(par, storage)),
-                shape.duplicate(),
-                options,
-                (deletions, folded),
-            )?;
+            let mut candidate = bald_par::temp_root(|par| {
+                prepare_once(
+                    par,
+                    (None, diagnostics),
+                    files,
+                    resolution,
+                    bald_par::temp_root(|par| bin.duplicate(par, storage)),
+                    shape.duplicate(),
+                    options,
+                    (deletions, folded),
+                )
+            })?;
             let mut addresses: Vec<_> = candidate.layout.sections.outsecs.iter().map(|s| s.addr).collect();
             if options.lld {
                 for (rank, section) in candidate.layout.sections.order.iter().enumerate() {
@@ -116,7 +120,9 @@ pub fn prepare<'link>(
     if let Some(prepared) = staged {
         Ok(prepared)
     } else {
-        prepare_once((reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
+        bald_par::temp_root(|par| {
+            prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
+        })
     }
 }
 

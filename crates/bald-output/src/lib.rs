@@ -306,40 +306,47 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
     let content_side = || -> Result<()> {
         // SAFETY: this arm owns input content and its padding ranges.
         let out = unsafe { content_view.as_mut_slice() };
-        bald_output_content::write_content(
-            bald_output_content::ContentRequest {
-                copy: bald_output_content::CopyRequest {
-                    inputs: bald_output_content::CopyInputs {
-                        record_a53: image_edits.record_a53,
-                        slots: layout.image.slots,
-                        reuse,
-                        cache,
-                        files,
-                        resolution,
-                        layout: bald_output_content::ContentLayout::from_layout(layout, files, apply_dynamic_relocs)
+        bald_par::temp_root(|par| {
+            bald_output_content::write_content(
+                par,
+                bald_output_content::ContentRequest {
+                    copy: bald_output_content::CopyRequest {
+                        inputs: bald_output_content::CopyInputs {
+                            record_a53: image_edits.record_a53,
+                            slots: layout.image.slots,
+                            reuse,
+                            cache,
+                            files,
+                            resolution,
+                            layout: bald_output_content::ContentLayout::from_layout(
+                                layout,
+                                files,
+                                apply_dynamic_relocs,
+                            )
                             .with_error_reports(report_errors),
+                        },
+                        plan: bald_output_content::CopyPlan {
+                            jobs: content_plan.jobs,
+                            spans: content_plan.spans,
+                            job_gaps: content_plan.job_gaps,
+                            ordered_chunk_bytes: mode.streaming.map(|route| route.ordered_chunk_bytes),
+                        },
+                        mode: bald_output_content::CopyMode {
+                            compare_reused,
+                            reused: mode.reused,
+                            prepared_covers_output: mode.prepared_covers_output,
+                            retained_merge_bytes: mode.retained_merge_bytes,
+                        },
+                        early_digest: early_digest_discard.then_some(bald_output_content::EarlyDigest {
+                            boundary_chunk,
+                            early_partials: &early_partials,
+                        }),
                     },
-                    plan: bald_output_content::CopyPlan {
-                        jobs: content_plan.jobs,
-                        spans: content_plan.spans,
-                        job_gaps: content_plan.job_gaps,
-                        ordered_chunk_bytes: mode.streaming.map(|route| route.ordered_chunk_bytes),
-                    },
-                    mode: bald_output_content::CopyMode {
-                        compare_reused,
-                        reused: mode.reused,
-                        prepared_covers_output: mode.prepared_covers_output,
-                        retained_merge_bytes: mode.retained_merge_bytes,
-                    },
-                    early_digest: early_digest_discard.then_some(bald_output_content::EarlyDigest {
-                        boundary_chunk,
-                        early_partials: &early_partials,
-                    }),
+                    debug_blobs: content_plan.debug_blobs,
                 },
-                debug_blobs: content_plan.debug_blobs,
-            },
-            out,
-        )
+                out,
+            )
+        })
     };
     let tail_side = || {
         bald_par::temp_root(|par| {
