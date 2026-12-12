@@ -5,6 +5,14 @@
 #   cp target/release/bald /tmp/bald-control
 #   # edit, then rebuild the candidate with scripts/build-release.sh
 #   scripts/perf-gate.sh /tmp/bald-control
+#   scripts/perf-gate.sh --synthetic-only /tmp/bald-control  # no corpus needed
+#
+# Besides the corpus rows, two synthetic rows are generated in the temporary
+# directory: `tiny` links 2000 one-function objects with the default layout
+# choice (which probes every input), so a per-input cost added to the driver
+# shows up; `tinywarm` primes an explicit `--cache` path and
+# then measures an incremental relink after one input changes. Their counts are
+# small and repeat closely, so they use a tighter tolerance (TINY_TOL_BP).
 #
 # BALD_THREADS=1: callgrind counts the instructions of rayon's idle
 # spinning, which depends on scheduling and load.
@@ -19,12 +27,14 @@ cd "$(dirname "$0")/.."
 
 usage() {
     cat <<'EOF'
-usage: scripts/perf-gate.sh CONTROL_BINARY
+usage: scripts/perf-gate.sh [--synthetic-only] CONTROL_BINARY
 EOF
 }
 
+SYNTHETIC_ONLY=0
 case ${1:-} in
     -h|--help) usage; exit 0 ;;
+    --synthetic-only) SYNTHETIC_ONLY=1; shift ;;
 esac
 if [ "$#" -ne 1 ]; then
     echo "perf-gate: exactly one control binary is required" >&2
@@ -42,20 +52,28 @@ W10_RSP=${BALD_W10_RSP:-$BENCH/rgd/link.rsp}
 # Fair scheduling prevents the caller and its single Rayon worker from
 # charging unbounded idle-search instructions while the other thread is ready.
 TOL_BP=150 # basis points: fail only above +1.50%
+TINY_TOL_BP=5 # synthetic rows: fail above +0.05%; A/A noise is under 0.01%
+TINY_INPUTS=2000
 
 if ! command -v valgrind >/dev/null; then
     echo "perf-gate: valgrind is required" >&2
     exit 1
 fi
-if [ ! -d "$BENCH/w1" ]; then
+if ! command -v clang >/dev/null; then
+    echo "perf-gate: clang is required to generate the synthetic inputs" >&2
+    exit 1
+fi
+if [ "$SYNTHETIC_ONLY" = 1 ]; then
+    :
+elif [ ! -d "$BENCH/w1" ]; then
     echo "perf-gate: required benchmark corpus is missing: $BENCH/w1" >&2
     exit 1
 fi
-if [ ! -d "$W6_DIR" ]; then
+if [ "$SYNTHETIC_ONLY" = 0 ] && [ ! -d "$W6_DIR" ]; then
     echo "perf-gate: required benchmark corpus is missing: $W6_DIR" >&2
     exit 1
 fi
-for f in "$BENCH/llvm-link.rsp" "$BENCH/llvm-gc-link.rsp" \
+[ "$SYNTHETIC_ONLY" = 1 ] || for f in "$BENCH/llvm-link.rsp" "$BENCH/llvm-gc-link.rsp" \
          "$W10_RSP" "$BENCH/musl/main.o" \
          /usr/lib/x86_64-linux-musl/crt1.o \
          /usr/lib/x86_64-linux-musl/libc.a; do
@@ -119,9 +137,28 @@ BALD="$T/cand/bald"
 
 # W5 is conventionally supplied as a response file. Its stable, sorted input
 # list is generated once and shared by both arms.
-(cd "$BENCH" && find cpp-dbg -maxdepth 1 -name '*.o' -printf '%p\n' | LC_ALL=C sort > "$T/w5.rsp")
-mapfile -t W1_ARGS < <(cd "$BENCH/w1" && printf '%s\n' s*.o)
-W1_ARGS+=(main.o)
+if [ "$SYNTHETIC_ONLY" = 0 ]; then
+    (cd "$BENCH" && find cpp-dbg -maxdepth 1 -name '*.o' -printf '%p\n' | LC_ALL=C sort > "$T/w5.rsp")
+    mapfile -t W1_ARGS < <(cd "$BENCH/w1" && printf '%s\n' s*.o)
+    W1_ARGS+=(main.o)
+fi
+
+# Synthetic inputs, generated once and shared by both arms: a freestanding
+# _start that exits with f0()'s value, and TINY_INPUTS one-function objects.
+# f0-next.o is the edit `tinywarm` relinks after: same exit value, new code.
+# Sources stay under $T/tiny-src; the EXIT trap removes them.
+TINY=$T/tiny
+mkdir -p "$TINY" "$T/tiny-src"
+printf 'int f0(void);\nvoid _start(void){int r=f0();__asm__ volatile("syscall"::"a"(60),"D"(r));for(;;);}\n' \
+    > "$T/tiny-src/start.c"
+for ((i = 0; i < TINY_INPUTS; i++)); do
+    printf 'int f%d(void){return %d;}\n' "$i" $((i == 0 ? 23 : i)) > "$T/tiny-src/f$i.c"
+done
+printf 'static volatile int k=22;\nint f0(void){return k+1;}\n' > "$T/tiny-src/f0-next.c"
+(cd "$T/tiny-src" && printf '%s\n' *.c | xargs -P "$(nproc)" -n 50 \
+    clang -target x86_64-linux-gnu -O1 -fno-pic -c) >/dev/null
+mv "$T"/tiny-src/*.o "$TINY"
+(cd "$TINY" && { echo start.o; for ((i = 0; i < TINY_INPUTS; i++)); do echo "f$i.o"; done; }) > "$TINY/link.rsp"
 
 controlled() {
     local name
@@ -154,6 +191,7 @@ verify_output() { # workload output
         w1) want=17 ;;
         w5) want=26 ;;
         musl) want=42 ;;
+        tiny|tinywarm) want=23 ;;
         *) echo "perf-gate: no output oracle for $name" >&2; return 1 ;;
     esac
     if controlled "$out" >/dev/null 2>&1; then rc=0; else rc=$?; fi
@@ -178,8 +216,10 @@ measure() { # side binary name workdir args...
     shift 4
     local out="$T/$side/out" cg="$T/$side/$name.cg" err="$T/$side/$name.stderr"
     rm -rf "$out" "$out.bald-cache" "$(dirname "$out")/.$(basename "$out").bald-cache.d" "$cg" "$err"
-    if ! (cd "$wd" && controlled env BALD_THREADS=1 BALD_CACHE=0 \
-        valgrind --tool=callgrind --fair-sched=yes --callgrind-out-file="$cg" \
+    # DEFAULT_LAYOUT=1 leaves the layout to the link's default choice, which
+    # probes the inputs for debug information.
+    if ! (cd "$wd" && controlled env ${DEFAULT_LAYOUT:+-u BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL} \
+        BALD_THREADS=1 BALD_CACHE=0 valgrind --tool=callgrind --fair-sched=yes --callgrind-out-file="$cg" \
         "$bin" --no-fork "$@" -o "$out" >/dev/null 2>"$err"); then
         echo "perf-gate: $side $name link FAILED" >&2
         tail -20 "$err" >&2
@@ -218,6 +258,34 @@ measure_null() { # side binary
     summary "$cg"
 }
 
+measure_warm() { # side binary
+    local side=$1 bin=$2 wd cg log
+    # A fresh copy each time: the measured link must start from the primed
+    # cache of an unedited f0.o, whichever arm ran before.
+    wd=$(mktemp -d "$T/$side/tinywarm.XXXXXX")
+    cg="$wd/tinywarm.cg"
+    cp -a "$TINY"/. "$wd"
+    # Prime under the same instrumented invocation, as measure_null does, then
+    # edit one input so the measured link reuses the cache for the rest.
+    for log in "$wd/prime.stderr" "$wd/measure.stderr"; do
+        if ! (cd "$wd" && controlled env BALD_THREADS=1 \
+            valgrind --tool=callgrind --fair-sched=yes --callgrind-out-file="$cg" \
+            "$bin" --no-fork --incremental --cache="$wd/link.cache" @link.rsp -o "$wd/out" \
+            >/dev/null 2>"$log"); then
+            echo "perf-gate: $side tinywarm invocation FAILED" >&2
+            tail -20 "$log" >&2
+            return 1
+        fi
+        verify_output tinywarm "$wd/out" || return 1
+        cp "$wd/f0-next.o" "$wd/f0.o"
+    done
+    if [ ! -s "$wd/link.cache" ]; then
+        echo "perf-gate: $side tinywarm left no cache at the explicit --cache path" >&2
+        return 1
+    fi
+    summary "$cg"
+}
+
 # BALD_GATE_CONTROL_CACHE lets a caller that gates several candidates
 # against one control in one sitting (pgo-select) measure the control once.
 # Counts for an unchanged binary and corpus repeat to within 0.01% (A/A), and
@@ -226,7 +294,7 @@ measure_null() { # side binary
 CONTROL_CACHE=${BALD_GATE_CONTROL_CACHE:-}
 CONTROL_KEY=$(sha256sum "$CONTROL" | awk '{print $1}')
 # The null workload now certifies the measured route under Valgrind.
-CONTROL_KEY="$CONTROL_KEY-route2"
+CONTROL_KEY="$CONTROL_KEY-route2-tiny$TINY_INPUTS"
 control_count() { # name command...
     local name=$1 cached
     shift
@@ -253,23 +321,34 @@ run_pair() { # name workdir args...
     CUR[$name]=$(measure cand "$BALD" "$name" "$wd" "$@")
 }
 
-run_pair w1 "$BENCH/w1" "${W1_ARGS[@]}"
-run_pair w5 "$BENCH" "@$T/w5.rsp"
-run_pair w6 "$W6_DIR" "@$BENCH/llvm-link.rsp"
-run_pair w8 "$W6_DIR" "@$BENCH/llvm-gc-link.rsp"
-run_pair w10 "$BENCH" "@$W10_RSP"
-run_pair musl "$BENCH" /usr/lib/x86_64-linux-musl/crt1.o \
-    "$BENCH/musl/main.o" /usr/lib/x86_64-linux-musl/libc.a
-BASE[w6null]=$(control_count w6null measure_null base "$CONTROL")
-CUR[w6null]=$(measure_null cand "$BALD")
+ROWS=()
+if [ "$SYNTHETIC_ONLY" = 0 ]; then
+    run_pair w1 "$BENCH/w1" "${W1_ARGS[@]}"
+    run_pair w5 "$BENCH" "@$T/w5.rsp"
+    run_pair w6 "$W6_DIR" "@$BENCH/llvm-link.rsp"
+    run_pair w8 "$W6_DIR" "@$BENCH/llvm-gc-link.rsp"
+    run_pair w10 "$BENCH" "@$W10_RSP"
+    run_pair musl "$BENCH" /usr/lib/x86_64-linux-musl/crt1.o \
+        "$BENCH/musl/main.o" /usr/lib/x86_64-linux-musl/libc.a
+    BASE[w6null]=$(control_count w6null measure_null base "$CONTROL")
+    CUR[w6null]=$(measure_null cand "$BALD")
+    ROWS+=(w1 w5 w6 w8 w10 musl w6null)
+fi
+DEFAULT_LAYOUT=1 run_pair tiny "$TINY" @link.rsp
+BASE[tinywarm]=$(control_count tinywarm measure_warm base "$CONTROL")
+CUR[tinywarm]=$(measure_warm cand "$BALD")
+ROWS+=(tiny tinywarm)
 
-echo "perf-gate: same-run A/B, BALD_THREADS=1, tolerance +1.50%"
+echo "perf-gate: same-run A/B, BALD_THREADS=1, tolerance +1.50% (synthetic rows +0.05%)"
 echo "perf-gate: control   $(sha256sum "$CONTROL" | awk '{print $1}')  $CONTROL"
 echo "perf-gate: candidate $(sha256sum "$BALD" | awk '{print $1}')  $BALD"
 
 fail=0
 printf "%-8s %14s %14s %9s\n" load control candidate delta
-for name in w1 w5 w6 w8 w10 musl w6null; do
+for name in "${ROWS[@]}"; do
+    tol=$TOL_BP
+    case $name in tiny|tinywarm) tol=$TINY_TOL_BP ;; esac
+    tol_text="$((tol / 100)).$(printf '%02d' $((tol % 100)))%"
     base=${BASE[$name]}
     cur=${CUR[$name]}
     # Hundredths of a percent for display; exact cross-multiplication for the
@@ -280,11 +359,11 @@ for name in w1 w5 w6 w8 w10 musl w6null; do
     a=$d; [ "$a" -lt 0 ] && a=$((-a))
     printf "%-8s %14s %14s %6s%d.%02d%%\n" \
         "$name" "$base" "$cur" "$sign" $((a / 100)) $((a % 100))
-    if [ $((cur * 10000)) -gt $((base * (10000 + TOL_BP))) ]; then
-        echo "  ^ REGRESSION on $name: candidate exceeds control by more than 1.50%"
+    if [ $((cur * 10000)) -gt $((base * (10000 + tol))) ]; then
+        echo "  ^ REGRESSION on $name: candidate exceeds control by more than $tol_text"
         fail=1
-    elif [ $((cur * 10000)) -lt $((base * (10000 - TOL_BP))) ]; then
-        echo "  ^ improvement on $name beyond 1.50%"
+    elif [ $((cur * 10000)) -lt $((base * (10000 - tol))) ]; then
+        echo "  ^ improvement on $name beyond $tol_text"
     fi
 done
 
