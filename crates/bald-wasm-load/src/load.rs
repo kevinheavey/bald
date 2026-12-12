@@ -68,9 +68,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
             if !noted {
                 noted = true;
                 lto.note_inputs([$bytes]);
-                for (path, _) in &opts.inputs[$index + 1..] {
-                    bald_input_load::peek_input(context, path, |data| lto.note_inputs([data]));
-                }
+                lto.note_inputs(preloaded.remaining(context, &opts.inputs[$index + 1..]));
             }
         };
     }
@@ -103,10 +101,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
     }
     for (input_index, (path, whole)) in opts.inputs.iter().enumerate() {
         input_names.push(bald_input_file_name::of_path(path));
-        let input = match preloaded.as_mut() {
-            Some(inputs) => inputs.next().expect("I/O failures stop the loader"),
-            None => bald_input_load::mmap_input(context, path),
-        };
+        let input = preloaded.next(context, path);
         let bytes = input.or_else(|error| {
             flush!()?;
             Err(error)
