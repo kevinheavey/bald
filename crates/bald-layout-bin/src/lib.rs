@@ -71,17 +71,20 @@ pub struct BinInputs<'a, 'link> {
     pub deletions: &'a Deletions,
 }
 pub fn bin_sections<'link>(inputs: BinInputs<'_, 'link>, discarded: &[Option<Vec<bool>>]) -> Result<Bin<'link>> {
-    let core = bin_core(
-        Some(inputs.diagnostics),
-        inputs.storage,
-        inputs.cache,
-        inputs.objects.0,
-        discarded,
-        inputs.core_options,
-        inputs.deletions,
-        None,
-        None,
-    )?;
+    let core = bald_par::temp_root(|par| {
+        bin_core(
+            par,
+            Some(inputs.diagnostics),
+            inputs.storage,
+            inputs.cache,
+            inputs.objects.0,
+            discarded,
+            inputs.core_options,
+            inputs.deletions,
+            None,
+            None,
+        )
+    })?;
     bin_finish(inputs, core)
 }
 pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> Result<Bin<'link>> {
@@ -318,7 +321,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
     bald_par::temp_root(|par| bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs));
     let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
-        bald_arm_exidx::reserve(files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
+        bald_par::temp_root(|par| {
+            bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
+        })
     } else {
         bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
         Default::default()

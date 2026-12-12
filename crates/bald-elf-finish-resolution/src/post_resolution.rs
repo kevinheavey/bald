@@ -175,7 +175,7 @@ fn compute_icf(
         keep_text_prefix: options.keep_text_prefix,
         prescan: options.prescan,
     };
-    let folds = bald_icf::compute(files, discarded, resolution, mode, arch, &policy)?;
+    let folds = bald_icf::compute(par, files, discarded, resolution, mode, arch, &policy)?;
     if options.print_sections {
         report_icf(files, &folds, options.binding.lld);
     }

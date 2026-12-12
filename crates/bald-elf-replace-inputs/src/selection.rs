@@ -10,10 +10,11 @@ use rustc_hash::FxHashSet;
 /// undefined, and what those leave undefined in turn. A shared library's
 /// definitions count; its references select nothing.
 pub fn selected<const PROVIDER_ONLY: bool>(
+    par: &bald_par::Par,
     tables: &Tables<'_>,
     changed: &[Changed<'_>],
 ) -> Result<FxHashSet<usize>, String> {
-    let lookup = tables.lookup();
+    let lookup = tables.lookup(par);
     if !lookup.unreadable.is_empty() {
         return Err("an archive symbol table is unreadable".into());
     }
@@ -49,11 +50,7 @@ pub fn selected<const PROVIDER_ONLY: bool>(
     }
     // A hash two names share can only make a member look unneeded: a full link.
     let provider = |hash| {
-        if PROVIDER_ONLY {
-            lookup.provider(hash)
-        } else {
-            bald_par::temp_root(|par| lookup.indexed_provider(par, hash))
-        }
+        if PROVIDER_ONLY { lookup.provider(hash) } else { lookup.indexed_provider(par, hash) }
     };
     let mut selected = FxHashSet::default();
     while let Some(hash) = wanted.pop() {

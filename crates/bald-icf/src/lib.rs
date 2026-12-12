@@ -55,17 +55,6 @@ pub struct AddressPolicy<'a> {
 }
 
 pub fn compute(
-    files: &[FileRef],
-    discarded: &[Option<Vec<bool>>],
-    resolution: &Resolution,
-    mode: IcfMode,
-    arch: Arch,
-    policy: &AddressPolicy<'_>,
-) -> Result<Folds> {
-    bald_par::temp_root(|par| compute_in(par, files, discarded, resolution, mode, arch, policy))
-}
-
-fn compute_in(
     par: &bald_par::Par,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],

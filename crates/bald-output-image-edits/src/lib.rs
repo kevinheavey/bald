@@ -123,16 +123,19 @@ impl ImageEdits {
                 outsecs[r.target].sh_type == 0x7000_0001
                     || layout.script.arm_exidx_spans.iter().any(|span| span.0 == r.target)
             });
-            let offsets = bald_arm_exidx::finish(
-                out,
-                (files, &sections.icf_folded, &layout.relocations.deletions),
-                placements,
-                outsecs,
-                &layout.script.arm_exidx_spans,
-                &thunks,
-                (big, merge, layout.target.lld),
-                track,
-            )?;
+            let offsets = bald_par::temp_root(|par| {
+                bald_arm_exidx::finish(
+                    par,
+                    out,
+                    (files, &sections.icf_folded, &layout.relocations.deletions),
+                    placements,
+                    outsecs,
+                    &layout.script.arm_exidx_spans,
+                    &thunks,
+                    (big, merge, layout.target.lld),
+                    track,
+                )
+            })?;
             prepared.arm_relocation_offsets.with(|stored| *stored = offsets);
         }
         if self.arm_be8 {

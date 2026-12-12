@@ -5,7 +5,7 @@ pub(crate) fn may_reference(
 ) -> bool {
     shelf.state.is_some_and(|state| {
         state.objects.iter().any(|object| object.undefined.iter().any(|name| names.contains(name)))
-    }) || shelf.may_use(names)
+    }) || bald_par::temp_root(|par| shelf.may_use(par, names))
 }
 
 /// `previously_named` (`bald_elf_replace_complete`) for any of `keys`: the objects' names gathered once.

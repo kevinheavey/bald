@@ -41,7 +41,7 @@ pub fn unnamed(
     };
     let mut names: FxHashSet<Vec<u8>> =
         whole().flat_map(defined).filter(|name| !exported.contains(name) && !required.contains(name)).collect();
-    let named = shelf.named(&names, &whole().map(|c| c.key.clone()).collect());
+    let named = bald_par::temp_root(|par| shelf.named(par, &names, &whole().map(|c| c.key.clone()).collect()));
     let exports = bald_par::temp_root(|par| image.exports(par, &names.iter().map(Vec::as_slice).collect()));
     names.retain(|name| !named.contains(name) && !exports.contains(name.as_slice()));
     names
@@ -299,7 +299,8 @@ pub fn settle(
         reach.is_some_and(|reach| reach.holds_rescued(owner, section, (&changed, &rescued), &mut noted.borrow_mut()))
     };
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs::live::Kept<'_>);
-    let live = shelf.live_users(&asked, users).ok_or("the sections that still use a name are not told")?;
+    let live = bald_par::temp_root(|par| shelf.live_users(par, &asked, users))
+        .ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
     let mut relay = bald_elf_replace_drops::harmless(image, shelf, unused, (&bound, used), users)?;

@@ -129,7 +129,13 @@ impl Patches {
     /// Record the sites of `layout` not yet patched. `false` means `layout`
     /// needs no further stub; otherwise `plan` places the stubs. The scan
     /// needs no binning, so a link without a site never keeps one.
-    pub fn scan(&mut self, files: &[FileRef], layout: ErrataLayout<'_, '_>, errata: Errata) -> Result<bool> {
+    pub fn scan(
+        &mut self,
+        par: &bald_par::Par,
+        files: &[FileRef],
+        layout: ErrataLayout<'_, '_>,
+        errata: Errata,
+    ) -> Result<bool> {
         let full = errata.a53_835769 && !self.scanned_835769;
         self.scanned_835769 |= errata.a53_835769;
         self.arm = errata.arm();
@@ -140,7 +146,7 @@ impl Patches {
         } else {
             bald_aarch64_errata::STUB_SIZE
         };
-        let found = bald_par::temp_root(|par| {
+        let found = {
             par.iter(files)
                 .enumerate()
                 .map(|(file, obj)| {
@@ -173,7 +179,7 @@ impl Patches {
                     }
                 })
                 .collect::<Result<Vec<_>>>()
-        })?;
+        }?;
         let known = self.sites.len();
         for site in found.into_iter().flatten() {
             if self.sites[..known].binary_search(&site).is_err() {
@@ -190,7 +196,14 @@ impl Patches {
 
     /// Place the stubs of every site found so far. `binned` is the binning
     /// `layout` was built from, before any stubs.
-    pub fn plan(&mut self, files: &[FileRef], layout: ErrataLayout<'_, '_>, binned: &Bin, range: i64) -> Result<()> {
+    pub fn plan(
+        &mut self,
+        par: &bald_par::Par,
+        files: &[FileRef],
+        layout: ErrataLayout<'_, '_>,
+        binned: &Bin,
+        range: i64,
+    ) -> Result<()> {
         let mut sites: Vec<(OutputSectionId, u64, Site)> = Vec::with_capacity(self.sites.len());
         for &site in &self.sites {
             let placement = layout.placements[site.file as usize][site.section as usize];
@@ -204,7 +217,7 @@ impl Patches {
         sites.sort_unstable();
         let mut outputs: Vec<OutputSectionId> = sites.iter().map(|&(output, ..)| output).collect();
         outputs.dedup();
-        let last = bald_par::temp_root(|par| last_sections(par, files, layout, &outputs));
+        let last = last_sections(par, files, layout, &outputs);
         // A stub group at the end must stay well inside the branch range
         // after later layouts move it by other stubs and thunk islands.
         let reach = (range - range / 8).unsigned_abs();
@@ -296,7 +309,7 @@ impl Patches {
 
     /// Open each group in the raw binning: later input sections of the
     /// output section move up by the group's size.
-    pub fn apply(&self, _files: &[FileRef], bin: &mut Bin) {
+    pub fn apply(&self, par: &bald_par::Par, _files: &[FileRef], bin: &mut Bin) {
         if self.groups.is_empty() {
             return;
         }
@@ -334,18 +347,16 @@ impl Patches {
             positions.push(position);
             shifts.push(shifts.last().unwrap() + bytes);
         }
-        bald_par::temp_root(|par| {
-            par.iter_mut(&mut bin.placements).for_each(|placements| {
-                for placement in placements.iter_mut() {
-                    let Some(output) = placement.out_sec.output_section() else {
-                        continue;
-                    };
-                    let Some((_, positions, shifts)) = sections.iter().find(|(o, ..)| *o == output) else {
-                        continue;
-                    };
-                    placement.offset += shifts[positions.partition_point(|&p| p <= placement.offset)];
-                }
-            })
+        par.iter_mut(&mut bin.placements).for_each(|placements| {
+            for placement in placements.iter_mut() {
+                let Some(output) = placement.out_sec.output_section() else {
+                    continue;
+                };
+                let Some((_, positions, shifts)) = sections.iter().find(|(o, ..)| *o == output) else {
+                    continue;
+                };
+                placement.offset += shifts[positions.partition_point(|&p| p <= placement.offset)];
+            }
         });
     }
 
@@ -735,6 +746,7 @@ pub fn requested(relocatable: bool, errata: Errata, cortex_a8: Option<bool>) -> 
 /// out, so it counts unless it is off.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn selected(
+    par: &bald_par::Par,
     (arch, dsos, resolution): (bald_elf_types::Arch, &[bald_dynamic::SharedObject<'_>], &Resolution<'_>),
     errata: Errata,
     cortex_a8: Option<bool>,
@@ -742,8 +754,7 @@ pub fn selected(
     use bald_elf_types::Arch;
     match arch {
         Arch::Ppc32 => Errata {
-            ppc_got: errata.ppc_got
-                && bald_par::temp_root(|par| bald_reloc_scan_ppc32::protected::needed(par, dsos, resolution)),
+            ppc_got: errata.ppc_got && bald_reloc_scan_ppc32::protected::needed(par, dsos, resolution),
             ..Errata::default()
         },
         Arch::Aarch64 | Arch::Aarch64Be => errata,

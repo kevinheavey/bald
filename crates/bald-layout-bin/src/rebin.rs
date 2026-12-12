@@ -69,17 +69,20 @@ impl<'a, 'link> CodeRebin<'a, 'link> {
                 false,
             )
         })?;
-        let mut core = bin_core(
-            None,
-            self.storage,
-            self.cache,
-            self.files,
-            self.discarded,
-            self.options,
-            deletions,
-            class,
-            Some(MergePreparation::Skip),
-        )?;
+        let mut core = bald_par::temp_root(|par| {
+            bin_core(
+                par,
+                None,
+                self.storage,
+                self.cache,
+                self.files,
+                self.discarded,
+                self.options,
+                deletions,
+                class,
+                Some(MergePreparation::Skip),
+            )
+        })?;
         if !self.options.mode.lld() && core.gnu_text_groups != 0 {
             bald_layout_bin_ordering::gnu_text::sort(
                 self.files,

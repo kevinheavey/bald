@@ -269,7 +269,7 @@ fn place(
         && attempt.exports.is_none()
         && !parsed.pie
         && parsed.dynamic.is_none()
-        && capacity::check(&parsed, Some(s), &attempt.changes, true).is_ok()
+        && bald_par::temp_root(|par| capacity::check(par, &parsed, Some(s), &attempt.changes, true)).is_ok()
     {
         capacity::supports(&parsed)?;
         let (inputs, _) = bald_par::temp_root(|par| {
@@ -294,7 +294,7 @@ fn place(
     } else {
         None
     };
-    capacity::check(&parsed, state.as_ref(), &attempt.changes, attempt.gc)?;
+    bald_par::temp_root(|par| capacity::check(par, &parsed, state.as_ref(), &attempt.changes, attempt.gc))?;
     // What identical code folding put where, which the image does not show.
     parsed.folds = if attempt.icf {
         bald_par::temp_root(|par| bald_elf_replace_folds::Folds::read(par, cache_path, &loaded.generation))?
@@ -479,7 +479,7 @@ fn place(
         if attempt.named_order && changed.iter().any(thread_local) {
             return Err("a link that sorts sections by name places a changed object's thread-local data afresh".into());
         }
-        bald_elf_replace_writable::preflight(&changed, attempt.gc)?;
+        bald_par::temp_root(|par| bald_elf_replace_writable::preflight(par, &changed, attempt.gc))?;
         bald_elf_replace_demand::order::unchanged(
             (loaded, &shelf),
             &parsed,
@@ -653,7 +653,7 @@ fn place(
     bald_elf_replace_needed::unchanged(&parsed, &shelf, &changed)?;
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();
-        bald_elf_ctf::relink::replace(context, &parsed.elf, &ctf_inputs, &mut patched)
+        bald_par::temp_root(|par| bald_elf_ctf::relink::replace(par, context, &parsed.elf, &ctf_inputs, &mut patched))
             .map_err(|error| error.to_string())?;
     }
     gc.record(&mut patched.state, changed.len())?;

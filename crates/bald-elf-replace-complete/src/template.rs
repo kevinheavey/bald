@@ -64,7 +64,7 @@ pub fn objects<'a>(
     // What follows is refused late if at all: the next such edits are not
     // kept waiting for it, unless this one's patch is made.
     bald_elf_replace_spaced::Record::of(shelf.context.cache_read().cache_path()).template_tried();
-    let tables = tables.get_or_init(|| shelf.tables());
+    let tables = tables.get_or_init(|| bald_par::temp_root(|par| shelf.tables(par)));
     // Told before one is read: laying them out is most of what this costs.
     let most = PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, bald_elf_replace_old::rustc(loaded));
     let sooner = |changed: &[Changed<'_>], more: &[(String, &[u8])]| {
@@ -100,7 +100,8 @@ pub fn objects<'a>(
     if bald_elf_replace_elf::shared() {
         names.retain(|name| !bald_par::temp_root(|par| bald_elf_replace_tls::interposable(par, image, name)));
     }
-    let users = tables.users(&names).ok_or("an input that may read thread-local data is unreadable")?;
+    let users = bald_par::temp_root(|par| tables.users(par, &names))
+        .ok_or("an input that may read thread-local data is unreadable")?;
     if changed.len() + users.len() > 2 * MOST {
         return Err(format!("more than {} objects read thread-local data, which a full link places sooner", 2 * MOST));
     }

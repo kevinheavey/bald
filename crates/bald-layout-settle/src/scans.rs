@@ -9,6 +9,7 @@ use rayon::prelude::*;
 
 #[inline]
 pub fn collect(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     files: &[FileRef],
     resolution: &Resolution,
@@ -16,32 +17,30 @@ pub fn collect(
     policy: bald_eh_frame_policy::Policy,
     (arch, branches, unwind, serial): (Arch, bool, bool, bool),
 ) -> (Result<EhFrames>, Result<Vec<Vec<SectionRelocationId>>>) {
-    bald_par::temp_root(|par| {
-        bald_join::join(
-            par,
-            serial,
-            |par| {
-                if unwind {
-                    bald_eh_frame::collect_with_policy(par, diagnostics, files, resolution, placements, policy)
-                } else {
-                    Ok(Default::default())
-                }
-            },
-            |par| {
-                if !branches {
-                    return Ok(Vec::new());
-                }
-                let targets = || {
-                    par.iter(files)
-                        .zip(placements)
-                        .map(|(obj, placed)| bald_reloc::has_jump_target(arch, obj, placed))
-                        .try_reduce(|| false, |a, b| Ok(a || b))
-                };
-                if !targets()? {
-                    return Ok(Vec::new());
-                }
-                par.iter(files).zip(placements).map(|(obj, placed)| bald_reloc::jump_sites(arch, obj, placed)).collect()
-            },
-        )
-    })
+    bald_join::join(
+        par,
+        serial,
+        |par| {
+            if unwind {
+                bald_eh_frame::collect_with_policy(par, diagnostics, files, resolution, placements, policy)
+            } else {
+                Ok(Default::default())
+            }
+        },
+        |par| {
+            if !branches {
+                return Ok(Vec::new());
+            }
+            let targets = || {
+                par.iter(files)
+                    .zip(placements)
+                    .map(|(obj, placed)| bald_reloc::has_jump_target(arch, obj, placed))
+                    .try_reduce(|| false, |a, b| Ok(a || b))
+            };
+            if !targets()? {
+                return Ok(Vec::new());
+            }
+            par.iter(files).zip(placements).map(|(obj, placed)| bald_reloc::jump_sites(arch, obj, placed)).collect()
+        },
+    )
 }

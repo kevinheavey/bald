@@ -21,9 +21,10 @@ pub fn added<'s>(
     }
     let skip = changed.iter().map(|c| c.object.identity).collect();
     let narrowed = OnceCell::new();
-    let used = (shelf.asked(tables, &narrowed, names))
-        .live_references(names, &skip, (shelf, None))
-        .ok_or("cannot prove new bindings")?;
+    let used = bald_par::temp_root(|par| {
+        (shelf.asked(par, tables, &narrowed, names)).live_references(par, names, &skip, (shelf, None))
+    })
+    .ok_or("cannot prove new bindings")?;
     if let Some(name) = used.iter().next() {
         return Err(format!("{} was unresolved in unchanged code", String::from_utf8_lossy(name)));
     }
@@ -115,9 +116,10 @@ pub fn prove<'s>(
     if !candidates.is_empty() {
         let skip = changed.iter().map(|c| c.object.identity).collect();
         let (asked, narrowed) = (with_spellings(&candidates, &versioned), OnceCell::new());
-        let remaining = (shelf.asked(tables, &narrowed, &asked))
-            .reference_strength::<true>(&asked, &skip)
-            .ok_or("cannot prove import reference strength")?;
+        let remaining = bald_par::temp_root(|par| {
+            (shelf.asked(par, tables, &narrowed, &asked)).reference_strength::<true>(par, &asked, &skip)
+        })
+        .ok_or("cannot prove import reference strength")?;
         let remains = |name: &Vec<u8>| {
             remaining.contains(name) || spelled(name).is_some_and(|spelled| remaining.contains(spelled))
         };
@@ -167,13 +169,15 @@ pub fn prove<'s>(
     if !possibly_lost.is_empty() {
         let skip = changed.iter().map(|c| c.object.identity).collect();
         let (asked, narrowed) = (with_spellings(&possibly_lost, &versioned), OnceCell::new());
-        let tables = shelf.asked(tables, &narrowed, &asked);
-        let used = tables.references(&asked, &skip).ok_or("cannot prove existing import references")?;
+        let tables = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &asked));
+        let used = bald_par::temp_root(|par| tables.references(par, &asked, &skip))
+            .ok_or("cannot prove existing import references")?;
         let uses = |name: &Vec<u8>| used.contains(name) || spelled(name).is_some_and(|spelled| used.contains(spelled));
         // One that no object leaves undefined may be referred to by the
         // objects that define it, as a full link found.
         let defined = |name: &Vec<u8>| {
-            let users = tables.users(&std::iter::once(name.clone()).collect()).unwrap_or_default();
+            let users = bald_par::temp_root(|par| tables.users(par, &std::iter::once(name.clone()).collect()))
+                .unwrap_or_default();
             let unchanged: Vec<_> =
                 users.into_iter().filter(|(_, data)| !skip.contains(&(data.as_ptr() as usize))).collect();
             bald_elf_replace_drops::refers(shelf, &unchanged, name)
@@ -566,7 +570,7 @@ impl Visibility {
         }
         let skip = changed.iter().map(|c| c.object.identity).collect();
         let narrowed = OnceCell::new();
-        let views = shelf.asked(tables, &narrowed, &names).views(&names, &skip);
+        let views = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &names).views(par, &names, &skip));
         let views = views.ok_or("cannot prove what a dropped hidden definition leaves")?;
         // A name only a reference hid, which no other object names, is a
         // `static` of that name: the reference was to nothing.

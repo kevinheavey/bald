@@ -149,7 +149,8 @@ pub fn harmless(
                 }
             }
             going.borrow_mut().entry(path.to_owned()).or_default().extend(sections.iter().copied());
-            let live = shelf.live_users(&uses, (skip, keys, &still)).ok_or_else(untold)?;
+            let live =
+                bald_par::temp_root(|par| shelf.live_users(par, &uses, (skip, keys, &still))).ok_or_else(untold)?;
             for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
             {
                 if bound.contains(used.as_slice()) {

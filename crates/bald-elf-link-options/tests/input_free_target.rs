@@ -12,22 +12,27 @@ fn target(lld: bool, formats: &[&str], emulation: Option<Arch>) -> anyhow::Resul
     parsed.elf.script.script_targets = formats.iter().map(|name| (*name).to_owned()).collect();
     parsed.elf.optimization.emulation = emulation;
     let args = LinkArgs { common: &parsed.common, elf: &parsed.elf };
-    build(LinkOptionsInputs {
-        diagnostics: &Default::default(),
-        early_defined: None,
-        tuning: Default::default(),
-        args: &args,
-        files: &[],
-        dsos: &[],
-        needed: &Default::default(),
-        file_indices: &[],
-        dso_indices: &[],
-        excluded_lto_symbols: &Default::default(),
-        has_lto: false,
-        rpath: None,
-        merge_strings_checked: false,
+    bald_test_support_par::par(|par| {
+        build(
+            par,
+            LinkOptionsInputs {
+                diagnostics: &Default::default(),
+                early_defined: None,
+                tuning: Default::default(),
+                args: &args,
+                files: &[],
+                dsos: &[],
+                needed: &Default::default(),
+                file_indices: &[],
+                dso_indices: &[],
+                excluded_lto_symbols: &Default::default(),
+                has_lto: false,
+                rpath: None,
+                merge_strings_checked: false,
+            },
+        )
+        .map(|options| options.target.arch)
     })
-    .map(|options| options.target.arch)
 }
 
 #[test]

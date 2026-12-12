@@ -52,7 +52,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     names::prepare(cache, &mut verdict);
     if let FastVerdict::Patch(plan) = &mut verdict
         && !args.elf.linking.ld_lld
-        && bald_elf_ctf::relink::prepare(context, &mut plan.output).is_err()
+        && bald_par::temp_root(|par| bald_elf_ctf::relink::prepare(par, context, &mut plan.output)).is_err()
     {
         verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
     }

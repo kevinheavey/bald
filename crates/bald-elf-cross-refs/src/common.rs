@@ -28,7 +28,12 @@ fn logical(input: &OwnerInputs<'_, '_>, tls: bool, file: Option<&FileRef<'_>>) -
     )
 }
 
-pub(super) fn record(input: &OwnerInputs<'_, '_>, resolution: &Resolution<'_>, owners: &mut CrossRefOwners) {
+pub(super) fn record(
+    par: &bald_par::Par,
+    input: &OwnerInputs<'_, '_>,
+    resolution: &Resolution<'_>,
+    owners: &mut CrossRefOwners,
+) {
     if !resolution.has_common && input.commons.is_empty() {
         return;
     }
@@ -53,9 +58,7 @@ pub(super) fn record(input: &OwnerInputs<'_, '_>, resolution: &Resolution<'_>, o
         && input.tls_common.is_none()
         && input.script.is_some_and(bald_layout_common_storage::selected)
     {
-        for (id, original) in
-            bald_par::temp_root(|par| bald_layout_common_storage::owners(par, input.files, resolution))
-        {
+        for (id, original) in bald_layout_common_storage::owners(par, input.files, resolution) {
             let symbol = &resolution.globals[id.index()];
             let tls = symbol.tls & bald_resolve_types::TLS_COMMON != 0;
             let target = logical(input, tls, input.files.get(original.file.index()));

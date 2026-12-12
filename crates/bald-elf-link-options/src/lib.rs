@@ -60,7 +60,7 @@ pub fn apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> bool {
         .unwrap_or(!matches!(arch, Arch::Riscv64 | Arch::Riscv64Be | Arch::Sparc64))
 }
 
-pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
+pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<Options<'a>> {
     let LinkOptionsInputs {
         diagnostics,
         early_defined,
@@ -84,7 +84,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
     )
     .map_err(bald_error::invalid_invocation)?;
     if args.elf.linking.ld_lld && !merge_strings_checked {
-        bald_par::temp_root(|par| validate_merge_strings(par, files))?;
+        validate_merge_strings(par, files)?;
     }
     // Explicit symbol order overrides profiles, but the two ordering files are mutually exclusive in LLD.
     let symbol_order = &args.elf.layout.symbol_order;

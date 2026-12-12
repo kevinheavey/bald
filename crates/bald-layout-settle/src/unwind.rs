@@ -77,6 +77,7 @@ pub(super) fn needed(layout: &Layout<'_>) -> bool {
 }
 
 pub(super) fn count<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: &Layout<'link>,
@@ -90,25 +91,25 @@ pub(super) fn count<'link>(
         // order and count distinct ones by a parallel sort, rather than
         // probing a set with every address on one thread.
         let mut pcs = Vec::with_capacity(layout.synthetic.eh.fde_count);
-        bald_par::temp_root(|par| {
+        {
             bald_output_apply_eh::fde_locations(par, files, eh, |pc, _| {
                 pcs.push(pc);
                 Ok(())
             })
-        })?;
-        bald_par::temp_root(|par| par.sort_unstable(&mut pcs));
+        }?;
+        par.sort_unstable(&mut pcs);
         pcs.dedup();
         return Ok(Some(pcs.len()));
     }
     let mut ranges = Vec::with_capacity(layout.synthetic.eh.fde_count);
-    bald_par::temp_root(|par| {
+    {
         bald_output_apply_eh::fde_ranges(par, files, eh, |pc, _, size| {
             ranges.push((pc, size));
             Ok(())
         })
-    })?;
+    }?;
     // GNU rejects overlapping FDEs: sort the ranges in parallel, as above.
-    bald_par::temp_root(|par| par.sort_unstable(&mut ranges[..]));
+    par.sort_unstable(&mut ranges[..]);
     let mut end = None;
     for &(pc, size) in &ranges {
         if end.is_some_and(|end| pc < end) {

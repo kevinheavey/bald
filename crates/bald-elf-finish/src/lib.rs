@@ -198,20 +198,25 @@ pub fn finish_link_expanded<'link>(
         None
     };
     let rpath_joined = bald_elf_link_options::output_rpath(args);
-    let opts = build_link_options(LinkOptionsInputs {
-        diagnostics,
-        early_defined: early_defined.as_deref(),
-        tuning: layout_tuning,
-        args,
-        files: &files,
-        dsos: &dsos,
-        needed: &needed,
-        file_indices: &file_indices,
-        dso_indices: &dso_indices,
-        excluded_lto_symbols: &excluded_lto_symbols,
-        has_lto: lto.is_some(),
-        rpath: rpath_joined.as_deref(),
-        merge_strings_checked: false,
+    let opts = bald_par::temp_root(|par| {
+        build_link_options(
+            par,
+            LinkOptionsInputs {
+                diagnostics,
+                early_defined: early_defined.as_deref(),
+                tuning: layout_tuning,
+                args,
+                files: &files,
+                dsos: &dsos,
+                needed: &needed,
+                file_indices: &file_indices,
+                dso_indices: &dso_indices,
+                excluded_lto_symbols: &excluded_lto_symbols,
+                has_lto: lto.is_some(),
+                rpath: rpath_joined.as_deref(),
+                merge_strings_checked: false,
+            },
+        )
     })?;
     let (undefined, mut force_undefined) = bald_input_script::opening::gc_roots(
         &args.elf.script.cli_script_order,
@@ -466,20 +471,25 @@ pub fn finish_link_expanded<'link>(
         for owner in added {
             file_indices.push(file_indices[owner]);
         }
-        build_link_options(LinkOptionsInputs {
-            diagnostics,
-            early_defined: early_defined.as_deref(),
-            tuning: layout_tuning,
-            args,
-            files: &files,
-            dsos: &dsos,
-            needed: &needed,
-            file_indices: &file_indices,
-            dso_indices: &dso_indices,
-            excluded_lto_symbols: &excluded_lto_symbols,
-            has_lto: lto.is_some(),
-            rpath: rpath_joined.as_deref(),
-            merge_strings_checked: true,
+        bald_par::temp_root(|par| {
+            build_link_options(
+                par,
+                LinkOptionsInputs {
+                    diagnostics,
+                    early_defined: early_defined.as_deref(),
+                    tuning: layout_tuning,
+                    args,
+                    files: &files,
+                    dsos: &dsos,
+                    needed: &needed,
+                    file_indices: &file_indices,
+                    dso_indices: &dso_indices,
+                    excluded_lto_symbols: &excluded_lto_symbols,
+                    has_lto: lto.is_some(),
+                    rpath: rpath_joined.as_deref(),
+                    merge_strings_checked: true,
+                },
+            )
         })?
     } else {
         opts
@@ -547,19 +557,22 @@ pub fn finish_link_expanded<'link>(
                 session.report_plans();
             }
         }
-        bald_elf_cross_refs::partial(
-            &files,
-            &mut resolution,
-            &bin,
-            script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
-            bald_elf_cross_refs::PartialPolicy {
-                script,
-                lld: args.elf.linking.ld_lld,
-                page: opts.target.page_size,
-                groups: &args.elf.linking.no_cross_refs,
-                from: cross_ref_from,
-            },
-        )?;
+        bald_par::temp_root(|par| {
+            bald_elf_cross_refs::partial(
+                par,
+                &files,
+                &mut resolution,
+                &bin,
+                script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
+                bald_elf_cross_refs::PartialPolicy {
+                    script,
+                    lld: args.elf.linking.ld_lld,
+                    page: opts.target.page_size,
+                    groups: &args.elf.linking.no_cross_refs,
+                    from: cross_ref_from,
+                },
+            )
+        })?;
         timer.phase("layout");
         bald_elf_gc_report::merge_sections(args, &files, &discarded, &bin.merge_inputs, &bin.merge)?;
         let scheme =
