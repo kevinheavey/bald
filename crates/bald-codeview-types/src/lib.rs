@@ -84,24 +84,12 @@ pub fn numeric_end(b: &[u8], at: usize) -> Result<usize> {
 pub fn records(bytes: &[u8]) -> Result<Vec<&[u8]>> {
     record_iter(bytes).collect()
 }
-/// Stream validated record views without allocating a second pointer table.
-pub fn record_iter(mut bytes: &[u8]) -> impl Iterator<Item = Result<&[u8]>> {
-    std::iter::from_fn(move || {
-        if bytes.is_empty() {
-            return None;
-        }
-        let record = (|| {
-            let size = usize::from(u16_at(bytes, 0)?) + 2;
-            ensure!(size >= 4, "CodeView record is shorter than its header");
-            let record = bytes.get(..size).context("truncated CodeView record")?;
-            bytes = &bytes[size..];
-            Ok(record)
-        })();
-        if record.is_err() {
-            bytes = &[];
-        }
-        Some(record)
-    })
+include!("record_iter.rs");
+
+// The worker proofs share the record framing, replacing only diagnostics.
+#[cfg(kani)]
+pub mod framing {
+    include!("../tests/kani/framing.rs");
 }
 
 fn intro_virtual(attrs: u16) -> bool {

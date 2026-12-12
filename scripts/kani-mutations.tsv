@@ -21,6 +21,7 @@ INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	se
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
+INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
 INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.write(node.targets.start + index, target)	writer.write(index, target)	self.entries[at].replace(Some(observed)).is_none()
@@ -46,9 +47,14 @@ MEM1	parallel-write	three_parts_move_each_token_to_its_serial_position	for (slot
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
 MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	write(i, source);	write(i.saturating_sub(1), source);	slot < total && origins[slot].is_none()
 MEM3	input-relocations	installed_prefix_and_replacement_preserve_section_identity	slots[target] = self.len as u32;	slots[target] = (self.len - 1) as u32;	slots[section] == (i + 1) as u32
+MEM4	elf-crel/table.rs	both_vectors_publish_only_complete_tables	CompactDecode::NeedsFull => Ok(CompactDecode::NeedsFull),	CompactDecode::NeedsFull => Ok(CompactDecode::Complete(())),	matches!(result, Ok(CompactDecode::NeedsFull)) == fallback
+MEM5	pdb-type-index/offsets.rs	block_hints_partition_actual_records	(start, end, block)	(start, end.max(payload.len()), block)	result.is_some() == (first || second)
+MEM5.origin	pdb-type-index/offsets.rs	malformed_origin_never_dispatches_record_slots	pairs.first() != Some(&(0, 0))	pairs.first().is_none()	slots.is_empty()
 MEM6	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload > 1	shift == 63 && payload > 2	(unsigned, u - 1) == reference(&bytes[1..], false)
 MEM6.cursor	binary-read/leb128.rs	short_reader_preserves_the_fallback_cursor	fallback(reader)	*position += 1; fallback(reader)	r.pos == 1
 MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload != 0 && payload != 0x7f	shift == 63 && payload > 1 && payload != 0x7f	(signed, s - 1) == reference(&bytes[1..], true)
+MEM7	input-archive-index/insertion/bsd.rs	six_ranlib_rows_share_the_indexed_string_table	nuls.partition_point(|&nul| nul < start)	nuls.partition_point(|&nul| nul <= start)	result.is_some() == valid
+MEM7.index	input-archive-index/insertion.rs	ranlib_nul_index_matches_each_terminator	found.push(at + nul);	found.push(nul);	found.get(n) == Some(&i)
 MEM8	input-name	partial_words_equal_the_zero_padded_suffix	word >> ((8 - n) * 8)	word >> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
@@ -62,6 +68,7 @@ PE2.writer	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_d
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
 PE4	pe-incr-reserve/translate.rs	all_consumers_receive_one_aligned_shift	shift_offset(&mut merged.offset, prefix, shift);	shift_offset(&mut merged.offset, prefix + 1, shift);	prepared.merged[1].as_ref().unwrap().offset == alias + shift
+PE5	pe-gnu-reach	disp32_wraps_before_addend_but_addr32nb_checks_both	span.contains(&target) &&	true &&	nb.is_some() == (absolute && !(fits(rva) && fits(final_rva)))
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected
 PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && end <= b	a <= start && start < b	result.is_ok() == valid && (OVERLAPS || !conflict)
@@ -86,6 +93,8 @@ RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.he
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
 RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	at <= *position as usize	positions[0] == rank
+WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	selected == expected
+WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected
 WAS4	wasm-replace-check/indices.rs	three_claims_preserve_the_exact_disjoint_set	base.checked_add(len.max(1))?	base.checked_add(len)?	result.map(|range| range.0) == fits.then_some(start)
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)
