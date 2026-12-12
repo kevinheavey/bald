@@ -629,13 +629,14 @@ pub fn finish<'link>(
             let (paths, datas, delay_load) = (&paths, &datas, &pe_args.delay_load);
             let auto_import = opts.auto_import;
             scope.spawn(move || {
-                let _ = sender.send(bald_pe_incr_archive::record(
-                    paths,
-                    datas,
-                    delay_load,
-                    auto_import,
-                    auto_import_linear,
-                ));
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a root: the archives' record is made on a thread of its own"
+                )]
+                let record = bald_par::Par::enter(|par| {
+                    bald_pe_incr_archive::record(par, paths, datas, delay_load, auto_import, auto_import_linear)
+                });
+                let _ = sender.send(record);
             });
         }
         Ok(if let Some(path) = &pe_args.pdb {
@@ -830,10 +831,16 @@ pub fn finish<'link>(
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
     let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
-    input_context.defer_before_cache(move |_, context| {
+    input_context.defer_before_cache(move |par, context| {
         if let Some((sender, paths, datas)) = late_archives {
-            let _ =
-                sender.send(bald_pe_incr_archive::record(&paths, &datas, delay_load, auto_import, auto_import_linear));
+            let _ = sender.send(bald_pe_incr_archive::record(
+                par,
+                &paths,
+                &datas,
+                delay_load,
+                auto_import,
+                auto_import_linear,
+            ));
         }
         let recorded = match pending {
             Some((pending, image, imports)) => {

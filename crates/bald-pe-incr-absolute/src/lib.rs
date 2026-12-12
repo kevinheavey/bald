@@ -17,6 +17,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 /// Called during a full link in the already-open PE derived session.
 pub fn record(
+    par: &bald_par::Par,
     session: &Session,
     generation: [u8; 16],
     objects: &[CoffObject<'_>],
@@ -25,10 +26,11 @@ pub fn record(
     allow_multiple: bool,
 ) -> Option<()> {
     let managed = view.aliases().rows().map(|alias| alias.source).collect();
-    record_managed(session, generation, objects, states, &managed, allow_multiple)
+    record_managed(par, session, generation, objects, states, &managed, allow_multiple)
 }
 /// Retain native COMMON providers even when auto-imports are disabled.
 pub fn record_common(
+    par: &bald_par::Par,
     session: &Session,
     generation: [u8; 16],
     objects: &[CoffObject<'_>],
@@ -51,10 +53,11 @@ pub fn record_common(
     }
     let bytes: Vec<_> = managed.iter().flat_map(|key| key.to_le_bytes()).collect();
     session.record_owned(key(generation, b"common-managed", 0), bytes);
-    record_managed(session, generation, objects, states, &managed, allow_multiple)?;
+    record_managed(par, session, generation, objects, states, &managed, allow_multiple)?;
     bald_pe_incr_common::record(session, generation, prepared)
 }
 fn record_managed(
+    par: &bald_par::Par,
     session: &Session,
     generation: [u8; 16],
     objects: &[CoffObject<'_>],
@@ -71,12 +74,11 @@ fn record_managed(
         .map(|map| map.into_iter().map(|(name, value)| (name_key(name), value)).collect::<BTreeMap<_, _>>());
     // Each object's facts are its own: scan them in parallel, then record
     // them in object order.
-    let scans = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(owner, object)| scan(object, u32::try_from(owner).ok()?, states, managed))
-            .collect::<Option<Vec<_>>>()
-    })?;
+    let scans = par
+        .iter(objects)
+        .enumerate()
+        .map(|(owner, object)| scan(object, u32::try_from(owner).ok()?, states, managed))
+        .collect::<Option<Vec<_>>>()?;
     let mut alignment_owners = BTreeMap::<u128, Vec<Aligner>>::new();
     let mut owners = Vec::new();
     for (owner, scan) in (0u32..).zip(scans) {

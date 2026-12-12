@@ -77,6 +77,7 @@ struct SectionJob {
 }
 #[expect(clippy::too_many_arguments, reason = "runtime-owned fields retain their reserved pseudo-relocation proof")]
 pub fn apply(
+    par: &bald_par::Par,
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     opts: RelocationOptions<'_>,
@@ -88,36 +89,33 @@ pub fn apply(
 ) -> Result<Applied> {
     // Small images retain section parallelism: discovery is cheap, even for one object.
     if file.len() < 8 * 1024 * 1024 {
-        return bald_par::temp_root(|par| {
-            apply_by_section(par, file, objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers)
-        });
+        return apply_by_section(par, file, objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers);
     }
     let stage_debug = bald_pe_image_layout::layout::debug_tail(prepared, objects).is_some();
     let output = SharedMut::new(file);
-    let results: Vec<Result<Applied>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(object_index, object)| {
-                let mut applied = Applied::default();
-                object_jobs(object_index, object, prepared, output.len(), |job| {
-                    apply_section(
-                        output,
-                        objects,
-                        opts,
-                        pseudo_relocs,
-                        prepared,
-                        symbols,
-                        imports,
-                        section_numbers,
-                        &job,
-                        &mut applied,
-                        stage_debug,
-                    )
-                })?;
-                Ok(applied)
-            })
-            .collect()
-    });
+    let results: Vec<Result<Applied>> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(object_index, object)| {
+            let mut applied = Applied::default();
+            object_jobs(object_index, object, prepared, output.len(), |job| {
+                apply_section(
+                    output,
+                    objects,
+                    opts,
+                    pseudo_relocs,
+                    prepared,
+                    symbols,
+                    imports,
+                    section_numbers,
+                    &job,
+                    &mut applied,
+                    stage_debug,
+                )
+            })?;
+            Ok(applied)
+        })
+        .collect();
     concat(results)
 }
 fn concat(results: Vec<Result<Applied>>) -> Result<Applied> {
@@ -727,6 +725,7 @@ fn section_job(
 /// Write deferred DWARF once, and refresh the rare loaded section referencing it.
 #[expect(clippy::too_many_arguments, reason = "same explicit contexts as the first pass")]
 pub fn finish_deferred(
+    par: &bald_par::Par,
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     opts: RelocationOptions<'_>,
@@ -742,31 +741,28 @@ pub fn finish_deferred(
         return Ok(());
     }
     let output = SharedMut::new(file);
-    let results: Vec<Result<Applied>> = bald_par::temp_root(|par| {
-        par.iter(&deferred)
-            .map(|&(oi, si)| {
-                let mut result = Applied::default();
-                if let Some(job) =
-                    section_job(oi, si, &objects[oi], prepared.placements[oi][si], prepared, output.len())?
-                {
-                    apply_section(
-                        output,
-                        objects,
-                        opts,
-                        pseudo_relocs,
-                        prepared,
-                        symbols,
-                        imports,
-                        section_numbers,
-                        &job,
-                        &mut result,
-                        false,
-                    )?;
-                }
-                Ok(result)
-            })
-            .collect()
-    });
+    let results: Vec<Result<Applied>> = par
+        .iter(&deferred)
+        .map(|&(oi, si)| {
+            let mut result = Applied::default();
+            if let Some(job) = section_job(oi, si, &objects[oi], prepared.placements[oi][si], prepared, output.len())? {
+                apply_section(
+                    output,
+                    objects,
+                    opts,
+                    pseudo_relocs,
+                    prepared,
+                    symbols,
+                    imports,
+                    section_numbers,
+                    &job,
+                    &mut result,
+                    false,
+                )?;
+            }
+            Ok(result)
+        })
+        .collect();
     for result in results {
         applied.absolute_sections.extend(result?.absolute_sections);
     }

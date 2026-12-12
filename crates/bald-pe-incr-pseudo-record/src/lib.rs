@@ -4,6 +4,7 @@ use bald_pe_write_plan::PeOptions;
 use bald_pe_write_prepare::Prepared;
 
 pub fn record(
+    par: &bald_par::Par,
     bytes: &[u8],
     candidates: &[(u128, u128, Vec<u8>, u32)],
     prepared: &Prepared<'_>,
@@ -65,6 +66,7 @@ pub fn record(
             opts.gnu_ld,
         );
         let _ = bald_pe_incr_absolute::record(
+            par,
             session,
             opts.incremental_generation,
             objects,

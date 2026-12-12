@@ -15826,6 +15826,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -16040,6 +16041,7 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-par",
  "bald-pe-incr-absolute",
  "bald-pe-incr-common",
  "bald-pe-incr-model",
@@ -16277,6 +16279,7 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-write-plan",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]

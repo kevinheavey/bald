@@ -79,7 +79,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     selected: Option<&bald_pe_incr_selection::Selected>,
     (proved, budget): (&Proved, Option<u64>),
 ) -> Result<Expanded<'d>, Refusal> {
-    let selected = selected.filter(|proof| proof.matches(state, changed));
+    let selected = selected.filter(|proof| bald_par::temp_root(|par| proof.matches(par, state, changed)));
     let mut bytes: BTreeMap<String, &'d [u8]> = BTreeMap::new();
     let mut rebuilt = Vec::new();
     let mut present = rustc_hash::FxHashSet::default();

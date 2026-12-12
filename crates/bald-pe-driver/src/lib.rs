@@ -60,13 +60,16 @@ fn link_inner<'link>(
         if timer.prints_stats() && replayed > 0 {
             eprintln!("bald: pe-selection-replayed: {replayed} archive members");
         }
-        let selected = bald_pe_incr_selection::Selected::capture(
-            &loaded.objects,
-            &loaded.paths,
-            &loaded.datas,
-            &loaded.imports,
-            &unchanged,
-        );
+        let selected = bald_par::temp_root(|par| {
+            bald_pe_incr_selection::Selected::capture(
+                par,
+                &loaded.objects,
+                &loaded.paths,
+                &loaded.datas,
+                &loaded.imports,
+                &unchanged,
+            )
+        });
         if let Some(result) =
             bald_pe_driver_relink::relink::try_selected(input_context, cache_commit, &request, timer, selected)
         {

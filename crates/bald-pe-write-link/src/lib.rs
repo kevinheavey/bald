@@ -397,7 +397,7 @@ fn link_output<'a>(
     let mut pseudo_owned = None;
     let mut symbols = symbols::resolve_with_synthetics(par, objects, opts, &prepared, |symbols| {
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
-        bald_pe_gnu_symbols::define_all(symbols, objects, &prepared, &import_addresses, opts);
+        bald_pe_gnu_symbols::define_all(par, symbols, objects, &prepared, &import_addresses, opts);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
         security.resolve(par, objects, &prepared, symbols, &import_addresses)
     })?;
@@ -471,6 +471,7 @@ fn link_output<'a>(
         interiors: interiors.as_ref(),
     };
     let mut relocated = relocations::apply(
+        par,
         &mut file,
         objects,
         relocation_options,
@@ -641,7 +642,7 @@ fn link_output<'a>(
         },
         &mut warnings,
     );
-    image::finish(&mut file, objects, opts, &prepared, &symbols, &mut warnings);
+    image::finish(par, &mut file, objects, opts, &prepared, &symbols, &mut warnings);
     phase("pe-image");
     let (map, msvc_map) = bald_pe_map::maps(par, objects, imports, &prepared, &symbols, &import_addresses, opts);
     if opts.map_names.is_some() {
@@ -890,10 +891,11 @@ fn snapshot<'a>(
                     image_digest,
                 )
             },
-            |_| {
+            |par| {
                 state.map(|mut state| {
                     state.pseudo = pseudo_state.and_then(|bytes| {
                         bald_pe_incr_pseudo_record::record(
+                            par,
                             &bytes,
                             &archives.auto_imports,
                             prepared,

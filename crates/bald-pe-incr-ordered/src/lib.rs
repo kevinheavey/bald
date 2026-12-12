@@ -183,7 +183,7 @@ pub fn project(
         let detail = state.objects[*oi].detail.as_ref().ok_or("ordered source has no placement record")?;
         let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
         let own: FxHashSet<_> = detail.pinned.iter().map(|p| p.key).collect();
-        let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state, None)?;
+        let keep = bald_pe_incr_select::selection(par, object, &roles, &keys, &old, &own, state, None)?;
         let shape = geometry(*oi, object, &keys, &state.groups);
         if shape.groups != 0 || groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?.is_some() {
             shapes.push(shape);

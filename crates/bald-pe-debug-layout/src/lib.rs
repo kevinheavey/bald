@@ -40,6 +40,7 @@ pub fn finish(
         layout::append_base_relocations(par, file, prepared, context.layout, numbers, sites)?
     };
     relocations::finish_deferred(
+        par,
         file,
         context.objects,
         context.options,

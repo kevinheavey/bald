@@ -308,6 +308,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         && let Some(session) = &inputs.options.replan
     {
         let _ = bald_pe_incr_absolute::record_common(
+            par,
             session,
             inputs.options.incremental_generation,
             inputs.objects,

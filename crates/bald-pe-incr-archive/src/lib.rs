@@ -140,16 +140,6 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
 /// once: per archive its selection digest (`bald_pe_incremental`) and
 /// index by member, and the names it would bind to imports.
 pub fn record(
-    paths: &[std::path::PathBuf],
-    datas: &[&[u8]],
-    delay_load: &[String],
-    auto_import: bool,
-    linear: bool,
-) -> bald_pe_write_plan::ArchiveRecord {
-    bald_par::temp_root(|par| record_in(par, paths, datas, delay_load, auto_import, linear))
-}
-
-fn record_in(
     par: &bald_par::Par,
     paths: &[std::path::PathBuf],
     datas: &[&[u8]],
