@@ -63,12 +63,21 @@ pub enum CompactDecode<T> {
 impl<'a> CrelTable<'a> {
     #[inline(always)]
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let mut pos = 0;
-        let header = leb::<false>(bytes, &mut pos)?;
-        let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
-        if count > bytes.len() - pos {
+        let table = Self::header(bytes)?;
+        // Every record needs a byte. Bound the count before allocating.
+        if table.count() > bytes.len() - table.pos {
             return Err(Malformed::TruncatedRecords.into());
         }
+        Ok(table)
+    }
+
+    // Callers with preallocated storage already check the declared count
+    // against its length. The loop checks each record as it consumes it.
+    #[inline(always)]
+    fn header(bytes: &'a [u8]) -> Result<Self> {
+        let mut pos = 0;
+        let header = leb::<false>(bytes, &mut pos)?;
+        usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
         Ok(Self { bytes, header, pos })
     }
     pub fn count(self) -> usize {
@@ -93,18 +102,22 @@ impl<'a> CrelTable<'a> {
         self,
         out: &'o mut [MaybeUninit<CompactRela>],
     ) -> Result<CompactDecode<InitializedRows<'o, CompactRela>>> {
+        let Some(maximum) = self.fill_compact(out)? else { return Ok(CompactDecode::NeedsFull) };
+        // SAFETY: only a complete fill returns a maximum.
+        let rows = unsafe { out.assume_init_ref() };
+        Ok(CompactDecode::Complete(InitializedRows { rows, maximum }))
+    }
+
+    #[inline(always)]
+    fn fill_compact(self, out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
         if self.count() != out.len() {
             return Err(Malformed::CountChanged.into());
         }
         match decode_records(self.bytes, self.pos, self.header, out, |record| {
             CompactRela::encode(record).ok_or(Malformed::WideRecord)
         }) {
-            Ok(maximum) => {
-                // SAFETY: a wide row or any other failure returns through a different arm.
-                let rows = unsafe { out.assume_init_ref() };
-                Ok(CompactDecode::Complete(InitializedRows { rows, maximum }))
-            }
-            Err(Malformed::WideRecord) => Ok(CompactDecode::NeedsFull),
+            Ok(maximum) => Ok(Some(maximum)),
+            Err(Malformed::WideRecord) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -140,14 +153,11 @@ pub fn count(bytes: &[u8]) -> Result<usize> {
     Ok(CrelTable::parse(bytes)?.count())
 }
 pub fn decode_into(bytes: &[u8], out: &mut [MaybeUninit<Rela>]) -> Result<u32> {
-    Ok(CrelTable::parse(bytes)?.full(out)?.maximum)
+    Ok(CrelTable::header(bytes)?.full(out)?.maximum)
 }
 /// A non-fitting row requires decoding the entire original table.
 pub fn try_decode_compact_into(bytes: &[u8], out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
-    Ok(match CrelTable::parse(bytes)?.compact(out)? {
-        CompactDecode::Complete(rows) => Some(rows.maximum),
-        CompactDecode::NeedsFull => None,
-    })
+    CrelTable::header(bytes)?.fill_compact(out)
 }
 
 /// The record loop. A by-value index rather than a `&mut &[u8]` cursor: the
