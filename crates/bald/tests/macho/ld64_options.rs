@@ -2302,3 +2302,39 @@ fn absolute_inputs_are_found_under_syslibroot() {
         t.link_to_ok("a.out", &[&main], &flags);
     }
 }
+
+/// With `--thinlto-index-only` and `-object_path_lto`, ld64.lld still
+/// compiles the full-LTO modules and writes their native object under the
+/// object path, so a distributed ThinLTO build keeps their code. Bald wrote
+/// nothing there.
+#[test]
+fn index_only_writes_the_full_lto_object() {
+    if !have_tools() {
+        eprintln!("skipping: no arm64 clang or LLVM tools");
+        return;
+    }
+    let t = Md::new();
+    let a = t.cc_with("a.c", "int bar(int);\nint foo(int x) { return bar(x) + 1; }\n", &["-O2", "-flto=thin"]);
+    let b = t.cc_with("b.c", "int bar(int x) { return x * 3 + 1; }\n", &["-O2", "-flto=full"]);
+    let dir = t.path("");
+    let out = Command::new(bald_test_support_base::bald_as(&dir, "ld64.lld"))
+        .current_dir(&dir)
+        .args([
+            "-arch",
+            "arm64",
+            "-platform_version",
+            "macos",
+            "11.0",
+            "11.0",
+            "-dylib",
+            "-undefined",
+            "dynamic_lookup",
+        ])
+        .args(["-o", "out.dylib", "--thinlto-index-only=lst", "-object_path_lto", "op"])
+        .arg(&a)
+        .arg(&b)
+        .output()
+        .unwrap();
+    assert_success(&out, "ld64.lld --thinlto-index-only");
+    assert!(t.path("op").exists(), "nothing written at the -object_path_lto path");
+}
