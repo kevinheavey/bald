@@ -18,59 +18,21 @@ use bald_pe_write_plan::{
 use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
 use bald_pe_write_types::SyntheticOptions;
 use parallel::alongside_image;
-/// Link without a PDB writer; optionally write bounded images while recording the next patch.
-pub fn link_with_pdb_timed<'a>(
+
+/// Link the image and optionally write PDBs through the caller's output transaction.
+/// The writers finish before return, including on failure, so rollback is safe.
+pub fn link_timed<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
+    inputs: (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    image_writer: Option<(&ImageWriter<'_>, usize)>,
+    images: ImageDestination<'_>,
+    pdb: Option<bald_pdb_model::OutputWriters<'_, '_>>,
 ) -> Result<LinkOutput<'a>> {
-    let images = image_writer.map_or(ImageDestination::Buffered, |(w, n)| ImageDestination::Alongside(w, n));
-    link_output(par, objects, (imports, names), opts, Some(timer), None, images, RelocPass::INITIAL)
+    link_output(par, objects, inputs, opts, timer, pdb, images, RelocPass::INITIAL)
 }
-/// Link without a PDB writer, building the image in the output file `target` maps.
-pub fn link_into_output_timed<'a>(
-    par: &bald_par::Par,
-    objects: &'a [CoffObject<'a>],
-    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
-    opts: &'a PeOptions,
-    timer: &mut bald_timing::Timer,
-    target: &ImageTarget<'_>,
-) -> Result<LinkOutput<'a>> {
-    let images = ImageDestination::Direct(target);
-    link_output(par, objects, (imports, names), opts, Some(timer), None, images, RelocPass::INITIAL)
-}
-/// Link while writing the PDB through a caller-owned output transaction.
-pub fn link_with_pdb_output_timed<'a>(
-    par: &bald_par::Par,
-    objects: &'a [CoffObject<'a>],
-    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
-    opts: &'a PeOptions,
-    timer: &mut bald_timing::Timer,
-    pdb: bald_pdb_model::OutputWriters<'_, '_>,
-) -> Result<LinkOutput<'a>> {
-    link_output(
-        par,
-        objects,
-        (imports, names),
-        opts,
-        Some(timer),
-        Some(pdb),
-        ImageDestination::Buffered,
-        RelocPass::INITIAL,
-    )
-}
-/// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
-/// Both writers finish before return, including on failure, so rollback is safe.
-/// A pool of its own for a large type merge, which overlaps section planning:
-/// two thirds of this pool's width, below normal priority. In one shared
-/// pool, planning's parallel loops waited on the merge tasks their threads
-/// stole (DuckDB's COMDAT pass took 120 ms, not 11); at normal priority the
-/// merge's threads crowded planning's. Windows only, where it was measured:
-/// DuckDB, CMake and Blender links 7-12% faster, uv's (merge-bound) within
-/// noise. A small merge (ripgrep's 33 MiB) keeps the shared pool.
+
 /// Inputs below this hash quickly enough that a pool of their own costs more.
 const IDENTITY_AHEAD_MIN: usize = 64 << 20;
 
@@ -88,6 +50,13 @@ fn identity_pool() -> Option<rayon::ThreadPool> {
 /// `background_pool`: the merge reads its types, not the object's.
 const TYPE_SERVER_BYTES: usize = 8 << 20;
 
+/// A pool of its own for a large type merge, which overlaps section planning:
+/// two thirds of this pool's width, below normal priority. In one shared
+/// pool, planning's parallel loops waited on the merge tasks their threads
+/// stole (DuckDB's COMDAT pass took 120 ms, not 11); at normal priority the
+/// merge's threads crowded planning's. Windows only, where it was measured:
+/// DuckDB, CMake and Blender links 7-12% faster, uv's (merge-bound) within
+/// noise. A small merge (ripgrep's 33 MiB) keeps the shared pool.
 fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::ThreadPool> {
     let bytes = sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add);
     // /Zi objects hold only a reference to their compiler PDB. Merged in the
@@ -106,22 +75,14 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
     .ok()
 }
 
-pub fn link_with_outputs_timed<'a, const MAX_IMAGE_BYTES: usize>(
-    par: &bald_par::Par,
-    objects: &'a [CoffObject<'a>],
-    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
-    opts: &'a PeOptions,
-    timer: &mut bald_timing::Timer,
-    pdb: bald_pdb_model::OutputWriters<'_, '_>,
-    image_writer: &ImageWriter<'_>,
-) -> Result<LinkOutput<'a>> {
-    let images = ImageDestination::Alongside(image_writer, MAX_IMAGE_BYTES);
-    link_output(par, objects, (imports, names), opts, Some(timer), Some(pdb), images, RelocPass::INITIAL)
-}
 #[derive(Clone, Copy)]
-enum ImageDestination<'a> {
+pub enum ImageDestination<'a> {
+    /// Return the image for the caller to write.
     Buffered,
+    /// Build the image in the output file mapped by the target.
     Direct(&'a ImageTarget<'a>),
+    /// Write images up to the byte limit alongside PDB generation or patch
+    /// recording. The caller writes larger images later.
     Alongside(&'a ImageWriter<'a>, usize),
 }
 
@@ -150,9 +111,9 @@ impl RelocPass {
 fn link_output<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
+    inputs: (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
-    timer: Option<&mut bald_timing::Timer>,
+    timer: &mut bald_timing::Timer,
     pdb_writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     images: ImageDestination<'_>,
     pass: RelocPass,
@@ -160,7 +121,7 @@ fn link_output<'a>(
     // A scope around the whole link, so the PDB's type merge can run on
     // until the PDB needs it, not only beside section planning.
     bald_execution::threads::scope(|background| {
-        link_output_in(par, background, objects, (imports, names), opts, timer, pdb_writer, images, pass)
+        link_output_in(par, background, objects, inputs, opts, timer, pdb_writer, images, pass)
     })
 }
 
@@ -192,7 +153,7 @@ fn link_output_in<'a, 'scope, 'w: 'scope, 'x: 'scope>(
     objects: &'a [CoffObject<'a>],
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
-    mut timer: Option<&mut bald_timing::Timer>,
+    timer: &mut bald_timing::Timer,
     pdb_writer: Option<bald_pdb_model::OutputWriters<'w, 'x>>,
     images: ImageDestination<'_>,
     pass: RelocPass,
@@ -200,11 +161,7 @@ fn link_output_in<'a, 'scope, 'w: 'scope, 'x: 'scope>(
 where
     'a: 'scope,
 {
-    let mut phase = |name: &str| {
-        if let Some(timer) = timer.as_deref_mut() {
-            timer.phase(name);
-        }
-    };
+    let mut phase = |name: &str| timer.phase(name);
     anyhow::ensure!(
         !(opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64
             && (opts.image.fixed || !opts.image.dynamic_base)),
