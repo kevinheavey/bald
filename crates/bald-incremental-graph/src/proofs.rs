@@ -54,3 +54,8 @@ fn union_cone_preserves_reachability() {
 
 #[cfg(test)]
 mod enumeration;
+
+#[cfg(kani)]
+mod indexed {
+    include!("../tests/kani/indexed.rs");
+}
