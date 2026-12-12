@@ -497,6 +497,7 @@ fn finish(
     bald_pe_incr_root_patch::private::sync(&mut state, &objects, &mut layouts)?;
     phase("pe-replace-bindings");
     policy::check(&mut state, &objects, &layouts, tables.headers, &mut image)?;
+    let moved = bald_pe_incr_ordered::moved::Moved::read(&state, tables.headers, &image)?;
     bald_pe_incr_ordered::content::aggregate(&state, tables.headers, &mut image)?;
     bald_pe_incr_ordered::clear(&state, tables.headers, &mut image)?;
     let synthetic_outputs = bald_pe_incr_pseudo_live::definitions::live_outputs(&state);
@@ -510,6 +511,7 @@ fn finish(
                     (start, start + p.capacity)
                 }))
             })
+            .chain(moved.ranges())
             .collect(),
     );
     phase("pe-replace-checks");
@@ -651,6 +653,10 @@ fn finish(
     }
     for layout in &layouts {
         emit::jumps(&state, layout, &mut image)?;
+    }
+    moved.write(&state, &mut image, &mut bases)?;
+    if !moved.is_empty() {
+        phase("pe-replace-moved");
     }
     if let Some(plan) = pseudo {
         bald_pe_incr_pseudo_live::write(&mut state, plan, &mut image)?;

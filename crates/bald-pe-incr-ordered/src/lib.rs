@@ -2,6 +2,7 @@
 use bald_pe_incr_sections::backing;
 mod bounds;
 pub mod content;
+pub mod moved;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
 use bald_pe_incr_model::{SectionState, keys::section_keys};
@@ -109,8 +110,9 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
     }
     let participants =
         groups.participants(active, state.objects.len()).ok_or("ordered participant proof is unreadable")?;
-    let missing: Vec<_> = participants.into_iter().filter(|oi| !state.in_patch.contains(&(*oi as usize))).collect();
-    if !missing.is_empty() {
+    let mut missing: Vec<_> = participants.into_iter().filter(|oi| !state.in_patch.contains(&(*oi as usize))).collect();
+    missing.sort_unstable();
+    if !missing.is_empty() && active != 1 << CALLBACKS {
         return Ok(missing);
     }
     let mut previous = Vec::new();
@@ -152,9 +154,23 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
         }
         previous.extend(rows);
     }
+    // Unchanged owners of CRT entries only keep out of the patch, their
+    // entries moved (`moved`), once their names' users are in it.
+    if !missing.is_empty() {
+        if !moved::movable(active, &previous, &missing) {
+            return Ok(missing);
+        }
+        match moved::users(state, &previous, &missing) {
+            Some(users) if users.is_empty() => {}
+            Some(users) => return Ok(users),
+            None => return Ok(missing),
+        }
+    }
     let groups = state.ordered.as_mut().unwrap();
     groups.active = active;
     groups.previous = previous;
+    groups.moved = missing;
+    groups.moves.clear();
     Ok(Vec::new())
 }
 
@@ -221,6 +237,8 @@ pub fn project(
             }
         }
     }
+    let moved = |row: &&Row| groups.moved.binary_search(&row.owner).is_ok();
+    rows[CALLBACKS].extend(groups.previous.iter().filter(moved).cloned());
     for row in rows.iter_mut().flatten() {
         row.definitions.sort_unstable_by_key(|d| d.0);
         row.definitions.dedup_by_key(|d| d.0);
@@ -288,13 +306,14 @@ pub fn project(
                     .iter()
                     .position(|h| u64::from(h.rva) == out.rva)
                     .ok_or("callback output header is absent")?;
-                let initialized = objects.iter().any(|(_, object)| {
-                    object.sections.iter().enumerate().any(|(si, h)| {
-                        namespace(object.section_name_at(si)) == table.as_slice()
-                            && h.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-                            && h.size_of_raw_data != 0
-                    })
-                });
+                let initialized = old.iter().any(|r| moved(r) && r.len != 0)
+                    || objects.iter().any(|(_, object)| {
+                        object.sections.iter().enumerate().any(|(si, h)| {
+                            namespace(object.section_name_at(si)) == table.as_slice()
+                                && h.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
+                                && h.size_of_raw_data != 0
+                        })
+                    });
                 if let Some(backed) = backing::ensure(out, current, number, end, initialized, image)? {
                     updated = Some(backed);
                 }
@@ -424,6 +443,7 @@ pub fn project(
     groups.named_extents = named_extents;
     groups.projected =
         rows.into_iter().enumerate().filter(|(id, _)| active & (1 << id) != 0).flat_map(|(_, rows)| rows).collect();
+    moved::commit(state)?;
     Ok(updated)
 }
 
