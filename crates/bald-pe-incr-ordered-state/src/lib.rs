@@ -672,3 +672,6 @@ fn move_requires_a_callbacks_reflow_only() {
     assert_eq!(MovableOwners::prove(active, vec![3, 1]).err(), Some(vec![1, 3]));
     assert!(MovableOwners::prove(active, Vec::new()).unwrap().is_empty());
 }
+
+#[cfg(kani)]
+mod proofs;
