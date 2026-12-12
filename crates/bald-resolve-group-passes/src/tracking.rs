@@ -43,7 +43,7 @@ impl<'link> GroupTracking<'link> {
         self.0 = if lazy.is_partitioned() {
             base.seed(par, files, lazy.order(), &[], Some(keys), rename);
             if lazy.filters_definitions() && lazy.name_key_bound() >= 1 << 17 {
-                Mode::Growing(Box::new({ GrowingPasses::new(par, keys, base.eager, roots, lazy) }))
+                Mode::Growing(Box::new(GrowingPasses::new(par, keys, base.eager, roots, lazy)))
             } else {
                 let names = queries::collect(par, files, lazy, keys, rename);
                 let mut dense = DensePasses::new(par, keys, names, base.eager, roots);
