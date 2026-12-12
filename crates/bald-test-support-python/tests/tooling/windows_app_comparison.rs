@@ -135,7 +135,9 @@ fn shared_link_path_revalidates_and_keeps_only_distinct_outputs() {
     assert_eq!(fs::read(root.join("0/app.exe")).unwrap(), b"image");
     assert!(!root.join("1/app.exe").exists());
     assert_eq!(fs::read(root.join("2/app.exe")).unwrap(), b"other");
-    assert_eq!(result[0][2]["artifacts"][0]["path"], json!(root.join("2/app.exe")));
+    // Joined per component: "2/app.exe" keeps its '/' on Windows, where
+    // Python's path has '\'.
+    assert_eq!(result[0][2]["artifacts"][0]["path"], json!(root.join("2").join("app.exe")));
 }
 
 #[test]
