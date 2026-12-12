@@ -23,12 +23,36 @@ pub struct Symbols {
 /// A moved section: its name, then its address, file offset and size.
 pub type Moved = (&'static [u8], (u64, u64, u64));
 
+pub enum Frame {}
+pub enum FrameHeader {}
+pub enum Rela {}
+pub enum Relr {}
+pub struct Address(pub u64);
+pub struct FileOffset(pub u64);
+pub struct ByteLen(pub u64);
+pub struct LoadedTable<K> {
+    address: Address,
+    offset: FileOffset,
+    len: ByteLen,
+    kind: std::marker::PhantomData<K>,
+}
+impl<K> LoadedTable<K> {
+    pub fn from_area(area: bald_elf_replace_state::Area, size: u64) -> Self {
+        Self::new(Address(area.vaddr), FileOffset(area.offset), ByteLen(size))
+    }
+    pub fn new(address: Address, offset: FileOffset, len: ByteLen) -> Self {
+        Self { address, offset, len, kind: std::marker::PhantomData }
+    }
+    fn parts(&self) -> (u64, u64, u64) {
+        (self.address.0, self.offset.0, self.len.0)
+    }
+}
 /// Rebuilt loaded tables: address, file offset, size.
 pub struct Tables {
-    pub eh_frame: (u64, u64, u64),
-    pub eh_frame_hdr: (u64, u64, u64),
-    pub rela_dyn: Option<(u64, u64, u64)>,
-    pub relr: Option<(u64, u64, u64)>,
+    pub eh_frame: LoadedTable<Frame>,
+    pub eh_frame_hdr: LoadedTable<FrameHeader>,
+    pub rela_dyn: Option<LoadedTable<Rela>>,
+    pub relr: Option<LoadedTable<Relr>>,
     /// The dynamic symbol tables a patch that changed the exports moved.
     pub dynamic: Vec<Moved>,
     /// How many libraries `.gnu.version_r` names, if the patch rebuilt it.
@@ -125,18 +149,18 @@ pub fn rewrite(
             sections[i].size = size;
         }
     };
-    set(b".eh_frame", tables.eh_frame);
+    set(b".eh_frame", tables.eh_frame.parts());
     for region in &state.regions {
         if region.name.starts_with(b".debug") {
             set(&region.name, (0, region.offset, region.size));
         }
     }
-    set(b".eh_frame_hdr", tables.eh_frame_hdr);
-    if let Some(rela_dyn) = tables.rela_dyn {
-        set(b".rela.dyn", rela_dyn);
+    set(b".eh_frame_hdr", tables.eh_frame_hdr.parts());
+    if let Some(rela_dyn) = &tables.rela_dyn {
+        set(b".rela.dyn", rela_dyn.parts());
     }
-    if let Some(relr) = tables.relr {
-        set(b".relr.dyn", relr);
+    if let Some(relr) = &tables.relr {
+        set(b".relr.dyn", relr.parts());
     }
     for &(name, extent) in &tables.dynamic {
         set(name, extent);
@@ -153,7 +177,11 @@ pub fn rewrite(
     sections[table].info = symbols.first_global;
     // The names kept are in the file already: they move only with the table.
     let (kept_at, names_at) = (sections[strings].offset, state.make_room(b".strtab", strtab_size, 4096).0);
-    writes.copy(kept_at, names_at, symbols.names_kept);
+    writes.copy(
+        bald_elf_replace_elf::OriginalOffset(kept_at),
+        bald_elf_replace_elf::OutputOffset(names_at),
+        symbols.names_kept,
+    );
     writes.put(names_at + symbols.names_kept, symbols.names_added);
     sections[strings].offset = names_at;
     sections[strings].size = strtab_size;
@@ -187,7 +215,9 @@ pub fn rewrite(
                 ..Section::default()
             });
         }
-        if let Some(index) = image.elf.find(b".eh_frame").filter(|&i| image.elf.sections[i].addr != tables.eh_frame.0) {
+        if let Some(index) =
+            image.elf.find(b".eh_frame").filter(|&i| image.elf.sections[i].addr != tables.eh_frame.address.0)
+        {
             let name = names.len() as u32;
             names.extend_from_slice(b".bald.eh_frame.orig\0");
             sections.push(Section { name, ..image.elf.sections[index] });

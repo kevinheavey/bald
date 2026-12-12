@@ -42,7 +42,8 @@ impl Writes {
         // Only look at individual destinations if the source meets their extent.
         let mut first = usize::MAX;
         let mut last = 0;
-        for &(from, to, size) in &self.copies {
+        for copy in &self.copies {
+            let (from, to, size) = (copy.from.0, copy.to.0, copy.length);
             let src = within(from, size, original.len()).ok_or_else(|| io::Error::other("copy outside old image"))?;
             let dst = within(to, size, length).ok_or_else(|| io::Error::other("copy outside new image"))?;
             let source = if needs_original(&src, length, first, last, &plan.moves) {

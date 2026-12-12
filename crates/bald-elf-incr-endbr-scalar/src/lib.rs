@@ -197,7 +197,7 @@ pub fn prepare(
             old_address.wrapping_add_signed(addend(old)?),
             address.wrapping_add_signed(addend(new)?),
         )?;
-        writes.with_metadata(metadata)
+        writes.with_metadata(metadata.metadata())
     } else {
         writes
     };

@@ -153,9 +153,30 @@ const _: [(); 112] = [(); std::mem::size_of::<GotTable>()];
 // GOT offsets and header shifts are multiples of the target word (4 or 8).
 // MAX is unaligned for both, so it cannot name a valid slot, including at
 // the aligned u64 boundary.
-pub const NO_ADDRESS: u64 = u64::MAX;
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AddressSlot(u64);
+impl AddressSlot {
+    pub const EMPTY: Self = Self(u64::MAX);
+    pub const fn from_word(word: u64) -> Self {
+        Self(word)
+    }
+    pub const fn word(self) -> u64 {
+        self.0
+    }
+    pub const fn occupied(self) -> bool {
+        self.0 != Self::EMPTY.0
+    }
+    fn address(&self) -> Option<&u64> {
+        self.occupied().then_some(&self.0)
+    }
+    fn address_mut(&mut self) -> Option<&mut u64> {
+        self.occupied().then_some(&mut self.0)
+    }
+}
+
 /// [`GotTable::dense_global_parts`]: slots by global, entries, size.
-pub type DenseParts<'a> = (&'a mut [u64], &'a mut Vec<(GotEntry, u64)>, &'a mut u64);
+pub type DenseParts<'a> = (&'a mut [AddressSlot], &'a mut Vec<(GotEntry, u64)>, &'a mut u64);
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum AddendKind {
     Address,
@@ -204,7 +225,7 @@ impl GotTable {
             remap(offset);
         }
         if let Some(slots) = &mut self.global_addr {
-            for offset in slots.values_mut().iter_mut().filter(|offset| **offset != NO_ADDRESS) {
+            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
                 remap(offset);
             }
         }
@@ -233,7 +254,7 @@ impl GotTable {
                     _ => None,
                 };
                 if let Some(slot) = indexed {
-                    *slot = next;
+                    *slot = AddressSlot(next);
                 } else {
                     *self.offsets.get_mut(&entry).expect("allocated GOT entry") = next;
                 }
@@ -257,7 +278,7 @@ impl GotTable {
             *offset = changes[offset];
         }
         if let Some(slots) = &mut self.global_addr {
-            for offset in slots.values_mut().iter_mut().filter(|offset| **offset != NO_ADDRESS) {
+            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
                 *offset = changes[offset];
             }
         }
@@ -305,7 +326,7 @@ impl GotTable {
         {
             // Four 8-byte cells use the same per-demand bound as two
             // 16-byte Option<u64> cells; sparse global spaces keep hashing.
-            self.global_addr = Some(Box::new(local::Addresses::Global(vec![NO_ADDRESS; num_globals])));
+            self.global_addr = Some(Box::new(local::Addresses::Global(vec![AddressSlot::EMPTY; num_globals])));
             self.entries.reserve(hint.min(num_globals));
         } else if self.entries.is_empty()
             && sample.len() >= 64
@@ -318,7 +339,7 @@ impl GotTable {
             && num_globals <= sample.len().saturating_mul(4)
             && sample.iter().all(|key| matches!(key, GotEntry::TpOff(GotTarget::Global(_))))
         {
-            self.global_addr = Some(Box::new(local::Addresses::ThreadOffsets(vec![NO_ADDRESS; num_globals])));
+            self.global_addr = Some(Box::new(local::Addresses::ThreadOffsets(vec![AddressSlot::EMPTY; num_globals])));
             self.entries.reserve(sample.len().min(num_globals));
         } else {
             self.entries.reserve(sparse);
@@ -332,12 +353,12 @@ impl GotTable {
         if let GotEntry::Addr(target) = entry
             && let Some(slot) = self.global_addr.as_ref().and_then(|slots| slots.get(*target))
         {
-            return (*slot != NO_ADDRESS).then_some(slot);
+            return slot.address();
         }
         if let GotEntry::TpOff(GotTarget::Global(global)) = entry
             && let Some(slot) = self.global_addr.as_ref().and_then(|slots| slots.thread_offset(*global))
         {
-            return (*slot != NO_ADDRESS).then_some(slot);
+            return slot.address();
         }
         self.offsets.get(entry)
     }
@@ -351,7 +372,7 @@ impl GotTable {
             *offset += size;
         }
         if let Some(slots) = &mut self.global_addr {
-            for offset in slots.values_mut().iter_mut().filter(|offset| **offset != NO_ADDRESS) {
+            for offset in slots.values_mut().iter_mut().filter_map(AddressSlot::address_mut) {
                 *offset += size;
             }
         }
@@ -382,10 +403,10 @@ impl GotTable {
             | GotEntry::AuthTlsDesc(_) => None,
         };
         let inserted = if let Some(slot) = indexed {
-            if *slot != NO_ADDRESS {
+            if slot.occupied() {
                 false
             } else {
-                *slot = self.size;
+                *slot = AddressSlot(self.size);
                 true
             }
         } else if let Entry::Vacant(slot) = self.offsets.entry(entry) {
@@ -418,15 +439,15 @@ impl GotTable {
         for &entry in entries {
             let GotEntry::Addr(GotTarget::Global(global)) = entry else { unreachable!() };
             let slot = &mut slots[global.index()];
-            if *slot == NO_ADDRESS {
-                *slot = self.size;
+            if !slot.occupied() {
+                *slot = AddressSlot(self.size);
                 self.entries.push((entry, self.size));
                 self.size += self.word;
             }
         }
         true
     }
-    /// The dense per-global address slots ([`NO_ADDRESS`] when unset), the
+    /// The dense per-global address slots ([`AddressSlot::EMPTY`] when unset), the
     /// entries and the size, for a caller that allocates slots in bulk.
     pub fn dense_global_parts(&mut self) -> Option<DenseParts<'_>> {
         let Some(local::Addresses::Global(slots)) = self.global_addr.as_deref_mut() else { return None };
@@ -442,8 +463,8 @@ impl GotTable {
         for global in globals {
             if include(global) {
                 let slot = &mut slots[global.index()];
-                if *slot == NO_ADDRESS {
-                    *slot = self.size;
+                if !slot.occupied() {
+                    *slot = AddressSlot(self.size);
                     self.entries.push((GotEntry::Addr(GotTarget::Global(global)), self.size));
                     self.size += self.word;
                 }
@@ -615,7 +636,7 @@ impl GotTable {
         {
             let mut result = Vec::with_capacity(num_globals);
             for &offset in offsets {
-                result.push(if offset == NO_ADDRESS { None } else { Some(GotOffset::try_new(offset)?) });
+                result.push(if offset.occupied() { Some(GotOffset::try_new(offset.0)?) } else { None });
             }
             return Some(result);
         }

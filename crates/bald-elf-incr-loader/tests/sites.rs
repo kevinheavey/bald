@@ -51,8 +51,11 @@ fn rela_checks_exact_current_site_type_and_addend_even_without_static_survivors(
     Le::put_at::<u64>(&mut image, 32, row.address);
     Le::put_at(&mut image, 40, 8u64);
     Le::put_at::<u64>(&mut image, 48, u64::MAX);
-    assert_eq!(repair(row, &image, 0x1000, u64::MAX, 0), Some(Some((48, 0))));
-    assert_eq!(repair(row, &image, 0x1000, u64::MAX, u64::MAX), Some(None));
+    assert_eq!(
+        repair(row, &image, 0x1000, u64::MAX, 0),
+        Some(bald_elf_incr_loader::Repair::Write { offset: 48, addend: 0 })
+    );
+    assert_eq!(repair(row, &image, 0x1000, u64::MAX, u64::MAX), Some(bald_elf_incr_loader::Repair::Unchanged));
     assert_eq!(repair(row, &image, 0x1008, u64::MAX, 0), None);
     assert_eq!(repair(row, &image, 0x1000, 0, 1), None);
     for offset in [32, 40, 48] {
@@ -65,6 +68,6 @@ fn rela_checks_exact_current_site_type_and_addend_even_without_static_survivors(
     assert_eq!(repair(row, &symbolic, 0x1000, u64::MAX, 0), None);
     assert_eq!(repair(row, &image[..55], 0x1000, u64::MAX, 0), None);
     let packed = site(2, 4, 0x1000, None);
-    assert_eq!(repair(packed, &[], 0x1000, u64::MAX, 0), Some(None));
+    assert_eq!(repair(packed, &[], 0x1000, u64::MAX, 0), Some(bald_elf_incr_loader::Repair::Unchanged));
     assert_eq!(repair(packed, &[], 0x1008, u64::MAX, 0), None);
 }
