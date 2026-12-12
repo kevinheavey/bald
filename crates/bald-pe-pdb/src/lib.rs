@@ -593,6 +593,12 @@ fn build_names_with_extra(modules: &[Module<'_>], extra: &[String]) -> Result<(V
     Ok((out, ids))
 }
 
+/// The GUID of the compiler PDB an object's types name (LF_TYPESERVER2), if
+/// they name one.
+pub fn type_server_guid(types: &[u8]) -> Option<[u8; 16]> {
+    type_server::Dependency::parse(types).ok().flatten().map(|dependency| dependency.guid)
+}
+
 /// Candidate compiler PDB paths in the exact order used by type merging.
 pub fn type_server_search_paths(
     types: &[u8],
