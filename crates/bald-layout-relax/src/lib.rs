@@ -676,6 +676,7 @@ impl Section<'_, '_, '_> {
         let mut rebase: Vec<(u32, RebaseKind)> = Vec::new();
         let mut deleted = 0u64;
         let mut padding_end = 0u64;
+        let mut last_call = None;
         let section_size = obj.section_geometry(self.shndx).0;
         // Repeated accesses often name the same datum; retain one exact
         // symbol/addend result without building another index.
@@ -752,13 +753,16 @@ impl Section<'_, '_, '_> {
                             .get(off as usize + 4..off as usize + 8)
                             .is_some_and(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0xfff == 0x67)
                         && self.compressible_at(off);
-                    if compressed_tail {
-                        dels.push((site()?.saturating_add(2), 6));
-                        deleted += 6;
+                    let removed = if compressed_tail {
+                        6
                     } else if d & 1 == 0 && reaches(d, margin, -(1 << 20), 1 << 20) {
-                        dels.push((site()?.saturating_add(4), 4)); // delete the jalr
-                        deleted += 4;
-                    }
+                        4
+                    } else {
+                        continue;
+                    };
+                    last_call = Some(dels.len());
+                    dels.push((site()?.saturating_add(8 - removed), removed));
+                    deleted += u64::from(removed);
                 }
                 R_RISCV_TPREL_HI20 | R_RISCV_TPREL_ADD if tls_ok(rela.sym()) => {
                     dels.push((site()?, 4));
@@ -811,7 +815,19 @@ impl Section<'_, '_, '_> {
                     let start = dels.last().map_or(off, |&(start, size)| off.max(u64::from(start) + u64::from(size)));
                     let available = padding_end.saturating_sub(start);
                     let pos = base + start - deleted;
-                    let keep = pos.wrapping_neg() & (align - 1);
+                    let mut keep = pos.wrapping_neg() & (align - 1);
+                    // GAS can leave only four marked bytes for .balign 8 after
+                    // a switch to norvc. If shortening a call leaves a six-byte
+                    // gap, restore that call instead of consuming unmarked data.
+                    // Never undo a deletion across an earlier alignment.
+                    if let Some(index) = last_call.take()
+                        && keep > available
+                        && start == off
+                    {
+                        let restored = u64::from(dels.remove(index).1);
+                        deleted -= restored;
+                        keep = keep.wrapping_sub(restored) & (align - 1);
+                    }
                     if keep > available {
                         return Err(padding_error(obj.name, off, "insufficient"));
                     }
@@ -845,22 +861,17 @@ mod tests {
     use super::*;
     use bald_elf_types::{R_RISCV_GOT_HI20, R_RISCV_TLS_GD_HI20, R_RISCV_TLS_GOT_HI20};
 
+    fn symbol(st_shndx: u16, st_value: u64) -> Sym {
+        Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx, st_value, st_size: 0 }
+    }
+
+    fn rela(r_offset: u64, kind: u32, symbol: u32) -> Rela {
+        Rela { r_offset, r_info: (u64::from(symbol) << 32) | u64::from(kind), r_addend: 0 }
+    }
+
     #[test]
     fn pcrel_index_preserves_aliases_multiple_lows_and_section_boundaries() {
-        let symbol = |section, value| Sym {
-            st_name: 0,
-            st_info: 0,
-            st_other: 0,
-            st_shndx: section,
-            st_value: value,
-            st_size: 0,
-        };
         let symbols = [symbol(3, 8), symbol(3, 8), symbol(4, 8), symbol(3, 40)];
-        let rela = |offset, kind, sym: u32| Rela {
-            r_offset: offset,
-            r_info: (u64::from(sym) << 32) | u64::from(kind),
-            r_addend: 0,
-        };
         let mut relas = vec![
             rela(8, R_RISCV_PCREL_HI20, 0),
             rela(64, R_RISCV_GOT_HI20, 0),
@@ -897,15 +908,7 @@ mod tests {
             [u64::MAX - 25, u64::MAX - 17, u64::MAX - 9, u64::MAX - 1],
             [u64::MAX - 13, u64::MAX - 1, u64::MAX - 9, u64::MAX - 5],
         ] {
-            let symbols: Vec<_> = labels
-                .iter()
-                .map(|&value| Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 3, st_value: value, st_size: 0 })
-                .collect();
-            let rela = |offset, kind, symbol: u32| Rela {
-                r_offset: offset,
-                r_info: (u64::from(symbol) << 32) | u64::from(kind),
-                r_addend: 0,
-            };
+            let symbols = labels.map(|value| symbol(3, value));
             let mut relas = Vec::new();
             for (symbol, &label) in labels.iter().enumerate() {
                 relas.push(rela(label, R_RISCV_PCREL_HI20, 0));
@@ -938,20 +941,7 @@ mod tests {
 
     #[test]
     fn small_and_indexed_pairs_share_alias_and_collision_rules() {
-        let symbol = |section, value| Sym {
-            st_name: 0,
-            st_info: 0,
-            st_other: 0,
-            st_shndx: section,
-            st_value: value,
-            st_size: 0,
-        };
         let symbols = [symbol(3, 8), symbol(3, 8), symbol(4, 8)];
-        let rela = |offset, kind, sym: u32| Rela {
-            r_offset: offset,
-            r_info: (u64::from(sym) << 32) | u64::from(kind),
-            r_addend: 0,
-        };
         for length in [8, 9] {
             for collision in [
                 None,
