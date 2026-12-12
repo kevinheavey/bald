@@ -8,6 +8,7 @@ use bald_resolve_extract_types::Roots;
 /// An uncompiled link may still have compacted its inputs and need to restore
 /// fat archive members. Publish the resulting report coordinates as usual.
 pub fn without_codegen<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     files: &mut Vec<RawInput<'link>>,
     positions: Option<Vec<usize>>,
@@ -21,18 +22,16 @@ pub fn without_codegen<'link>(
     let end = files.len();
     let positions = positions.unwrap_or_else(|| (0..end).collect());
     let mut restored = Vec::new();
-    bald_par::temp_root(|par| {
-        bald_link_lto_generated::pending_fat::restore(
-            par,
-            input_context.storage(),
-            files,
-            pending,
-            (&positions, |input, read| restored.push((input, read))),
-            (end, 0, usize::MAX, false),
-            roots,
-            (&[], &Default::default(), None, final_image),
-        )
-    })?;
+    bald_link_lto_generated::pending_fat::restore(
+        par,
+        input_context.storage(),
+        files,
+        pending,
+        (&positions, |input, read| restored.push((input, read))),
+        (end, 0, usize::MAX, false),
+        roots,
+        (&[], &Default::default(), None, final_image),
+    )?;
     Ok(history.map(|history| {
         let end = files.len();
         let origins = OutputOrigins::new(positions, pending.iter().map(|p| p.position), restored, end..end, 0);

@@ -49,12 +49,16 @@ impl QuietInput {
 /// The process's own pool has one for every core, and starting those cost
 /// a small link's patch more than its full link takes.
 #[expect(clippy::disallowed_methods, reason = "a root: a re-placing patch builds and installs its own sized pool")]
-pub fn sized<R: Send>(output: &std::path::Path, run: impl FnOnce() -> R + Send) -> R {
+pub fn sized<R: Send>(
+    par: &bald_par::Par,
+    output: &std::path::Path,
+    run: impl FnOnce(&bald_par::Par) -> R + Send,
+) -> R {
     let megabytes = std::fs::metadata(output).map_or(usize::MAX, |file| (file.len() >> 20) as usize);
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let few = megabytes < cores && rayon::current_thread_index().is_none();
     match few.then(|| rayon::ThreadPoolBuilder::new().num_threads(megabytes.max(1)).build().ok()).flatten() {
-        Some(pool) => bald_par::Par::install(&pool, |_| run()),
-        None => run(),
+        Some(pool) => bald_par::Par::install(&pool, run),
+        None => run(par),
     }
 }
