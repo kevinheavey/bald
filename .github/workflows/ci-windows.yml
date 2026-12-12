@@ -104,6 +104,62 @@ jobs:
         if: matrix.job == 'windows-workspace'
         with:
           key-prefix: bald-workspace-tests-sccache-v1
+      # Keep large linked test builds in artifacts. Only the run ID goes
+      # into the branch-scoped cache, alongside the existing compiler cache.
+      - name: Identify compatible Windows test builds
+        if: matrix.shard || matrix.job == 'windows-workspace'
+        id: test-build
+        shell: bash
+        env:
+          SUITE: ${{ matrix.shard && 'linker' || 'workspace' }}
+          CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', '.github/actions/windows-pe-lto/**', 'scripts/ci-install-windows-llvm.ps1', 'scripts/build-pe-llvm-sdk.py', 'scripts/windows-env.ps1', 'scripts/ci/windows-test-inputs.py') }}
+        run: |
+          [[ -n "${ImageVersion:-}" ]] || exit 0
+          stamp=$(printf '%s\0' "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$USERPROFILE" \
+            "$VCToolsVersion" "$WindowsSDKVersion" "$LLVM_CONFIG" "$CONFIG" | sha256sum | cut -d' ' -f1)
+          echo "name=windows-$SUITE-build-$stamp" >> "$GITHUB_OUTPUT"
+      - name: Find a previous Windows test build
+        id: reference
+        if: steps.test-build.outputs.name
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/windows-build-run
+          key: ${{ steps.test-build.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.test-build.outputs.name }}-
+      - name: Read test build reference
+        if: steps.reference.outputs.cache-matched-key
+        id: previous
+        shell: bash
+        run: |
+          if read -r run < "$(cygpath -u "$RUNNER_TEMP")/windows-build-run" && [[ "$run" =~ ^[0-9]+$ ]]; then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download Windows test build
+        if: steps.previous.outputs.run
+        id: download
+        uses: actions/download-artifact@v8
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run }}
+          name: ${{ steps.test-build.outputs.name }}
+          path: ${{ runner.temp }}
+      - name: Prepare Windows test build
+        if: steps.test-build.outputs.name
+        shell: bash
+        env:
+          DOWNLOADED: ${{ steps.download.outcome }}
+        run: |
+          # Cargo's build-dir is D:/b, including the test harnesses. Cargo
+          # checks dependencies again and recreates target/ from these outputs.
+          archive="$(cygpath -u "$RUNNER_TEMP")/windows-build.tar.zst"
+          mkdir -p /d/b target/tmp
+          if [[ "$DOWNLOADED" == success ]] && ! (zstd -dc --long=27 "$archive" | tar -xf - -C /d/b); then
+            echo "::warning::Incomplete test build, compiling from scratch"
+            rm -rf /d/b/ci-test /d/b/inputs.json
+          fi
+          python scripts/ci/windows-test-inputs.py D:/b/inputs.json
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC
@@ -151,7 +207,7 @@ jobs:
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
-          $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
+          $targets = @(python scripts/ci/linker-test-targets.py --windows $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
@@ -166,6 +222,38 @@ jobs:
       - name: Report compiler cache statistics
         if: matrix.shard || matrix.job == 'windows-workspace'
         run: sccache --stop-server
+
+      # Both linker shards use the same dependencies. Publish just one copy
+      # and let Cargo build the other shard's leaf harnesses on its runner.
+      - name: Pack Windows test build
+        if: steps.test-build.outputs.name && matrix.shard != '1'
+        id: pack
+        shell: bash
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          if tar -C /d/b --format=pax -cf - inputs.json ci-test | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_RUN_ID" > "$temp/windows-build-run"
+          else
+            echo "::warning::Could not pack Windows test build"
+          fi
+      - name: Publish Windows test build
+        if: steps.pack.outputs.ready
+        id: publish
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: ${{ steps.test-build.outputs.name }}
+          path: ${{ runner.temp }}/windows-build.tar.zst
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+      - name: Remember Windows test build
+        if: steps.publish.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/windows-build-run
+          key: ${{ steps.reference.outputs.cache-primary-key }}
 
   windows-arm64:
     # Windows on ARM64 exists only as desktop Windows 11 (Snapdragon X
