@@ -24,6 +24,9 @@ impl Target {
     pub fn tool(&self, name: &str) -> String {
         self.triple.map_or_else(|| name.to_owned(), |t| format!("{t}-{name}"))
     }
+    pub(crate) fn assembler(&self, native_as: bool) -> (String, &'static str) {
+        if native_as && self.name == "x86_64" { ("as".into(), "--64") } else { (self.cc(), "-c") }
+    }
     pub fn cc(&self) -> String {
         self.tool("gcc")
     }
@@ -128,18 +131,10 @@ impl Case {
     }
     pub fn assemble(&self, stem: &str, source: &str) -> Result<()> {
         self.write(format!("{stem}.s"), source)?;
-        let mut cmd = if cfg!(all(target_os = "linux", target_arch = "x86_64"))
-            && self.target.name == "x86_64"
-            && which("as").is_some()
-        {
-            let mut cmd = self.cmd("as");
-            cmd.arg("--64");
-            cmd
-        } else {
-            let mut cmd = self.cmd(self.target.cc());
-            cmd.arg("-c");
-            cmd
-        };
+        let use_as = cfg!(all(target_os = "linux", target_arch = "x86_64")) && which("as").is_some();
+        let (tool, flag) = self.target.assembler(use_as);
+        let mut cmd = self.cmd(tool);
+        cmd.arg(flag);
         checked(cmd.args(["-o", &format!("{stem}.o"), &format!("{stem}.s")]), 10, false)?;
         Ok(())
     }
