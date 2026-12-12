@@ -150,7 +150,9 @@ jobs:
           # Cargo's build-dir is D:/b, including the test harnesses. Cargo
           # checks dependencies again and recreates target/ from these outputs.
           archive="$(cygpath -u "$RUNNER_TEMP")/windows-build.tar.zst"
-          mkdir -p /d/b target/tmp
+          # Cargo creates CARGO_TARGET_TMPDIR under build-dir only when
+          # compiling tests. A fully fresh restore can skip that entirely.
+          mkdir -p /d/b/tmp target/tmp
           if [[ "$DOWNLOADED" == success ]]; then
             # Consume trailing padding from snapshots written with larger
             # tar records without forcing large reads through the MSYS pipe.
