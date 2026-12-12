@@ -752,6 +752,10 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         drain_pre(graph, &live, &mut worklist);
         fde_fixpoint(graph, &live, &fdes, &mut worklist);
     }
+    // Discard unrooted frames before deciding which files still own live data.
+    if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
+        bald_gc_state::script_frames::sweep(&live, files, discarded);
+    }
     if !lld {
         bald_gc_state::sweep_metadata(&pre, &live, files, resolution, discarded);
     }
@@ -767,9 +771,6 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
     } else {
         Vec::new()
     };
-    if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
-        bald_gc_state::script_frames::sweep(&live, files, discarded);
-    }
     bald_gc_state::sweep_link_order(files, discarded);
     (live.into_parents().map(Box::new), dead)
 }

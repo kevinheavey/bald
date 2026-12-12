@@ -16,6 +16,7 @@ mod ctf_type_merging;
 mod cxx_exceptions_runtime;
 mod dead_range_list_entries;
 mod debug_across_formats;
+mod debug_audit_round7;
 mod debug_info_corner_cases;
 mod debug_tls_values;
 mod dwarf_codeview_side_outputs;

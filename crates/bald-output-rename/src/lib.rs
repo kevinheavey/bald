@@ -1,7 +1,50 @@
 //! Renames of a link's outputs that tolerate other processes briefly
 //! holding the files.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// When the directory forbids renames, only overwrite a writable regular
+/// file at the original inode. Never truncate a symlink target or a peer.
+#[cfg(unix)]
+pub fn writable_file(path: &Path, original: &std::fs::Metadata) -> Option<std::fs::File> {
+    use std::os::unix::fs::MetadataExt;
+    if !original.is_file() || original.nlink() != 1 {
+        return None;
+    }
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(path).ok()?;
+    let current = file.metadata().ok()?;
+    (current.dev() == original.dev() && current.ino() == original.ino() && current.nlink() == 1).then_some(file)
+}
+
+/// OverlayFS cannot prove an image is unused. Only permit the GNU
+/// fallback for empty files and text outputs (such as link maps) there.
+#[cfg(target_os = "linux")]
+pub fn text_output(file: &std::fs::File) -> bool {
+    use std::os::unix::fs::FileExt;
+    let mut header = [0; 64];
+    file.read_at(&mut header, 0)
+        .is_ok_and(|n| header[..n].iter().all(|b| b.is_ascii_graphic() || b.is_ascii_whitespace()))
+}
+
+// Reserve room for the PID, counter and rollback suffix under NAME_MAX.
+pub fn working_prefix(base: &std::ffi::OsStr) -> std::ffi::OsString {
+    if base.len() > 220 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        base.hash(&mut hash);
+        return format!(".bald-{:016x}", hash.finish()).into();
+    }
+    let mut name = std::ffi::OsString::from(".");
+    name.push(base);
+    name
+}
+
+pub fn displaced_path(path: &Path) -> PathBuf {
+    let id = std::process::id();
+    let names = std::iter::once(format!("bald-old-{id}")).chain((1u32..).map(|n| format!("bald-old-{id}-{n}")));
+    let mut candidates = names.map(|name| path.with_added_extension(name));
+    candidates.find(|candidate| !candidate.exists()).expect("a free name below u32::MAX")
+}
 
 /// `std::fs::rename`, retried on Windows while another process briefly holds
 /// either file: antivirus scanning a file just closed, the search indexer, a

@@ -28,9 +28,10 @@ pub fn aside_path_of(path: &Path, pid: u32) -> Option<PathBuf> {
     suffixed(path, &format!(".bald-old-{pid}"))
 }
 
+use bald_output_rename::working_prefix;
+
 fn suffixed(path: &Path, suffix: &str) -> Option<PathBuf> {
-    let mut name = std::ffi::OsString::from(".");
-    name.push(path.file_name()?);
+    let mut name = working_prefix(path.file_name()?);
     name.push(suffix);
     Some(path.with_file_name(name))
 }
@@ -39,8 +40,7 @@ fn suffixed(path: &Path, suffix: &str) -> Option<PathBuf> {
 /// it cannot swap the two: tagged like the working file (`<pid>` or
 /// `<pid>-<n>`), so two links of one output in one process never share it.
 fn aside_path(path: &Path, working: &Path) -> Option<PathBuf> {
-    let mut prefix = std::ffi::OsString::from(".");
-    prefix.push(path.file_name()?);
+    let mut prefix = working_prefix(path.file_name()?);
     prefix.push(".bald-");
     let tag = working
         .file_name()
