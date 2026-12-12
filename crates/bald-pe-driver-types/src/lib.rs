@@ -102,6 +102,7 @@ pub struct LinkRequest<'view, 'arg> {
     pub llvm_options: &'view [String],
     pub options: &'view PeArgs,
     /// GNU `-Map FILE`, which a PE link writes as `/LLDMAP:FILE` would.
+    pub print_map: bool,
     pub map_file: Option<&'view std::path::Path>,
     /// Where the link reports what it survived (`/FORCE`, ignored options).
     pub diagnostics: &'view bald_args_diagnostics::Diagnostics,

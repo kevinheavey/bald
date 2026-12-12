@@ -44,6 +44,7 @@ fn request<'a>(
         incremental: true,
         llvm_options: &[],
         options,
+        print_map: false,
         map_file: None,
         diagnostics,
         strip_debug: false,

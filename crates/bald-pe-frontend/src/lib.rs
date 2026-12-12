@@ -90,6 +90,7 @@ impl NativeBackend for Backend {
             noinhibit_exec: !lld && args.elf.linking.noinhibit_exec,
             llvm_options: &args.common.llvm_options,
             options: &args.pe,
+            print_map: args.elf.diagnostics.print_map,
             map_file: args.common.map_file.as_deref(),
             diagnostics,
             gc_sections: args.elf.layout.gc_sections,
@@ -140,14 +141,16 @@ impl NativeBackend for Backend {
             ));
         }
         let mut retry_selection = false;
-        if let Some(result) = bald_pe_driver_relink::relink::try_relink(
-            input_context,
-            cache_commit,
-            &request,
-            args.common.stats,
-            timer,
-            &mut retry_selection,
-        ) {
+        if !request.print_map
+            && let Some(result) = bald_pe_driver_relink::relink::try_relink(
+                input_context,
+                cache_commit,
+                &request,
+                args.common.stats,
+                timer,
+                &mut retry_selection,
+            )
+        {
             return result;
         }
         request.retry_archive_selection = retry_selection;
