@@ -1847,6 +1847,50 @@ cost, so stalled patches raise it: `ruff_python_index` recorded a 922 ms
 patch base against a 1,016 ms full link. By default only the executables
 built from binary targets patch, and ruff's patched at every edit.
 
+A base average that falls fast and rises slowly (an eighth of the way up,
+half of the way down) was worse. With the layout on test executables, from a
+scratch rebuild then 10 edits of `ruff_python_ast`, two runs each:
+- Refusals: 18 and 9, against 9 and 5 for the current running average.
+- Both models refused only 1-2 of about 68 links per edit, the same ones
+  every time.
+A refused patch is never timed, so its estimate cannot recover; how the
+average weighs new samples does not reach that.
+
+**What slows rustc beside Bald.** Bald 73f8e2f9e6, same busy rebuild.
+- **Clock and cycles.** rustc's own process (`QueryProcessCycleTime`) ran at
+  about 4.5 GHz beside either linker, but needed 268-296 G cycles beside Bald
+  and 200-209 G beside LLD (quiet: 121 and 115 G).
+- **Counter samples.** WPR with `TotalCycles`, `InstructionRetired`,
+  `DcacheMisses` and `CacheMisses`, 2 builds each:
+
+| | rustc beside Bald | rustc beside LLD | Bald | LLD |
+|---|---:|---:|---:|---:|
+| Instructions | 190 G | 190 G | 670 G | 1,008 G |
+| Instructions per cycle | 0.55 | 0.81 | 0.70 | 1.22 |
+| Cache misses per 1,000 instructions | 9.1 | 8.2 | 5.2 | 2.6 |
+| L1 data misses per 1,000 instructions | 18.0 | 17.9 | 17.6 | 6.4 |
+
+rustc does the same work and misses about as often; each of its misses
+costs more. Bald runs a third fewer instructions than LLD but misses 38% more
+in total (3.5 G against 2.6 G): it is the memory traffic, not cache eviction,
+that slows its neighbours.
+
+- **Where Bald's misses come from.** Counter samples with stacks: PDB
+  writing about 23% of cache misses (type merge 14.5%, the PDB index 12.6%),
+  `memcmp` and `memcpy` about 10% each, xxHash3 8%, page faults 10.5%, input
+  loading and extraction about 15%. `memcpy` is 19% of Bald's L1 data misses.
+- **Two specific sites.**
+  - A quarter of those `memcpy` misses come from vectors regrowing through the
+    bump allocator, which grows only a thread's latest block in place. The
+    largest is `bald_pdb_symbols`' parallel runs, which start empty.
+    Presizing each run from its input bytes changed L1 data misses by -1%
+    and build wall within noise (3 rounds), so it was not kept.
+  - `memcmp` is 44% in `bald_pdb_index::first_occurrences`, the exact check
+    behind deduplicating global records by hash; it is inherent.
+- **No single cause.** Turning off large pages and prefaulting for short
+  links in busy builds did not shorten them either (22.3 against 21.7 s).
+  Closing the gap means less memory traffic across PDB generation.
+
 **Measuring.** Linker-tree CPU needs a job object that the linker is
 started into suspended. Bald's forked worker outlives the link, so only an
 enclosing job, for example around Cargo, sees all of its CPU. Machine-wide
