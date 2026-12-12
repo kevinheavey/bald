@@ -33,6 +33,7 @@ impl DynamicGlobals {
 /// Reuse the complete name lookup list for exports, while GNU automatic
 /// markers nominated only by DSO definitions do not root their sections.
 pub fn dynamic_globals(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     dsos: &[bald_dynamic::SharedObject<'_>],
     needed: &[bald_dynamic::SharedObject<'_>],
@@ -46,7 +47,7 @@ pub fn dynamic_globals(
     if result.cache.is_empty() {
         let names = bald_dynamic::export_candidate_names(dsos, needed);
         let resolution = &*resolution;
-        result.cache = bald_par::temp_root(|par| par.iter(&names).map(|name| resolution.lookup_idx(name)).collect());
+        result.cache = par.iter(&names).map(|name| resolution.lookup_idx(name)).collect();
     }
     if resolution.start_stop_defined.is_empty() {
         return result;
@@ -143,7 +144,9 @@ fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
 
 /// Leave the markers whose sections were all collected undefined (weak),
 /// in GNU mode. LLD shared links preserve eligible dynamic references.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn unbracket_collected(
+    par: &bald_par::Par,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
     resolution: &mut Resolution,
@@ -156,7 +159,7 @@ pub fn unbracket_collected(
     if markers.is_empty() {
         return;
     }
-    let mut live = bald_par::temp_root(|par| surviving_names(par, files, discarded, &names));
+    let mut live = surviving_names(par, files, discarded, &names);
     keep_explicit(script, &names, &mut live);
     restore_markers(files, resolution, markers, &live, lld_shared, no_undefined, unresolved);
 }
@@ -280,6 +283,7 @@ fn keep_explicit(script: Option<&bald_script_sections::Sections>, names: &[&[u8]
 
 impl<'a> StartStop<'a> {
     pub fn with_policy(
+        par: &bald_par::Par,
         files: &[FileRef],
         resolution: &Resolution<'a>,
         script: Option<&bald_script_sections::Sections>,
@@ -315,7 +319,7 @@ impl<'a> StartStop<'a> {
         markers.sort_unstable_by_key(|&(gi, _)| gi.index());
         let filter = (markers.iter()).fold(0, |bits, (gi, _)| bits | 1u64 << (gi.index() % 64));
         let mut targets = vec![Vec::new(); names.len()];
-        for (index, section) in bald_par::temp_root(|par| selected(par, files, &names, include_link_order)) {
+        for (index, section) in selected(par, files, &names, include_link_order) {
             targets[index].push(section);
         }
         Self { markers, filter, names, targets }
@@ -392,53 +396,57 @@ impl<'a> StartStop<'a> {
 
     /// Each allocated section that refers to a marker, with the name its
     /// marker selects.
-    pub fn referrers(&self, files: &[FileRef], resolution: &Resolution, pre: &GcPre) -> Vec<(InputSectionId, u32)> {
+    pub fn referrers(
+        &self,
+        par: &bald_par::Par,
+        files: &[FileRef],
+        resolution: &Resolution,
+        pre: &GcPre,
+    ) -> Vec<(InputSectionId, u32)> {
         if self.is_empty() {
             return Vec::new();
         }
-        bald_par::temp_root(|par| {
-            (par.iter(files).enumerate())
-                .flat_map_iter(|(fi, obj)| {
-                    // The dense indices the file's edges give its referenced
-                    // markers: the rank of their bits in `referenced`.
-                    let globals = resolution.file_globals.get(fi).map_or(&[][..], |g| &g[..]);
-                    let mut dense: Vec<(u32, u32)> = Vec::new();
-                    let mut rank = 0u32;
-                    for (word_index, &word) in pre.referenced[fi].iter().enumerate() {
-                        let mut bits = word;
-                        while bits != 0 {
-                            let symbol = word_index * 64 + bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            let name = (symbol.checked_sub(obj.first_global))
-                                .and_then(|local| globals.get(local))
-                                .and_then(|&gi| self.marker(gi));
-                            if let Some(name) = name {
-                                dense.push((rank, name));
-                            }
-                            rank += 1;
+        (par.iter(files).enumerate())
+            .flat_map_iter(|(fi, obj)| {
+                // The dense indices the file's edges give its referenced
+                // markers: the rank of their bits in `referenced`.
+                let globals = resolution.file_globals.get(fi).map_or(&[][..], |g| &g[..]);
+                let mut dense: Vec<(u32, u32)> = Vec::new();
+                let mut rank = 0u32;
+                for (word_index, &word) in pre.referenced[fi].iter().enumerate() {
+                    let mut bits = word;
+                    while bits != 0 {
+                        let symbol = word_index * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let name = (symbol.checked_sub(obj.first_global))
+                            .and_then(|local| globals.get(local))
+                            .and_then(|&gi| self.marker(gi));
+                        if let Some(name) = name {
+                            dense.push((rank, name));
+                        }
+                        rank += 1;
+                    }
+                }
+                let mut found = Vec::new();
+                if dense.is_empty() {
+                    return found;
+                }
+                let graph = &pre.per_file[fi];
+                let offsets = graph.offsets();
+                for si in 0..graph.section_count() {
+                    let edges = &graph.edges()[offsets[si] as usize..offsets[si + 1] as usize];
+                    let section = InputSectionId::from_usize_unchecked(fi, si);
+                    for edge in edges {
+                        if let GcEdgeTarget::Global(index) = edge.target()
+                            && let Some(&(_, name)) = dense.iter().find(|&&(d, _)| d as usize == index)
+                        {
+                            found.push((section, name));
                         }
                     }
-                    let mut found = Vec::new();
-                    if dense.is_empty() {
-                        return found;
-                    }
-                    let graph = &pre.per_file[fi];
-                    let offsets = graph.offsets();
-                    for si in 0..graph.section_count() {
-                        let edges = &graph.edges()[offsets[si] as usize..offsets[si + 1] as usize];
-                        let section = InputSectionId::from_usize_unchecked(fi, si);
-                        for edge in edges {
-                            if let GcEdgeTarget::Global(index) = edge.target()
-                                && let Some(&(_, name)) = dense.iter().find(|&&(d, _)| d as usize == index)
-                            {
-                                found.push((section, name));
-                            }
-                        }
-                    }
-                    found
-                })
-                .collect()
-        })
+                }
+                found
+            })
+            .collect()
     }
 }
 

@@ -79,7 +79,11 @@ pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) 
     report_why_live(diagnostics, options.why_live, files, resolution, discarded, options.icf.binding.lld)?;
     timer.phase("gc");
     if let Some(path) = options.symbol_counts {
-        timer.exclude(|| write_symbol_counts(path, output_transaction, files, dsos, resolution, archive_counts))?;
+        timer.exclude(|| {
+            bald_par::temp_root(|par| {
+                write_symbol_counts(par, path, output_transaction, files, dsos, resolution, archive_counts)
+            })
+        })?;
     }
     let folds = bald_par::temp_root(|par| {
         compute_icf(par, diagnostics, options.icf, files, (dsos, needed), resolution, discarded, arch)
@@ -241,7 +245,9 @@ fn exported_sections(
     resolution: &resolve::Resolution<'_>,
 ) -> Vec<InputSectionId> {
     if options.exports_all {
-        return bald_gc_start_stop::exports::exported_section_roots(files, resolution, options.version_script);
+        return bald_par::temp_root(|par| {
+            bald_gc_start_stop::exports::exported_section_roots(par, files, resolution, options.version_script)
+        });
     }
     let section_of = |id: bald_input_types::GlobalId| {
         let global = &resolution.globals[id.index()];

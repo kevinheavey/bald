@@ -6,25 +6,23 @@ use rayon::prelude::*;
 /// Executables export default/protected names referenced or defined by input DSOs,
 /// as GNU ld, lld and mold do, even without input relocations to their sections.
 pub fn dynamic_reference_roots(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     globals: &[Option<GlobalId>],
 ) -> Vec<InputSectionId> {
-    bald_par::temp_root(|par| {
-        par.iter(globals).filter_map(|&global| export_root(files, &resolution.globals[global?.index()], None)).collect()
-    })
+    par.iter(globals).filter_map(|&global| export_root(files, &resolution.globals[global?.index()], None)).collect()
 }
 
 /// Explicit dynamic-list matches are roots. Only LLD also roots implicit data exports.
 pub fn dynamic_list_roots(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     list: &bald_version_script::DynamicList,
     lld: bool,
 ) -> Vec<InputSectionId> {
-    bald_par::temp_root(|par| {
-        par.iter(&resolution.globals).filter_map(|g| export_root(files, g, Some((list, lld)))).collect()
-    })
+    par.iter(&resolution.globals).filter_map(|g| export_root(files, g, Some((list, lld)))).collect()
 }
 
 /// The defining section of a default/protected definition, if `list` (when
@@ -55,33 +53,32 @@ fn export_root(
 /// Exported default/protected definitions are shared-library roots, even without
 /// input references. Hidden/internal and version-localized names use reachability.
 pub fn exported_section_roots(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     version_script: Option<&bald_version_script::VersionScript>,
 ) -> Vec<InputSectionId> {
-    bald_par::temp_root(|par| {
-        par.iter(&resolution.globals)
-            .enumerate()
-            .filter_map(|(index, g)| {
-                let Definition::Section(r) = g.def else {
-                    return None;
-                };
-                // The row's own facts first: hidden definitions (most of a
-                // -fvisibility=hidden program) never touch their object.
-                if !matches!(g.visibility(), 0 | 3) {
-                    return None;
-                }
-                let obj = &files[r.file.index()];
-                obj.symbols.get(r.sym.index())?;
-                if version_script.is_some_and(|script| {
-                    script.classify_global::<_, true>(&resolution.globals, index, g.name()).is_none()
-                }) {
-                    return None;
-                }
-                let si = obj.sym_real_section(r.sym.index())?;
-                obj.sections.get(si.index())?;
-                Some(InputSectionId::new(r.file, si))
-            })
-            .collect()
-    })
+    par.iter(&resolution.globals)
+        .enumerate()
+        .filter_map(|(index, g)| {
+            let Definition::Section(r) = g.def else {
+                return None;
+            };
+            // The row's own facts first: hidden definitions (most of a
+            // -fvisibility=hidden program) never touch their object.
+            if !matches!(g.visibility(), 0 | 3) {
+                return None;
+            }
+            let obj = &files[r.file.index()];
+            obj.symbols.get(r.sym.index())?;
+            if version_script
+                .is_some_and(|script| script.classify_global::<_, true>(&resolution.globals, index, g.name()).is_none())
+            {
+                return None;
+            }
+            let si = obj.sym_real_section(r.sym.index())?;
+            obj.sections.get(si.index())?;
+            Some(InputSectionId::new(r.file, si))
+        })
+        .collect()
 }

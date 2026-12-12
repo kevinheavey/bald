@@ -280,6 +280,7 @@ fn import_library(veneers: &[Veneer<'_>], flags: u32) -> Vec<u8> {
 /// every loaded input: the veneer object only defines local symbols and
 /// refers to definitions already loaded, so it extracts nothing itself.
 pub fn append<'link>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     in_implib: Option<&std::path::Path>,
     files: &mut Vec<&'link ObjectFile<'link>>,
@@ -326,7 +327,7 @@ pub fn append<'link>(
         eprintln!("bald: warning: entry function `{}' disappeared from secure code", String::from_utf8_lossy(name));
     }
     let object = storage.retain(veneer_object(&plan)).as_slice();
-    files.push(bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, OBJECT_NAME, object))?);
+    files.push(bald_input_parse::parse_object(par, storage, OBJECT_NAME, object)?);
     Ok(true)
 }
 

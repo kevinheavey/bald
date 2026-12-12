@@ -416,6 +416,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         .then(|| bald_elf_reports::render_archive_members(report_why, &report_name));
     let archive_counts = timer.exclude(|| -> Result<Vec<(String, usize, usize)>> {
         write_extraction_reports(
+            par,
             ExtractionReports {
                 entry: options.reports.entry.filter(|entry| {
                     options.reports.why_extract.is_some() && !undefined.iter().any(|name| name == entry)

@@ -520,9 +520,11 @@ fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> Armed
         let di = dense_idx(pre.referenced[f], pre.rank[f], i) as usize;
         targets[f].get(di).and_then(|target| target.section())
     };
-    let mut armed = arm_fdes(pre, files, &tof);
-    append_link_order_edges(files, &mut armed.groups);
-    armed
+    bald_par::temp_root(|par| {
+        let mut armed = arm_fdes(par, pre, files, &tof);
+        append_link_order_edges(par, files, &mut armed.groups);
+        armed
+    })
 }
 /// Inputs used to apply final-resolution roots and sweep the compact mark.
 pub struct GcInputs<'a, 'link> {
@@ -647,7 +649,7 @@ fn gc_finish_in<'link>(
     // references cannot retain identifier sections until the final link.
     let start_stop = (!relocatable
         && (!start_stop_gc || !undefined.is_empty() || !resolution.start_stop_defined.is_empty()))
-    .then(|| StartStop::with_policy(files, resolution, if lld { None } else { script }, !lld && !start_stop_gc));
+    .then(|| StartStop::with_policy(par, files, resolution, if lld { None } else { script }, !lld && !start_stop_gc));
     let start_stop = start_stop
         .map(|mut markers| {
             if lld && start_stop_gc {
@@ -657,11 +659,11 @@ fn gc_finish_in<'link>(
         })
         .filter(|markers| !markers.is_empty());
     let mut late_roots: Vec<InputSectionId> = if keep_exported {
-        exported_section_roots(files, resolution, version_script)
+        exported_section_roots(par, files, resolution, version_script)
     } else {
-        let mut roots = dynamic_reference_roots(files, resolution, dynamic_globals);
+        let mut roots = dynamic_reference_roots(par, files, resolution, dynamic_globals);
         if let Some(list) = dynamic_list {
-            roots.extend(dynamic_list_roots(files, resolution, list, lld));
+            roots.extend(dynamic_list_roots(par, files, resolution, list, lld));
         }
         roots
     };
@@ -683,7 +685,7 @@ fn gc_finish_in<'link>(
             starts.push(group.lsdas.len() as u32);
             group.lsdas.extend(targets);
         }
-        for (func, name) in markers.referrers(files, resolution, &early.pre) {
+        for (func, name) in markers.referrers(par, files, resolution, &early.pre) {
             let name = name as usize;
             group.fdes.push(Fde { func, lsda_start: starts[name], lsda_len: markers.targets[name].len() as u32 });
         }
@@ -777,9 +779,9 @@ fn gc_finish_in<'link>(
         fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
     }
     if !lld {
-        bald_gc_state::sweep_metadata(&pre, &live, files, resolution, discarded);
+        bald_gc_state::sweep_metadata(par, &pre, &live, files, resolution, discarded);
     }
-    let (collectable, swept) = sweep_pre(&pre, &live, files, discarded);
+    let (collectable, swept) = sweep_pre(par, &pre, &live, files, discarded);
     // The bits pay for their pass only where most sections died and most
     // globals are referenced (only a referenced global's section is known).
     let referenced: usize = pre.rank.iter().map(|rank| rank.last().map_or(0, |&count| count as usize)).sum();
@@ -794,7 +796,7 @@ fn gc_finish_in<'link>(
     if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
         bald_gc_state::script_frames::sweep(&live, files, discarded);
     }
-    bald_gc_state::sweep_link_order(files, discarded);
+    bald_gc_state::sweep_link_order(par, files, discarded);
     (live.into_parents().map(Box::new), dead)
 }
 

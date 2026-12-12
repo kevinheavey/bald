@@ -25,7 +25,7 @@ pub struct ArmedFdes {
 /// does. LLD rooted a FDE's non-executable, ungrouped targets outright, so a
 /// `.gcc_except_table.<f>` kept its dead function alive (LLD #165139,
 /// #229725).
-pub fn arm_fdes<F>(pre: &GcPre, files: &[FileRef], target_of: &F) -> ArmedFdes
+pub fn arm_fdes<F>(par: &bald_par::Par, pre: &GcPre, files: &[FileRef], target_of: &F) -> ArmedFdes
 where
     F: Fn(FileId, SymbolId) -> Option<InputSectionId> + Sync,
 {
@@ -50,9 +50,8 @@ where
         }
         out
     };
-    let groups: Vec<ArmedFdeGroup> = bald_par::temp_root(|par| {
-        par.iter(&pre.fde_groups).map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect()
-    });
+    let groups: Vec<ArmedFdeGroup> =
+        { par.iter(&pre.fde_groups).map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect() };
     ArmedFdes { groups }
 }
 
@@ -61,15 +60,13 @@ where
 /// off an FDE: a live section keeps its dependents (and what they refer
 /// to) alive, and a dependent alone keeps nothing — as in lld, whose
 /// `__start_`/`__stop_` roots skip them too.
-pub fn append_link_order_edges(files: &[FileRef], out: &mut Vec<ArmedFdeGroup>) {
+pub fn append_link_order_edges(par: &bald_par::Par, files: &[FileRef], out: &mut Vec<ArmedFdeGroup>) {
     if let [object] = files {
         if let Some(group) = link_order_group(0, object) {
             out.push(group);
         }
     } else {
-        bald_par::temp_root(|par| {
-            par.extend(out, par.iter(files).enumerate().filter_map(|(file, &object)| link_order_group(file, object)));
-        });
+        par.extend(out, par.iter(files).enumerate().filter_map(|(file, &object)| link_order_group(file, object)));
     }
 }
 

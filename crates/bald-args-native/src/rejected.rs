@@ -12,9 +12,9 @@ pub enum RejectedElfInputs<'arg> {
 
 impl RejectedElfInputs<'_> {
     #[cold]
-    pub fn applies_to(&self, target: Option<InputFormat>) -> bool {
+    pub fn applies_to(&self, par: &bald_par::Par, target: Option<InputFormat>) -> bool {
         let (Self::AfterFormatError(state) | Self::BeforeModeError(state)) = self;
-        target.or_else(|| super::input_format(state)).is_none_or(|format| format == InputFormat::Elf)
+        target.or_else(|| super::input_format(par, state)).is_none_or(|format| format == InputFormat::Elf)
     }
 }
 

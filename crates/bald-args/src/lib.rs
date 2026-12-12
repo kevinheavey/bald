@@ -60,7 +60,13 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
         argv,
         program,
         incremental,
-        (link.frontend, Target::for_link(&mut link.frontend, bald_args_native::input_format)),
+        (
+            link.frontend,
+            Target::for_link(&mut link.frontend, |state| {
+                // `Target` keeps a plain `fn`, which cannot carry a `Par`.
+                bald_par::temp_root(|par| bald_args_native::input_format(par, state))
+            }),
+        ),
         Some((&mut probe_wasm, &mut link.version_banner, &mut link.rejected_inputs)),
         default_pe,
     )
