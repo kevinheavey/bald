@@ -1794,6 +1794,7 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
