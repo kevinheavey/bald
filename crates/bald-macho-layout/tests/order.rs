@@ -269,6 +269,29 @@ fn cache_keys_records_and_replay_use_the_section_wire_format() {
 }
 
 #[test]
+fn invalid_private_tail_rejects_the_plan_before_any_section_is_restored() {
+    let temp = tempfile::tempdir().unwrap();
+    let sections = vec![section("__text", S_ATTR_PURE_INSTRUCTIONS, true), section("__data", 0, false)];
+    let header = HeaderOptions { incremental: true, ..HeaderOptions::default() };
+    let key = reference_key(&sections, &header);
+    let path = temp.path().join("invalid-tail");
+    let cold = session(&temp.path().join("cold"));
+    let expected = run(sections.clone(), &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&cold));
+    let mut plan: serde_json::Value = serde_json::from_slice(&cold.recorded(key).unwrap()).unwrap();
+    // A partial replay would leak this name into the fallback layout.
+    plan["sections"][0]["name"] = serde_json::json!("__stale");
+    let size = plan["sections"][1]["size"].as_u64().unwrap();
+    plan["sections"][1]["private_tail"] = serde_json::json!(size + 1);
+    let seed = session(&path);
+    seed.record(key, &serde_json::to_vec(&plan).unwrap());
+    seed.save();
+    let warm = session(&path);
+    assert!(warm.warm);
+    let actual = run(sections, &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&warm));
+    assert_eq!(snapshot(&actual), snapshot(&expected));
+}
+
+#[test]
 fn section_then_segment_rename_accepts_an_absent_source() {
     for arch in [Arch::Arm64, Arch::X86_64] {
         for reverse in [false, true] {
