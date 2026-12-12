@@ -17195,6 +17195,7 @@ version = "2.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
+ "bald-elf-crel",
  "bald-elf-types",
  "bald-elf64-view",
  "bald-input-cache-io",

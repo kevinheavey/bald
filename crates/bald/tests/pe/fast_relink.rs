@@ -3426,6 +3426,41 @@ fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
     }
 }
 
+/// Bald run as MinGW's `ld.lld` keeps `--gc-sections` with `--incremental`:
+/// a COMDAT section nothing references is discarded, as with
+/// `--no-incremental`.
+#[test]
+fn ld_lld_gc_sections_discards_unreferenced_sections_with_incremental() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    // Bald run as MinGW's ld.lld: a symlink, or a copy where there are none.
+    let ld_lld = t.path(&format!("ld.lld{}", std::env::consts::EXE_SUFFIX));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(bald_executable(), &ld_lld).unwrap();
+    #[cfg(not(unix))]
+    fs::copy(bald_executable(), &ld_lld).unwrap();
+    let input = t.assemble(
+        "gc",
+        "x86_64-w64-windows-gnu",
+        ".text\n.globl _start\n_start: mov $42, %eax\nret\n\
+         .section .text$gc_unused,\"xr\",discard,gc_unused\n.globl gc_unused\ngc_unused: ret\n",
+    );
+    for mode in ["--no-incremental", "--incremental"] {
+        let image = t.path(&format!("gc{mode}.exe"));
+        let output = Command::new(&ld_lld)
+            .args(["--no-fork", "-m", "i386pep", "-e", "_start", "--gc-sections", mode, "-o"])
+            .arg(&image)
+            .arg(&input)
+            .env_remove("BALD_CACHE")
+            .output()
+            .unwrap();
+        assert_ok(&output);
+        assert!(!readobj(&["--symbols"], &image).contains("Name: gc_unused"), "{mode} retained unused code");
+    }
+}
+
 /// Data that only objects of the same patch use may move: they are all
 /// relocated against its new place.
 #[test]

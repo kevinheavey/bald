@@ -778,3 +778,56 @@ fn a_touched_output_costs_one_full_link_not_every_later_one() {
     let logs: Vec<String> = (0..4).map(|_| default(dir)).collect();
     assert!(!logs[3].contains("cold execution"), "{logs:#?}");
 }
+
+/// A lazy data patch keeps every relocated word of the edited data, whatever
+/// the encoding of its relocations. CREL records the same relocations as RELA
+/// in a compact form: the words they relocate hold the linked values in the
+/// patched output, as in a fresh link of the same inputs.
+#[test]
+fn lazy_data_patch_keeps_the_words_crel_relocations_apply() {
+    if Command::new("clang-22").arg("--version").output().is_err() {
+        return;
+    }
+    let temp = fixture();
+    let dir = temp.path();
+    let crel = |name: &str, value: u8| {
+        std::fs::write(
+            dir.join(format!("{name}.s")),
+            format!(
+                ".data\n.quad entry\n.fill 32,1,0\n.fill 16384,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
+            ),
+        )
+        .unwrap();
+        checked(Command::new("clang-22").current_dir(dir).args([
+            "--target=x86_64-linux-gnu",
+            "-Wa,--allow-experimental-crel,--crel",
+            "-c",
+            &format!("{name}.s"),
+            "-o",
+            &format!("{name}.o"),
+        ]));
+    };
+    crel("crel-base", 1);
+    crel("crel-local", 3);
+    train(dir);
+    stage(dir, "crel-base");
+    let cold = link(dir, false, &[]);
+    assert!(cold.contains("cache preparation deferred"), "{cold}");
+    fresh_equal(dir);
+    std::fs::copy(dir.join("crel-local.o"), dir.join("input-0.o")).unwrap();
+    let patch = link(dir, false, &[]);
+    assert!(patch.contains("lazy data patch"), "{patch}");
+    link(dir, true, &[]);
+    let out = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let reference = std::fs::read(dir.join("reference")).unwrap();
+    assert_eq!(out.len(), reference.len());
+    let differ: Vec<usize> = (0..out.len()).filter(|&i| out[i] != reference[i]).collect();
+    assert!(
+        differ.is_empty(),
+        "{} bytes differ from a fresh link, first in the word at {:#x}: {:02x?} where the fresh link has {:02x?}",
+        differ.len(),
+        differ[0] & !7,
+        &out[differ[0] & !7..(differ[0] & !7) + 8],
+        &reference[differ[0] & !7..(differ[0] & !7) + 8]
+    );
+}

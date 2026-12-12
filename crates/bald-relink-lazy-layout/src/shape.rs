@@ -1,6 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le, read_u64_le};
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_PROGBITS, SHT_REL, SHT_RELA};
+use bald_elf_types::{
+    SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_CREL, SHT_PROGBITS, SHT_REL, SHT_RELA,
+};
 use bald_elf64_view::Elf64View;
 use bald_input_cache_types::SectionCopyRecord;
 use bald_input_fingerprint::probe_hash;
@@ -17,7 +19,7 @@ pub struct Shape {
 
 /// Commit every structural byte, including explicit RELA addends, while
 /// masking the placed data. Window derivation is deferred until an edit.
-/// A patch accepts only RELA kinds that overwrite their entire field, so the
+/// A patch accepts only explicit-addend relocations that overwrite their entire field, so the
 /// old raw contents of those fields never contribute to the linked output.
 pub(crate) fn fingerprint(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<u64> {
     let ranges = placed_data(data, jobs)?;
@@ -69,6 +71,21 @@ pub fn build(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<Shape> {
     let mut copies = Vec::new();
     for (bytes, job) in ranges {
         let mut windows = Vec::new();
+        let mut preserve = |offset: u64, kind: u32| {
+            let start = usize::try_from(offset).ok()?;
+            let width = match kind {
+                0 => return Some(()),
+                1 | 24 => 8,
+                2 | 10 | 11 => 4,
+                _ => return None,
+            };
+            let end = start.checked_add(width)?;
+            if end > bytes.len() {
+                return None;
+            }
+            windows.push(start..end);
+            Some(())
+        };
         for reloc in view.sections().filter(|s| s.info() as usize == job.section.index()) {
             match reloc.section_type() {
                 SHT_REL => return None,
@@ -78,18 +95,16 @@ pub fn build(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<Shape> {
                         return None;
                     }
                     for entry in entries.as_chunks::<24>().0 {
-                        let start = usize::try_from(read_u64_le(entry, 0)?).ok()?;
-                        let width = match read_u32_le(entry, 8)? {
-                            0 => continue,
-                            1 | 24 => 8,
-                            2 | 10 | 11 => 4,
-                            _ => return None,
-                        };
-                        let end = start.checked_add(width)?;
-                        if end > bytes.len() {
-                            return None;
-                        }
-                        windows.push(start..end);
+                        preserve(read_u64_le(entry, 0)?, read_u32_le(entry, 8)?)?;
+                    }
+                }
+                SHT_CREL => {
+                    let entries = data.get(reloc.file_range(data.len())?)?;
+                    if !bald_elf_crel::has_addends(entries).ok()? {
+                        return None;
+                    }
+                    for entry in bald_elf_crel::decode(entries).ok()? {
+                        preserve(entry.r_offset, entry.rtype())?;
                     }
                 }
                 _ => {}
