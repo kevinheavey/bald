@@ -1,21 +1,13 @@
-use crate::support::{link_both, wasm_compile_o2, wasm_setup};
-use bald_test_support_wasm_reader::{leb, name};
+use crate::support::{link_both, section_ranges, symbol_labels, wasm_compile_o2, wasm_setup};
+use bald_test_support_wasm_reader::name;
 
 /// The payload of the custom section called `custom`.
 fn custom_section(module: &[u8], custom: &str) -> Vec<u8> {
-    let mut at = 8;
-    while at < module.len() {
-        let id = module[at];
-        at += 1;
-        let size = leb(module, &mut at) as usize;
-        let end = at + size;
-        if id == 0 {
-            let mut inner = at;
-            if name(module, &mut inner) == custom {
-                return module[inner..end].to_vec();
-            }
+    for (id, range) in section_ranges(module, 8..module.len()) {
+        let mut at = range.start;
+        if id == 0 && name(module, &mut at) == custom {
+            return module[at..range.end].to_vec();
         }
-        at = end;
     }
     panic!("no {custom} section");
 }
@@ -23,49 +15,9 @@ fn custom_section(module: &[u8], custom: &str) -> Vec<u8> {
 /// The `linking` section's symbol table, in order, as `kind flags name`
 /// (`?` for an unnamed import, `section` for a section symbol).
 fn linking_symbols(module: &[u8]) -> Vec<String> {
-    let payload = custom_section(module, "linking");
-    let mut at = 0;
-    leb(&payload, &mut at);
-    while at < payload.len() {
-        let id = payload[at];
-        at += 1;
-        let size = leb(&payload, &mut at) as usize;
-        let end = at + size;
-        if id == 8 {
-            let count = leb(&payload, &mut at);
-            let mut symbols = Vec::new();
-            for _ in 0..count {
-                let kind = payload[at];
-                at += 1;
-                let flags = leb(&payload, &mut at);
-                let undefined = flags & 0x10 != 0;
-                let label = match kind {
-                    0 | 2 | 4 | 5 => {
-                        leb(&payload, &mut at);
-                        if !undefined || flags & 0x40 != 0 { name(&payload, &mut at) } else { "?".to_owned() }
-                    }
-                    1 => {
-                        let label = name(&payload, &mut at);
-                        if !undefined {
-                            for _ in 0..3 {
-                                leb(&payload, &mut at);
-                            }
-                        }
-                        label
-                    }
-                    3 => {
-                        leb(&payload, &mut at);
-                        "section".to_owned()
-                    }
-                    _ => panic!("unexpected symbol kind {kind}"),
-                };
-                symbols.push(format!("{kind} {flags:#x} {label}"));
-            }
-            return symbols;
-        }
-        at = end;
-    }
-    Vec::new()
+    symbol_labels(&custom_section(module, "linking"), |kind, flags, name| {
+        format!("{kind} {flags:#x} {}", name.as_deref().unwrap_or("?"))
+    })
 }
 
 /// wasm-ld 23 creates its own symbols (`__wasm_call_ctors`, the non-PIC

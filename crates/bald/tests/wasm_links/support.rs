@@ -9,8 +9,9 @@ use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_wasm_objects::{wasm_link_output, wasm_linker};
-use bald_test_support_wasm_reader::indexed_names;
+use bald_test_support_wasm_reader::{indexed_names, leb, name};
 use std::ffi::OsStr;
+use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -89,7 +90,7 @@ pub(crate) fn setup_with_ar() -> Option<tempfile::TempDir> {
     setup_with(&["clang", "llvm-ar"])
 }
 
-/// The names in one `name` subsection (1: functions, 7: globals), in index
+/// The names in one `name` subsection (1: functions, 7: globals, 9: data), in index
 /// order.
 pub(crate) fn names(module: &[u8], kind: u8) -> Vec<String> {
     indexed_names(module, kind).map(|(_, name)| name).collect()
@@ -113,4 +114,63 @@ pub(crate) fn imports(module: &[u8]) -> Vec<String> {
             format!("{module}.{field}")
         })
         .collect()
+}
+
+/// Section and subsection payloads in file order, with offsets into the original bytes.
+pub(crate) fn section_ranges(data: &[u8], mut range: Range<usize>) -> impl Iterator<Item = (u8, Range<usize>)> {
+    std::iter::from_fn(move || {
+        let id = data[range.next()?];
+        let size = leb(data, &mut range.start) as usize;
+        let start = range.start;
+        range.start += size;
+        Some((id, start..range.start))
+    })
+}
+
+/// Decode the first matching counted subsection of a versioned `linking` section.
+pub(crate) fn linking_rows(payload: &[u8], table: u8, row: impl Fn(&mut usize) -> String) -> Vec<String> {
+    let mut at = 0;
+    leb(payload, &mut at);
+    let mut rows = Vec::new();
+    for (id, range) in section_ranges(payload, at..payload.len()) {
+        if id == table {
+            let mut pos = range.start;
+            for _ in 0..leb(payload, &mut pos) {
+                rows.push(row(&mut pos));
+            }
+            break;
+        }
+    }
+    rows
+}
+
+/// Read symbol records in order. An unnamed import is distinct from an explicit empty name.
+pub(crate) fn symbol_labels(payload: &[u8], label: impl Fn(u8, u64, Option<String>) -> String) -> Vec<String> {
+    linking_rows(payload, 8, |at| {
+        let kind = payload[*at];
+        *at += 1;
+        let flags = leb(payload, at);
+        let undefined = flags & 0x10 != 0;
+        let symbol = match kind {
+            0 | 2 | 4 | 5 => {
+                leb(payload, at);
+                (!undefined || flags & 0x40 != 0).then(|| name(payload, at))
+            }
+            1 => {
+                let data = name(payload, at);
+                if !undefined {
+                    for _ in 0..3 {
+                        leb(payload, at);
+                    }
+                }
+                Some(data)
+            }
+            3 => {
+                leb(payload, at);
+                Some("section".to_owned())
+            }
+            _ => panic!("unexpected symbol kind {kind}"),
+        };
+        label(kind, flags, symbol)
+    })
 }

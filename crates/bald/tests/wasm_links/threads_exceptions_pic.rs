@@ -1,17 +1,13 @@
-use crate::support::{compile, link, wasm_setup};
+use crate::support::{compile, link, section_ranges, wasm_setup};
 use bald_test_support_wasm_reader::{leb, name};
 
 /// The function imports (`module.field`), in order.
 fn function_imports(module: &[u8]) -> Vec<String> {
-    let mut at = 8;
-    while at < module.len() {
-        let id = module[at];
-        at += 1;
-        let size = leb(module, &mut at) as usize;
+    for (id, range) in section_ranges(module, 8..module.len()) {
         if id != 2 {
-            at += size;
             continue;
         }
+        let mut at = range.start;
         let mut imports = Vec::new();
         let count = leb(module, &mut at);
         for _ in 0..count {
@@ -26,16 +22,8 @@ fn function_imports(module: &[u8]) -> Vec<String> {
                     }
                     leb(module, &mut at);
                 }
-                1 => {
-                    at += 1;
-                    let flags = module[at];
-                    at += 1;
-                    leb(module, &mut at);
-                    if flags & 1 != 0 {
-                        leb(module, &mut at);
-                    }
-                }
-                2 => {
+                1 | 2 => {
+                    at += usize::from(kind == 1);
                     let flags = module[at];
                     at += 1;
                     leb(module, &mut at);
