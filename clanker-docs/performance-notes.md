@@ -1847,8 +1847,9 @@ Untraced `--stats` with BALD_CACHE=0 showed two serial stretches inside
 | Safe ICF's address-significance closure (`addrsig::keep_unique`): 192 shard vectors per object freed serially, a serial alias merge, sections of the first round marked one at a time | O3DE 135 ms, Blender 72, Clang 28 | 89, 42, 16 (214169dcd9) |
 | ICF candidate ids, target ranges and nodes, one serial loop | O3DE 20-43 ms, Blender 10 | per object in parallel (28b76aeb6a) |
 | Planning waiting for the ahead GUID digests while its pool sat idle | uv 56 ms, Clang 41 | planning claims the unhashed objects (2ea0d5057a): uv 16-29, Clang 26-31 |
+| Placement's offset scan writing each offset to its placement, then folded inputs copying their representatives', all serial (`pe-section-layout`) | Godot 14.5 ms, O3DE 27, Clang 16 | offsets scanned into a dense vector, then written in parallel (44e6be5a5a): 6.5, 15, 6.5 |
 
-Each change's own A/B was favorable (see its commit), but the three
+Each change's own A/B was favorable (see its commit), but the first three
 together against 35b23bf1ab (6 rounds, paired wall ratios) were only
 clear on Blender, 0.934 (rounds 0.911-0.958); Clang 0.986, O3DE 1.000, uv
 1.000, Godot 1.007, LLD 1.018, each with rounds on both sides of 1. The phases
@@ -1861,5 +1862,7 @@ vectors grow fourfold).
 What remains largest on these links: `pe-archive-extract` (page faults,
 see above), O3DE's `pe-icf-refine` (63-78 ms), uv's `pe-pdb-modules` and
 `pe-pdb-collect-modules` (85-90 ms each), Blender's `pe-symbol-plan`
-(70 ms at about 16 CPUs) and its single-threaded largest archive index
-(26 ms).
+(70 ms at about 16 CPUs). The first `pe-archive-index` (O3DE 48 ms,
+Blender 27) is the parallel archive parse bounded by the largest archive
+(22 and 13 ms), then `ArchiveNames::intern_all` (18 and 9.5 ms) over
+every archive's names; the rest is under 6 ms.
