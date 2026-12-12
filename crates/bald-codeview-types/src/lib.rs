@@ -362,9 +362,8 @@ impl std::ops::Index<usize> for Records {
 pub struct Table {
     pub records: Records,
     // A hash is only a lookup accelerator: compare complete remapped records
-    // along the collision chain before deduplicating. Store each payload once.
-    pub heads: FxHashMap<u64, u32>,
-    pub next: Vec<u32>,
+    // with the same hash before deduplicating. Store each payload once.
+    slots: bald_hash_slots::Slots,
     /// Each distinct cycle's canonical encoding (see `merge_cycle`) and the
     /// index of its first record; its records are contiguous.
     pub cycles: FxHashMap<Box<[u8]>, u32>,
@@ -380,27 +379,44 @@ impl Table {
     pub fn lookup(&self, bytes: &[u8]) -> Option<u32> {
         let mut hash = FxHasher::default();
         bytes.hash(&mut hash);
-        let mut current = *self.heads.get(&hash.finish())?;
-        while current != u32::MAX && self.records.get(current as usize)? != bytes {
-            current = self.next[current as usize];
-        }
-        (current != u32::MAX).then_some(FIRST + current)
+        self.slots.find(hash.finish(), |offset| self.holds(offset, bytes)).map(|i| FIRST + i)
     }
     pub fn insert_hashed(&mut self, bytes: &[u8], hash: u64) -> Result<u32> {
-        let entry = self.heads.entry(hash).or_insert(u32::MAX);
-        let head = *entry;
-        let mut current = head;
-        while current != u32::MAX {
-            if self.records.get(current as usize).unwrap() == bytes {
-                return Ok(FIRST + current);
-            }
-            current = self.next[current as usize];
+        if let Some(i) = self.slots.find(hash, |offset| self.holds(offset, bytes)) {
+            return Ok(FIRST + i);
         }
         let index = Self::next_index(&self.records)?;
-        *entry = index - FIRST;
-        self.next.push(head);
+        let offset = self.records.bytes.len() as u32;
         self.records.push(bytes)?;
+        self.slots.insert(hash, index - FIRST, offset);
         Ok(index)
+    }
+    /// Whether lookups can find any record: one inserted or seeded.
+    pub fn finds_any(&self) -> bool {
+        !self.slots.is_empty()
+    }
+    /// A table over `records`, none of them found until seeded.
+    pub fn with_records(records: Records) -> Self {
+        Self { records, slots: Default::default(), cycles: FxHashMap::default() }
+    }
+    /// Let lookups find record `index`, the later of two equal records
+    /// seeded winning; or, `unique`, fail on a second equal one.
+    pub fn seed(&mut self, index: usize, unique: bool) -> Result<()> {
+        let record = self.records.get(index).context("no such type record")?;
+        let mut hash = FxHasher::default();
+        record.hash(&mut hash);
+        let offset = self.records.offsets[index];
+        let (records, slots) = (&self.records, &mut self.slots);
+        let equal = |at: u32| records.bytes.get(at as usize..at as usize + record.len()) == Some(record);
+        let replaced = slots.insert_or_replace(hash.finish(), index as u32, offset, equal);
+        ensure!(!(unique && replaced), "duplicate type {:#x}", FIRST + index as u32);
+        Ok(())
+    }
+    /// Whether the record at `offset` is `bytes`: its length prefix is
+    /// among them, so equal bytes mean an equal record.
+    #[inline]
+    fn holds(&self, offset: u32, bytes: &[u8]) -> bool {
+        self.records.bytes.get(offset as usize..offset as usize + bytes.len()) == Some(bytes)
     }
     /// Insert a cycle's records, given with the references inside the cycle
     /// as offsets of placeholder positions (see `merge_cycle`). An identical
@@ -423,7 +439,6 @@ impl Table {
                 let position = u32_at(&bytes, at)?;
                 Le::put_at::<u32>(&mut bytes, at, first + position);
             }
-            self.next.push(u32::MAX);
             self.records.push(&bytes)?;
         }
         self.cycles.insert(key.into(), first);

@@ -16,7 +16,7 @@ pub type Merged = (Map, [usize; 2]);
 /// where that merge may differ: the tables reuse records, a graph uses a
 /// precompiled header's types or a compiler PDB, or there is one graph.
 pub fn merge(par: &bald_par::Par, graphs: &[&[u8]], tpi: &mut Table, ipi: &mut Table) -> Result<Option<Vec<Merged>>> {
-    let reuses = |table: &Table| !table.heads.is_empty() || !table.cycles.is_empty();
+    let reuses = |table: &Table| table.finds_any() || !table.cycles.is_empty();
     if graphs.len() < 2
         || reuses(tpi)
         || reuses(ipi)
@@ -89,7 +89,6 @@ fn append(
         })
         .collect::<Result<_>>()?;
     for bytes in moved {
-        table.next.push(u32::MAX);
         table.records.push(&bytes)?;
     }
     Ok(())

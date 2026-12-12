@@ -1996,6 +1996,24 @@ Medians of 5 (scripts on the host: `contention.py`, `loadgen`):
   not help. Fewer dependent misses per lookup, and more in flight at once,
   is the direction.
 
+**Type-table slots (`bald-hash-slots`).** The deduplicating type table
+(`bald-codeview-types` `Table`) now probes an open-addressing array whose
+slots hold the full 64-bit hash, the record index and its byte offset, so a
+probe reads one slot and, only where the hash matches, the record: about two
+dependent misses where the chain-head map, `next` chain and offset table took
+four. The same harness, one thread, current main against the change, medians
+of 7 in alternating order:
+
+| Link, load | wall | `pe-pdb-types` |
+|---|---:|---:|
+| `ruff_python_semantic`, none / 256 MiB reads / copies | -1.5% / -2.6% / -6.9% | -4% / -20% / -27% |
+| `ty_test`, none / 256 MiB reads / copies | +1.6% (noise: fastest 1.515 s against 1.532) / -13.8% / -8.8% | -5% / -32% / -27% |
+
+Outputs are byte-identical on the 87 captured test links and the CMake
+capture. Global records (the next-largest phase under load) and the parallel
+merge (`bald-pdb-type-parallel`'s own tables) are untouched and are the next
+candidates.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
