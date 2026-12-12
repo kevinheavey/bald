@@ -235,10 +235,10 @@ fn archive<'a>(name: &'a str, state: &'a State<'_>) -> Option<&'a str> {
 fn dirty_owners(
     state: &State<'_>,
     objects: &[(usize, CoffObject<'_>)],
-    needs_guid_order: bool,
+    (needs_guid_order, selection_proven): (bool, bool),
 ) -> Result<(bool, bool), Decline> {
     let retired = objects.iter().any(|(oi, _)| state.objects[*oi].is_removed());
-    if retired && needs_guid_order {
+    if retired && needs_guid_order && !selection_proven {
         return Err(Decline::because(
             Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed: GUID owner retirement needs current selection",
@@ -253,21 +253,23 @@ fn dirty_owners(
 /// Native append paths prove new CGU/member bytes and bindings. Only new
 /// slots beyond the authenticated old owner ceiling may initialize rows.
 /// Keep all old dependency checks: a missing historical row is an error.
+/// A codegen unit a rebuilt rlib gained (rustc repartitioning its units) is
+/// admitted only under a current, proven selection (`selection_proven`),
+/// which places it where a full link selects it.
 fn admit_owner(
     state: &State<'_>,
-    oi: usize,
-    object: &CoffObject<'_>,
+    (oi, object): (usize, &CoffObject<'_>),
     digest: [u8; 16],
     ceiling: u64,
-    needs_guid_order: bool,
+    (needs_guid_order, selection_proven): (bool, bool),
 ) -> Result<(), String> {
-    let new_cgu = state.objects[oi].is_unrecorded() && object.name.ends_with(".rcgu.o");
+    let unrecorded = state.objects[oi].is_unrecorded();
+    let new_cgu = unrecorded && object.name.ends_with(".rcgu.o");
     let new_member = archive(&object.name, state).is_some() && state.objects[oi].digest == digest;
-    if (oi as u64) < ceiling
-        || !(new_cgu || new_member)
-        || needs_guid_order
-        || state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.is_some()
-    {
+    let ordered = state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.is_some();
+    let rlib_unit =
+        selection_proven && unrecorded && object.name.ends_with(".rcgu.o)") && archive(&object.name, state).is_some();
+    if (oi as u64) < ceiling || !(rlib_unit || (new_cgu || new_member) && !ordered && !needs_guid_order) {
         return Err("selected namespace owner is absent".into());
     }
     Ok(())
@@ -345,9 +347,10 @@ fn begin_present(
             let name = |owner: u32| state.objects[owner as usize].name.as_str();
             let added = current_set.difference(&prior_set).copied().collect::<Vec<_>>();
             let removed: Vec<u32> = prior_set.difference(&current_set).copied().collect();
-            if !commutative {
-                return Err("selected member membership changed in a namespace that is not commutative".into());
-            }
+            // A namespace that is not commutative (every rlib's, whose units
+            // share generic instances: ANY COMDATs, whose copies a patch may
+            // trade as a full link may) still admits them: the selection is
+            // current, and `prepare` publishes its order.
             if let Some(&owner) = added.iter().find(|&&owner| !state.objects[owner as usize].is_unrecorded()) {
                 return Err(format!("selected member membership changed: {} was linked out", name(owner)));
             }
@@ -519,7 +522,7 @@ fn prepare_present(
         Some([0]) => false,
         _ => return Err("selected namespace witness mode is invalid".into()),
     };
-    let (retired, independent) = dirty_owners(state, objects, needs_guid_order)?;
+    let (retired, independent) = dirty_owners(state, objects, (needs_guid_order, selection_proven))?;
     let native_selection = !needs_guid_order && independent && tree.get(8).flatten().as_deref() == Some(&[1]);
     let mut valid = tree.get(6).flatten().as_deref() == Some(&[1]) && !retired;
     let mut born = false;
@@ -540,7 +543,7 @@ fn prepare_present(
                 .flatten()
                 .and_then(|v| Some(u64::from_le_bytes(v.as_ref().try_into().ok()?)))
                 .ok_or("selected owner ceiling is absent")?;
-            admit_owner(state, *oi, object, digest, ceiling, needs_guid_order)?;
+            admit_owner(state, (*oi, object), digest, ceiling, (needs_guid_order, selection_proven))?;
             born = true;
             valid = false;
         }
@@ -570,11 +573,18 @@ fn prepare_present(
     if !valid {
         // Keep dependency tracking when an identity-order graph leaves the
         // commutative scope. Future edits still require current selection when
-        // their external declarations change.
-        if tree.get(5).flatten().as_deref() != Some(&[1]) {
-            return Err("changed namespace needs a current order proof".into());
+        // their external declarations change. A current, proven selection is
+        // that proof itself: its order (published below) may then differ from
+        // physical order, and a later patch asks for a selection again.
+        if !selection_proven {
+            if tree.get(5).flatten().as_deref() != Some(&[1]) {
+                return Err(Decline::because(
+                    Cause::ArchiveSelectionChanged,
+                    "changed namespace needs a current order proof",
+                ));
+            }
+            require_physical_order(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
         }
-        require_physical_order(state)?;
         tree.set(6, Some(&[0])).ok_or("selected dependency mode publication failed")?;
     }
     if born || retired {

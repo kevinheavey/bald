@@ -74,7 +74,7 @@ fn repartitioned_rlib_units_patch_as_a_full_link_selects_them() {
     if !tools() || !has("llvm-ar") {
         return;
     }
-    for pdb in [false, true] {
+    for pdb in [true, false] {
         repartition(pdb);
     }
 }
@@ -93,6 +93,8 @@ fn repartition(pdb: bool) {
     let steps: &[(&str, &[(&str, &[(&str, u32, bool)])])] = &[
         ("1111111", &[("aaaa", &[("f_a", 1, false), ("g", 100, true)]), ("bbbb", &[("f_b", 10, false), ("g", 100, true)])]),
         ("2222222", &[("aaaa", &[("f_a", 2, false), ("g", 100, true)]), ("cccc", &[("f_b", 20, false), ("g", 100, true)])]),
+        // The same units, after the order no longer matches the state's.
+        ("5555555", &[("aaaa", &[("f_a", 5, false), ("g", 100, true)]), ("cccc", &[("f_b", 25, false), ("g", 100, true)])]),
         ("3333333", &[("aaaa", &[("f_a", 3, false), ("g", 100, true)]), ("cccc", &[("f_b", 30, false)])]),
         ("4444444", &[("aaaa", &[("f_a", 4, false), ("g", 100, true)]), ("bbbb", &[("f_b", 40, false), ("g", 100, true)])]),
     ];
