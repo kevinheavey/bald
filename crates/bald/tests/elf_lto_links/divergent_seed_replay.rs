@@ -1,7 +1,5 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
-use crate::support::have_gcc_lto;
-use bald_test_support_host_tools::have;
 
 /// With a command-line root beside an IR reference, GNU ld does not make the
 /// `--as-needed` library that defines the root needed when a later IR file
@@ -13,13 +11,7 @@ use bald_test_support_host_tools::have;
 /// handles) both linkers agree.
 #[test]
 fn gnu_undefined_root_beside_ir_reference_drops_an_unversioned_library_for_a_later_ir_definition() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::optimized();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &["-O1"]) else { return };
     case.compile(
         &["-fPIC"],
         "l.c",
@@ -64,13 +56,7 @@ fn gnu_undefined_root_beside_ir_reference_drops_an_unversioned_library_for_a_lat
 /// in `n.o` both extract it.
 #[test]
 fn gnu_undefined_root_beside_ir_reference_leaves_a_later_ir_reference_to_the_archive_rescan() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = Case::optimized();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &["-O1"]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\nint v = 1;\n");
     case.shared("l.o", "libL.so");
     case.compile(
@@ -116,13 +102,7 @@ fn gnu_undefined_root_beside_ir_reference_leaves_a_later_ir_reference_to_the_arc
 /// with a strong reference both extract `h.o`.
 #[test]
 fn gnu_post_plugin_rescan_extracts_a_member_for_a_weak_reference_to_a_shared_definition() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = Case::optimized();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &["-O1"]) else { return };
     case.compile(
         &["-fPIC"],
         "l.c",

@@ -27,7 +27,15 @@ pub(crate) fn link(input: &Path, output: &Path, flags: &[&str]) -> Output {
         .unwrap()
 }
 
-pub(crate) fn ready() -> bool {
+pub(crate) fn test_dir() -> Option<TestDir> {
+    ready().then(TestDir::new)
+}
+
+pub(crate) fn asm_links() -> Option<AsmLinks> {
+    ready().then(AsmLinks::new)
+}
+
+fn ready() -> bool {
     if available("clang") {
         true
     } else {

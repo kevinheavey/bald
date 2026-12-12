@@ -4,7 +4,7 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::{exports_text, have_tools, nm_with};
+use bald_test_support_macho::macho::{exports_text, nm_with};
 
 fn exports(arch: &str, symbols: &str) -> String {
     format!("exports:\n  - targets: [ {arch}-macos ]\n    symbols: [ {symbols} ]\n")
@@ -12,11 +12,7 @@ fn exports(arch: &str, symbols: &str) -> String {
 
 #[test]
 fn wildcard_reexports_include_unreferenced_dependency_exports() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = t.main(arch);
         let provider = t.cc(arch, ".data\n.globl _foo, _bar\n_foo:.quad 1\n_bar:.quad 2\n");
@@ -46,11 +42,7 @@ fn wildcard_reexports_include_unreferenced_dependency_exports() {
 
 #[test]
 fn own_strong_export_beats_private_reexported_weak_copy() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let pointer = |target: &str| {
             t.cc_named(arch, &format!("{arch}-ptr"), &format!(".data\n.globl _ptr\n_ptr:.quad {target}\n"))
@@ -88,11 +80,7 @@ fn own_strong_export_beats_private_reexported_weak_copy() {
 
 #[test]
 fn explicit_macho_target_allows_dylib_only_inputs() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let provider = t.cc(arch, ".data\n.globl _foo\n_foo:.quad 1\n");
         let binary = t.link(arch, &[&provider], &["-install_name", "/provider"], true, false);
@@ -111,11 +99,7 @@ fn explicit_macho_target_allows_dylib_only_inputs() {
 
 #[test]
 fn tbd_entry_targets_apply_regardless_of_key_order() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for (arch, other) in [("arm64", "x86_64"), ("x86_64", "arm64")] {
         let ptr = t.cc(arch, ".data\n.globl _ptr\n_ptr:.quad _foo\n");
         let entry = |target: &str| format!("exports:\n  - symbols: [ _foo ]\n    targets: [ {target}-macos ]\n");
@@ -133,11 +117,7 @@ fn tbd_entry_targets_apply_regardless_of_key_order() {
 /// target semantics then.
 #[test]
 fn tbd_platform_filters_same_cpu_exports() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let pointer = |target: &str| {
             t.cc_named(arch, &format!("{arch}-ptr"), &format!(".data\n.globl _ptr\n_ptr:.quad {target}\n"))

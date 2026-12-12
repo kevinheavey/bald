@@ -5,7 +5,6 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks, binding_program, body, branch, defined_address, returning};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::have_tools;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -70,11 +69,7 @@ fn reference(t: &DylibLinks, arch: &str, inputs: &[&Path], flags: &[&str], nativ
 
 #[test]
 fn selector_stubs_follow_dispatcher_winners_and_explicit_selector_definitions() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let call = branch(arch);
         let caller = t.cc(
@@ -175,11 +170,7 @@ fn selector_stubs_follow_dispatcher_winners_and_explicit_selector_definitions() 
 
 #[test]
 fn selector_stubs_can_call_a_dispatcher_in_the_same_object() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = t.cc(
             arch,

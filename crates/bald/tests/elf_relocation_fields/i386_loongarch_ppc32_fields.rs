@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::{link_as, ready, records, refused, success};
+use crate::support::{link_as, records, refused, success, test_dir};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use std::path::{Path, PathBuf};
@@ -23,10 +23,7 @@ fn place_and_symbol(record: &str) -> (u64, &str) {
 /// to fit") and LLD ("out of range") refuse it rather than wrap the field.
 #[test]
 fn i386_pc16_against_undefined_weak_out_of_range_is_refused() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let input = object(&t, "i386-linux-gnu", "pc16.s", ".globl _start\n_start: ret\n.word w - .\n.weak w\n");
     let image = t.path("image");
     for lld in [false, true] {
@@ -42,10 +39,7 @@ const LOONGARCH: &str = "loongarch64-linux-gnu";
 /// whose symbol stays unbound, dropping the addend (without `-z notext`).
 #[test]
 fn loongarch64_nopie_weak_data_word_keeps_its_addend_without_a_record() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let library = library(&t, LOONGARCH, "libf", ".text\n.globl f\n.type f,@function\nf: ret\n");
     let input = object(
         &t,
@@ -68,10 +62,7 @@ fn loongarch64_nopie_weak_data_word_keeps_its_addend_without_a_record() {
 /// PLT entry, which the protected function would refuse.
 #[test]
 fn loongarch64_notext_text_word_naming_protected_library_function_stays_symbolic() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let library =
         library(&t, LOONGARCH, "libpf", ".text\n.globl pf\n.protected pf\n.type pf,@function\npf: li.w $a0, 42\nret\n");
     let input =
@@ -95,10 +86,7 @@ const PPC32: &str = "powerpc-linux-gnu";
 /// the protected variable would refuse).
 #[test]
 fn ppc32_notext_text_word_naming_protected_library_data_stays_symbolic() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let library =
         library(&t, PPC32, "libpd", ".data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,4\npd: .long 7\n");
     let input = object(&t, PPC32, "text.s", ".text\n.globl _start\n_start: blr\n.globl word\nword: .long pd\n");
@@ -120,10 +108,7 @@ fn ppc32_notext_text_word_naming_protected_library_data_stays_symbolic() {
 /// as GNU ld and LLD write it.
 #[test]
 fn ppc32_data_word_naming_protected_library_data_takes_one_record() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let library =
         library(&t, PPC32, "libpd", ".data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,4\npd: .long 7\n");
     let input = object(&t, PPC32, "data.s", ".text\n.globl _start\n_start: blr\n.data\n.globl word\nword: .long pd\n");
@@ -175,10 +160,7 @@ fn ppc32_gnu_tls_word_records(
 /// refuses it.
 #[test]
 fn ppc32_gnu_tprel32_words_take_loader_records() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let (definition, user, start, shared, library, image) = ppc32_gnu_tls_word_records(&t, "R_PPC_TPREL32", "tw");
     refused(link_as(&t, true, &shared, &[&user, &definition], &["-shared"]), "R_PPC_TPREL32");
     refused(link_as(&t, true, &image, &[&start, &user, &library], &["-no-pie"]), "R_PPC_TPREL32");
@@ -191,10 +173,7 @@ fn ppc32_gnu_tprel32_words_take_loader_records() {
 /// offset less 0x8000) and ld.lld mode refuses the latter ("unresolvable").
 #[test]
 fn ppc32_gnu_dtprel32_words_naming_preemptible_thread_locals_take_loader_records() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let (definition, user, start, shared, library, image) = ppc32_gnu_tls_word_records(&t, "R_PPC_DTPREL32", "dw");
     success(link_as(&t, true, &shared, &[&user, &definition], &["-shared"]));
     assert!(records(&shared, "R_PPC_DTPREL32").is_empty());
@@ -209,10 +188,7 @@ fn ppc32_gnu_dtprel32_words_naming_preemptible_thread_locals_take_loader_records
 /// links both, and so does GNU mode.
 #[test]
 fn ppc32_lld_address_halves_refuse_loader_bound_symbols() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     // A shared library on the link line makes the PIE's weak reference the
     // loader's to bind.
     let library = library(&t, PPC32, "libf", ".text\n.globl f\n.type f,@function\nf: blr\n");
