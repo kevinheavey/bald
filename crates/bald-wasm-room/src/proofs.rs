@@ -9,7 +9,9 @@ fn read(field: &[u8]) -> usize {
 }
 fn check<const DATA: bool>() {
     let mut bytes: [u8; 6] = kani::any();
-    bytes[1] &= 127;
+    if DATA && bytes[0] >= 128 {
+        bytes[1] &= 127;
+    }
     let start = if DATA { if bytes[0] >= 128 { 2 } else { 1 } } else { 0 };
     let size = usize::from(kani::any::<u8>() % 5);
     let s = Section { id: if DATA { 11 } else { 10 }, start: 0, payload: 0, end: start + size };
@@ -20,8 +22,8 @@ fn check<const DATA: bool>() {
     if DATA {
         let count = usize::from(bytes[0] & 127) + if start == 2 { usize::from(bytes[1]) * 128 } else { 0 };
         assert_eq!(read(&out[6..]), count);
-        kani::cover!(start == 2 && size == 4, "two byte count");
     }
+    kani::cover!(size == 4 && (!DATA || start == 2), "maximum payload and framing");
     assert_eq!(&out[if DATA { 11 } else { 6 }..], &bytes[start..start + size]);
 }
 #[kani::proof]

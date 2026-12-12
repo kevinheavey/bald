@@ -135,8 +135,19 @@ struct UnwindLayout {
     total: usize,
 }
 
+enum LayoutError {
+    Size(&'static str),
+    Field(std::num::TryFromIntError, &'static str),
+}
 impl UnwindLayout {
     fn new(entry_count: usize, lsda_count: usize, pers_count: usize) -> Result<Self> {
+        Self::checked(entry_count, lsda_count, pers_count, entry_count.div_ceil(PAGE_ENTRIES)).map_err(|e| match e {
+            LayoutError::Size(message) => anyhow::Error::msg(message),
+            LayoutError::Field(error, field) => int_context_message(error, format!("Mach-O {field} exceeds u32")),
+        })
+    }
+    #[inline(always)]
+    fn checked(entry_count: usize, lsda_count: usize, pers_count: usize, n_pages: usize) -> Result<Self, LayoutError> {
         if entry_count == 0 {
             return Ok(Self {
                 common_off: 0,
@@ -151,34 +162,31 @@ impl UnwindLayout {
             });
         }
         if lsda_count > entry_count {
-            bail!("Mach-O compact-unwind LSDA count exceeds entry count");
+            return Err(LayoutError::Size("Mach-O compact-unwind LSDA count exceeds entry count"));
         }
-        let n_pages = entry_count.div_ceil(PAGE_ENTRIES);
-        let index_count = n_pages.checked_add(1).context("Mach-O compact-unwind index count overflows usize")?;
+        let index_count =
+            n_pages.checked_add(1).ok_or(LayoutError::Size("Mach-O compact-unwind index count overflows usize"))?;
         let common_off = 28usize;
         let pers_off = common_off;
         let index_off = pers_count
             .checked_mul(4)
             .and_then(|size| pers_off.checked_add(size))
-            .context("Mach-O compact-unwind personality table overflows usize")?;
+            .ok_or(LayoutError::Size("Mach-O compact-unwind personality table overflows usize"))?;
         let lsda_index_off = index_count
             .checked_mul(12)
             .and_then(|size| index_off.checked_add(size))
-            .context("Mach-O compact-unwind top-level index overflows usize")?;
+            .ok_or(LayoutError::Size("Mach-O compact-unwind top-level index overflows usize"))?;
         let pages_off = lsda_count
             .checked_mul(8)
             .and_then(|size| lsda_index_off.checked_add(size))
-            .context("Mach-O compact-unwind LSDA table overflows usize")?;
+            .ok_or(LayoutError::Size("Mach-O compact-unwind LSDA table overflows usize"))?;
         let total = n_pages
             .checked_mul(8)
             .and_then(|size| pages_off.checked_add(size))
             .and_then(|size| entry_count.checked_mul(8).and_then(|entries| size.checked_add(entries)))
-            .context("Mach-O compact-unwind section size overflows usize")?;
-        let to_u32 = |value, field| {
-            u32::try_from(value).map_err(|conversion_error| {
-                int_context_message(conversion_error, format!("Mach-O {field} exceeds u32"))
-            })
-        };
+            .ok_or(LayoutError::Size("Mach-O compact-unwind section size overflows usize"))?;
+        let to_u32 =
+            |value, field| u32::try_from(value).map_err(|conversion_error| LayoutError::Field(conversion_error, field));
         to_u32(total, "unwind section size")?;
         Ok(Self {
             common_off: to_u32(common_off, "unwind common-encoding offset")?,
@@ -446,3 +454,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(kani)]
+mod proofs;
