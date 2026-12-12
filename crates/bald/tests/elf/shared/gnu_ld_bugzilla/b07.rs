@@ -59,10 +59,7 @@ fn pr_5692_empty_binary_input_with_warn_unresolved() {
 /// Checks that the link succeeds and `.bss` gets LMA == VMA in RAM.
 #[test]
 fn pr_5785_at_region_same_as_vma_region_is_honoured() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--64"], "empty.s", "");
     write(
         &t,
@@ -92,10 +89,7 @@ fn pr_5785_at_region_same_as_vma_region_is_honoured() {
 /// Checks that both versioned symbols are in `.dynsym` and `main` is not.
 #[test]
 fn pr_6022_local_wildcard_node_keeps_rdynamic_exports() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = t.path("test.c");
     std::fs::write(&source, "void sym_ver1 (void) {}\nvoid sym_ver2 (void) {}\nint main (void) { return 0; }\n")
         .unwrap();
@@ -367,10 +361,7 @@ fn pr_6888_ppc_eabi_sdata_undefined_reference_is_diagnosed() {
 /// file and line and without a DWARF error.
 #[test]
 fn pr_6924_undefined_reference_line_from_dwarf3() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -420,10 +411,7 @@ fn pr_6744_pe_export_dynamic_is_not_silently_ignored() {
 /// max page (code keeps its own file pages under `-z separate-code`).
 #[test]
 fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let src = t.path("prog.c");
     let program = "#include <stdio.h>\nint counter = 41;\n\
                    int main (void) { printf (\"%d\\n\", ++counter); return 0; }\n";
@@ -451,10 +439,7 @@ fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
 /// between segments, and the program must still run.
 #[test]
 fn pie_with_huge_pages_has_no_max_page_file_padding() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let src = t.path("prog.c");
     std::fs::write(
         &src,

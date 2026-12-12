@@ -2,14 +2,11 @@
 //! bfd decompresses a legacy `.zdebug_*` section only when it starts with
 //! its "ZLIB" header, and keeps an empty or raw one as it is (LLD links it
 //! too).
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn a_raw_zdebug_section_links() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "e.s",
         ".text\n.globl _start\n_start: ret\n.section .zdebug_empty,\"\",@progbits\n\

@@ -7,6 +7,11 @@ pub mod elf_tools;
 pub mod fs;
 pub mod i386;
 
+pub fn skip<T>(reason: &str) -> Option<T> {
+    eprintln!("skipping: {reason}");
+    None
+}
+
 /// Locate the `bald` binary Cargo builds alongside its integration tests.
 pub fn bald_executable() -> PathBuf {
     if let Some(path) = std::env::var_os("CARGO_BIN_EXE_bald") {

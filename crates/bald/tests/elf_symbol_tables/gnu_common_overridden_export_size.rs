@@ -2,16 +2,13 @@
 //! GNU ld keeps a COMMON's size and object type when a definition that
 //! has neither (`a: .long 42`, no `.type`/`.size`) replaces it.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
 #[test]
 fn an_overridden_common_keeps_its_size_and_type_in_dynsym() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let common = t.obj("c.s", ".comm a,4,4\n", &[]);
     let definition = t.obj("d.s", ".globl a\n.data\n.p2align 3\na: .long 42\n", &[]);
     for (name, inputs) in [("one", [&common, &definition]), ("two", [&definition, &common])] {

@@ -69,11 +69,7 @@ fn tls_object(t: &mut TestDir) {
 
 #[test]
 fn forward_script_aliases_preserve_tls_type_and_runtime_address() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     tls_object(&mut t);
     let loader = loader(&t, true);
     let linkers = linkers(&t);
@@ -108,11 +104,7 @@ fn forward_script_aliases_preserve_tls_type_and_runtime_address() {
 
 #[test]
 fn self_assignments_preserve_the_previous_tls_type() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     tls_object(&mut t);
     let loader = loader(&t, true);
     std::fs::write(t.path("symbols.ld"), "alias = value; alias = alias;\n").unwrap();
@@ -181,11 +173,7 @@ fn symbolic_functions_keep_scripted_data_and_tls_interposable() {
 
 #[test]
 fn locally_bound_script_ifunc_aliases_call_the_implementation() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ifunc.s",
         ".text\nimplementation: mov $37,%eax\nret\n\
@@ -234,11 +222,7 @@ fn locally_bound_script_ifunc_aliases_call_the_implementation() {
 
 #[test]
 fn conditional_script_aliases_use_only_the_evaluated_type_sources() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     tls_object(&mut t);
     t.compile(
         "other.s",

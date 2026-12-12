@@ -1,5 +1,5 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::Tbd;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::PathBuf;
@@ -7,10 +7,7 @@ use std::process::Command;
 
 #[test]
 fn closed_rows_track_imports_roots_targets_directives_and_corruption() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     std::fs::create_dir(t.path("fresh")).unwrap();
     let unused = (0..6000).map(|i| format!("_unused_{i:05}")).collect::<Vec<_>>().join(", ");
     let write_stub = |directive: bool, external: bool| {

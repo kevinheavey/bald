@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout, sym_addr};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -19,11 +19,7 @@ fn link(linker: &Path, objects: &[PathBuf], image: &Path, threads: &str, relax: 
 
 #[test]
 fn lsda_section_addends_follow_merge_fragments() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "lsda.s",
         r#"

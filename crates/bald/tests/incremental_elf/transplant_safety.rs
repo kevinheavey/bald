@@ -51,10 +51,7 @@ fn overlapping_old_fields_cannot_be_transplanted_independently() {
 
 #[test]
 fn branch_chain_opcode_edits_refresh_unchanged_callers() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
     t.compile("bar.s", ".text\n.globl bar\nbar: mov $42,%eax; ret\n", &[]);
     for mode in ["--branch-to-branch", "--no-branch-to-branch"] {
@@ -84,10 +81,7 @@ fn branch_chain_opcode_edits_refresh_unchanged_callers() {
 
 #[test]
 fn unchanged_branch_chains_keep_ordinary_body_patches() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
     t.compile("foo.s", ".text\n.globl foo,bar\n.hidden foo,bar\nfoo: jmp bar\n", &[]);
     let flags = [FLAGS, &["--branch-to-branch", "--no-relax"]].concat();
@@ -141,10 +135,7 @@ fn moved_jump_edges_and_small_target_eligibility_refresh_callers() {
 
 #[test]
 fn archive_branch_changes_are_combined_across_members() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
     let flags = [FLAGS, &["--branch-to-branch", "--no-relax"]].concat();
     for op in ["jmp", "call", "jmp"] {
@@ -190,10 +181,7 @@ fn unrelocated_jump_edits_recheck_the_branch_planners_fast_gate() {
 
 #[test]
 fn branch_cycles_and_code_data_reclassification_match_fresh_graphs() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "start.s",
         ".text\n.globl _start\n_start: mov $42,%edi; mov $60,%eax; syscall\n.data\n.quad foo,bridge\n",

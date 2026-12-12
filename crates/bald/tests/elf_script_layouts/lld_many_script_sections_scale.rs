@@ -4,15 +4,12 @@
 //! N such descriptions took O(N^2): 20,000 of them took about 40 seconds
 //! where ld.lld takes a fraction of one. The search now walks the
 //! descriptions in command order from the section's own position.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::time::{Duration, Instant};
 
 #[test]
 fn twenty_thousand_data_only_descriptions_link_quickly() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let mut script = String::from("SECTIONS { .text : { *(.text*) }");
     for index in 0..20_000 {

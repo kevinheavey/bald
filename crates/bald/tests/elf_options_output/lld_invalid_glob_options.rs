@@ -2,14 +2,11 @@
 //! LLD rejects a malformed glob in every option that takes one. A
 //! non-numeric `--compress-sections` level is an error in LLD too, not a
 //! warning.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn malformed_globs_fail_the_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     for option in [
         "--shuffle-sections=[=1",

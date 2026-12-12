@@ -14,11 +14,7 @@ fn trailing_address(line: &str) -> Option<u64> {
 
 #[test]
 fn arm64_static_headers_and_symbols() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc("p.c", STATIC_PROGRAM);
     let exe = t.link_ok(&[&o], &["-static", "-e", "__start"]);
 
@@ -38,11 +34,7 @@ fn arm64_static_headers_and_symbols() {
 
 #[test]
 fn arm64_branch_and_page_relocations_resolve() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc("p.c", STATIC_PROGRAM);
     let exe = t.link_ok(&[&o], &["-static", "-e", "__start"]);
 
@@ -56,11 +48,7 @@ fn arm64_branch_and_page_relocations_resolve() {
 
 #[test]
 fn arm64_adrp_targets_data_page() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc("p.c", "int g=5; int _start(void){return g;}");
     let exe = t.link_ok(&[&o], &["-static", "-e", "__start"]);
 
@@ -73,11 +61,7 @@ fn arm64_adrp_targets_data_page() {
 
 #[test]
 fn dylib_exports_and_rebase() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc(
         "lib.c",
         "int libglobal=42; long *selfptr=(long*)&libglobal; \
@@ -103,11 +87,7 @@ fn dylib_exports_and_rebase() {
 /// name as a dependency.
 #[test]
 fn dylib_is_consumable_by_ld64() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let lib = t.cc("lib.c", "int libfunc(int x){return x+1;}");
     let dylib = t.dylib_ok("libfoo.dylib", &[&lib]);
 
@@ -134,11 +114,7 @@ fn dylib_is_consumable_by_ld64() {
 /// bald-built dylib.
 #[test]
 fn dynamic_executable_imports_from_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let lib = t.cc("lib.c", "int libfunc(int x){return x+10;} int libdata=77;");
     let dylib = t.dylib_ok("libfoo.dylib", &[&lib]);
 
@@ -168,11 +144,7 @@ fn dynamic_executable_imports_from_dylib() {
 
 #[test]
 fn unwind_info_generated_from_compact_unwind() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc(
         "u.c",
         "int a(int x){return x+1;} int b(int x){int s=0;for(int i=0;i<x;i++)s+=i;return s;} int c(int x){return x*x;}",
@@ -211,11 +183,7 @@ fn unwind_entries(image: &std::path::Path) -> Vec<(u64, u32)> {
 /// resolved in place are relocated, with and without dead stripping.
 #[test]
 fn x86_64_compact_unwind_modes_and_frames() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // `.cfi_escape` makes a frame compact unwind cannot describe.
     let dwarf_frame = " .cfi_startproc\n pushq %rbp\n .cfi_def_cfa_offset 16\n\
                        .cfi_offset %rbp, -16\n movq %rsp, %rbp\n\
@@ -274,11 +242,7 @@ fn x86_64_compact_unwind_modes_and_frames() {
 /// the final link finds no FDE for its DWARF-mode functions.
 #[test]
 fn x86_64_relocatable_output_keeps_fde_pointers() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = |name: &str| {
         t.cc_for(
             "x86_64-apple-macos11",
@@ -320,11 +284,7 @@ fn x86_64_relocatable_output_keeps_fde_pointers() {
 /// rather than inheriting the unwind of the function before it.
 #[test]
 fn function_without_compact_unwind_gets_no_unwind_entry() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc(
         "gap.s",
         ".section __TEXT,__text,regular,pure_instructions\n\
@@ -351,11 +311,7 @@ fn function_without_compact_unwind_gets_no_unwind_entry() {
 /// into place after assembly.
 #[test]
 fn compact_unwind_symbol_fields_keep_their_addends() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let record = |name: &str, personality: &str| {
         let o = t.cc_for(
             "x86_64-apple-macos11",
@@ -441,11 +397,7 @@ fn compact_unwind_personality_named_by_section() {
 
 #[test]
 fn platform_version_reaches_final_and_relocatable_load_commands() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for("arm64-apple-ios17.2-simulator", "platform.c", "int platform_symbol(void) { return 7; }");
     let requested = ["-platform_version", "ios-simulator", "17.2", "18.1.3"];
 
@@ -468,11 +420,7 @@ fn platform_version_reaches_final_and_relocatable_load_commands() {
 /// GOT load.
 #[test]
 fn x86_64_dynamic_executable_imports_from_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let lib = t.cc_for("x86_64-apple-macos11", "impl.c", "int lib_add(int a,int b){return a+b;} int lib_val=30;");
     let dylib = t.dylib_ok("libimpl.dylib", &[&lib]);
 
@@ -495,11 +443,7 @@ fn x86_64_dynamic_executable_imports_from_dylib() {
 
 #[test]
 fn dylib_imports_from_another_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let base = t.cc("base.c", "int base_fn(int x){return x+100;} int base_val=7;");
     let basedylib = t.dylib_ok("libbase.dylib", &[&base]);
 
@@ -519,11 +463,7 @@ fn dylib_imports_from_another_dylib() {
 /// GOT and referenced by the unwind info.
 #[test]
 fn cxx_dylib_with_exceptions_binds_personality() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // A minimal C++ runtime stub dylib exporting the exact raw symbol names.
     let rt_o = t.cc_with(
         "rt.s",
@@ -558,11 +498,7 @@ fn cxx_dylib_with_exceptions_binds_personality() {
 /// not mistaken for an import.
 #[test]
 fn common_symbols_allocated_in_common() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc_with(
         "com.c",
         "int counter;\nint bump(void){return ++counter;}\nint read_c(void){return counter;}\n",
@@ -581,11 +517,7 @@ fn common_symbols_allocated_in_common() {
 /// per TLV, a bind to __tlv_bootstrap, and TLVP relocations resolved.
 #[test]
 fn thread_local_variables() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // Stub dylib providing dyld's TLV bootstrap thunk.
     let stub_o = t.cc_with("tlvstub.s", ".text\n.globl __tlv_bootstrap\n__tlv_bootstrap:\n ret\n", &[]);
     let stubdylib = t.dylib_ok("libtlv.dylib", &[&stub_o]);
@@ -612,11 +544,7 @@ fn thread_local_variables() {
 /// codeLimit and page-slot count are self-consistent.
 #[test]
 fn adhoc_code_signature_is_well_formed() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc("p.c", "int g=5; int _start(void){return g;}");
     let unsigned = t.link_to_ok("unsigned", &[&o], &["-static", "-e", "__start"]);
     let data = std::fs::read(&unsigned).unwrap();
@@ -650,11 +578,7 @@ fn adhoc_code_signature_is_well_formed() {
 
 #[test]
 fn arm64_unsigned_pointer_and_cross_object() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a =
         t.cc("a.c", "extern long target; long *p=&target; extern int bf(int); int _start(void){return bf(3)+(int)*p;}");
     let b = t.cc("b.c", "long target=99; int bf(int x){return x+1;}");
@@ -686,11 +610,7 @@ fn arm64_unsigned_pointer_and_cross_object() {
 /// the header's ncmds/sizeofcmds and the load-command words.
 #[test]
 fn macho_malformed_objects_are_rejected_without_crashing() {
-    if !have_tools() {
-        eprintln!("skipping: no arm64-apple cross toolchain");
-        return;
-    }
-    let m = Md::new();
+    let Some(m) = Md::with_tools() else { return };
     let obj = m.cc("victim.c", "extern int ext(int);\nint data[4];\nint f(int x){ return ext(x) + data[x&3]; }\n");
     let good = std::fs::read(&obj).unwrap();
     assert_eq!(&good[0..4], &[0xcf, 0xfa, 0xed, 0xfe]); // MH_MAGIC_64, little-endian
@@ -749,11 +669,7 @@ fn macho_malformed_objects_are_rejected_without_crashing() {
 /// with their values, as lld lists them; they were left out.
 #[test]
 fn local_absolute_symbols_are_listed() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc(
         "abs.s",
         ".text\n.p2align 2\n.globl _main\n_main: ret\n\
@@ -777,11 +693,7 @@ fn local_absolute_symbols_are_listed() {
 /// as ld64 marks it, whichever fixup format binds it; a strong import is not.
 #[test]
 fn weak_import_symbols_carry_weak_ref() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let lib = t.cc("lib.s", ".text\n.globl _strong\n_strong: ret\n.globl _optional\n_optional: ret\n");
     let lib = t.dylib_ok("libweakref.dylib", &[&lib]);
     let user = t.cc(
@@ -811,10 +723,7 @@ fn weak_import_symbols_carry_weak_ref() {
 
 #[test]
 fn common_visibility_and_export_lists_match_ld64() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     for (target, arch) in [("arm64-apple-macos11", "arm64"), ("x86_64-apple-macos11", "x86_64")] {
         let object = t.compile(
             &["clang", "-target", target],
@@ -876,10 +785,7 @@ fn common_visibility_and_export_lists_match_ld64() {
 
 #[test]
 fn merged_commons_keep_public_visibility_in_either_order() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let private = t.cc("private.s", ".comm _value,4,2\n.private_extern _value\n");
     let public = t.cc("public.s", ".comm _value,8,3\n");
     for objects in [[private.as_path(), public.as_path()], [public.as_path(), private.as_path()]] {
@@ -904,10 +810,7 @@ fn merged_commons_keep_public_visibility_in_either_order() {
 
 #[test]
 fn common_aliases_keep_visibility_before_export_filtering() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let object =
         t.cc_with("aliases.c", "int visible; __attribute__((visibility(\"hidden\"))) int hidden;", &["-fcommon"]);
     for flags in [vec![], vec!["-exported_symbol", "_visible_alias"], vec!["-exported_symbol", "_visible_alias", "-x"]]
@@ -948,10 +851,7 @@ fn common_aliases_keep_visibility_before_export_filtering() {
 
 #[test]
 fn hidden_archives_hide_common_and_absolute_definitions() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let member = t.cc_with("member.c", "int archive_common;\nasm(\".globl _archive_absolute\\n_archive_absolute = 23\");\nint archive_function(void){ return archive_common; }", &["-fcommon"]);
     let library = t.archive("libhidden.a", &[&member]);
     if !cfg!(target_os = "macos") {

@@ -11,11 +11,11 @@ fn resolved_pe_options_select_only_their_documented_header_bits() {
     pe.driver_uponly = kani::any();
     pe.swaprun_cd = kani::any();
     pe.swaprun_net = kani::any();
-    pe.app_container = kani::any();
+    pe.header.app_container = kani::any();
     pe.driver_wdm = kani::any();
-    pe.allow_bind = kani::any();
-    pe.allow_isolation = kani::any();
-    pe.integrity_check = kani::any();
+    pe.header.allow_bind = kani::any();
+    pe.header.allow_isolation = kani::any();
+    pe.header.integrity_check = kani::any();
     pe.terminal_server_aware = kani::any();
     pe.no_seh = kani::any();
     pe.lld_link = kani::any();
@@ -30,11 +30,11 @@ fn resolved_pe_options_select_only_their_documented_header_bits() {
 
     let header = dll_characteristics(&pe, dll, ld_lld);
     assert_eq!(header & !0xbe80, 0);
-    assert_eq!(header & 0x1000 != 0, pe.app_container);
+    assert_eq!(header & 0x1000 != 0, pe.header.app_container);
     assert_eq!(header & 0x2000 != 0, pe.driver_wdm);
-    assert_eq!(header & 0x0800 == 0, pe.allow_bind);
-    assert_eq!(header & 0x0200 == 0, pe.allow_isolation);
-    assert_eq!(header & 0x0080 != 0, pe.integrity_check);
+    assert_eq!(header & 0x0800 == 0, pe.header.allow_bind);
+    assert_eq!(header & 0x0200 == 0, pe.header.allow_isolation);
+    assert_eq!(header & 0x0080 != 0, pe.header.integrity_check);
     let llvm = pe.lld_link || ld_lld;
     let expected_ts = match pe.terminal_server_aware {
         None => llvm && !dll,

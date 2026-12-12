@@ -159,10 +159,7 @@ fn section_permission_edits_refresh_image_headers() {
 
 #[test]
 fn unchanged_special_bindings_keep_body_patches() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let entry = compile(&t, false, "entry.s", ".text\n.globl entry\nentry: jmp alias\n");
     for (step, value) in [42, 43, 44].into_iter().enumerate() {
         let defs = compile(
@@ -183,10 +180,7 @@ fn unchanged_special_bindings_keep_body_patches() {
 
 #[test]
 fn removing_a_permission_donor_refreshes_surviving_contributions() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let entry = compile(&t, false, "entry.s", ".text\n.globl entry\nentry: ret\n");
     let kept = compile(&t, false, "kept.s", ".section .custom,\"dr\"\n.long 7\n");
     for present in [true, false, true, false] {
@@ -198,10 +192,7 @@ fn removing_a_permission_donor_refreshes_surviving_contributions() {
 
 #[test]
 fn permission_edits_rebuild_same_named_physical_sections() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let entry = compile(&t, false, "entry.s", ".text\n.globl entry\nentry: ret\n");
     let donor = compile(&t, false, "donor.s", ".section .custom,\"dw\"\n.long 7\n");
     for (step, flags) in ["dr", "dw", "dr"].into_iter().enumerate() {
@@ -229,10 +220,7 @@ fn returned_constant(image: &Path) -> u32 {
 
 #[test]
 fn unchanged_special_bindings_keep_growing_code_patchable() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let entry = compile(&t, false, "entry.s", ".text\n.globl entry\nentry: jmp alias\n");
     // More than four outputs exercises the spilled flag summary too; other
     // tests cover the inline form used by ordinary objects.

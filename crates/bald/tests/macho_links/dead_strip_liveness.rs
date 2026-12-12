@@ -5,7 +5,7 @@ use std::process::Command;
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 const LC_LOAD_DYLIB: u32 = 0xc;
@@ -50,11 +50,7 @@ fn loads(image: &Path) -> Vec<(u32, String)> {
 /// `LC_LOAD_DYLIB`). arm64 and x86_64.
 #[test]
 fn dead_strip_dylibs_keeps_a_dylib_referenced_only_from_stripped_code() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let mut failures = Vec::new();
@@ -112,11 +108,7 @@ fn dead_strip_dylibs_keeps_a_dylib_referenced_only_from_stripped_code() {
 /// otherwise unused dylib look referenced just because it exports it too.
 #[test]
 fn dead_stripped_native_common_does_not_retain_a_dylib_exporting_the_same_name() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     for arch in ["arm64", "x86_64"] {

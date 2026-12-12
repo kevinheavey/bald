@@ -122,10 +122,7 @@ assert checked >= 65, checked
 
 #[test]
 fn shared_branch_chains_keep_interposable_calls_on_the_plt() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "shared.s",
         r#"
@@ -151,10 +148,7 @@ ret
 
 #[test]
 fn changing_a_trampoline_opcode_invalidates_warm_rewrites() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let obj = t.compile(
         "trampoline.s",
         r#"
@@ -190,10 +184,7 @@ ret
 
 #[test]
 fn basic_block_fallthrough_deletes_jumps_and_inverts_conditions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "blocks.s",
         r#"
@@ -311,10 +302,7 @@ for r in s:
 
 #[test]
 fn compiler_basic_blocks_preserve_exception_unwinding() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = write_file(
         &t,
         "exceptions.cpp",
@@ -353,10 +341,7 @@ int main() {
 
 #[test]
 fn empty_folded_jump_blocks_keep_aliases_and_converge() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "folded.s",
         r#"
@@ -394,10 +379,7 @@ _start: call a
 
 #[test]
 fn basic_blocks_do_not_fall_through_script_data() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "gap.s",
         r#"
@@ -420,10 +402,7 @@ syscall
 
 #[test]
 fn branch_chains_across_files_are_identical_at_one_and_many_workers() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for index in 0..32 {
         let target = if index == 31 { "answer".to_owned() } else { format!("step_{}", index + 1) };
         t.compile(
@@ -467,10 +446,7 @@ syscall
 
 #[test]
 fn branch_chains_use_the_complete_plt32_destination() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "entries.s",
         r#"

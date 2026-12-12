@@ -2,9 +2,7 @@
 //! lld-link 23.1.1.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pe_write_headers::{
-    CoffOptions, HeaderInputs, HeaderOptions, OptionalHeaderOptions, pe_offset_for, write_headers,
-};
+use bald_pe_write_headers::{HeaderInputs, header_options, pe_offset_for, write_headers};
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
 
@@ -15,35 +13,7 @@ fn section(name: &[u8], chars: u32, rva: u64, size: u64, file_off: u64) -> OutSe
 /// `(SizeOfCode, SizeOfInitializedData)` of an lld-link image of `sections`
 /// (the first one is `.text`).
 fn code_and_initialized_sizes(sections: &[OutSec]) -> (u32, u32) {
-    let options = HeaderOptions {
-        gnu_ld: false,
-        coff: CoffOptions {
-            timestamp: 0,
-            machine: 0x8664,
-            large_address_aware: true,
-            dll: false,
-            fixed: false,
-            characteristics: 0,
-        },
-        optional: OptionalHeaderOptions {
-            guard_cf: false,
-            dynamic_base: true,
-            nx_compat: true,
-            high_entropy_va: true,
-            dll_characteristics: 0,
-            image_base: 0x1_4000_0000,
-            subsystem: 3,
-            file_alignment: 0x200,
-            section_alignment: 0x1000,
-            stack_reserve: 0x10_0000,
-            stack_commit: 0x1000,
-            heap_reserve: 0x10_0000,
-            heap_commit: 0x1000,
-            os_version: (6, 0),
-            image_version: (0, 0),
-            subsystem_version: (6, 0),
-        },
-    };
+    let options = header_options(&bald_pe_write_plan::PeOptions::default(), false);
     let order: Vec<_> = (0..sections.len()).map(OutputSectionId::from_usize_unchecked).collect();
     let mut file = vec![0u8; 0x400 + 0x200 * sections.len()];
     let inputs = HeaderInputs {

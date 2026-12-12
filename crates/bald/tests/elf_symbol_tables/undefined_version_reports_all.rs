@@ -1,14 +1,11 @@
 #![cfg(target_os = "linux")]
 //! With --no-undefined-version, GNU ld and lld report every name a version
 //! script assigns but nothing defines.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn every_missing_version_script_name_is_reported() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     let map = t.path("v.map");
     std::fs::write(&map, "V1 { global: foo; n1; n2; };\n").unwrap();

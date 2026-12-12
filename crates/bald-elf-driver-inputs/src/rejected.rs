@@ -24,7 +24,7 @@ pub fn diagnose(
     let context = InputContext::new(&storage, Default::default(), false, false, remap)
         .with_lld(true)
         .with_diagnostics(diagnostics)
-        .with_chroot(state.common.chroot.as_deref())
+        .with_chroot(state.common.args.chroot.as_deref())
         .with_sysroot(state.elf_link.args.sysroot.as_deref())
         .with_default_library_dirs(false, state.optimization.args.emulation)
         .without_script_search_dirs(state.common.information.no_standard_libraries)

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use std::path::Path;
 use std::process::Command;
@@ -19,10 +19,7 @@ fn link(image: &Path, objects: &[&Path], flags: &[&str]) {
 }
 #[test]
 fn non_comdat_groups_survive_partial_links_and_gc_keeps_all_members() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.compile("a.s", ".section .text.part,\"axG\",@progbits,sig\n.globl _start\n_start: ret\n.section .data.part,\"awG\",@progbits,sig\n.globl kept\nkept: .quad 42\n", &[]);
     let b = t.compile("b.s", ".section .text.part,\"axG\",@progbits,sig\n.local other\nother: ret\n.section .data.part,\"awG\",@progbits,sig\n.quad other\n", &[]);
     let partial = t.path("partial.o");
@@ -58,10 +55,7 @@ fn nonzero_section_symbol(object: &Path) {
 }
 #[test]
 fn section_symbol_values_survive_partial_and_retained_relocations() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let input = t.compile("input.s", ".text\n.globl _start\n_start: ret\n.section .data.foo,\"aw\",@progbits\n.quad 0\n.section .data.ptr,\"aw\",@progbits\n.globl pointer\npointer: .quad .data.foo\n", &[]);
     nonzero_section_symbol(&input);
     let image = t.path("direct");
@@ -80,10 +74,7 @@ fn section_symbol_values_survive_partial_and_retained_relocations() {
 
 #[test]
 fn retained_gc_rechecks_group_membership_when_only_group_words_change() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let input = t.compile("groups.s", ".section .text.start,\"axG\",@progbits,live_group,comdat\n.globl _start\n_start: ret\n.section .data.one,\"awG\",@progbits,live_group,comdat\n.globl one\none: .quad 1\n.section .data.two,\"awG\",@progbits,dead_group,comdat\n.globl two\ntwo: .quad 2\n", &[]);
     let image = t.path("cached");
     let cached = || {

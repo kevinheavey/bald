@@ -65,17 +65,17 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         }
         "out" => {
             let output = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
-            state.common.output = state.input.native_argv.output(output).map_err(msg)?;
-            state.common.output_explicit = !state.common.output.as_os_str().is_empty();
+            state.common.args.output = state.input.native_argv.output(output).map_err(msg)?;
+            state.common.args.output_explicit = !state.common.args.output.as_os_str().is_empty();
         }
         "entry" => {
             let name = if syntax == Syntax::LldLink && value == Some("") { "" } else { required()? };
             state.pe_entry.coff_name(name);
-            state.common.entry.set_explicit(name);
+            state.common.args.entry.set_explicit(name);
         }
         "dll" => {
             no_value()?;
-            state.common.pe_dll_option = Some("/dll");
+            state.common.args.pe_dll_option = Some("/dll");
             state.common.mode.set_platform_shared::<true>();
         }
         "libpath" => state.input.lib_dirs.push(required()?.into()),
@@ -134,12 +134,12 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "subsystem" => {
             let (name, version) = bald_args_pe_values::subsystem(required()?)?;
             state.pe.subsystem = name;
-            state.pe.subsystem_version = version.unwrap_or((6, 0));
+            state.pe.header.subsystem_version = version.unwrap_or((6, 0));
         }
-        "osversion" => state.pe.os_version = version_pair(required()?)?,
-        "version" => state.pe.image_version = version_pair(required()?)?,
+        "osversion" => state.pe.header.os_version = version_pair(required()?)?,
+        "version" => state.pe.header.image_version = version_pair(required()?)?,
         "base" => {
-            state.common.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0);
+            state.common.args.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0);
         }
         "stack" | "heap" => {
             use bald_args_state::pe_sizes::SizeField;
@@ -168,7 +168,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "debug" => {
             bald_args_pe_values::debug(&mut state.pe, value, |message| diagnostics.warn(format_args!("{message}")))?
         }
-        "wx" => state.common.fatal_warnings = boolean(value)?,
+        "wx" => state.common.args.fatal_warnings = boolean(value)?,
         "largeaddressaware" => state.pe.large_address_aware = Some(boolean(value)?),
         "cetcompat" => state.pe.cet_compat = boolean(value)?,
         "guard" => {
@@ -249,9 +249,9 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             state.pe_entry.omit();
         }
         "demangle" => {
-            state.pe.demangle = match value.map(str::to_ascii_lowercase).as_deref() {
-                None => true,
-                Some("no") => false,
+            state.pe.no_demangle = match value.map(str::to_ascii_lowercase).as_deref() {
+                None => false,
+                Some("no") => true,
                 Some(other) => return Err(msg(format!("invalid /demangle value: {other}"))),
             };
         }
@@ -266,13 +266,15 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             no_value()?;
             state.pe.no_seh = true;
         }
-        "nxcompat" => state.pe.nx_compat = boolean(value)?,
+        "nxcompat" => state.pe.header.nx_compat = boolean(value)?,
         "dynamicbase" => state.pe.dynamic_base = Some(boolean(value)?),
         "align" => {
             state.pe.note_section_alignment();
-            state.pe.section_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
+            state.pe.header.section_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
         }
-        "filealign" => state.pe.file_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?,
+        "filealign" => {
+            state.pe.header.file_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
+        }
         "call-graph-ordering-file" => {
             bald_args_parse_c::optimization::call_graph_file(required()?, &mut state.common, &mut state.optimization)?
         }

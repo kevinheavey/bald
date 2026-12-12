@@ -67,11 +67,7 @@ fn check(t: &TestDir, source: &Path, library: &Path, model: &[&str], names: &[&s
 
 #[test]
 fn dropped_providers_do_not_make_locally_bound_weak_references_dynamic() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let library = provider(&t, "provider", "int hookfn(void) { return 42; } int hookdata = 42;");
     let source = t.path("main.c");
     std::fs::write(
@@ -129,11 +125,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn locally_bound_versioned_weak_references_need_no_dropped_provider() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("provider.c");
     std::fs::write(&source, "int hookfn(void) { return 42; }").unwrap();
     let versions = t.path("versions");
@@ -199,11 +191,7 @@ fn locally_bound_versioned_weak_references_need_no_dropped_provider() {
 /// record, as lld 23 does.
 #[test]
 fn undefined_weak_size_is_link_time_zero_without_pie() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let driver = t.path("driver");
     std::fs::create_dir(&driver).unwrap();
     for name in ["ld.bfd", "ld.lld"] {

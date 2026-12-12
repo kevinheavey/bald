@@ -5,7 +5,7 @@
 //! with nothing more, whichever side of the warning it is given on.
 
 use crate::support::assemble;
-use bald_test_support_pe::pe::{P, tools};
+use bald_test_support_pe::pe::P;
 use std::process::{Command, Output};
 
 const GOOD: &str = r#".text
@@ -117,10 +117,7 @@ fn lld_link(t: &P, args: &[&str]) -> Output {
 
 #[test]
 fn lld_link_checks_load_config_fields_and_alignment() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     assemble(&t, "s", ".text\n.globl start\nstart: ret\n");
     assemble(&t, "good", GOOD);
     assemble(&t, "shifted", SHIFTED);
@@ -145,10 +142,7 @@ fn lld_link_checks_load_config_fields_and_alignment() {
 
 #[test]
 fn lld_link_wx_reports_warnings_as_errors_without_a_summary() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     assemble(&t, "s", ".text\n.globl start\nstart: ret\n");
     for args in [&["/align:0x1000", "/wx"][..], &["-foo", "/wx"][..]] {
         let output = lld_link(&t, args);

@@ -2,16 +2,13 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_elf::elf_cache::assert_verdict;
-use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
+use bald_test_support_elf::elf_harness::link_image;
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
 
 #[test]
 fn option_spelled_entry_names_do_not_alias() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entries = ["--stats", "--no-fork", "-plugin-opt=-fresolution=a.res", "-plugin-opt=-fresolution=b.res"];
     let mut source = String::from(".text\n");
     for (i, entry) in entries.iter().enumerate() {
@@ -36,10 +33,7 @@ fn option_spelled_entry_names_do_not_alias() {
 
 #[test]
 fn option_spelled_positional_files_cannot_disappear_from_a_link() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
     let object = t.obj("extra.s", ".text\n.globl foo\nfoo: mov $42,%eax; ret\n", &[]);
     for token in ["--stats", "--no-fork", "-plugin-opt=-fresolution=temporary.res"] {

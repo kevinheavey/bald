@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -10,11 +10,7 @@ use std::process::Command;
 
 #[test]
 fn weak_large_model_calls_use_the_plt_without_acquiring_a_canonical_address() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let provider = t.obj(
         "provider.s",
         ".text\n.globl hook\n.type hook,@function\nhook: mov $42,%eax\n ret\n\

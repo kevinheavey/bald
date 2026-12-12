@@ -59,19 +59,19 @@ pub fn file_characteristics(pe_args: &PeArgs) -> u16 {
 /// The optional header's DllCharacteristics bits the options add.
 pub fn dll_characteristics(pe_args: &PeArgs, dll: bool, ld_lld: bool) -> u16 {
     let mut bits = 0;
-    if pe_args.app_container {
+    if pe_args.header.app_container {
         bits |= 0x1000; // APPCONTAINER
     }
     if pe_args.driver_wdm {
         bits |= 0x2000; // WDM_DRIVER
     }
-    if !pe_args.allow_bind {
+    if !pe_args.header.allow_bind {
         bits |= 0x0800; // NO_BIND
     }
-    if !pe_args.allow_isolation {
+    if !pe_args.header.allow_isolation {
         bits |= 0x0200; // NO_ISOLATION
     }
-    if pe_args.integrity_check {
+    if pe_args.header.integrity_check {
         bits |= 0x0080; // FORCE_INTEGRITY
     }
     if (!dll || !(pe_args.lld_link || ld_lld)) && pe_args.terminal_server_aware.unwrap_or(pe_args.lld_link || ld_lld) {

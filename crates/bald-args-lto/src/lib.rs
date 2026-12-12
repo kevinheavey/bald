@@ -66,7 +66,7 @@ pub fn handle<'a>(
         ensure!(!option.is_empty() && !option.as_bytes().contains(&0), "{arg}: empty or invalid LLVM option");
         // LLVM's options start with `-`; lld rejects anything else, IR or not.
         ensure!(option.starts_with('-'), "{arg}: Unknown command line argument '{option}'");
-        state.common.llvm_options.push(option.to_owned());
+        state.common.args.llvm_options.push(option.to_owned());
         // ELF uses the linker-plugin interface; native Mach-O/PE LTO uses
         // common.llvm_options. Keep ELF aliases interleaved with -plugin-opt.
         state.elf_link.args.plugin_opts.push(option.to_owned());
@@ -83,8 +83,8 @@ pub fn handle<'a>(
         let level = bald_args_spelling::numbers::llvm_unsigned(level, 10).filter(|n| *n <= 3);
         ensure!(level.is_some(), "{arg}: LTO optimization level must be 0, 1, 2 or 3");
         let level = level.unwrap();
-        state.common.llvm_options.retain(|option| !matches!(option.as_str(), "-O0" | "-O1" | "-O2" | "-O3"));
-        state.common.llvm_options.push(format!("-O{level}"));
+        state.common.args.llvm_options.retain(|option| !matches!(option.as_str(), "-O0" | "-O1" | "-O2" | "-O3"));
+        state.common.args.llvm_options.push(format!("-O{level}"));
         state.elf_link.args.plugin_opts.push(format!("O{level}"));
         return Ok(true);
     }

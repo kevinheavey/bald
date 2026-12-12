@@ -64,9 +64,7 @@ fn uac_fragments_match_formatted_xml_for_enabled_disabled_and_utf8_settings() {
         for level in ["\"asInvoker\"", "\"highestAvailable\"", "\"requireAdministrator\"", "λ_日本語"] {
             for access in ["\"false\"", "\"true\"", "arbitrary setting"] {
                 let mut opts = PeArgs {
-                    manifest_uac: false,
-                    manifest_level: level.into(),
-                    manifest_ui_access: access.into(),
+                    uac: bald_args_pe::ManifestUac { enabled: false, level: level.into(), ui_access: access.into() },
                     ..Default::default()
                 };
                 let mut expected = default_manifest(&[], &opts).unwrap();
@@ -77,7 +75,7 @@ fn uac_fragments_match_formatted_xml_for_enabled_disabled_and_utf8_settings() {
                         level, access));
                 }
                 expected.push_str("</assembly>");
-                opts.manifest_uac = enabled;
+                opts.uac.enabled = enabled;
                 assert_eq!(default_manifest(&[], &opts).unwrap(), expected);
             }
         }
@@ -88,7 +86,7 @@ fn uac_fragments_match_formatted_xml_for_enabled_disabled_and_utf8_settings() {
 fn lld_manifest_dependency_uses_reference_indentation_and_spacing() {
     let opts = PeArgs {
         lld_link: true,
-        manifest_uac: false,
+        uac: bald_args_pe::ManifestUac { enabled: false, ..Default::default() },
         manifest_dependencies: vec!["type='win32' name='x'".to_owned()],
         ..PeArgs::default()
     };

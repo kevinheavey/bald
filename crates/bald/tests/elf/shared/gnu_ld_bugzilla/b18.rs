@@ -141,10 +141,7 @@ fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
 /// the order of their linked-to sections.
 #[test]
 fn pr_16833_link_order_and_plain_inputs_mix() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let ordered = gas(
         &t,
         "as",
@@ -529,10 +526,7 @@ fn pr_17369_phdr_segment_is_not_executable() {
 /// Checks the links succeed and keep no zero-length FDE.
 #[test]
 fn pr_17447_zero_address_range_fdes_are_dropped() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -568,10 +562,7 @@ fn pr_17447_zero_address_range_fdes_are_dropped() {
 /// Checks the `-r` output keeps one FDE for the function, the first copy's.
 #[test]
 fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let mut objects = Vec::new();
     for n in [1, 2] {
         let offset = 8 * n + 8;
@@ -654,10 +645,7 @@ fn pr_17488_ppc64_oformat_binary() {
 /// Checks such a link writes the expected flat image.
 #[test]
 fn pr_17492_oformat_binary_with_gnu_symbol_types() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -684,10 +672,7 @@ fn pr_17492_oformat_binary_with_gnu_symbol_types() {
 /// still calls the wrapper.
 #[test]
 fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let real_main = "\t.text\n\t.globl main\n\t.type main,@function\nmain:\n\txorl %eax,%eax\n\tret\n";
     let real = gas(&t, "as", &[], "1.s", real_main);
     let dwz = gas(

@@ -3,15 +3,12 @@
 //! `local`, or as a global of two nodes; `--fatal-warnings` then fails the
 //! link.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn a_repeated_asterisk_warns_as_in_lld() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     for (script, warning) in [
         ("V1 { global: *; local: *; };", Some("is used for both 'local' and 'global' scopes")),

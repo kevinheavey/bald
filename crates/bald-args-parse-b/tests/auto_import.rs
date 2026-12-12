@@ -18,7 +18,7 @@ fn gnu_auto_import_preserves_operand_ownership_and_the_first_pe_option() {
                         for first in [None, Some("--dll")] {
                             let mut options = PeArgs {
                                 auto_import: prior,
-                                runtime_pseudo_reloc: runtime,
+                                disable_runtime_pseudo_reloc: !runtime,
                                 gnu_pe_option: first.map(str::to_owned),
                                 ..PeArgs::default()
                             };
@@ -36,7 +36,7 @@ fn gnu_auto_import_preserves_operand_ownership_and_the_first_pe_option() {
                             );
                             assert_eq!(options.auto_import, Some(enabled));
                             assert_eq!(options.eager_auto_import(), enabled);
-                            assert_eq!(options.runtime_pseudo_reloc, runtime);
+                            assert_eq!(!options.disable_runtime_pseudo_reloc, runtime);
                             assert_eq!(options.gnu_pe_option.as_deref(), first.or(Some(flag)));
                         }
                     }

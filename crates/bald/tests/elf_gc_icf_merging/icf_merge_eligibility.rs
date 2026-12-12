@@ -132,10 +132,7 @@ fn identical_strings_with_incompatible_placements_keep_their_addresses() {
 
 #[test]
 fn nonallocated_merge_targets_keep_anchor_and_addend_separate() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "nonalloc.s",
         r#"
@@ -171,10 +168,7 @@ b: .asciz "same"
 
 #[test]
 fn comdat_and_plain_code_fold() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("groups.s", ".text\n.globl _start\n_start: ret\n.section .text.a,\"axG\",@progbits,a,comdat\n.globl a\na: mov $42,%eax; ret\n.section .text.b,\"ax\",@progbits\n.globl b\nb: mov $42,%eax; ret\n.data\n.globl probes\nprobes: .quad a,b\n", &[]);
     {
         let mode = "--icf=all";

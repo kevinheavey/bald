@@ -6,8 +6,8 @@ use super::{
 use bald_args_build_id::Request;
 use bald_args_elf::ElfOnlyOption;
 use bald_layout_control::ShortSection;
-pub(super) struct State<'state> {
-    pub common: &'state mut CommonState,
+pub(super) struct State<'state, 'arg> {
+    pub common: &'state mut CommonState<'arg>,
     /// The `-L` directories so far, which ld searches for named scripts.
     pub lib_dirs: &'state [std::path::PathBuf],
     pub diagnostics: &'state mut DiagnosticsState,
@@ -21,7 +21,7 @@ pub(super) struct State<'state> {
 /// hexadecimal address with an optional sign (`16777216` is 0x16777216).
 /// ld.lld and GNU ld's PE emulations read a C integer, decimal unless
 /// prefixed.
-fn image_base(text: &str, state: &State<'_>) -> Result<u64> {
+fn image_base(text: &str, state: &State<'_, '_>) -> Result<u64> {
     if state.pe_gnu {
         bald_args_pe_values::mingw::address(text, state.common.mode.lld())
     } else if state.common.mode.lld() {
@@ -31,24 +31,24 @@ fn image_base(text: &str, state: &State<'_>) -> Result<u64> {
         parse_section_address(text, false).map_err(|_| anyhow::anyhow!("invalid address for --image-base"))
     }
 }
-pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, state: State<'_>) -> Result<bool> {
+pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, state: State<'_, '_>) -> Result<bool> {
     let layout = &mut state.elf_layout.args;
     let dynamic = &mut state.elf_dynamic.args;
     let linking = &mut state.elf_link.args;
     let reports = &mut state.diagnostics.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
-        "-soname" | "-h" | "--soname" => state.common.soname = Some(next(arg)?.to_string()),
+        "-soname" | "-h" | "--soname" => state.common.args.soname = Some(next(arg)?.to_string()),
         "-E" | "--export-dynamic" | "-export-dynamic" => linking.export_dynamic = true,
         "--no-export-dynamic" => linking.export_dynamic = false,
-        "-rpath" | "--rpath" => state.common.rpath.push(next(arg)?.to_string()),
-        "--image-base" => state.common.image_base = Some(image_base(next(arg)?, &state)?),
+        "-rpath" | "--rpath" => state.common.args.rpath.push(next(arg)?.to_string()),
+        "--image-base" => state.common.args.image_base = Some(image_base(next(arg)?, &state)?),
         s if s.starts_with("--image-base=") => {
-            state.common.image_base = Some(image_base(&s["--image-base=".len()..], &state)?)
+            state.common.args.image_base = Some(image_base(&s["--image-base=".len()..], &state)?)
         }
         "--version-script" => load_version_script(
-            &mut state.common.aux_files,
-            (state.common.chroot.as_deref(), state.lib_dirs),
+            &mut state.common.args.aux_files,
+            (state.common.args.chroot.as_deref(), state.lib_dirs),
             next(arg)?,
             (&mut state.elf_dynamic.version_text, state.common.mode.lld()),
             &mut state.common.aux_hash,
@@ -57,8 +57,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         // shared library bind its unlisted exports directly.
         "--dynamic-list" => {
             load_dynamic_list(
-                &mut state.common.aux_files,
-                (state.common.chroot.as_deref(), state.lib_dirs),
+                &mut state.common.args.aux_files,
+                (state.common.args.chroot.as_deref(), state.lib_dirs),
                 next(arg)?,
                 &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
@@ -89,8 +89,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         }
         "--export-dynamic-symbol-list" => {
             load_dynamic_list(
-                &mut state.common.aux_files,
-                (state.common.chroot.as_deref(), state.lib_dirs),
+                &mut state.common.args.aux_files,
+                (state.common.args.chroot.as_deref(), state.lib_dirs),
                 next(arg)?,
                 &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
@@ -144,9 +144,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         }
         "--orphan-handling" => linking.orphan_handling = parse_orphan_handling(next(arg)?, state.common.mode.lld())?,
         s if s.starts_with("--dependency-file=") => {
-            state.common.dependency_file = bald_driver_options::report_path(&s["--dependency-file=".len()..])
+            state.common.args.dependency_file = bald_driver_options::report_path(&s["--dependency-file=".len()..])
         }
-        "--dependency-file" => state.common.dependency_file = bald_driver_options::report_path(next(arg)?),
+        "--dependency-file" => state.common.args.dependency_file = bald_driver_options::report_path(next(arg)?),
         // Audit and filter libraries: names the loader acts on, carried
         // into .dynamic and nothing more.
         "--audit" => dynamic.audit.push(next(arg)?.to_string()),

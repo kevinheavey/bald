@@ -75,11 +75,7 @@ fn bitcode_auto_hidden_copy_does_not_hide_a_native_exported_copy() {
 /// out. arm64 and x86_64, full and thin LTO.
 #[test]
 fn bitcode_archive_member_is_not_loaded_for_a_name_an_earlier_archive_provides() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         for lto in ["-flto=full", "-flto=thin"] {
             let tgt = target(arch);

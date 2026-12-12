@@ -1,7 +1,7 @@
 //! Edits that add a name nothing defines.
 use crate::support::{assemble, link_incremental};
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, tools};
+use bald_test_support_pe::pe::P;
 use std::process::Command;
 
 /// A full link refuses an undefined external even when no relocation uses
@@ -9,10 +9,7 @@ use std::process::Command;
 /// patch leaves it to one rather than write the image.
 #[test]
 fn a_new_unused_undefined_name_fails_as_a_full_link_does() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     assemble(&t, "entry", ".text\n.globl entry\nentry: ret\n");
     link_incremental(&t, &["entry.obj"]);
     assemble(&t, "entry", ".text\n.globl entry\nentry: nop\nret\n.globl _fltused\n");

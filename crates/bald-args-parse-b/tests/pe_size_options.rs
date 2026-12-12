@@ -38,8 +38,13 @@ fn exercise(lld: bool) {
     let fields: [u64; 4] = kani::any();
     let explicit_before: u8 = kani::any();
     let mut options = ManuallyDrop::new(PeArgs::default());
-    [options.stack_reserve, options.stack_commit, options.heap_reserve, options.heap_commit] = fields;
-    options.gnu_explicit = explicit_before;
+    [
+        options.header.stack_reserve,
+        options.header.stack_commit,
+        options.header.heap_reserve,
+        options.header.heap_commit,
+    ] = fields;
+    options.header.gnu_explicit = explicit_before;
     let heap: bool = kani::any();
     let joined: bool = kani::any();
     let pair: bool = kani::any();
@@ -70,9 +75,17 @@ fn exercise(lld: bool) {
     } else if lld {
         expected[start + 1] = 4096;
     }
-    assert_eq!([options.stack_reserve, options.stack_commit, options.heap_reserve, options.heap_commit], expected);
+    assert_eq!(
+        [
+            options.header.stack_reserve,
+            options.header.stack_commit,
+            options.header.heap_reserve,
+            options.header.heap_commit
+        ],
+        expected
+    );
     let reserve_bit = if heap { explicit::HEAP_RESERVE } else { explicit::STACK_RESERVE };
-    assert_eq!(options.gnu_explicit, explicit_before | reserve_bit);
+    assert_eq!(options.header.gnu_explicit, explicit_before | reserve_bit);
     kani::cover!(heap && joined && pair && fields[3] != 0);
     kani::cover!(!heap && !joined && !pair && fields[1] == 7);
 }

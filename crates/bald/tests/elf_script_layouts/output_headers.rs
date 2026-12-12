@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 const START: &str = ".globl _start\n_start: nop\n.section .note.GNU-stack,\"\",@progbits\n";
@@ -16,10 +16,7 @@ fn section<'a>(headers: &'a str, name: &str) -> Vec<&'a str> {
 
 #[test]
 fn gnu_readonly_reservation_preserves_text_permissions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("start.s", START, &[]);
     let script = t.path("reserve.ld");
     for (attr, flags, load) in [("(READONLY)", "A", " R E "), ("", "WA", " RWE ")] {
@@ -44,10 +41,7 @@ fn gnu_readonly_reservation_preserves_text_permissions() {
 
 #[test]
 fn lld_nonallocated_sections_keep_input_types() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("start.s", START, &[]);
     t.compile(
         "typed.s",

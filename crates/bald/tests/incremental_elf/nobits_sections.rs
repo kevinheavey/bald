@@ -89,10 +89,7 @@ fn tbss_resizes_refresh_tls_offsets_and_segments() {
 
 #[test]
 fn nobits_sizes_above_four_gib_keep_all_bits() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = &["--no-fork", "--stats", "--incremental"];
     for size in [0x1_0000_0001u64, 0x2_0000_0001] {
         t.objects.clear();

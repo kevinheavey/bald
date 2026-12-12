@@ -3,14 +3,11 @@
 //! ("definition of") when it turns commons into `.bss` at the end, skips a
 //! shared definition a common already holds, and traces a shared library's
 //! own undefined references.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn trace_lines_follow_lld() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib = t.obj(
         "l.s",
         ".globl libf, cmn\n.type libf,@function\nlibf: jmp nowhere@PLT\n.data\n.type cmn,@object\n.size cmn,4\ncmn: .long 1\n\

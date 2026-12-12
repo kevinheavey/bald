@@ -1,14 +1,11 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn positional_synthetic_names_preserve_runtime_tables() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(
         t.path("x.c"),
         "#include <stdio.h>\nlong tag __attribute__((section(\".tag\")))=7; int main(){printf(\"%ld\\n\",tag);}",
@@ -40,10 +37,7 @@ fn positional_synthetic_names_preserve_runtime_tables() {
 
 #[test]
 fn unclaimed_copy_storage_is_inside_script_bss() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".data\n.globl copied\n.type copied,@object\n.size copied,4\ncopied: .long 7\n", &[]);
     let object = t.obj(
         "use.s",
@@ -80,10 +74,7 @@ fn unclaimed_copy_storage_is_inside_script_bss() {
 
 #[test]
 fn insert_around_empty_lld_synthetic_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("empty.s", ".text\n.globl _start\n_start: ret\n", &[]);
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), t.path("ld.lld")).unwrap();
     for anchor in [".bss.rel.ro", ".gnu.version", ".gnu.version_r"] {

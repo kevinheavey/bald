@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_as, bald_executable};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{dylib_commands, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 const LC_LOAD_DYLIB: u32 = 0xc;
@@ -49,11 +49,7 @@ fn liblog_loads(linker: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&P
 /// LTO later drops the function that made it. arm64 and x86_64.
 #[test]
 fn lto_dropped_references_still_count_for_dylib_use_and_weak_import() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = macho_sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let mut failures = Vec::new();
@@ -113,10 +109,7 @@ fn lto_dropped_references_still_count_for_dylib_use_and_weak_import() {
 /// that original reference into a demand for a same-named dylib export.
 #[test]
 fn dropped_ir_definitions_do_not_turn_internal_references_into_dylib_use() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let root = macho_sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let compiler = ["clang", "-target", "x86_64-apple-macos11"];

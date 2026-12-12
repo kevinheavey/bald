@@ -48,8 +48,8 @@ pub fn finish_xlink(
     bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| diagnostics.warn(format_args!("{warning}")));
     state.pe.mingw_guard = (None, None);
     // The MinGW driver implicitly adds /DEBUG:DWARF, adjusted by -s/-S.
-    state.pe.debug_dwarf = !state.common.strip_all && !state.common.strip_debug;
-    state.pe.debug_symtab = !state.common.strip_all && (state.pe.pdb.is_none() || state.common.strip_debug);
+    state.pe.debug_dwarf = !state.common.args.strip_all && !state.common.args.strip_debug;
+    state.pe.debug_symtab = !state.common.args.strip_all && (state.pe.pdb.is_none() || state.common.args.strip_debug);
     let options = if options.iter().any(|option| option.starts_with('@')) {
         let expanded = bald_response::Arguments::from_lld_link_options(&options)?;
         let hash = expanded
@@ -66,8 +66,8 @@ pub fn finish_xlink(
     });
     forward_options(options, state, diagnostics, flags)?;
     if debug {
-        state.common.strip_all = !state.pe.debug_dwarf && !state.pe.debug_symtab;
-        state.common.strip_debug = !state.pe.debug_dwarf && state.pe.debug_symtab;
+        state.common.args.strip_all = !state.pe.debug_dwarf && !state.pe.debug_symtab;
+        state.common.args.strip_debug = !state.pe.debug_dwarf && state.pe.debug_symtab;
     }
     Ok(())
 }

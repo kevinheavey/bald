@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! GNU ld builds PT_TLS from thread-local inputs. `.tdata : { QUAD(7) }`
 //! takes SHF_TLS from its name alone and gets no PT_TLS.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn a_data_only_tdata_description_makes_no_tls_header() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n", &[]);
     let script = t.path("t.ld");
     std::fs::write(

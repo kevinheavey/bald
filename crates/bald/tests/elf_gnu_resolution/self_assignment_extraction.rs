@@ -2,14 +2,11 @@
 //! GNU ld extracts no archive member for a name a script or `--defsym`
 //! assigns, except for an assignment that reads the name it assigns (`fc =
 //! fc + 0`, `--defsym=fc=fc`): that read is of the definition it replaces.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 
 #[test]
 fn an_assignment_reading_its_own_name_extracts_the_member_that_defines_it() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "start.s",
         ".text\n.globl _start\n_start:\n  call g\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n\

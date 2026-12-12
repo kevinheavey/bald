@@ -37,7 +37,7 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
         }
         "-shared" | "--shared" | "-Bshareable" | "--dll" => {
             if arg == "--dll" {
-                state.common.pe_dll_option = Some("--dll");
+                state.common.args.pe_dll_option = Some("--dll");
             }
             state.common.mode.select(OutputKind::Shared, macho)?;
         }

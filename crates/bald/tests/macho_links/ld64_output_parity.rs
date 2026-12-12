@@ -192,11 +192,7 @@ fn objc_selector_stubs_have_symbols() {
 /// the fast form. Undocumented in clanker-docs/compatibility.md.
 #[test]
 fn objc_stubs_small_is_accepted() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc_for(
         &target("arm64"),
         "main.s",

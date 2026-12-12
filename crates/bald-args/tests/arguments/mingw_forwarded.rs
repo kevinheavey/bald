@@ -44,7 +44,7 @@ fn forwarded_options_follow_mingw_defaults_and_translated_options() {
         assert!(args.pe.debug_dwarf && args.pe.debug_symtab);
     }
     let args = parse(&["--Xlink=-highentropyva:no", "--high-entropy-va"]);
-    assert!(!args.pe.high_entropy_va);
+    assert!(!args.pe.header.high_entropy_va);
     let args = parse(&["--Xlink=-guard:no", "--guard-cf"]);
     assert!(!args.pe.guard_cf && !args.pe.guard_longjmp);
     let args = parse(&["--Xlink=-debug:symtab"]);

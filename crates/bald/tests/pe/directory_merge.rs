@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, has, pe_command, pe_has_section, pe_section, read_at_rva, readobj, run, tools,
+    P, assert_runs_42, has, pe_command, pe_has_section, pe_section, read_at_rva, readobj, run,
 };
 use std::path::Path;
 use std::process::Command;
@@ -20,10 +20,7 @@ fn directory(image: &Path, index: usize) -> (u32, u32) {
 
 #[test]
 fn merged_unwind_ranges_exclude_neighboring_data_on_all_pe_targets() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (target, machine) in [("x86_64-pc-windows-msvc", "x64"), ("aarch64-pc-windows-msvc", "arm64")] {
         let object = t.cc_target(
             target,
@@ -64,10 +61,7 @@ __declspec(noinline) int entry(void) { volatile int x=38; return x+values[3]; }
 
 #[test]
 fn import_export_tls_and_zero_storage_survive_directory_merges() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(imports) = t.import_lib("kernel32", &["GetCurrentProcessId"]) else {
         return;
     };
@@ -137,10 +131,7 @@ int entry(void) { if (!GetCurrentProcessId()) return 1; for (int i=0;i<64;i++) i
 
 #[test]
 fn merged_directory_section_relocations_use_physical_numbers_and_offsets() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (target, machine, prefix) in [
         ("x86_64-pc-windows-msvc", "x64", ""),
         ("i686-pc-windows-msvc", "x86", "_"),
@@ -189,10 +180,7 @@ fn merged_directory_section_relocations_use_physical_numbers_and_offsets() {
 
 #[test]
 fn merged_delay_imports_keep_their_tables_and_helper_thunks() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (target, machine) in
         [("x86_64-pc-windows-msvc", "x64"), ("i686-pc-windows-msvc", "x86"), ("aarch64-pc-windows-msvc", "arm64")]
     {
@@ -247,10 +235,7 @@ int entry(void) { return answer(); }
 
 #[test]
 fn merged_constructor_lists_preserve_sentinels_and_terminators() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc(
         "lists.c",
         r#"

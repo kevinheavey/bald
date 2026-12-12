@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -37,11 +37,7 @@ fn check_hook_record(image: &Path, kind: &str) {
 
 #[test]
 fn executable_weak_tls_relaxations_preserve_loader_binding() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let library = provider(&t);
     let driver = t.path("driver");
     std::fs::create_dir(&driver).unwrap();
@@ -105,11 +101,7 @@ int main(void) {
 
 #[test]
 fn shared_weak_tls_under_report_all_stays_dynamic() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let library = provider(&t);
     let loader_source = t.path("loader.c");
     std::fs::write(
@@ -218,11 +210,7 @@ fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
 
 #[test]
 fn locally_resolved_weak_tls_does_not_gain_dynamic_records() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for hidden in [false, true] {
         for model in ["global-dynamic", "initial-exec"] {
             let source =

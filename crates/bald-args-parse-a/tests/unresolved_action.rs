@@ -41,7 +41,7 @@ fn unresolved_severity_defaults() {
     let policy = link.unresolved_diagnostics;
     assert!(policy.severity == Severity::Error && !policy.retains_output());
     assert_eq!(policy.action(kani::any()), UndefAction::Fail);
-    assert!(!common.fatal_warnings && !common.no_warnings);
+    assert!(!common.args.fatal_warnings && !common.args.no_warnings);
     assert!(!diagnostics.silenced() && !diagnostics.recovering_errors());
 }
 
@@ -58,8 +58,8 @@ fn unresolved_severity_transition() {
     let keep = before.retains_output();
     let quiet = kani::any::<bool>() && (lld || keep); // GNU -w also forces output.
     common.mode = bald_args_output_mode::OutputMode::new(lld);
-    common.no_warnings = quiet;
-    common.fatal_warnings = fatal;
+    common.args.no_warnings = quiet;
+    common.args.fatal_warnings = fatal;
     if quiet {
         diag.silence();
     }
@@ -76,7 +76,7 @@ fn unresolved_severity_transition() {
     let fatal = flag == Flag::Fatal || (fatal && flag != Flag::Nonfatal);
     let policy = link.unresolved_diagnostics;
     assert_eq!(policy.severity == Severity::Warning, warn);
-    assert_eq!((common.no_warnings, common.fatal_warnings, policy.retains_output()), (quiet, fatal, keep));
+    assert_eq!((common.args.no_warnings, common.args.fatal_warnings, policy.retains_output()), (quiet, fatal, keep));
     assert_eq!((diag.silenced(), diag.recovering_errors()), (quiet, keep));
     assert_eq!(policy.action(lld) == UndefAction::ReportOnly, keep && (lld || !warn));
     assert_eq!(policy.action(lld) == UndefAction::Fail, !warn && !keep);
@@ -88,7 +88,7 @@ fn unresolved_severity_transition() {
     assert_eq!(diagnostic == UndefAction::Warn, warn || (lld && keep));
     let counted = report && !diag.silenced() && diagnostic == UndefAction::Warn;
     let rejected = (report && diagnostic == UndefAction::Fail)
-        || warnings_block_output(common.fatal_warnings, u64::from(counted), !lld && policy.retains_output());
+        || warnings_block_output(common.args.fatal_warnings, u64::from(counted), !lld && policy.retains_output());
     let expect_rejected =
         if lld { if warn || keep { fatal && !quiet } else { true } } else { !keep && (!warn || fatal) };
     assert_eq!(rejected, report && expect_rejected);

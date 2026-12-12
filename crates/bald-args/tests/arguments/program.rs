@@ -161,7 +161,7 @@ fn explicit_emulation_works_without_a_mingw_program_name() {
     let ControlFlow::Continue(args) = parsed else {
         panic!("unexpected print request");
     };
-    assert_eq!(args.pe.heap_reserve, 0x20_0000);
+    assert_eq!(args.pe.header.heap_reserve, 0x20_0000);
 }
 
 #[test]

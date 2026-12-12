@@ -2991,6 +2991,9 @@ dependencies = [
 [[package]]
 name = "bald-elf-loongarch"
 version = "2.0.0"
+dependencies = [
+ "bald-indexed-names",
+]
 
 [[package]]
 name = "bald-elf-lto-diagnostics"
@@ -6880,7 +6883,6 @@ dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
  "bald-args-diagnostics",
- "bald-args-elf",
  "bald-args-elf-formats",
  "bald-arm-attributes",
  "bald-dynamic",
@@ -6895,6 +6897,7 @@ dependencies = [
  "bald-layout-assign-state",
  "bald-layout-assign-symbols",
  "bald-layout-merge-types",
+ "bald-layout-options",
  "bald-layout-placement",
  "bald-layout-records",
  "bald-layout-types",
@@ -7070,6 +7073,7 @@ dependencies = [
  "bald-layout-emit-relocs",
  "bald-layout-mbind",
  "bald-layout-merge-types",
+ "bald-layout-options",
  "bald-layout-orphan-diagnostics",
  "bald-layout-placement",
  "bald-layout-script-flags",

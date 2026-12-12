@@ -1,5 +1,5 @@
 use bald_test_support_macho::image::{macho_sections, symbol_table};
-use bald_test_support_macho::macho::{Md, exit_code, exports_text, file_headers, have_tools, native_sdk, nm};
+use bald_test_support_macho::macho::{Md, exit_code, exports_text, file_headers, native_sdk, nm};
 use std::{path::Path, process::Command};
 
 /// `-fixup_chains` produces a runnable executable whose fixups Apple's own
@@ -162,11 +162,7 @@ fn unchanged_relink_is_a_no_op_but_still_correct() {
 /// input sections but emitted before them.
 #[test]
 fn symbol_section_numbers_name_the_containing_section() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // Importing from a dylib produces __stubs and __got.
     let lib = t.cc("lib.c", "int libfunc(int x){return x+10;} int libdata=77;");
     let dylib = t.dylib_ok("libfoo.dylib", &[&lib]);
@@ -216,11 +212,7 @@ fn symbol_section_numbers_name_the_containing_section() {
 /// as local symbols. A weak name is hidden only if every copy is.
 #[test]
 fn hidden_definitions_stay_out_of_the_exports() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a = t.cc(
         "a.c",
         "__attribute__((visibility(\"hidden\"))) int hidden_fn(int x){ return x + 1; }\n\

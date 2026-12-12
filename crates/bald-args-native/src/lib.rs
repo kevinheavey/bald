@@ -25,7 +25,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(false);
     };
     match kind {
-        PathOption::Rpath => state.common.rpath.push(value),
+        PathOption::Rpath => state.common.args.rpath.push(value),
         PathOption::OsoPrefix => state.macho.oso_prefix = Some(value),
         PathOption::RpathLink => state.elf_dynamic.args.rpath_link.push(value),
         PathOption::DefaultLibrary => state.pe.directives.push(format!("/defaultlib:{value}")),
@@ -59,7 +59,7 @@ pub fn input_format(par: &bald_par::Par, state: &ParseState<'_>) -> Option<Input
     let remap = OptimizationArgs::remap_rules(&state.optimization.args.remap_inputs);
     let (detected, _, _) = bald_input_format::detect_with_remap(
         par,
-        state.common.chroot.as_deref(),
+        state.common.args.chroot.as_deref(),
         &state.input.inputs,
         &state.pe.definitions,
         remap.as_deref(),

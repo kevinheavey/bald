@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
@@ -9,11 +9,7 @@ use std::process::Command;
 /// because the region is already full.
 #[test]
 fn lma_starting_at_full_region_end_reports_overflow() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("full.s", ".text\n.globl _start\n_start: .fill 0x100,1,0x90\n.data\n.fill 0x80,1,1\n", &[]);
     let script = t.path("full.ld");
     std::fs::write(
@@ -45,11 +41,7 @@ fn lma_starting_at_full_region_end_reports_overflow() {
 /// statements.
 #[test]
 fn orphan_init_array_merges_into_data_only_script_section() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "ia.s",
         ".text\n.globl _start\n_start: ret\n\

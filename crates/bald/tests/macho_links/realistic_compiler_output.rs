@@ -11,11 +11,7 @@ use bald_test_support_macho::macho::{Md, have_clangxx, have_tools};
 /// definition and leave another member that also defines it in the archive.
 #[test]
 fn archive_member_is_not_loaded_for_a_name_bitcode_defines() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let tgt = target(arch);
         let main = t.compile(
@@ -104,11 +100,7 @@ fn native_and_bitcode_auto_hidden_copies_stay_hidden() {
 /// (`PreCodeGenPassesHook` -> `createObjCARCContractPass`) and links.
 #[test]
 fn objc_arc_bitcode_links_with_lto() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let objc = t.path("libobjc.tbd");
     std::fs::write(
         &objc,

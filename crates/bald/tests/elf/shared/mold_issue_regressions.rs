@@ -45,10 +45,7 @@ fn tool_available(tool: &str) -> bool {
 /// warning) never ran and the output kept LTO IR instead of machine code.
 #[test]
 fn mold_509_relocatable_gcc_lto_link_runs_whole_program_pass() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O2", "-flto", "-Wsuggest-final-methods"];
     let object = compile_with(
         &t,
@@ -79,10 +76,7 @@ fn mold_509_relocatable_gcc_lto_link_runs_whole_program_pass() {
 /// output ("bad reloc symbol index") and Mold crashed relinking it.
 #[test]
 fn mold_957_relocatable_debug_relocations_name_valid_symbols() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(&t, "gcc", &["-g"], "a.c", "int main() {\n    return 0;\n}\n");
     for lld in [false, true] {
         let partial = t.path("a2.o");
@@ -160,10 +154,7 @@ fn mold_1358_bitcode_inputs_without_a_plugin() {
 /// SHF_MERGE with an sh_entsize of 0.
 #[test]
 fn mold_1095_merge_sections_have_an_entry_size() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "p.c",
@@ -196,11 +187,7 @@ fn mold_1095_merge_sections_have_an_entry_size() {
 /// overlap, and the table must read back intact.
 #[test]
 fn mold_1764_ttext_does_not_overlap_other_segments() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     write(
         &t,
         "table.c",
@@ -277,11 +264,7 @@ fn mold_1760_quoted_version_script_name_with_a_backslash() {
 /// symbol beats a weak definition (gABI, GNU ld, LLD): `main` returns 0.
 #[test]
 fn mold_1758_common_symbol_beats_a_weak_definition() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let common = compile_with(&t, "gcc", &["-fcommon"], "common.c", "int sig;\n");
     let weak = compile_with(&t, "gcc", &[], "weak.c", "__attribute__((weak)) int sig = 2;\n");
     let main = compile_with(&t, "gcc", &[], "main.c", "extern int sig;\nint main(void) { return sig; }\n");
@@ -299,11 +282,7 @@ fn mold_1758_common_symbol_beats_a_weak_definition() {
 /// the flag (GNU ld, LLD).
 #[test]
 fn mold_1756_relocatable_link_keeps_shf_gnu_retain() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let object =
         compile_with(&t, "cc", &[], "retain.s", ".section .keep,\"aR\",@progbits\n.globl kept\nkept:\n.byte 1\n");
     for lld in [false, true] {
@@ -325,11 +304,7 @@ fn mold_1756_relocatable_link_keeps_shf_gnu_retain() {
 /// succeeds.
 #[test]
 fn mold_1742_shared_library_reference_extracts_no_archive_member() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let dir = t.dir.path();
     let shared = |name: &str, source: &str, extra: &[&str]| {
         write(&t, &format!("{name}.c"), source);
@@ -383,11 +358,7 @@ fn mold_1742_shared_library_reference_extracts_no_archive_member() {
 /// shared library linked from it must export them.
 #[test]
 fn mold_1543_relocatable_link_keeps_symver_versions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let object = compile_with(
         &t,
         "gcc",
@@ -431,10 +402,7 @@ fn mold_1543_relocatable_link_keeps_symver_versions() {
 /// with a digest of the requested length.
 #[test]
 fn mold_1770_relocatable_link_writes_the_requested_build_id() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(&t, "gcc", &[], "repro.c", "int repro_symbol(void) { return 0; }\n");
     for lld in [false, true] {
         for (style, digits) in [("--build-id", 40), ("--build-id=sha1", 40), ("--build-id=md5", 32)] {
@@ -456,10 +424,7 @@ fn mold_1770_relocatable_link_writes_the_requested_build_id() {
 /// SHF_GROUP, as in GNU ld's and LLD's output.
 #[test]
 fn mold_1769_relocatable_group_members_keep_shf_group() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(
         &t,
         "gcc",
@@ -501,10 +466,7 @@ fn mold_1769_relocatable_group_members_keep_shf_group() {
 /// 0x188 and p_vaddr 0x1188: not congruent modulo p_align.
 #[test]
 fn mold_1768_i386_overaligned_common_keeps_load_segments_congruent() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(&t, "gcc", &["-m32"], "common.s", ".comm aligned_common,4,8192\n");
     let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
     for lld in [false, true] {
@@ -607,10 +569,7 @@ fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
 /// relocation section whose sh_info is a section index carries the flag.
 #[test]
 fn mold_1797_rela_plt_has_the_info_link_flag() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "main.c", "#include <stdio.h>\nint main(void) { return puts(\"plt\") < 0; }\n");
     for lld in [false, true] {
         for mode in [&["-pie"][..], &["-no-pie"], &["-shared", "-fPIC"]] {
@@ -642,10 +601,7 @@ fn mold_1797_rela_plt_has_the_info_link_flag() {
 /// link succeeds, and the collected function leaves no symbol behind.
 #[test]
 fn mold_1796_retain_symbols_file_names_a_collected_function() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(
         &t,
         "cc",
@@ -676,10 +632,7 @@ fn mold_1796_retain_symbols_file_names_a_collected_function() {
 /// LLD evaluate the expression and define an absolute symbol.
 #[test]
 fn mold_1792_defsym_accepts_signed_values() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(&t, "cc", &["-fPIC"], "t.c", "int x;\n");
     for lld in [false, true] {
         for (expression, value) in [("-1", u64::MAX), ("+1", 1), ("0-1", u64::MAX), ("-0x10", u64::MAX - 15)] {
@@ -714,10 +667,7 @@ fn mold_1792_defsym_accepts_signed_values() {
 /// variable's offset; GNU ld and LLD refuse the link.
 #[test]
 fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let provider = compile_with(&t, "gcc", &["-fPIC"], "provider.c", "_Thread_local int tvar = 37;\n");
     let consumer = compile_with(
         &t,
@@ -756,10 +706,7 @@ fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
 /// library's definition, which linking the original objects refuses.
 #[test]
 fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O0", "-fPIC"];
     let reference = compile_with(
         &t,
@@ -814,10 +761,7 @@ fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
 /// of range", so both personalities must refuse the mix.
 #[test]
 fn mold_1788_merged_undefined_references_do_not_depend_on_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O0", "-fPIC"];
     let strong =
         compile_with(&t, "gcc", &flags, "strong.c", "extern int sig;\nint strong_read(void) { return sig; }\n");
@@ -926,10 +870,7 @@ fn mold_1791_lld_personality_refuses_hard_and_soft_float_objects() {
 /// names in `.symtab`, at the folded address.
 #[test]
 fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = compile_with(
         &t,
         "gcc",
@@ -973,10 +914,7 @@ fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
 /// right here.
 #[test]
 fn mold_1103_gdb_index_lists_nested_types() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "foo.hpp",

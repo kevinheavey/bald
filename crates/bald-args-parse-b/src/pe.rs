@@ -39,7 +39,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             "--enable-auto-image-base" | "--disable-auto-image-base" => return Ok(true),
             _ if arg.starts_with("--enable-auto-image-base=") => bail!("unknown argument: {arg}"),
             "--high-entropy-va" => {
-                pe.high_entropy_va = true;
+                pe.header.high_entropy_va = true;
                 return Ok(true);
             }
             // LLVM MinGW forwards /DYNAMICBASE:NO only for a final disable.
@@ -68,7 +68,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         use bald_args_pe::explicit::{
             HEAP_RESERVE, IMAGE_MAJOR, IMAGE_MINOR, OS_MAJOR, OS_MINOR, STACK_RESERVE, SUBSYSTEM_MAJOR, SUBSYSTEM_MINOR,
         };
-        pe.gnu_explicit |= match option {
+        pe.header.gnu_explicit |= match option {
             "--major-os-version" => OS_MAJOR,
             "--minor-os-version" => OS_MINOR,
             "--major-image-version" => IMAGE_MAJOR,
@@ -81,7 +81,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         };
     }
     match arg {
-        "--appcontainer" if lld => pe.app_container = true,
+        "--appcontainer" if lld => pe.header.app_container = true,
         s if matches!(option, "--stack" | "--heap") => {
             let value = match s.get(option.len() + 1..) {
                 Some(value) => value,
@@ -95,9 +95,9 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             } else {
                 let (reserve, commit) = parsed?;
                 let fields = if stack {
-                    (&mut pe.stack_reserve, &mut pe.stack_commit)
+                    (&mut pe.header.stack_reserve, &mut pe.header.stack_commit)
                 } else {
-                    (&mut pe.heap_reserve, &mut pe.heap_commit)
+                    (&mut pe.header.heap_reserve, &mut pe.header.heap_commit)
                 };
                 *fields.0 = reserve;
                 if let Some(value) = commit {
@@ -106,18 +106,18 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             }
         }
         "--file-alignment" => {
-            pe.file_alignment = alignment(next(arg)?, "--file-alignment", lld)?;
+            pe.header.file_alignment = alignment(next(arg)?, "--file-alignment", lld)?;
         }
         s if s.starts_with("--file-alignment=") => {
-            pe.file_alignment = alignment(&s["--file-alignment=".len()..], "--file-alignment", lld)?;
+            pe.header.file_alignment = alignment(&s["--file-alignment=".len()..], "--file-alignment", lld)?;
         }
         "--section-alignment" => {
             pe.note_section_alignment();
-            pe.section_alignment = alignment(next(arg)?, "--section-alignment", lld)?;
+            pe.header.section_alignment = alignment(next(arg)?, "--section-alignment", lld)?;
         }
         s if s.starts_with("--section-alignment=") => {
             pe.note_section_alignment();
-            pe.section_alignment = alignment(&s["--section-alignment=".len()..], "--section-alignment", lld)?;
+            pe.header.section_alignment = alignment(&s["--section-alignment=".len()..], "--section-alignment", lld)?;
         }
         s if matches!(
             s.split('=').next(),
@@ -208,7 +208,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         "--disable-auto-import" => pe.auto_import = Some(false),
         // Only MinGW-w64's version 2 list format is written.
         "--enable-runtime-pseudo-reloc" | "--enable-runtime-pseudo-reloc-v2" => {
-            pe.runtime_pseudo_reloc = true;
+            pe.disable_runtime_pseudo_reloc = false;
         }
         "--enable-runtime-pseudo-reloc-v1" => bail!(
             "--enable-runtime-pseudo-reloc-v1 is not supported: bald writes version 2 \
@@ -216,7 +216,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         ),
         "--enable-auto-image-base" => pe.auto_image_base = true,
         "--disable-auto-image-base" => pe.auto_image_base = false,
-        "--disable-runtime-pseudo-reloc" => pe.runtime_pseudo_reloc = false,
+        "--disable-runtime-pseudo-reloc" => pe.disable_runtime_pseudo_reloc = true,
         // Accepted and ignored.
         "--use-nul-prefixed-import-tables" => {}
         "--exclude-modules-for-implib" => {

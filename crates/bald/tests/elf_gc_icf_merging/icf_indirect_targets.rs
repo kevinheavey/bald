@@ -100,10 +100,7 @@ fn got_slot_addresses_keep_aliases_distinct() {
 
 #[test]
 fn indirect_tail_calls_to_folded_functions_still_fold() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "tail.s",
         r#"

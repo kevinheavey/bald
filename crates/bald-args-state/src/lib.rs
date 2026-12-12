@@ -30,7 +30,7 @@ pub enum PrintRequest {
 pub struct ParseState<'arg> {
     pub relink_ignored_args: bald_args_common::IgnoredArgs<'arg>,
     pub input: InputState<'arg>,
-    pub common: CommonState,
+    pub common: CommonState<'arg>,
     pub elf_layout: ElfLayoutState,
     pub elf_link: ElfLinkState,
     pub elf_dynamic: ElfDynamicState,
@@ -173,44 +173,14 @@ impl IcfRequest {
     }
 }
 
-pub struct CommonState {
-    pub output: PathBuf,
-    pub output_explicit: bool,
-    pub entry: bald_args_common::EntryPoint,
-    pub strip_all: bool,
-    pub strip_debug: bool,
-    pub strip_debug_gdb: bool,
-    pub discard_locals: bool,
-    pub temporaries: bald_args_common::Temporaries,
-    pub stats: bool,
-    /// `--cache=0|PATH`, checked; `None` leaves it to `BALD_CACHE`.
-    pub cache: Option<String>,
-    pub fork: bool,
-    pub quick_exit: bool,
+pub struct CommonState<'arg> {
+    pub args: bald_args_common::CommonArgs<'arg>,
     pub threads: bald_args_threads::Threads,
     pub icf: IcfRequest,
-    pub llvm_options: Vec<String>,
-    pub fatal_warnings: bool,
-    pub dependency_file: Option<PathBuf>,
-    pub no_warnings: bool,
     pub mode: bald_args_output_mode::OutputMode,
-    /// The spelling of an explicit PE DLL switch.
-    pub pe_dll_option: Option<&'static str>,
-    pub soname: Option<String>,
-    pub rpath: Vec<String>,
     pub aux_hash: u64,
-    pub aux_files: Vec<PathBuf>,
     pub time_trace: bald_args_common::side_output::SideOutput,
-    pub time_trace_granularity: u64,
-    pub reproduce: Option<PathBuf>,
     pub repro: bool,
-    pub init: Option<String>,
-    pub map_file: Option<PathBuf>,
-    pub trace: u8,
-    pub image_base: Option<u64>,
-    /// `--thumb-entry=SYM`: the entry is SYM, entered in Thumb state.
-    pub thumb_entry: bool,
-    pub chroot: Option<PathBuf>,
     /// `-v`/`-V`: print the version, then link any inputs named.
     pub print_version: bool,
     /// ld.lld's `--version`/`--help`: answered once the whole command line
@@ -223,11 +193,11 @@ pub struct CommonState {
     pub generic_ppc: bool,
     pub information: bald_args_gnu_defaults::Information,
 }
-impl CommonState {
+impl CommonState<'_> {
     /// GNU uses the last map destination; LLD gives -M precedence.
     pub fn select_map_file(&mut self, reports: &mut DiagnosticsState, value: &str) {
         if !self.mode.lld() || !reports.args.print_map {
-            self.map_file = (!value.is_empty()).then(|| value.into());
+            self.args.map_file = (!value.is_empty()).then(|| value.into());
             reports.args.print_map = false;
         }
     }
@@ -289,13 +259,13 @@ impl ParseState<'_> {
         if !pe_gnu
             && !self.common.mode.lld()
             && !self.macho.ld64_syntax
-            && let Some(path) = &mut self.common.map_file
+            && let Some(path) = &mut self.common.args.map_file
         {
-            *path = bald_args_gnu_defaults::map_path(path, &self.common.output);
+            *path = bald_args_gnu_defaults::map_path(path, &self.common.args.output);
             if !path.is_dir() {
                 return;
             }
-            let mut name = self.common.output.file_name().unwrap_or_default().to_os_string();
+            let mut name = self.common.args.output.file_name().unwrap_or_default().to_os_string();
             name.push(".map");
             path.push(name);
         }
@@ -357,7 +327,7 @@ impl ParseState<'_> {
                 if self.elf_link.args.export_dynamic && !self.macho.ld64_syntax && !self.common.gold_or_mold {
                     return Err("-r and --export-dynamic may not be used together");
                 }
-                (self.common.strip_all, self.common.strip_debug) = (false, false);
+                (self.common.args.strip_all, self.common.args.strip_debug) = (false, false);
             }
             self.diagnostics.args.gdb_index = false;
         }
@@ -484,7 +454,7 @@ pub struct ScriptState {
 impl ParseState<'_> {
     /// -e wins over script ENTRY; replacing GNU scripts otherwise prefer start.
     pub fn take_script_entry(&mut self) {
-        if self.common.entry.explicit() {
+        if self.common.args.entry.explicit() {
             return;
         }
         if let Some(entry) = self.script.script_entry.take() {
@@ -495,11 +465,11 @@ impl ParseState<'_> {
             {
                 return;
             }
-            self.common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
+            self.common.args.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
         } else if !self.common.mode.lld()
             && (self.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none())
         {
-            self.common.entry = bald_args_common::EntryPoint::ScriptFallback;
+            self.common.args.entry = bald_args_common::EntryPoint::ScriptFallback;
         }
     }
 
@@ -560,43 +530,22 @@ pub struct OptimizationState {
     pub opt_level: Option<u8>,
     pub emulation_error: Option<String>,
 }
-impl Default for CommonState {
+impl Default for CommonState<'_> {
     fn default() -> Self {
         Self {
-            output: PathBuf::from("a.out"),
-            output_explicit: false,
-            entry: Default::default(),
-            strip_all: false,
-            strip_debug: false,
-            strip_debug_gdb: false,
-            discard_locals: false,
-            temporaries: bald_args_common::Temporaries::OutsideMerge,
-            stats: false,
-            cache: None,
-            fork: true,
-            quick_exit: true,
+            args: bald_args_common::CommonArgs {
+                output: PathBuf::from("a.out"),
+                fork: true,
+                quick_exit: true,
+                time_trace_granularity: 500,
+                ..Default::default()
+            },
             threads: Default::default(),
             icf: IcfRequest::Mode(IcfArg::None),
-            llvm_options: Vec::new(),
-            fatal_warnings: false,
-            dependency_file: None,
-            no_warnings: false,
             mode: Default::default(),
-            pe_dll_option: None,
-            soname: None,
-            rpath: Vec::new(),
             aux_hash: 0,
-            aux_files: Vec::new(),
             time_trace: Default::default(),
-            time_trace_granularity: 500,
-            reproduce: None,
             repro: false,
-            init: None,
-            map_file: None,
-            trace: 0,
-            image_base: None,
-            thumb_entry: false,
-            chroot: None,
             print_version: false,
             deferred_print: None,
             llvm_grammar: false,

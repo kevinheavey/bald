@@ -60,11 +60,11 @@ pub fn handle(
     let pe = &mut state.pe;
     match lower.as_str() {
         "tsaware" => pe.terminal_server_aware = Some(flag()?),
-        "highentropyva" => pe.high_entropy_va = flag()?,
-        "allowbind" => pe.allow_bind = flag()?,
-        "allowisolation" => pe.allow_isolation = flag()?,
-        "appcontainer" => pe.app_container = flag()?,
-        "integritycheck" => pe.integrity_check = flag()?,
+        "highentropyva" => pe.header.high_entropy_va = flag()?,
+        "allowbind" => pe.header.allow_bind = flag()?,
+        "allowisolation" => pe.header.allow_isolation = flag()?,
+        "appcontainer" => pe.header.app_container = flag()?,
+        "integritycheck" => pe.header.integrity_check = flag()?,
         "swaprun" => {
             let list = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
             for kind in list.split(',') {
@@ -160,8 +160,8 @@ pub fn handle(
             let Some(path) = value.strip_prefix('@') else {
                 return Err(literal("malformed /order option: '@' missing"));
             };
-            state.common.aux_files.push(path.into());
-            let root = state.common.chroot.as_deref();
+            state.common.args.aux_files.push(path.into());
+            let root = state.common.args.chroot.as_deref();
             let text = std::fs::read(bald_chroot::resolve(root, path.as_ref()))
                 .map_err(|error| msg(format!("could not open {path}: {error}")))?;
             state.common.aux_hash = state.common.aux_hash.rotate_left(5)
@@ -182,7 +182,7 @@ pub fn handle(
         }
         "time" => {
             no_value()?;
-            state.common.stats = true;
+            state.common.args.stats = true;
         }
         "threads" => {
             let text = value.unwrap_or("");
@@ -249,7 +249,7 @@ pub fn handle(
             pending.dia_from_sysroot = false;
         }
         "reproduce" => {
-            state.common.reproduce = Some(PathBuf::from(required()?));
+            state.common.args.reproduce = Some(PathBuf::from(required()?));
             pending.reproduce = true;
         }
         // An empty directory is the working directory's repro.tar.
@@ -297,7 +297,7 @@ pub fn handle(
             if !disabled {
                 no_value()?;
             }
-            let options = &mut state.common.llvm_options;
+            let options = &mut state.common.args.llvm_options;
             options.retain(|option| option != "-no-pgo-warn-mismatch");
             if disabled {
                 options.push("-no-pgo-warn-mismatch".into());

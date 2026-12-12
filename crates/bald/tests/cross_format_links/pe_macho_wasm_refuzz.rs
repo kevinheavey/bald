@@ -345,11 +345,7 @@ fn macho_dylib_loads(image: &Path) -> Vec<(bool, String)> {
 /// `LC_LOAD_WEAK_DYLIB libp`, the patch a strong `LC_LOAD_DYLIB`.
 #[test]
 fn macho_incremental_patch_drops_a_reexported_library_only_dead_code_named() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = macho_sdk(&t);
     let lib = root.join("usr/lib");
     Tbd::new("/usr/lib/libouter.dylib", "_of")

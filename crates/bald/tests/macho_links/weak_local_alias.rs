@@ -3,7 +3,7 @@
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::image::read_at_vmaddr;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, sym_addr};
+use bald_test_support_macho::macho::{Md, assert_success, sym_addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -48,11 +48,7 @@ fn link(t: &Md, arch: &str, inputs: &[&Path], dead_strip: bool, out: &Path) {
 
 #[test]
 fn local_aliases_of_a_losing_weak_copy_reach_the_selected_body() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O compiler or LLVM tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     std::fs::write(t.path("libSystem.tbd"), LIBSYSTEM).unwrap();
     for arch in ["arm64", "x86_64"] {
         for label in ["_wloc", "l_wloc"] {

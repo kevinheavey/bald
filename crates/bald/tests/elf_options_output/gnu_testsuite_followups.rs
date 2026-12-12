@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -28,10 +28,7 @@ fn linkers() -> [PathBuf; 2] {
 /// options do not count.
 #[test]
 fn named_scripts_are_found_in_earlier_search_directories() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = assemble(&t, "a", ".globl _start\n_start: ret\n.globl f\nf: ret\n");
     std::fs::create_dir(t.path("sub")).unwrap();
     std::fs::write(t.path("sub/s.t"), "SECTIONS { .text 0x400000 : { *(.text) } }\n").unwrap();
@@ -55,10 +52,7 @@ fn named_scripts_are_found_in_earlier_search_directories() {
 /// `zlib-gabi` is GNU ld's name for the SHF_COMPRESSED format `zlib` makes.
 #[test]
 fn zlib_gabi_compresses_like_zlib() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object =
         assemble(&t, "debug", ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.fill 4096,1,0x41\n");
     let object = object.to_str().unwrap();
@@ -79,10 +73,7 @@ fn zlib_gabi_compresses_like_zlib() {
 /// and was written as undefined, value and all.
 #[test]
 fn symbols_of_a_removed_lowest_section_stay_defined() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = assemble(&t, "empty", ".text\n.globl _start\n_start:\n.data\n.quad 1\n");
     let object = object.to_str().unwrap();
     for linker in linkers() {
@@ -98,10 +89,7 @@ fn symbols_of_a_removed_lowest_section_stay_defined() {
 /// assign `a-b`; only in an expression is `-` subtraction.
 #[test]
 fn hyphenated_names_assign_where_a_statement_starts() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = assemble(&t, "a", ".globl _start\n_start: ret\n");
     let object = object.to_str().unwrap();
     for script in [
@@ -126,10 +114,7 @@ fn hyphenated_names_assign_where_a_statement_starts() {
 /// `-P` takes its library joined as well: `-Paudit.so` is `--depaudit`.
 #[test]
 fn joined_short_depaudit_names_its_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = assemble(&t, "f", ".globl f\nf: ret\n");
     let object = object.to_str().unwrap();
     for linker in linkers() {

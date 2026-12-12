@@ -47,6 +47,76 @@ impl EmulationOptions {
     }
 }
 
+/// PE optional-header settings before target and driver defaults are applied.
+#[derive(Clone, Copy)]
+pub struct HeaderArgs {
+    pub stack_reserve: u64,
+    pub stack_commit: u64,
+    pub heap_reserve: u64,
+    pub heap_commit: u64,
+    pub os_version: (u16, u16),
+    /// Which header settings a GNU spelling gave (`explicit` bits); the
+    /// rest take GNU ld's defaults in a GNU-style link.
+    pub gnu_explicit: u8,
+    pub image_version: (u16, u16),
+    pub subsystem_version: (u16, u16),
+    /// Last explicit value of each component across subsystem names and numeric switches.
+    /// MinGW uses this pair if any OS or subsystem component switch occurs.
+    pub mingw_subsystem_version: (u16, u16),
+    pub mingw_version_components: bool,
+    pub file_alignment: u32,
+    pub section_alignment: u32,
+    pub nx_compat: bool,
+    /// `/HIGHENTROPYVA[:NO]` (on by default for 64-bit images).
+    pub high_entropy_va: bool,
+    /// `/ALLOWBIND[:NO]`, `/ALLOWISOLATION[:NO]`, `/APPCONTAINER[:NO]`,
+    /// `/INTEGRITYCHECK[:NO]`.
+    pub allow_bind: bool,
+    pub allow_isolation: bool,
+    pub app_container: bool,
+    pub integrity_check: bool,
+}
+
+impl Default for HeaderArgs {
+    fn default() -> Self {
+        Self {
+            stack_reserve: 0x10_0000,
+            stack_commit: 0x1000,
+            heap_reserve: 0x10_0000,
+            heap_commit: 0x1000,
+            os_version: (6, 0),
+            gnu_explicit: 0,
+            image_version: (0, 0),
+            subsystem_version: (6, 0),
+            mingw_subsystem_version: (6, 0),
+            mingw_version_components: false,
+            file_alignment: 0x200,
+            section_alignment: 0x1000,
+            nx_compat: true,
+            high_entropy_va: true,
+            allow_bind: true,
+            allow_isolation: true,
+            app_container: false,
+            integrity_check: false,
+        }
+    }
+}
+
+pub struct ManifestUac {
+    pub enabled: bool,
+    /// `/MANIFESTUAC:level=... uiAccess=...`, quotes and all, as lld-link
+    /// copies them into the manifest.
+    pub level: String,
+    pub ui_access: String,
+}
+
+impl Default for ManifestUac {
+    fn default() -> Self {
+        Self { enabled: true, level: "'asInvoker'".into(), ui_access: "'false'".into() }
+    }
+}
+
+#[derive(Default)]
 pub struct PeArgs {
     pub force_exe_suffix: bool,
     /// Without an explicit request GNU data imports are discovered on demand.
@@ -72,7 +142,7 @@ pub struct PeArgs {
     pub auto_image_base_start: Option<u64>,
     /// GNU ld's `--no-default-excludes`: no built-in automatic-export filter.
     pub no_default_excludes: bool,
-    pub runtime_pseudo_reloc: bool,
+    pub disable_runtime_pseudo_reloc: bool,
     pub lto_library: Option<PathBuf>,
     pub lto_adapter: Option<PathBuf>,
     pub vfs_overlay: Option<PathBuf>,
@@ -110,7 +180,7 @@ pub struct PeArgs {
     pub delay_load: Vec<String>,
     /// `/DELAY:UNLOAD`: write unload copies of the delay IATs.
     pub delay_unload: bool,
-    pub call_graph_profile_sort: bool,
+    pub no_call_graph_profile_sort: bool,
     pub call_graph_order_file: bool,
     pub call_graph_order: Vec<bald_call_graph_types::NamedCallGraphEdge>,
     pub guard_cf: bool,
@@ -123,14 +193,9 @@ pub struct PeArgs {
     pub cet_compat: bool,
     pub fixed: bool,
     pub dynamic_base: Option<bool>,
-    pub nx_compat: bool,
     pub manifest_embed: bool,
     pub manifest_id: Option<u16>,
-    pub manifest_uac: bool,
-    /// `/MANIFESTUAC:level=... uiAccess=...`, quotes and all, as lld-link
-    /// copies them into the manifest.
-    pub manifest_level: String,
-    pub manifest_ui_access: String,
+    pub uac: ManifestUac,
     pub manifest_inputs: Vec<PathBuf>,
     /// `/MANIFEST`: write the manifest beside the image, to `manifest_file`
     /// or `<output>.manifest`, for a later `mt.exe` step.
@@ -147,29 +212,14 @@ pub struct PeArgs {
     pub dll_search_prefix: Option<String>,
     /// `/NOENTRY`: a DLL with no entry point (resources only, or no CRT).
     pub entry: entry::Selection,
-    /// `/DEMANGLE[:NO]`: demangle names in the map (the default).
-    pub demangle: bool,
+    /// `/DEMANGLE:NO`: keep decorated names in the map.
+    pub no_demangle: bool,
     pub profile: bool,
     /// `--subsystem <name>`: Windows PE subsystem (console/windows/...).
     pub subsystem: Option<Subsystem>,
-    pub stack_reserve: u64,
-    pub stack_commit: u64,
-    pub heap_reserve: u64,
-    pub heap_commit: u64,
-    pub os_version: (u16, u16),
-    /// Which header settings a GNU spelling gave (`explicit` bits); the
-    /// rest take GNU ld's defaults in a GNU-style link.
-    pub gnu_explicit: u8,
+    pub header: HeaderArgs,
     /// PE emulation-specific switches, validated after target selection.
     pub gnu_emulation_options: EmulationOptions,
-    pub image_version: (u16, u16),
-    pub subsystem_version: (u16, u16),
-    /// Last explicit value of each component across subsystem names and numeric switches.
-    /// MinGW uses this pair if any OS or subsystem component switch occurs.
-    pub mingw_subsystem_version: (u16, u16),
-    pub mingw_version_components: bool,
-    pub file_alignment: u32,
-    pub section_alignment: u32,
     /// `--pdb FILE`: emit a PE CodeView record and the matching PDB file.
     pub pdb: Option<PathBuf>,
     pub ifc_debug_records: bool,
@@ -245,14 +295,6 @@ pub struct PeArgs {
     pub native_msvc: bool,
     /// `/TSAWARE[:NO]`; `None` is lld-link's default (on for EXEs).
     pub terminal_server_aware: Option<bool>,
-    /// `/HIGHENTROPYVA[:NO]` (on by default for 64-bit images).
-    pub high_entropy_va: bool,
-    /// `/ALLOWBIND[:NO]`, `/ALLOWISOLATION[:NO]`, `/APPCONTAINER[:NO]`,
-    /// `/INTEGRITYCHECK[:NO]`.
-    pub allow_bind: bool,
-    pub allow_isolation: bool,
-    pub app_container: bool,
-    pub integrity_check: bool,
     /// `/SWAPRUN:CD` and `/SWAPRUN:NET`.
     pub swaprun_cd: bool,
     pub swaprun_net: bool,
@@ -370,11 +412,9 @@ impl PeArgs {
     /// lld-link's parseManifestUAC(): `NO`, or `level=` and `uiAccess=`
     /// settings separated by spaces. An unknown setting is the error.
     pub fn set_manifest_uac(&mut self, value: &str) -> Result<(), String> {
-        self.manifest_uac = true;
-        self.manifest_level = "'asInvoker'".to_owned();
-        self.manifest_ui_access = "'false'".to_owned();
+        self.uac = ManifestUac::default();
         if value.eq_ignore_ascii_case("no") {
-            self.manifest_uac = false;
+            self.uac.enabled = false;
             return Ok(());
         }
         let mut rest = value;
@@ -386,8 +426,8 @@ impl PeArgs {
             let (key, tail) = rest.split_at(rest.find('=').map_or(0, |at| at + 1));
             let (setting, next) = tail.split_once(' ').unwrap_or((tail, ""));
             match key.to_ascii_lowercase().as_str() {
-                "level=" => self.manifest_level = setting.to_owned(),
-                "uiaccess=" => self.manifest_ui_access = setting.to_owned(),
+                "level=" => self.uac.level = setting.to_owned(),
+                "uiaccess=" => self.uac.ui_access = setting.to_owned(),
                 _ => return Err(rest.to_owned()),
             }
             rest = next;
@@ -395,153 +435,7 @@ impl PeArgs {
     }
 }
 
-impl Default for PeArgs {
-    fn default() -> Self {
-        Self {
-            force_exe_suffix: false,
-            auto_import: None,
-            lld_mingw: false,
-            gnu_dll_only: false,
-            gnu_dll: false,
-            warning_flags: 0,
-            incremental_ignored: None,
-            stdcall: bald_pe_write_types::StdcallExports::default(),
-            auto_image_base: false,
-            auto_image_base_start: None,
-            no_default_excludes: false,
-            runtime_pseudo_reloc: true,
-            gnu_pe_option: None,
-            mingw_guard: (None, None),
-            short_section_names: None,
-            stub: None,
-            print_search_paths: false,
-            section_layout: None,
-            allow_duplicate_weak: None,
-            fat_lto_objects: false,
-            pdb_streams: Vec::new(),
-            print_symbol_order: None,
-            excluded_modules: Vec::new(),
-            leading_underscore: None,
-            lto_library: None,
-            lto_adapter: None,
-            vfs_overlay: None,
-            lto_cache: None,
-            lto_tuning: Default::default(),
-            machine: None,
-            provisional_sysroot_dirs: Vec::new(),
-            timestamp: 0,
-            timestamp_explicit: false,
-            debug: false,
-            debug_dwarf: false,
-            debug_symtab: false,
-            debug_keep_sections: false,
-            debug_directory: false,
-            debug_dwarf_given: false,
-            pdb_page_size: None,
-            pdb_alt_path: None,
-            pdb_source_path: None,
-            natvis: Vec::new(),
-            hashed_natvis: Vec::new(),
-            delay_load: Vec::new(),
-            delay_unload: false,
-            call_graph_profile_sort: true,
-            call_graph_order_file: false,
-            call_graph_order: Vec::new(),
-            guard_cf: false,
-            safe_seh: None,
-            no_seh: false,
-            guard_longjmp: false,
-            guard_ehcont: false,
-            cet_compat: false,
-            fixed: false,
-            dynamic_base: None,
-            nx_compat: true,
-            manifest_embed: false,
-            manifest_id: None,
-            manifest_uac: true,
-            manifest_level: "'asInvoker'".to_owned(),
-            manifest_ui_access: "'false'".to_owned(),
-            manifest_inputs: Vec::new(),
-            manifest_side_by_side: false,
-            manifest_explicit: false,
-            manifest_file: None,
-            manifest_dependencies: Vec::new(),
-            directives: Vec::new(),
-            ignore_env: false,
-            dll_search_prefix: None,
-            entry: entry::Selection::default(),
-            demangle: true,
-            profile: false,
-            subsystem: None,
-            stack_reserve: 0x10_0000,
-            stack_commit: 0x1000,
-            heap_reserve: 0x10_0000,
-            heap_commit: 0x1000,
-            os_version: (6, 0),
-            gnu_explicit: 0,
-            gnu_emulation_options: Default::default(),
-            image_version: (0, 0),
-            subsystem_version: (6, 0),
-            mingw_subsystem_version: (6, 0),
-            mingw_version_components: false,
-            file_alignment: 0x200,
-            section_alignment: 0x1000,
-            pdb: None,
-            ifc_debug_records: false,
-            ifc_maps: Vec::new(),
-            pdb_stripped: None,
-            base_file: None,
-            lld_map: None,
-            map: None,
-            out_implib: None,
-            support_old_code: false,
-            compat_implib: false,
-            output_def: None,
-            map_exports: false,
-            lld_output_def: false,
-            export_all_symbols: false,
-            exclude_all_symbols: false,
-            excluded_symbols: Vec::new(),
-            excluded_libraries: Vec::new(),
-            exports: Vec::new(),
-            definitions: Vec::new(),
-            large_address_aware: None,
-            no_default_libraries: false,
-            lld_link: false,
-            native_msvc: false,
-            terminal_server_aware: None,
-            high_entropy_va: true,
-            allow_bind: true,
-            allow_isolation: true,
-            app_container: false,
-            integrity_check: false,
-            swaprun_cd: false,
-            swaprun_net: false,
-            driver: false,
-            driver_wdm: false,
-            driver_uponly: false,
-            release: false,
-            repro: false,
-            function_pad_min: None,
-            dependent_load_flags: None,
-            ex_dll_characteristics: Default::default(),
-            force_unresolved: false,
-            force_multiple: false,
-            force_multiple_res: false,
-            whole_archive_all: false,
-            order: Vec::new(),
-            no_implib: false,
-            include_optional: Vec::new(),
-            include_glob: Vec::new(),
-            discard_sections: Vec::new(),
-            no_dbg_dir_merge: false,
-            build_id: false,
-            full_path_rsp: None,
-        }
-    }
-}
-
-/// `PeArgs::gnu_explicit` bits.
+/// `HeaderArgs::gnu_explicit` bits.
 pub mod explicit {
     pub const OS_MAJOR: u8 = 1;
     pub const OS_MINOR: u8 = 2;

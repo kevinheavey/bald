@@ -3,15 +3,12 @@
 //! only under `--warn-symbol-ordering` (the default), and calls a local in
 //! a discarded section discarded.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn symbol_ordering_names_are_read_once_and_classified() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "a.s",
         ".globl _start, f1, f2\n.text\n_start: ret\n.section .text.f1,\"ax\"\nf1: ret\n\

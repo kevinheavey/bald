@@ -1,15 +1,12 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 
 /// A same-size edit to a small object takes the plain-byte patch, as one
 /// to a large object does: it is cheaper than the general placer, and the
 /// placer's layout would leave no plain-byte coordinates for the next edit.
 #[test]
 fn small_same_size_edits_take_the_plain_patch_and_keep_taking_it() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     std::fs::create_dir(t.path("fresh")).unwrap();
     let object = |value: u32| {
         t.cc_for(

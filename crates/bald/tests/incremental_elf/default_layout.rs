@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
-use bald_test_support_elf::elf_harness::x86_64_host;
+
 use std::process::Command;
 
 const ENTRY: &str = ".text\n.globl _start\n_start: mov $42,%edi; mov $60,%eax; syscall\n";
@@ -11,10 +11,7 @@ const ENTRY: &str = ".text\n.globl _start\n_start: mov $42,%edi; mov $60,%eax; s
 /// which leaves the default to the command line.
 #[test]
 fn links_are_incremental_by_default_and_release_links_are_not() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", ENTRY, &["-g"]);
     let link = |flags: &[&str]| {
         let output = Command::new(bald_executable())
@@ -49,10 +46,7 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
 /// compiler's startup objects do not count.
 #[test]
 fn objects_without_debug_information_link_in_full_by_default() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("debug.s", ENTRY, &["-g"]);
     t.compile("release.s", ENTRY, &[]);
     t.compile("crt1.s", ".text\n.globl helper\nhelper: ret\n", &["-g"]);
@@ -83,10 +77,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
 /// holds whatever the defaults would choose, the test switch included.
 #[test]
 fn incremental_variable_stands_for_the_options() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", ENTRY, &["-g"]);
     let link = |flags: &[&str], variable: Option<&str>| {
         let mut command = Command::new(bald_executable());

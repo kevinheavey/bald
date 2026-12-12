@@ -2,7 +2,7 @@
 //! old copy where it is, with what belongs to it.
 use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::export_rva as export;
-use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, readobj, stderr, tools};
+use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, readobj, stderr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -42,10 +42,7 @@ fn unwind_of(image: &Path, rva: u64) -> Vec<u8> {
 
 #[test]
 fn a_kept_comdat_keeps_its_unwind_data() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let shared = "__attribute__((noinline)) int leaf(int);\n\
                   __attribute__((noinline)) inline int shared(void) { volatile int z[20]; z[3] = leaf(3); return z[3]; }\n";
     let a = |body: &str| format!("{shared}int ia(void) {{ {body} }}\n");
@@ -80,10 +77,7 @@ fn a_kept_comdat_keeps_its_unwind_data() {
 
 #[test]
 fn a_kept_thread_local_comdat_stays_in_the_tls_template() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let tls = r#"typedef unsigned long long u64;
 unsigned int _tls_index = 0;
 #pragma section(".tls", read, write)

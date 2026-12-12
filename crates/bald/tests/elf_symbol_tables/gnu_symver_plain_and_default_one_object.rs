@@ -3,16 +3,13 @@
 //! `as` writes `foo@@VA` after an object's plain names, so one object may
 //! define both: `foo@@VA` is the `.symver` body and plain `foo` is its own.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
 #[test]
 fn a_plain_definition_and_a_default_version_share_one_object() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "a.c",
         "int foo_impl(void) { return 1; }\n__asm__(\".symver foo_impl,foo@@VA\");\nint foo(void) { return 2; }\n",

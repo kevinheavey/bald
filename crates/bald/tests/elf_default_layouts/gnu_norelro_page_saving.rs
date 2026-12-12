@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! Without RELRO, GNU ld places the data segment to save a page
 //! (`lang_size_segment`) whenever `-z norelro` is in effect.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn norelro_data_segment_saves_a_page_beside_a_got() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.zero 2000\n.section .got,\"aw\"\n.zero 2000\n\

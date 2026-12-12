@@ -143,10 +143,7 @@ fn init_and_fini_naming_undefined_symbols_leave_the_tags_out() {
 
 #[test]
 fn init_array_entry_size_is_a_word() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(
         &t,
         "m.c",

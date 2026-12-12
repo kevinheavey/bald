@@ -4,16 +4,13 @@
 //! its debug info) stayed in front of it, so gdb loaded the stale file.
 //! bfd's other debugging sections (`.line`, `.debug`) also stayed.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
 #[test]
 fn the_output_keeps_only_its_own_debuglink() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.c", "int helper(int x) { return x + 1; }\n", &["-g"]);
     let b = t.obj(
         "b.s",

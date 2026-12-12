@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{available, readelf, readelf_stdout};
 use bald_test_support_elf::elf_cache::{GC_FODDER, sym_addrs, sym_addrs_opt};
@@ -316,10 +316,7 @@ fn gc_start_stop_references_count_only_from_live_sections() {
 /// do: a reference to one member keeps the others.
 #[test]
 fn gc_keeps_comdat_groups_whole() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "g.s",
         ".globl _start\n_start: call gf\nret\n\
@@ -579,10 +576,7 @@ void _start(void) {{ exit(twin_a(5) + twin_b(6)); }}"
 /// are dropped, as lld drops them.
 #[test]
 fn icf_emits_relocations_of_the_kept_copy_only() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "twins.s",
         ".section .text.f1,\"ax\",@progbits\n.globl f1\nf1: movabs $x, %rax\nret\n\
@@ -995,10 +989,7 @@ void _start(void) {{ exit(sum_a() - sum_b() + sum_c() - 131); }}"
 #[test]
 fn icf_deep_chains_converge_without_losing_valid_folds() {
     use std::fmt::Write as _;
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let depth = 64;
     let mut source = String::from(
         ".section .text._start,\"ax\",@progbits\n.globl _start\n_start:\n\
@@ -1149,10 +1140,7 @@ int main(void) { char *s = strdup("hi"); printf("%s %d\n", s, calls > 0); return
 
 #[test]
 fn stats_separates_enabled_icf_without_changing_the_image() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "stats.s",
         ".globl _start\n_start: mov $60,%eax\nmov $42,%edi\nsyscall\n\

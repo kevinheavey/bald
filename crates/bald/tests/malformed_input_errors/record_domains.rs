@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 fn notes(path: &std::path::Path) -> String {
@@ -15,11 +15,7 @@ fn notes(path: &std::path::Path) -> String {
 /// GNU property note at 32; four-byte framing misread the property note.
 #[test]
 fn eight_aligned_property_sections_frame_foreign_notes_by_eight() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "notes.s",
         ".section .note.gnu.property,\"a\",@note\n.p2align 3\n\
@@ -57,11 +53,7 @@ fn symbols(path: &std::path::Path) -> Vec<(String, String)> {
 /// section at address zero; `ADDR(.data) - 1` must be compared as an offset.
 #[test]
 fn lld_section_offset_minus_one_is_compared_in_the_offset_domain() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "data.s",
         ".text\n.globl _start\n_start: .fill 32, 1, 0x90\n.data\n.quad 1\n\

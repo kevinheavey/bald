@@ -73,10 +73,7 @@ fn compact_relocations(path: &Path) {
 
 #[test]
 fn compact_relocations_match_rela_bytes_and_runtime() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let entry = t.compile(
         "entry.s",
         ".text\n.globl _start\n_start: movabs $wide,%rcx\nmov (%rcx),%rdx\n\
@@ -107,10 +104,7 @@ fn compact_relocations_match_rela_bytes_and_runtime() {
 
 #[test]
 fn deferred_debug_crel_is_not_an_empty_relocation_table() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let input = t.compile(
         "deferred.s",
         ".text\n.globl _start\n_start: mov $42,%edi\nmov $60,%eax\nsyscall\n\

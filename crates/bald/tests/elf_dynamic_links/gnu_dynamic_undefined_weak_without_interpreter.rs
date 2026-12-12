@@ -2,14 +2,11 @@
 //! GNU ld says "-z dynamic-undefined-weak ignored" when an executable has
 //! no interpreter (`--no-dynamic-linker`, as `-static-pie` passes): its
 //! undefined weak symbols resolve to zero at link time.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn the_option_is_reported_as_ignored() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "nw.s",
         ".weak wk\n.globl _start\n_start: movq wk@GOTPCREL(%rip), %rax\nret\n.section .note.GNU-stack,\"\",@progbits\n",

@@ -25,10 +25,7 @@ fn ar_rcs(archive: &Path, member: &Path) {
 
 #[test]
 fn discard_all_omits_local_symbols_but_keeps_the_symbol_table() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "locals.s",
         ".text\n.globl _start\n_start:\n mov $60,%eax\n xor %edi,%edi\n syscall\n\
@@ -66,10 +63,7 @@ fn discard_all_omits_local_symbols_but_keeps_the_symbol_table() {
 /// pointing at no symbol at all.
 #[test]
 fn emitted_relocations_into_an_empty_section_name_it() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "empty.s",
         ".section .tm_clone_table,\"aw\",@progbits\n.Ltable:\n\
@@ -88,10 +82,7 @@ fn emitted_relocations_into_an_empty_section_name_it() {
 
 #[test]
 fn c_code_with_data_rodata_and_bss() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -124,10 +115,7 @@ void _start(void) {
 
 #[test]
 fn multiple_files_cross_references() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.c",
         r#"
@@ -327,10 +315,7 @@ fn gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address() {
 /// every one, as in GNU ld and lld.
 #[test]
 fn gotpcrel_relaxation_keeps_the_slot_out_of_reach() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "far.s",
         r#"
@@ -462,10 +447,7 @@ target:
 
 #[test]
 fn weak_symbol_overridden_by_strong() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "weak.c",
         r#"
@@ -482,10 +464,7 @@ void _start(void) { exit(value()); }
 
 #[test]
 fn weak_undefined_resolves_to_zero() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "weakundef.c",
         r#"
@@ -501,10 +480,7 @@ void _start(void) { exit(&missing == 0 ? 21 : 99); }
 
 #[test]
 fn common_symbols_merge() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = plain_with(&["-fcommon"]);
     t.compile(
         "c1.c",
@@ -523,10 +499,7 @@ void _start(void) { set(); exit(shared[2]); }
 
 #[test]
 fn custom_entry_point() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "entry.s",
         r"
@@ -545,10 +518,7 @@ begin_here:
 
 #[test]
 fn linker_defined_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "linkdef.c",
         r#"
@@ -571,10 +541,7 @@ void _start(void) {
 
 #[test]
 fn undefined_symbol_is_an_error() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("undef.c", "extern int nowhere(void); void _start(void) { nowhere(); }", PLAIN);
     let (_, out) = t.link(&[]);
     assert!(!out.status.success());
@@ -584,10 +551,7 @@ fn undefined_symbol_is_an_error() {
 
 #[test]
 fn duplicate_symbol_is_an_error() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("d1.c", "int clash(void) { return 1; } void _start(void) {}", PLAIN);
     t.compile("d2.c", "int clash(void) { return 2; }", PLAIN);
     let (_, out) = t.link(&[]);
@@ -626,10 +590,7 @@ void _start(void) { exit(step0(0)); }
 
 #[test]
 fn archive_basic_extraction() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int lib_fn(int); void _start(void) {{ exit(lib_fn(4)); }}"),
@@ -693,10 +654,7 @@ fn huge_archive_keeps_raw_members_lazy() {
 /// name, and under `-t -t` each member it extracted as `(archive)member`.
 #[test]
 fn trace_names_inputs_and_extracted_members() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int wanted(void); void _start(void) {{ exit(wanted()); }}"),
@@ -736,10 +694,7 @@ fn archive_circular_deps_without_groups() {
 
 #[test]
 fn library_search_with_dash_l() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int from_lib(void); void _start(void) {{ exit(from_lib()); }}"),
@@ -755,10 +710,7 @@ fn library_search_with_dash_l() {
 
 #[test]
 fn sysroot_expands_marked_library_search_paths() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int rooted(void); void _start(void) {{ exit(rooted()); }}"),
@@ -778,10 +730,7 @@ fn sysroot_expands_marked_library_search_paths() {
 
 #[test]
 fn missing_library_is_an_error() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("main.c", &format!("{EXIT_HELPERS} void _start(void) {{ exit(0); }}"), PLAIN);
     let dir = t.dir.path().to_str().unwrap().to_string();
     let (_, out) = t.link(&["-L", &dir, "-lnothere"]);
@@ -792,10 +741,7 @@ fn missing_library_is_an_error() {
 
 #[test]
 fn thin_archive() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int thin_fn(void); void _start(void) {{ exit(thin_fn()); }}"),
@@ -964,10 +910,7 @@ fn common_symbol_upgraded_by_archive_definition() {
 
 #[test]
 fn sysroot_applies_to_absolute_inputs_in_nested_library_scripts() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.obj(
         "main.c",
         &format!("{EXIT_HELPERS} extern int rooted(void); void _start(void) {{ exit(rooted()); }}"),

@@ -52,10 +52,7 @@ fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
 /// Checks that both personalities refuse the link, also for a static PIE.
 #[test]
 fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -81,10 +78,7 @@ fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
 /// personalities.
 #[test]
 fn pr_16710_shared_library_honours_dynamic_linker() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "lib.s", ".text\n.globl f\nf: ret\n");
     for lld in [false, true] {
         let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };
@@ -129,10 +123,7 @@ fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
 /// Checks the warning only appears while a reference is live.
 #[test]
 fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let write = gas(
         &t,
         "as",
@@ -161,10 +152,7 @@ fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
 /// Checks that the library links and exports both versions.
 #[test]
 fn pr_33665_symver_aliases_of_one_definition_are_not_duplicates() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",

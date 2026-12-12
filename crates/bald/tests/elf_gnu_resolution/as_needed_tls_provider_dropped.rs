@@ -4,15 +4,12 @@
 //! no provider, so a later library's plain `x` binds without a TLS
 //! mismatch.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 #[test]
 fn a_dropped_as_needed_tls_definition_is_no_mismatch() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for (source, name, text) in [("t.c", "libt.so", "__thread int x = 3;\n"), ("w.c", "libw.so", "int x = 21;\n")] {
         let object = t.obj(source, text, &["-fPIC"]);
         output_ok(

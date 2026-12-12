@@ -124,7 +124,7 @@ pub fn prepare_shape<'d, 'link>(
             files,
             &bin.outsecs.secs,
             (options.scan.arch, hints.plt_unwind),
-            options.assign.finish.ppc64_power10_stubs,
+            options.assign.finish.target.ppc64_power10_stubs,
         )?;
     }
     let jump_sites = jump_sites?;

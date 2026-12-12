@@ -4,15 +4,12 @@
 //! file the command line named, before any search path. Loaded as a
 //! dependency, it binds the weak references, with no DT_NEEDED of its own.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 #[test]
 fn a_set_aside_as_needed_library_needed_by_a_kept_one_binds_weak_references() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir(t.path("hidden")).unwrap();
     let shared = |t: &TestDir, name: &str, object: &std::path::Path, needed: &[&str]| {
         output_ok(

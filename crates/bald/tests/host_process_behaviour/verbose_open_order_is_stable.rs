@@ -1,14 +1,11 @@
 #![cfg(target_os = "linux")]
 //! `--verbose` names each file the link tries to open. A verbose link now
 //! loads its inputs in order, as GNU ld does.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn verbose_reports_are_identical_across_links() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for index in 0..8 {
         t.compile(
             &format!("t{index}.s"),

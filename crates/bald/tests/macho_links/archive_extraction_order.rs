@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use crate::support::target;
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::image::symbol_table;
-use bald_test_support_macho::macho::{Md, have_tools};
+use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::Tbd;
 
 /// A libSystem stub exporting the few C library names these tests import.
@@ -44,11 +44,7 @@ fn link(t: &Md, out: &str, arch: &str, inputs: &[&Path], extra: &[&str]) -> (Pat
 /// strong `hook` wins. The same happens with both members in one archive.
 #[test]
 fn archive_members_are_extracted_in_command_line_order() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let tgt = target(arch);
         let cc =
@@ -83,11 +79,7 @@ fn archive_members_are_extracted_in_command_line_order() {
 /// (ld64.lld 23: `<<dead>>` in the `-map`).
 #[test]
 fn dead_functions_folded_into_live_ones_are_still_stripped() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let tgt = target(arch);
         let obj = t.compile(

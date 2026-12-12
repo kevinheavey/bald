@@ -1,5 +1,5 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::Tbd;
 use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt as _;
@@ -8,10 +8,7 @@ use std::process::Command;
 
 #[test]
 fn warm_stub_rows_match_cold_and_invalidate_changed_content_targets_and_modes() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     std::fs::create_dir(t.path("fresh")).unwrap();
     let unused = (0..6000).map(|i| format!("_unused_{i:05}")).collect::<Vec<_>>().join(", ");
     let stub = |weak| {
@@ -119,10 +116,7 @@ fn warm_stub_rows_match_cold_and_invalidate_changed_content_targets_and_modes() 
 
 #[test]
 fn warm_links_recheck_a_changed_stubs_allowed_clients() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let obj = t.cc("ref.s", ".data\n.globl _ref\n_ref: .quad _foo\n.text\n.space 65536\n");
     let library = Tbd::new("/usr/lib/libZ6.dylib", "_foo")
         .targets("[ arm64-macos ]")

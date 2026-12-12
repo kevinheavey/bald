@@ -34,10 +34,10 @@ fn main() {
         .collect();
     let mut opts = PeArgs { manifest_embed: true, timestamp: 77, ..Default::default() };
     if parts[2] == "nouac" {
-        opts.manifest_uac = false;
+        opts.uac.enabled = false;
     } else if parts[2] == "admin" {
-        opts.manifest_level = "\"requireAdministrator\"".into();
-        opts.manifest_ui_access = "\"true\"".into();
+        opts.uac.level = "\"requireAdministrator\"".into();
+        opts.uac.ui_access = "\"true\"".into();
     }
     let mut bytes = Vec::new();
     if parts[3] == "directives" {

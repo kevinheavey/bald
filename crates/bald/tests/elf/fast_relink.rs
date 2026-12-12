@@ -51,10 +51,7 @@ fn full_relink_overwrites_poisoned_tail_padding() {
 
 #[test]
 fn fast_relink_null_and_touch() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let (exe, out) = t.link(&["--no-fork", "--stats"]);
@@ -228,10 +225,7 @@ fn a_loaded_shared_library_is_relinked_not_patched_in_place() {
 
 #[test]
 fn fast_relink_patch_matches_scratch_link() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let (exe, out) = t.link(&["--no-fork", "--stats"]);
@@ -513,10 +507,7 @@ fn comdat_and_relocation_edits_patch_or_fall_back_like_scratch_links() {
 
 #[test]
 fn map_file_relinks_restore_the_proven_map() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let map_path = t.path("out.map");
@@ -615,10 +606,7 @@ fn convert_to_crel(path: &std::path::Path) {
 
 #[test]
 fn crel_objects_patch_like_rela_ones() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.compile("a.s", FAST_A_ASM, &[]);
     let start = t.compile("start.s", FAST_START_ASM, &[]);
     let rela = link_image(&t, "rela", &["--no-fork"], UNCACHED);
@@ -809,10 +797,7 @@ fn positional_renames_patch_without_incremental() {
 
 #[test]
 fn fast_relink_follows_positional_input_renames() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let args = ["--no-fork", "--incremental", "--stats"];
@@ -869,10 +854,7 @@ fn fast_relink_follows_positional_input_renames() {
 
 #[test]
 fn fast_relink_patches_more_than_eight_files() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     const FILES: usize = 64;
     for i in 0..FILES {
         t.compile(&format!("f{i}.s"), &format!(".globl value{i}\nvalue{i}:\n    movl ${i}, %eax\n    ret\n"), &[]);
@@ -932,10 +914,7 @@ fn fast_relink_patches_more_than_eight_files() {
 
 #[test]
 fn fast_relink_shape_drift_falls_back_to_full() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let (_, out) = t.link(&["--no-fork", "--stats"]);
@@ -955,10 +934,7 @@ fn fast_relink_shape_drift_falls_back_to_full() {
 
 #[test]
 fn incremental_mode_layout_is_deterministic_and_runs() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let exe = t.link_ok(&["--no-fork", "--incremental"]);
@@ -1664,10 +1640,7 @@ fn arm_erratum_sites_relink_in_full() {
 /// search path, relinks rather than reusing the cached output.
 #[test]
 fn a_library_loaded_for_dt_needed_is_an_input_of_the_relink_cache() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::create_dir_all(t.path("dep")).unwrap();
     fn shared(t: &mut TestDir, path: &str, source: &str, extra: &[&str]) {
         let object = t.obj("lib.s", source, &[]);
@@ -1965,10 +1938,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
 /// replan applies every one of them directly and still matches scratch.
 #[test]
 fn structural_replans_apply_x86_64_relocations_directly_and_match_scratch() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("anchor.s", ".section .text.fixed,\"ax\",@progbits\n.globl fixed\nfixed: ret\n.section .text.anchor,\"ax\",@progbits\n.globl anchor\nanchor: call fixed\nret\n", &[]);
     let source = |added| {
         format!(

@@ -1,5 +1,5 @@
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link};
 use std::process::Command;
 
 /// lld-link takes its joined double-dash options (`--rsp-quoting=`,
@@ -7,11 +7,7 @@ use std::process::Command;
 /// as `Joined<["--"], ...>`), silently, so `/WX` links pass.
 #[test]
 fn joined_double_dash_options_do_not_warn_under_wx() {
-    if !tools() {
-        eprintln!("skipping: clang or llvm-readobj missing");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("main.c", "int mainCRTStartup(void) { return 0; }\n");
     // A POSIX-quoted response file, as Chromium's toolchain writes it on a
     // Linux host: the quoted output path holds a space. POSIX quoting makes

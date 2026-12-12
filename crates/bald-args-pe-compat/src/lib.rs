@@ -47,7 +47,7 @@ pub fn opt(options: &str, state: &mut ParseState<'_>) -> Result<OptNamed> {
                 let Some(level) = level else {
                     bail!("/opt:lldlto: LTO optimization level must be 0, 1, 2 or 3");
                 };
-                let options = &mut state.common.llvm_options;
+                let options = &mut state.common.args.llvm_options;
                 options.retain(|option| !matches!(option.as_str(), "-O0" | "-O1" | "-O2" | "-O3"));
                 options.push(format!("-O{level}"));
                 state.elf_link.args.plugin_opts.push(format!("O{level}"));

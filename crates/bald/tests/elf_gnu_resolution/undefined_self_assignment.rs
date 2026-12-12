@@ -2,15 +2,12 @@
 //! GNU ld runs an assignment that reads its own name only in its final
 //! phase, and reports the name undefined there unless an input or another
 //! statement defines it.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn an_assignment_reading_only_itself_is_undefined() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("e.s", ".globl _start\n_start: ret\n.data\n.quad sym1\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let script = t.path("s.t");
     for (text, value) in [

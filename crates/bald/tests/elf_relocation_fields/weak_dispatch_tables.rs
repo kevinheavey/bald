@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::path::Path;
 use std::process::Command;
@@ -11,10 +11,7 @@ use std::process::Command;
 #[test]
 fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations() {
     use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
         let object = t.obj(
             "chain-table.s",
@@ -92,11 +89,7 @@ fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations()
 /// S=0: taking S here instead of L turns a dispatch-table call into a crash.
 #[test]
 fn weak_plt_relative_dispatch_tables_reach_the_loader_bound_function() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let provider = t.obj(
         "provider.s",
         ".text\n.globl hook\n.type hook,@function\nhook: mov $42,%eax\n ret\n\
@@ -168,11 +161,7 @@ fn weak_plt_relative_dispatch_tables_reach_the_loader_bound_function() {
 #[test]
 fn i386_weak_dispatch_table_entries_name_the_plt_and_keep_rel_addends() {
     use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86 ELF assembler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let provider = t.obj(
         "provider32.s",
         ".text\n.globl hook\n.type hook,@function\nhook: ret\n\

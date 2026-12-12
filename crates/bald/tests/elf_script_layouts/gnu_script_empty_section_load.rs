@@ -2,15 +2,12 @@
 //! GNU ld maps every allocated section its section table keeps to a
 //! segment, empty ones too: an empty `.bss` a script keeps on a page of
 //! its own gets a LOAD, which counts in `SIZEOF_HEADERS`.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn a_kept_empty_section_gets_its_own_load() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("a.s", ".globl _start\n.text\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let script = t.path("link.t");
     std::fs::write(

@@ -87,10 +87,7 @@ fn b06_str(path: &Path) -> &str {
 /// ORIGIN/LENGTH.
 #[test]
 fn pr_4643_memory_regions_from_script_symbols() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
     write(
         &t,
@@ -154,10 +151,7 @@ fn pr_4701_bss_only_segment_is_loadable() {
 /// Checks the link succeeds and places `.text` at its size.
 #[test]
 fn pr_4782_sizeof_own_section_as_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "sz.s", ".text\n.globl _start\n_start: .fill 0x20,1,0x90\n");
     write(&t, "sz.t", "SECTIONS\n{\n    .text SIZEOF (.text) :\n    {\n        *(.text)\n    }\n}\n");
     let out = t.path("out");
@@ -277,10 +271,7 @@ fn pr_4918_tls_gd_call_without_plt_relocation() {
 /// Checks the binary image is written with the code and data in place.
 #[test]
 fn pr_4923_build_id_with_binary_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -320,10 +311,7 @@ fn pr_4923_build_id_with_binary_output() {
 /// Checks the reference is reported at the last row's line.
 #[test]
 fn pr_4986_undefined_reference_uses_last_row_at_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -344,10 +332,7 @@ fn pr_4986_undefined_reference_uses_last_row_at_address() {
 /// Checks every "attempt to open" and "removing unused section" line is whole.
 #[test]
 fn pr_4992_verbose_and_print_gc_sections_lines_stay_whole() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let sections = ".section .text.dead1,\"ax\"\nret\n.section .text.dead2,\"ax\"\nret\n\
                     .section .note.GNU-stack,\"\",@progbits\n";
     let first_source = format!(".section .text.used,\"ax\"\n.globl _start\n_start: ret\n{sections}");
@@ -387,10 +372,7 @@ fn pr_4992_verbose_and_print_gc_sections_lines_stay_whole() {
 /// survive.
 #[test]
 fn pr_5006_progbits_input_in_bss_keeps_neighbours() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -423,10 +405,7 @@ fn pr_5006_progbits_input_in_bss_keeps_neighbours() {
 /// Checks the link succeeds and writes no build-id note.
 #[test]
 fn pr_5025_build_id_note_discarded_by_script() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
     write(
         &t,
@@ -542,10 +521,7 @@ fn pr_5398_arm_link_with_only_a_shared_library() {
 /// reach the file nowhere.
 #[test]
 fn pr_5522_noload_progbits_does_not_overwrite_file() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -636,10 +612,7 @@ fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
 /// link fails.
 #[test]
 fn pr_4437_reports_every_missing_input() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n");
     let missing = t.path("missing.o");
     let out = ld(&[b06_str(&object), "-lb06_missing_a", b06_str(&missing), "-lb06_missing_b"], &[], &t.path("out"));

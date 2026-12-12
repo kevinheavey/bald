@@ -4,7 +4,7 @@
 //! section above the image base, and nothing may then take the headers up
 //! with the sections after `.text`.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
@@ -23,10 +23,7 @@ fn loads(image: &std::path::Path) -> Vec<(u64, String)> {
 
 #[test]
 fn gnu_headers_go_below_a_section_start_under_a_placed_text() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     // The assembler's empty `.data` and `.bss` follow `.text`.
     let object = t.obj(
         "far.s",

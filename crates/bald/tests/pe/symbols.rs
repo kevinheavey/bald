@@ -25,11 +25,7 @@ fn msvc(t: &P, entry: &str, output: &Path) -> Command {
 /// value is its size; it must be allocated, not reported undefined.
 #[test]
 fn common_symbols_are_allocated_not_undefined() {
-    if !tools() {
-        eprintln!("skipping: clang windows target or llvm-readobj unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     // The same tentative definition in two objects collapses to one block, and
     // the larger request wins.
     let a = t.cc_flags(
@@ -66,11 +62,7 @@ fn common_symbols_are_allocated_not_undefined() {
 
 #[test]
 fn duplicate_external_definitions_are_rejected_unless_allowed() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let first = t.cc("first.c", "int clash(void){return 1;}\n");
     let second = t.cc("second.c", "int clash(void){return 2;}\n");
     let entry = t.cc("entry.c", "int clash(void); int mainCRTStartup(void){return clash();}\n");
@@ -89,11 +81,7 @@ fn duplicate_external_definitions_are_rejected_unless_allowed() {
 /// strong definition exists.
 #[test]
 fn weak_external_uses_its_auxiliary_fallback() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let weak = t.cc("weak.c", "__attribute__((weak)) int chosen(void){ return 41; }\n");
     let main_obj = t.cc("weak_main.c", "int chosen(void); int mainCRTStartup(void){ return chosen()+1; }\n");
     let bald = t.link_bald("weak.exe", "mainCRTStartup", &[&weak, &main_obj]);
@@ -162,10 +150,7 @@ fn absolute_definitions_take_precedence_over_fallback_aliases() {
 
 #[test]
 fn include_accepts_fallback_aliases_to_absolute_symbols() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for weak in [false, true] {
         for value in [0, 42] {
             let alias = if weak { ".weak chosen\n.set chosen, fallback\n" } else { "" };
@@ -549,11 +534,7 @@ int late(void) { return 42; }
 
 #[test]
 fn conflicting_alternatenames_are_rejected() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let root = t.cc("alternate_conflict_root.c", "int mainCRTStartup(void){ return 0; }\n");
     let first = t.cc(
         "alternate_conflict_first.c",
@@ -662,11 +643,7 @@ int mainCRTStartup(void){ return 0; }
 /// "cmd-line" source, before every object's.
 #[test]
 fn fail_if_mismatch_from_the_command_line() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let root = t.cc(
         "cmd_mismatch_root.c",
         r#"
@@ -827,11 +804,7 @@ int mainCRTStartup(void){ return 0; }
 /// member and calls land on the imported function's thunk.
 #[test]
 fn alternatename_can_resolve_to_an_import() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(library) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -865,11 +838,7 @@ int mainCRTStartup(void){ ExitAlias(42); return 1; }
 /// symbol; the `/ALTERNATENAME` fixpoint must reject it rather than loop.
 #[test]
 fn malformed_archive_claim_cannot_repeat_across_fixpoint_rounds() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(library) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -901,11 +870,7 @@ int mainCRTStartup(void){ ExitProcess(0); return 1; }
 /// lay out what walking the round afresh does.
 #[test]
 fn a_default_library_round_resumes_as_a_fresh_walk() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let cc = |name: &str, src: &str| t.cc_flags("x86_64-pc-windows-msvc", name, src, &["-fms-omit-default-lib"]);
     let later = cc("resume_later.c", "int later_value(void) { return 5; }\nint later_unused(void) { return 9; }\n");
     t.llvm_lib("resume_later.lib", &[&later]);
