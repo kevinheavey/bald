@@ -14956,6 +14956,7 @@ dependencies = [
  "bald-pe-incr-selection-order",
  "bald-pe-incr-source-state",
  "bald-pe-incr-state",
+ "bald-pe-incr-suffix-order",
  "bald-pe-incr-symbol-policy",
  "bald-pe-incr-symtab",
  "bald-pe-incr-tables",
@@ -15032,6 +15033,16 @@ dependencies = [
  "bald-input-cache-state",
  "bald-pe-incr-files",
  "bald-relink-reason",
+]
+
+[[package]]
+name = "bald-pe-incr-chain-names"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-incr-state",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -15196,6 +15207,13 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-test-support-codecs",
  "memmap2",
+]
+
+[[package]]
+name = "bald-pe-incr-memo"
+version = "1.0.0"
+dependencies = [
+ "rustc-hash",
 ]
 
 [[package]]
@@ -15398,11 +15416,14 @@ dependencies = [
  "bald-coff-types",
  "bald-incremental-slots",
  "bald-pe-comdat",
+ "bald-pe-incr-chain-names",
  "bald-pe-incr-gaps",
  "bald-pe-incr-model",
+ "bald-pe-incr-ordered-state",
  "bald-pe-incr-refs",
  "bald-pe-incr-select",
  "bald-pe-incr-state",
+ "bald-pe-incr-suffix-order",
  "bald-pe-write-plan",
  "bald-rayon",
  "bald-relink-reason",
@@ -15539,6 +15560,7 @@ dependencies = [
  "bald-pe-incr-root-record",
  "bald-pe-incr-selection-order",
  "bald-pe-incr-state",
+ "bald-pe-incr-suffix-order",
  "bald-pe-incr-symbol-policy",
  "bald-pe-incr-weak-state",
  "bald-pe-write-plan",
@@ -15741,6 +15763,7 @@ dependencies = [
  "bald-pe-guid",
  "bald-pe-incr-container",
  "bald-pe-incr-dependencies",
+ "bald-pe-incr-memo",
  "bald-pe-incr-model",
  "bald-pe-incr-names",
  "bald-pe-incr-ordered-state",
@@ -15749,6 +15772,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",
  "bald-pe-incr-state-codec",
+ "bald-pe-incr-suffix-order",
  "bald-pe-incr-symbol-policy",
  "bald-pe-incr-synthetic",
  "bald-pe-write-plan",
@@ -15762,6 +15786,15 @@ version = "2.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-pe-write-plan",
+]
+
+[[package]]
+name = "bald-pe-incr-suffix-order"
+version = "1.0.0"
+dependencies = [
+ "bald-cache-codec",
+ "bald-coff-types",
+ "rustc-hash",
 ]
 
 [[package]]

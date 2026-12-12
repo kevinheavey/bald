@@ -32,6 +32,7 @@ bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-incr-image.workspace = true
 bald-pe-incr-state.workspace = true
+bald-pe-incr-suffix-order.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 rayon.workspace = true

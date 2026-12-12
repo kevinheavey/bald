@@ -4,6 +4,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
 use bald_pe_incr_container::STATE_MAGIC as MAGIC;
+use bald_pe_incr_memo::Memo;
 use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_names::dynamic::{Added, Binding, put_names, read_names};
 use bald_pe_incr_state_codec::{
@@ -24,28 +25,10 @@ pub fn name_key(name: &[u8]) -> u128 {
 /// An archive member with export directives (`State::exporters`).
 pub type Exporter = (u32, Vec<u128>, Option<Vec<u32>>);
 
-/// What a patch worked out about an object, by object index and bytes:
-/// section keys (placement asks three times per changed object, of tens of
-/// thousands of sections in Debug ones) and selection dependencies.
-#[derive(Default)]
-pub struct Memo<T>(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), T>>);
+/// What a patch worked out about an object (`Memo`).
 pub type SectionKeys = Memo<Keys>;
 pub type SelectionDependencies = Memo<[u8; 16]>;
 type Keys = std::sync::Arc<Vec<Vec<u8>>>;
-
-impl<T: Clone> Memo<T> {
-    /// Object `oi`'s value, whose bytes are `data`: `work` works it out
-    /// the first time.
-    pub fn get<U: Into<T>>(&self, oi: usize, data: &[u8], work: impl FnOnce() -> U) -> T {
-        let key = (oi, data.as_ptr() as usize, data.len());
-        let lock = || self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(value) = lock().get(&key) {
-            return value.clone();
-        }
-        let value = work().into();
-        lock().entry(key).or_insert(value).clone()
-    }
-}
 
 pub struct State<'a> {
     /// Current authenticated object-qualified binding directory, if recorded.
@@ -131,6 +114,9 @@ pub struct State<'a> {
     /// its `$m` entries and its `$z` end marker. Their entries' places
     /// between the markers are their meaning, like `fixed_position`'s.
     pub groups: Vec<Vec<u8>>,
+    /// Where each suffix of a `$` namespace lies, for patches to keep the
+    /// full link's suffix order (`bald_pe_incr_suffix_order`).
+    pub suffix_runs: Vec<bald_pe_incr_suffix_order::Run>,
     /// How many of `objects` have PDB modules: those the full link linked.
     /// Objects patches pulled in after them have none.
     pub modules: usize,
@@ -654,6 +640,7 @@ impl<'proof> State<'proof> {
         for group in &self.groups {
             blob(out, group);
         }
+        bald_pe_incr_suffix_order::put(out, &self.suffix_runs);
         put(out, self.stand_ins.len());
         for (key, object) in &self.stand_ins {
             out.extend_from_slice(&key.to_le_bytes());
@@ -907,6 +894,7 @@ impl<'proof> State<'proof> {
         for _ in 0..c.count(8)? {
             groups.push(c.blob()?.to_vec());
         }
+        let suffix_runs = bald_pe_incr_suffix_order::read(&mut c)?;
         let mut stand_ins = Vec::new();
         for _ in 0..c.count(20)? {
             stand_ins.push((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?)));
@@ -977,6 +965,7 @@ impl<'proof> State<'proof> {
             pdata,
             merges,
             groups,
+            suffix_runs,
             modules,
             spare_used,
             moved: Default::default(),

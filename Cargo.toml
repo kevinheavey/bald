@@ -1002,6 +1002,9 @@ bald-pe-incr-selection = { path = "crates/bald-pe-incr-selection", version = "1.
 bald-pe-incr-selection-order = { path = "crates/bald-pe-incr-selection-order", version = "1.0.0" }
 bald-pe-incr-source-state = { path = "crates/bald-pe-incr-source-state", version = "3.0.0" }
 bald-pe-incr-state = { path = "crates/bald-pe-incr-state", version = "1.0.0" }
+bald-pe-incr-suffix-order = { path = "crates/bald-pe-incr-suffix-order", version = "1.0.0" }
+bald-pe-incr-memo = { path = "crates/bald-pe-incr-memo", version = "1.0.0" }
+bald-pe-incr-chain-names = { path = "crates/bald-pe-incr-chain-names", version = "1.0.0" }
 bald-pe-incr-state-codec = { path = "crates/bald-pe-incr-state-codec", version = "2.0.0" }
 bald-pe-incr-symbol-policy = { path = "crates/bald-pe-incr-symbol-policy", version = "2.0.0" }
 bald-pe-incr-symtab = { path = "crates/bald-pe-incr-symtab", version = "1.0.0" }

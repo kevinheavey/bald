@@ -21,6 +21,9 @@ bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-incr-state.workspace = true
+bald-pe-incr-chain-names.workspace = true
+bald-pe-incr-ordered-state.workspace = true
+bald-pe-incr-suffix-order.workspace = true
 bald-pe-write-plan.workspace = true
 rustc-hash.workspace = true
 

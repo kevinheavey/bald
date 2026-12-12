@@ -138,34 +138,6 @@ fn alias_over_member<'o>(state: &State, oi: usize, object: &'o CoffObject<'_>) -
     })
 }
 
-/// A name of `State::chain_names` the object now refers to or defines other
-/// than as before: lld-link may now apply, or no longer apply, an alias to it.
-fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>, keys: &[u128]) -> Option<String> {
-    if state.chain_names.is_empty() {
-        return None;
-    }
-    let old = |k: u128| {
-        (state.chain_names)
-            .binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, oi as u32)))
-            .map_or(0, |i| state.chain_names[i].2)
-    };
-    let mut now: FxHashMap<u128, (&[u8], u8)> = FxHashMap::default();
-    for (symbol, &k) in object.symbols.iter().zip(keys) {
-        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && (state.chain_names).binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, u32::MAX))).is_ok()
-        {
-            now.entry(k).or_insert((object.symbol_name(symbol), 0)).1 |= if symbol.section_number > 0 { 2 } else { 1 };
-        }
-    }
-    if let Some((_, &(name, _))) = now.iter().find(|&(&k, &(_, bits))| old(k) != bits) {
-        return Some(format!("`{}`", String::from_utf8_lossy(name)));
-    }
-    // A name the old object mentioned and the new one does not.
-    (state.chain_names.iter())
-        .find(|&&(k, o, _)| o == oi as u32 && !now.contains_key(&k))
-        .map(|_| "a name it no longer mentions".to_string())
-}
-
 fn aligned_offset(base: u64, offset: u64, align: u64) -> u64 {
     (base + offset).next_multiple_of(align) - base
 }
@@ -316,7 +288,7 @@ pub fn place(
     let pinned: FxHashMap<u128, &Pinned> =
         detail.pinned.iter().filter(|p| !unused(p.key)).map(|p| (p.key, p)).collect();
     let own: rustc_hash::FxHashSet<u128> = detail.pinned.iter().map(|p| p.key).collect();
-    if let Some(name) = chain_change(state, oi, object, &symbol_keys) {
+    if let Some(name) = bald_pe_incr_chain_names::chain_change(state, oi, object, &symbol_keys) {
         return Err(format!(
             "{} changes whether {name}, which an /ALTERNATENAME names, is referenced or defined",
             object.name,
@@ -525,6 +497,13 @@ pub fn place(
             })
         };
         let pins_hold = |p: &SectionState| clear(state.outputs[p.out as usize].rva + p.off, p.capacity.max(1));
+        // A slot must keep a `$` section between the lower and higher suffixes
+        // of its namespace, as a full link places it; else the reserve does.
+        let section = (name, header.characteristics);
+        let in_order = |start: u64| {
+            let off = start - state.outputs[out as usize].rva;
+            bald_pe_incr_suffix_order::fits(&state.suffix_runs, out, section, off, size)
+        };
         let code = header.characteristics & IMAGE_SCN_CNT_CODE != 0;
         // An entry of a table between markers keeps its place in the table.
         let fixed = bald_pe_incr_refs::policy::fixed_position(name)
@@ -541,7 +520,8 @@ pub fn place(
                 && (state.outputs[out as usize].rva + off).is_multiple_of(align);
             let capacity = slot_off + slot_capacity - off;
             let start = state.outputs[out as usize].rva + off;
-            (!code && !fixed && fits && clear(start, capacity) && in_file(off)).then_some((off, capacity))
+            (!code && !fixed && fits && clear(start, capacity) && in_file(off) && in_order(start))
+                .then_some((off, capacity))
         });
         let projected = projected_rows.get(keys[si].as_slice()).copied();
         let (off, capacity) = match previous {
@@ -562,7 +542,8 @@ pub fn place(
                     && size <= p.capacity
                     && (state.outputs[out as usize].rva + p.off).is_multiple_of(align)
                     && pins_hold(p)
-                    && in_file(p.off) =>
+                    && in_file(p.off)
+                    && in_order(state.outputs[out as usize].rva + p.off) =>
             {
                 reused.insert(keys[si].clone());
                 (p.off, p.capacity)
@@ -584,7 +565,7 @@ pub fn place(
                 && size != 0
                 && let Some((off, capacity, key)) =
                     gaps.take((out, state.outputs[out as usize].rva), align, size, |start, capacity| {
-                        in_file(start - state.outputs[out as usize].rva) && clear(start, capacity)
+                        in_file(start - state.outputs[out as usize].rva) && clear(start, capacity) && in_order(start)
                     }) =>
             {
                 reused.insert(key);
@@ -666,6 +647,9 @@ pub fn place(
             )
             .into());
         };
+        if bald_pe_incr_ordered_state::tracked_group(name, &state.groups).is_none() {
+            bald_pe_incr_suffix_order::place(&mut state.suffix_runs, oi as u32, out, section, off, off + size)?;
+        }
         sections.push(SectionState { key: keys[si].clone(), out, off, len, capacity });
         placed.push(Placed(Placement { section: si, out, off, capacity, backing }));
     }

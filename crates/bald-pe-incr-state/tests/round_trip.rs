@@ -95,6 +95,11 @@ fn fixture() -> State<'static> {
         pdata: Some((0, 24)),
         merges: vec![(b".CRT".to_vec(), 1)],
         groups: vec![b".rdata$reg".to_vec()],
+        suffix_runs: {
+            let mut recorder = bald_pe_incr_suffix_order::Recorder::default();
+            recorder.note(1, 1, b".data$rm", 0x4000_0040, 8, 16);
+            recorder.runs()
+        },
         modules: 2,
         spare_used: 8,
         moved: Default::default(),
@@ -163,6 +168,8 @@ fn optional_private_weak_presence_shares_the_existing_owner_flags() {
     assert!(current.objects[0].private_weak);
     assert!(current.objects[0].has_directives);
     assert!(!current.objects[1].private_weak);
+    assert_eq!(current.groups, state.groups);
+    assert_eq!(current.suffix_runs, state.suffix_runs, "the suffix runs survive the encoding");
 }
 
 #[test]
