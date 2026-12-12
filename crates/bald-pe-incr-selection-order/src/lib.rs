@@ -125,7 +125,7 @@ fn record_present(
                         || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
                             && only_user(name, oi as u32))
             };
-            let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+            let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.origin.archive_name_len() != 0);
             let settled = |key: u128| {
                 imported(key)
                     || member(oi)
@@ -430,7 +430,7 @@ fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: b
 /// member sooner, ahead of others whose COMDAT copies and initializers it
 /// then precedes; it, and any reference or definition that went, stay.
 fn without_additions(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
-    let member = |o: usize| state.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+    let member = |o: usize| state.objects.get(o).is_some_and(|o| o.is_member());
     let added = |symbol: &bald_coff_types::Symbol| {
         if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             || symbol.section_number != 0
@@ -464,7 +464,7 @@ fn work_out_skipping(
     // command-line objects do not (a library read before them loads first).
     let physical = state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some()
         && require_physical_order(state).is_ok();
-    let member = |o: usize| state.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+    let member = |o: usize| state.objects.get(o).is_some_and(|o| o.is_member());
     let imported = |key| {
         !guid_order && imports(state, key)
             || physical

@@ -103,6 +103,13 @@ pub fn pdata_output(state: &State) -> Option<u32> {
     bald_pe_incr_model::output_named(&state.outputs, &state.merges, b".pdata")
 }
 
+enum AliasDisposition<'a> {
+    Kept,
+    SameTarget,
+    UnchangedReplay,
+    CompetingMember(&'a [u8]),
+}
+
 /// A weak alias of the object's for a name another object's archive member
 /// defines. A full link pulls no member for a name a loose object already
 /// aliases, so the alias may now win over the member the image holds. An
@@ -117,24 +124,30 @@ fn alias_over_member<'o>(state: &State, oi: usize, object: &'o CoffObject<'_>) -
     let unchanged = || {
         *unchanged.get_or_init(|| bald_pe_write_plan::coff_bytes_digest(object.data) == Some(state.objects[oi].digest))
     };
-    (0..object.symbols.len()).find_map(|index| {
+    let classify = |index| {
         let target = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
         let name = object.symbol_name(&object.symbols[index]);
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve(name) else {
             return None;
         };
         if (state.kept_aliases).binary_search(&(oi as u32, key(name))).is_ok() {
-            return None;
+            return Some(AliasDisposition::Kept);
         }
         let target = object.symbols.get(target.index()).map(|symbol| object.symbol_name(symbol));
         if target.and_then(|target| state.resolve(target)).is_some_and(
             |resolved| matches!(resolved, bald_pe_incr_model::Resolved::Defined { rva: at, .. } if at == rva),
-        ) || unchanged()
-        {
-            return None;
+        ) {
+            return Some(AliasDisposition::SameTarget);
+        }
+        if unchanged() {
+            return Some(AliasDisposition::UnchangedReplay);
         }
         let definer = state.owner_of(rva)?;
-        (definer != oi && state.objects[definer].name.ends_with(')')).then_some(name)
+        (definer != oi && state.objects[definer].is_member()).then_some(AliasDisposition::CompetingMember(name))
+    };
+    (0..object.symbols.len()).find_map(|index| match classify(index)? {
+        AliasDisposition::CompetingMember(name) => Some(name),
+        AliasDisposition::Kept | AliasDisposition::SameTarget | AliasDisposition::UnchangedReplay => None,
     })
 }
 

@@ -593,7 +593,12 @@ impl<'proof> State<'proof> {
             out.extend_from_slice(&object.invariants.to_le_bytes());
             out.extend_from_slice(&object.discarded_comdats.to_le_bytes());
             out.extend_from_slice(&object.contents_comdats.to_le_bytes());
-            put(out, usize::from(object.has_directives) | (usize::from(object.private_weak) << 1));
+            put(
+                out,
+                usize::from(object.has_directives)
+                    | (usize::from(object.private_weak) << 1)
+                    | ((object.origin as usize) << 2),
+            );
             bald_pe_incr_refs::policy::write_flags(out, &object.section_flags);
             let Some(detail) = &object.detail else {
                 put(out, 0);
@@ -825,9 +830,7 @@ impl<'proof> State<'proof> {
             let discarded_comdats = u64::from_le_bytes(c.array::<8>()?);
             let contents_comdats = u64::from_le_bytes(c.array::<8>()?);
             let flags = c.num()?;
-            if flags > 3 {
-                return None;
-            }
+            let origin = bald_pe_incr_model::ObjectOrigin::decode(flags >> 2, &name)?;
             let has_directives = flags & 1 != 0;
             let private_weak = flags & 2 != 0;
             let section_flags = bald_pe_incr_refs::policy::read_flags(&mut c)?;
@@ -865,6 +868,7 @@ impl<'proof> State<'proof> {
                 }
             }
             objects.push(ObjectState {
+                origin,
                 name,
                 digest,
                 invariants,
