@@ -76,3 +76,6 @@ impl<'records, 'link> MergeScanEncodePlan<'records, 'link> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(kani, test))]
+mod proofs;

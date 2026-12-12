@@ -355,7 +355,13 @@ pub fn scan_835769(bytes: &[u8], start: usize, end: usize, mut f: impl FnMut(usi
     // top (little-endian last) byte is 0x9b, can end a sequence: find those
     // bytes with memchr and decode just the few that end an instruction
     // word, rather than decoding each word of every code range.
-    for at in memchr::memchr_iter(0x9b, &bytes[start + 7..end]) {
+    let candidates = &bytes[start + 7..end];
+    #[cfg(not(kani))]
+    let hits = memchr::memchr_iter(0x9b, candidates);
+    // Kani cannot execute memchr's runtime CPU feature detection.
+    #[cfg(kani)]
+    let hits = (0..candidates.len()).filter(|&i| candidates[i] == 0x9b);
+    for at in hits {
         let off = start + at;
         if at % 4 == 0 && is_835769_sequence(word(bytes, off), word(bytes, off + 4)) {
             f(off + 4);
@@ -484,3 +490,6 @@ mod tests {
         assert_eq!(mapping_symbol(b"$xy"), None);
     }
 }
+
+#[cfg(kani)]
+mod proofs;
