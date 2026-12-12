@@ -458,6 +458,9 @@ fn place(
         timer.phase("null-link");
         return Ok(());
     }
+    if attempt.gc.enabled() && !matches!(gc, complete::gc::Collection::Archive(_)) {
+        competitors(&parsed, &mut changed, &shelf)?;
+    }
     let mut checked = complete::sooner::template(changed, &shelf)?;
     let (mut patched, bounds_unused) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
@@ -732,5 +735,40 @@ fn place(
     }
     bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
     timer.phase("replace-link");
+    Ok(())
+}
+
+/// A non-COMDAT weak definition without a slot can hide another input's
+/// definition, including a strong one discarded by the previous GC. Read
+/// only the selected providers of those names, leaving readers in place.
+fn competitors<'a>(
+    image: &bald_elf_replace_image::Image<'_>,
+    changed: &mut Vec<Changed<'a>>,
+    shelf: &'a bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+) -> Result<(), String> {
+    let edited = changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
+    let mut names = bald_elf_replace_copies::weak_candidates(edited.map(|c| (&c.object, &c.old.globals)));
+    if names.is_empty() {
+        return Ok(());
+    }
+    let globals = image.globals(&names.iter().map(Vec::as_slice).collect());
+    names.retain(|name| !globals.contains_key(name) || changed.iter().any(|c| c.old.globals.contains_key(name)));
+    if names.is_empty() {
+        return Ok(());
+    }
+    let skip = changed.iter().map(|c| c.object.identity).collect();
+    let (seen, held) = shelf.scan(&shelf.holding(&names), &names, &skip);
+    if seen.incomplete.is_some() {
+        return Err("a competing weak definition may be unreadable".into());
+    }
+    let selected = held.iter().filter(|h| h.selected);
+    bald_elf_replace_moves::sooner_bytes(
+        (image, shelf.loaded),
+        "weak definitions",
+        (selected.clone().map(|h| h.data.len()), changed),
+    )?;
+    for h in selected {
+        bald_elf_replace_moves::adopt(shelf.loaded, image, shelf.state, changed, &h.key, h.data, &shelf.copies)?;
+    }
     Ok(())
 }
