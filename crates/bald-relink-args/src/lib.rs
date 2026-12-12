@@ -131,6 +131,36 @@ fn empty_rustc_search_dir(path: &str) -> Option<String> {
     std::fs::read_dir(path).ok()?.next().is_none().then(|| stable.into_owned())
 }
 
+/// A `/NATVIS:` file inside rustc's per-link temporary directory, named
+/// stably and by its contents. rustc writes each crate's debugger
+/// visualizers (`#[debugger_visualizer]`) there on every link, so the
+/// literal path changed every time and no edit of such a program (every
+/// one of rust-analyzer's) could patch. The contents still count: a
+/// visualizer that changed links in full. `None` for other arguments, and
+/// for a file that cannot be read, which keeps its literal path.
+/// The `/NATVIS` files a relink cache notes as inputs: those outside
+/// rustc's per-link temporary directory, where [`argument_hashes`] names a
+/// file by its contents instead (its path no later link would find).
+pub fn noted(natvis: &[std::path::PathBuf]) -> impl Iterator<Item = &std::path::PathBuf> {
+    natvis.iter().filter(|path| {
+        path.to_str()
+            .is_none_or(|path| matches!(bald_input_name::stable_input_name(path), std::borrow::Cow::Borrowed(_)))
+    })
+}
+
+fn rustc_natvis(arg: &str) -> Option<String> {
+    let (prefix, path) = arg.split_at_checked(8).filter(|(prefix, _)| {
+        prefix.len() == 8 && matches!(prefix.as_bytes()[0], b'/' | b'-') && prefix[1..].eq_ignore_ascii_case("natvis:")
+    })?;
+    let stable = bald_input_name::stable_input_name(path);
+    if matches!(stable, std::borrow::Cow::Borrowed(_)) {
+        return None;
+    }
+    let mut digest = 0xCBF2_9CE4_8422_2325u64;
+    hash_bytes(&mut digest, &std::fs::read(path).ok()?);
+    Some(format!("{prefix}{stable}#{digest:016x}"))
+}
+
 /// End a run of rlibs in the churn identity: their names' sum, as one item.
 fn fold_rlibs(churn: &mut u64, rlibs: &mut Option<u64>) {
     if let Some(sum) = rlibs.take() {
@@ -182,6 +212,7 @@ pub fn argument_hashes<'a>(
             .filter(|_| !is_direct)
             .and_then(empty_rustc_search_dir)
             .map(|dir| if a.starts_with("-L") { format!("-L{dir}") } else { dir });
+        let normalized = normalized.or_else(|| rustc_natvis(a).filter(|_| !is_direct));
         let a: &str = normalized.as_deref().unwrap_or(a);
         if is_direct {
             hash_bytes(&mut strict, a.as_bytes());
@@ -305,6 +336,26 @@ mod tests {
         // Ordinary directories keep their literal names.
         let (plain, renamed) = (dir("plain-one", false), dir("plain-two", false));
         assert_ne!(joined(&plain), joined(&renamed));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rustc_natvis_files_keep_the_identity_by_contents() {
+        let root = std::env::temp_dir().join(format!("bald-relink-natvis-{}", std::process::id()));
+        let file = |dir: &str, text: &str| {
+            let path = root.join(dir).join("app-0.natvis");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            format!("/NATVIS:{}", path.display())
+        };
+        let hash = |argv: &[&str]| argument_hashes(argv, std::iter::empty(), std::iter::empty(), None, 0, false).strict;
+        let (one, two) = (file("rustcAbC123", "<a/>"), file("rustcXyZ789", "<a/>"));
+        assert_eq!(hash(&["/OUT:app.exe", &one]), hash(&["/OUT:app.exe", &two]));
+        // Changed contents, or an ordinary directory, still differ.
+        let changed = file("rustcQrS456", "<b/>");
+        assert_ne!(hash(&["/OUT:app.exe", &one]), hash(&["/OUT:app.exe", &changed]));
+        let (plain, renamed) = (file("plain-one", "<a/>"), file("plain-two", "<a/>"));
+        assert_ne!(hash(&["/OUT:app.exe", &plain]), hash(&["/OUT:app.exe", &renamed]));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -55,17 +55,38 @@ fn written(ok: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Where cargo uplifts an output rustc links into its `deps` directory: the
-/// same name one directory up (`target/debug/deps/app.exe` to
-/// `target/debug/app.exe`, and its PDB alike), which cargo hard-links to the
-/// output after each build. A patch may write through that name: cargo would
-/// link it to the patched output anyway. `None` outside a `deps` directory.
-fn cargo_uplift(output: &Path) -> Option<PathBuf> {
-    let deps = output.parent()?;
-    if deps.file_name()? != "deps" {
-        return None;
+/// Where cargo uplifts an output rustc links, which cargo hard-links to the
+/// output after each build: from its `deps` directory, the same name one
+/// directory up (`target/debug/deps/app.exe` to `target/debug/app.exe`);
+/// from a newer cargo's build directory, `target/debug/build/<package>/
+/// <hash>/out/my_app.exe`, the profile directory under the binary's name,
+/// which may have a hyphen where the file has an underscore
+/// (`target/debug/my-app.exe`, its PDB `target/debug/my_app.pdb`). A patch
+/// may write through those names: cargo would link them to the patched
+/// output anyway. Empty for other outputs.
+fn cargo_uplift(output: &Path) -> Vec<PathBuf> {
+    let (Some(parent), Some(name)) = (output.parent(), output.file_name()) else {
+        return Vec::new();
+    };
+    if parent.file_name().is_some_and(|dir| dir == "deps") {
+        return parent.parent().map(|profile| profile.join(name)).into_iter().collect();
     }
-    Some(deps.parent()?.join(output.file_name()?))
+    // `out` in `<hash>` in `<package>` in `build` in the profile directory.
+    let mut up = parent.ancestors();
+    let (Some(out), Some(_hash), Some(_package), Some(build), Some(profile)) =
+        (up.next(), up.next(), up.next(), up.next(), up.next())
+    else {
+        return Vec::new();
+    };
+    if out.file_name().is_none_or(|dir| dir != "out") || build.file_name().is_none_or(|dir| dir != "build") {
+        return Vec::new();
+    }
+    let mut names = vec![profile.join(name)];
+    // Each name once: the hard-link count is checked against the matches.
+    if let Some(hyphenated) = name.to_str().map(|name| name.replace('_', "-")).filter(|n| n.as_str() != name) {
+        names.push(profile.join(hyphenated));
+    }
+    names
 }
 
 /// Write a prepared patch: the cache's output identity is disowned first
@@ -123,14 +144,19 @@ pub fn commit(
     let cache_path = c.cache.cache_path();
     let rustc = bald_output_retain::driven_by_rustc(request.inputs.iter().filter_map(|input| input.kind.file_path()));
     let peers = |path: &Path, kept: Option<PathBuf>| -> Vec<PathBuf> {
-        kept.into_iter().chain(rustc.then(|| cargo_uplift(path)).flatten()).collect()
+        kept.into_iter().chain(if rustc { cargo_uplift(path) } else { Vec::new() }).collect()
     };
     let output_peers = peers(request.output, cache_path.map(bald_output_retain::path_beside));
     let pdb_peers = pdb_file
         .as_ref()
         .map(|(path, _, _)| peers(path, cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT))));
     let reusable = |path: &Path, file: &std::fs::File, mode, peers: &[PathBuf]| {
-        bald_output_io::reusable_in_place_among(path, file, mode, &peers.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+        bald_output_io::reusable_in_place_among(
+            path,
+            file,
+            mode,
+            &peers.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+        )
     };
     if !reusable(request.output, &file, bald_output_io::OutputMode::Executable, &output_peers)
         || pdb_file

@@ -14279,6 +14279,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-relink-args",
  "bald-timing",
  "rustc-hash",
 ]
