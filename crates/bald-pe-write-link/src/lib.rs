@@ -806,35 +806,38 @@ fn record_inputs<'a>(
     let state = if sentinels {
         None
     } else {
-        let state = bald_pe_incr_record::record(&bald_pe_incr_record_types::Inputs {
-            objects,
-            options: opts,
-            symtab_policy: &bald_pe_incr_symbol_policy::encode(opts),
-            code: interiors,
-            tls_alignments,
-            guard: security.snapshot(prepared, symbols, import_addresses),
-            guard_pending: security.pending(),
-            prepared,
-            definitions: &symbols.definitions,
-            absolutes: &symbols.absolutes,
-            unresolved: &symbols.unresolved,
-            local_rvas: &symbols.local_rvas,
-            import_slots: &import_addresses.slots,
-            import_thunks: &import_addresses.thunks,
-            hot: opts.incremental_inputs.as_ref().unwrap_or(&empty),
-            archives: &archives.digests,
-            indexes: &archives.indexes,
-            importable: &archives.importable,
-            digests: &digests,
-            pdb_states: &[],
-            image: file,
-            entry: &opts.entry,
-            ignore_local_imports: opts.ignore_local_imports,
-            guid_imports: (prepared.debug_plan.as_ref())
-                .is_some_and(|d| d.record_size != 0 && !d.unsigned_record)
-                .then_some(imports)
-                .filter(|_| opts.build_id_guid.is_none()),
-        });
+        let state = bald_pe_incr_record::record(
+            par,
+            &bald_pe_incr_record_types::Inputs {
+                objects,
+                options: opts,
+                symtab_policy: &bald_pe_incr_symbol_policy::encode(opts),
+                code: interiors,
+                tls_alignments,
+                guard: security.snapshot(prepared, symbols, import_addresses),
+                guard_pending: security.pending(),
+                prepared,
+                definitions: &symbols.definitions,
+                absolutes: &symbols.absolutes,
+                unresolved: &symbols.unresolved,
+                local_rvas: &symbols.local_rvas,
+                import_slots: &import_addresses.slots,
+                import_thunks: &import_addresses.thunks,
+                hot: opts.incremental_inputs.as_ref().unwrap_or(&empty),
+                archives: &archives.digests,
+                indexes: &archives.indexes,
+                importable: &archives.importable,
+                digests: &digests,
+                pdb_states: &[],
+                image: file,
+                entry: &opts.entry,
+                ignore_local_imports: opts.ignore_local_imports,
+                guid_imports: (prepared.debug_plan.as_ref())
+                    .is_some_and(|d| d.record_size != 0 && !d.unsigned_record)
+                    .then_some(imports)
+                    .filter(|_| opts.build_id_guid.is_none()),
+            },
+        );
         (prepared.local_weak.is_empty() || state.binding_root != [0; 16]).then_some(state)
     };
     (archives, state, digests)
