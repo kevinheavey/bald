@@ -172,6 +172,40 @@ fn search_skips_incompatible_libraries() {
     }
 }
 
+/// GNU ld 2.44 searches for a script's `INPUT(a.o)` as for `-l`: it passes
+/// over a 32-bit `./a.o` and takes `-Lfoo`'s 64-bit `a.o`, whether the script
+/// comes before or after the object that sets the target (mold's
+/// arch-x86_64-incompatible-libs-linker-script2 test).
+#[test]
+fn script_input_search_skips_an_incompatible_object() {
+    skip_unless!(["clang", readelf()].into_iter().all(available), "skipping: ELF LLVM tools unavailable");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("foo")).unwrap();
+    let compile = |obj: &str, target: &str, source: &str| {
+        std::fs::write(root.join("src.c"), source).unwrap();
+        success(
+            Command::new("clang").arg(format!("--target={target}")).args(["-c", "src.c", "-o", obj]).current_dir(root),
+        );
+    };
+    compile("a.o", "i386-linux-gnu", "char hello[] = \"32\";");
+    compile("foo/a.o", "x86_64-linux-gnu", "char hello[] = \"64\";");
+    compile("c.o", "x86_64-linux-gnu", "extern char hello[]; char *p = hello;");
+    std::fs::write(root.join("d.script"), "INPUT(a.o)\n").unwrap();
+    for inputs in [["d.script", "c.o"], ["c.o", "d.script"]] {
+        let output =
+            bald_ld().args(["--no-fork", "-r", "-o", "e.o", "-Lfoo"]).args(inputs).current_dir(root).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{inputs:?}: {stderr}");
+        assert!(stderr.contains("skipping incompatible ./a.o when searching for a.o"), "{inputs:?}: {stderr}");
+        let symbols = success(Command::new(readelf()).args(["-sW", "e.o"]).current_dir(root));
+        assert!(
+            symbols.lines().any(|line| line.contains("OBJECT  GLOBAL DEFAULT") && line.ends_with(" hello")),
+            "{symbols}"
+        );
+    }
+}
+
 /// A shared library named directly, or by a script, under a positional
 /// `-Bstatic` is refused as GNU ld and lld refuse it, not linked dynamically.
 #[test]

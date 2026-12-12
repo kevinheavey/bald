@@ -773,13 +773,12 @@ fn expand_input_script<'link>(
                 } else {
                     parent.join(&entry.path)
                 };
-                probe(context.input, local).or_else(|_| probe(context.input, direct.clone())).unwrap_or_else(|_| {
+                let libraries = &context.libraries;
+                let probe = |candidate| libraries.probe_script_input(par, context.input, candidate, &entry.path);
+                probe(local).or_else(|_| probe(direct.clone())).unwrap_or_else(|_| {
                     searched = true;
-                    context
-                        .libraries
-                        .all_dirs(context.input)
-                        .map(|dir| dir.join(&entry.path))
-                        .find_map(|candidate| probe(context.input, candidate).ok())
+                    (libraries.all_dirs(context.input).map(|dir| dir.join(&entry.path)))
+                        .find_map(|candidate| probe(candidate).ok())
                         .unwrap_or(direct)
                 })
             };

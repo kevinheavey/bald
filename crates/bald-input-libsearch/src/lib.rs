@@ -278,7 +278,7 @@ impl<'a> LibrarySearch<'a> {
         par: &bald_par::Par,
         input_context: &InputContext<'_>,
         path: &Path,
-        name: &str,
+        searched: std::fmt::Arguments<'_>,
         file: Option<(std::fs::File, [u8; 20])>,
     ) -> bool {
         if !skips_incompatible(input_context) {
@@ -298,7 +298,7 @@ impl<'a> LibrarySearch<'a> {
         if found.is_none_or(|found| found == target) {
             return true;
         }
-        eprintln!("bald: skipping incompatible {} when searching for -l{name}", path.display());
+        eprintln!("bald: skipping incompatible {} when searching for {searched}", path.display());
         // Replacing the archive or any external thin member can change its
         // target. Record only rejected probes; accepted inputs are loaded by
         // the ordinary path and keep their incremental fast path intact.
@@ -319,6 +319,31 @@ impl<'a> LibrarySearch<'a> {
         context: &InputContext<'_>,
         path: PathBuf,
         name: &str,
+    ) -> Result<PathBuf, PathBuf> {
+        self.probe_compatible_for(par, context, path, format_args!("-l{name}"))
+    }
+
+    /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips
+    /// one built for another target and searches on, as for `-l`.
+    pub fn probe_script_input(
+        &self,
+        par: &bald_par::Par,
+        context: &InputContext<'_>,
+        path: PathBuf,
+        name: &Path,
+    ) -> Result<PathBuf, PathBuf> {
+        if context.lld() {
+            return probe(context, path);
+        }
+        self.probe_compatible_for(par, context, path, format_args!("{}", name.display()))
+    }
+
+    fn probe_compatible_for(
+        &self,
+        par: &bald_par::Par,
+        context: &InputContext<'_>,
+        path: PathBuf,
+        searched: std::fmt::Arguments<'_>,
     ) -> Result<PathBuf, PathBuf> {
         if !skips_incompatible(context) || self.target.is_none() {
             return probe(context, path);
@@ -341,7 +366,7 @@ impl<'a> LibrarySearch<'a> {
                 None
             }
         };
-        if self.compatible(par, context, &path, name, file) { Ok(path) } else { Err(path) }
+        if self.compatible(par, context, &path, searched, file) { Ok(path) } else { Err(path) }
     }
 
     /// Probe `dirs[index]/file`, skipping the stat when the directory listing
@@ -468,11 +493,12 @@ fn missing_library(input_context: &InputContext<'_>, name: &str) -> anyhow::Erro
     bald_error::message(bald_error_core::ErrorKind::Environment, text).into()
 }
 
-/// The target `-l` libraries must suit: the first directly named ELF
-/// file's (including archive members), unless `-m` (or, for GNU, a script's
+/// The target `-l` libraries (and, for GNU, files a script's `INPUT` or
+/// `GROUP` searches for) must suit: the first directly named ELF file's
+/// (including archive members), unless `-m` (or, for GNU, a script's
 /// OUTPUT_FORMAT) names an explicit target.
 pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) -> Option<Target> {
-    if !inputs.iter().any(|input| matches!(input.kind, InputKind::Lib(_))) {
+    if input_context.lld() && !inputs.iter().any(|input| matches!(input.kind, InputKind::Lib(_))) {
         return None;
     }
     let script_arch = || input_context.script_format.get().0.and_then(bald_script_targets::format_arch);
