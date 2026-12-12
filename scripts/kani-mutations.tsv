@@ -35,6 +35,7 @@ INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	
 INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.write(node.targets.start + index, target)	writer.write(index, target)	self.entries[at].replace(Some(observed)).is_none()
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!keys.insert_at(slot, key)
 INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_list	let key = (u64::from(global.get()) << 4) | kind as u64;	let key = (u64::from(global.get()) << 3) | kind as u64;	demands.imports.len() == count
+INIT24	resolve-shards/initialize.rs	separated_shards_initialize_before_exclusions	slots.write(idx, base + local)	slots.write(idx, local)	file_globals[i + 3] == expected[i + 3]
 INIT25	symbol-insertion/populate.rs	paired_keys_and_entries_follow_part_order	entry.write((position, kind, false));	entry.write((position, kind, true));	keys.0[i].0 == Some(u32::from(expected)) && pos as usize == i + 1 && !object
 INIT26.next	symbol-insertion-names/deferred/materialize.rs	successive_materializations_retain_prior_slots	self.names.set_len(start + total)	self.names.set_len(total)	n > self.1 && n <= 4
 INIT26.pair	symbol-insertion-names/deferred/materialize.rs	batches_preserve_prefix_and_filtered_names	at += count;	at += 0;	matches!(&batch.parts[2], Part::Names(r, 0) if *r == (2..4))
@@ -83,6 +84,7 @@ PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_sear
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
 PE4	pe-incr-reserve/translate.rs	all_consumers_receive_one_aligned_shift	shift_offset(&mut merged.offset, prefix, shift);	shift_offset(&mut merged.offset, prefix + 1, shift);	prepared.merged[1].as_ref().unwrap().offset == alias + shift
 PE5	pe-gnu-reach	disp32_wraps_before_addend_but_addr32nb_checks_both	span.contains(&target) &&	true &&	nb.is_some() == (absolute && !(fits(rva) && fits(final_rva)))
+PE6	pe-incr-ordered-record/ordinary.rs	every_ordered_cut_is_maximal	end = end.max(all[j].2);	end = all[j].2;	next == stops[i] && owner == all[i].3
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected
 PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && end <= b	a <= start && start < b	result.is_ok() == valid && (OVERLAPS || !conflict)

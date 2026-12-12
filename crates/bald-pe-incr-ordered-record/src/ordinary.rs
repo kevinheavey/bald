@@ -45,13 +45,7 @@ pub fn runs(
 #[inline(always)]
 fn sorted_runs(all: &[super::Run], count: usize) -> super::Runs {
     let mut runs = vec![Vec::new(); count];
-    let mut i = 0;
-    while i < all.len() {
-        let (j, oi, (out, start, len)) = next_run(all, i);
-        runs[oi as usize].push((out, start, len));
-        i = j;
-    }
-    runs
+    include!("ordinary/fold.rs")
 }
 
 #[inline(always)]

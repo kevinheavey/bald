@@ -1,3 +1,4 @@
+#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
 use bald_cardinality::Cardinality;
@@ -92,11 +93,9 @@ macro_rules! original_rows {
         (sorted, offsets, unkeyed)
     }};
 }
-/// Each file's occurrences are counting-sorted by shard into a single
-/// slice, with `offsets[s]..offsets[s+1]` delimiting shard `s`'s bucket.
-/// Occurrences stay in symbol order within a bucket and shards visit files
-/// in command-line order, so the resolution outcome is bit-for-bit
-/// identical to a single-list scan.
+/// Each file's occurrences are stably counting-sorted into shard buckets
+/// `offsets[s]..offsets[s+1]`. Visiting files in command-line order thus
+/// preserves single-list resolution order.
 pub fn resolve_phase1<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -106,9 +105,7 @@ pub fn resolve_phase1<'link>(
     keyed_numbering: bool,
 ) -> Result<Phase1<'link>> {
     let name_hash_keys = storage.name_hash().keys();
-    // --wrap redirects undefined references only: `sym` -> `__wrap_sym`,
-    // `__real_sym` -> `sym`. LinkStorage retains the derived names for the
-    // symbol-name lifetime.
+    // --wrap redirects undefined references only. LinkStorage retains the derived names.
     let wrap_rename = build_wrap_rename_mode(storage, wrap, lld);
     // Sampled candidates only: the exact lookup below confirms the name.
     let renamed = bald_name_routes::Routes::new(wrap_rename.iter().map(|(name, _)| (*name, 0)));
@@ -443,13 +440,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, slots: file_globals, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
 
-    // Each name belongs to one parallel shard. Walking occurrences in
-    // (file, symbol) order preserves serial ELF precedence and duplicate
-    // errors. Two passes: the first numbers each shard's names in the order
-    // they first occur and writes the shard-local number per (file, symbol);
-    // once every shard's count is known, the second applies the resolution
-    // rules to `Global`s in their final places and rewrites each number as
-    // its final `GlobalId`. Nothing is copied or renumbered afterwards.
+    // Each name belongs to one shard. After numbering names locally, visit
+    // occurrences in (file, symbol) order for ELF precedence. Assign final
+    // IDs and resolve globals in place once all shard sizes are known.
     let serial = rayon::current_num_threads() == 1;
     let mut file_globals = file_globals;
     // Each file slice is one retained allocation. Shards share its capability
@@ -460,10 +453,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
         .collect();
     let fg_out = &fg_out;
-    // Keyed names are numbered by key: a shard's keyed names come first in
-    // its region, in key order, and a key's number is the count of keyed
-    // names before it in the shard's ranges. Per 64-key word: `word_bits`
-    // marks the keys that occur and `word_bases` counts those before it.
+    // Keyed names come first in their shard, numbered by key order.
+    // Per 64-key word, `word_bits` marks the keys that occur and
+    // `word_bases` counts those in preceding words.
     let words = keyed.as_ref().map_or(0, |keyed| keyed.seen.len() / bald_resolve_lazy_table::KEY_WORD);
     let mut word_bases: Vec<u32> = vec![0; words];
     let mut word_bits: Vec<u64> = vec![0; words];
@@ -597,22 +589,11 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let (word_bases, word_bits) = (&word_bases, &word_bits);
     let mut bases = [0u32; NSHARDS];
     let mut total = 0usize;
-    for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
-        bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
-        total += (keyed_count + unkeyed_count) as usize;
-    }
-    u32::try_from(total).expect("global-symbol count exceeds u32");
+    include!("bases.rs");
     // Room for the linker's own names, which resolution appends later.
     let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
     let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
-    {
-        let mut rest = &mut globals.spare_capacity_mut()[..total];
-        for (keyed_count, unkeyed_count, _) in &numbered {
-            let (region, tail) = std::mem::take(&mut rest).split_at_mut((keyed_count + unkeyed_count) as usize);
-            regions.push(region);
-            rest = tail;
-        }
-    }
+    include!("regions.rs");
     let mut def_sections = vec![0u32; if def_sections { total } else { 0 }];
     let mut section_regions: Vec<&mut [u32]> = Vec::with_capacity(NSHARDS);
     {
@@ -662,33 +643,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
                 let idx = sym_idx - fg;
-                let local = match occ.keyed() {
-                    false => occ.local(),
-                    true => {
-                        // SAFETY: in bounds and this shard's alone, as below.
-                        let index = (unsafe { slots.as_mut_ptr().add(idx).read() } & !KEYED) as usize - 1;
-                        let word = index / bald_resolve_lazy_table::KEY_WORD;
-                        let below = (1u64 << (index % bald_resolve_lazy_table::KEY_WORD)) - 1;
-                        word_bases[word] + (word_bits[word] & below).count_ones() - base
-                    }
-                };
-                // SAFETY: in bounds (parse validated the symbol index) and
-                // disjoint: this (file, symbol)'s name belongs to this shard alone.
-                unsafe { slots.write(idx, base + local) };
-                let gidx = ShardGlobalId::from_u32(local);
-                let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
-                assert!(gidx.index() < region_len);
-                if ready[word] & bit == 0 {
-                    ready[word] |= bit;
-                    let (name, _) = name_of(file_idx, obj, occ);
-                    // SAFETY: in the region (checked above), and not yet
-                    // initialized (its bit was clear).
-                    unsafe { region_ptr.add(gidx.index()).write(Global::undefined(name)) };
-                    initialized += 1;
-                }
-                // SAFETY: initialized (its bit is set), and this walk alone
-                // reaches the region.
-                let g = unsafe { &mut *region_ptr.add(gidx.index()) };
+                let (gidx, g) = include!("initialize.rs");
                 let name = g.name();
                 let excluded = excludes
                     && obj.sym_real_section(sym_idx).is_some_and(|section| {

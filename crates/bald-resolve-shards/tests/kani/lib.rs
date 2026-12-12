@@ -96,3 +96,7 @@ fn ordinary_shards_preserve_file_order_and_winner() {
     kani::cover!(collision && wanted == 0 && displaced && duplicates > 0, "shared route, weak, strong, duplicate");
     kani::cover!(wanted == 1 && first_weak.is_some() && first_strong.is_none(), "only weak on the other route");
 }
+
+mod initialization {
+    include!("initialization.rs");
+}
