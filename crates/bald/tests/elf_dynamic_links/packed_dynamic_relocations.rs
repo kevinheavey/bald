@@ -2,6 +2,7 @@
 
 use crate::support::{assemble, link, linked};
 use bald_test_support_drivers::{CheckedCommand, scratch_dir};
+use bald_test_support_incremental::crel::{sleb, uleb};
 use std::path::Path;
 use std::process::Command;
 
@@ -273,30 +274,6 @@ fn gnu_mode_ppc_data_words_bind_protected_symbols_locally() {
     }
 }
 
-fn uleb(out: &mut Vec<u8>, mut value: u64) {
-    loop {
-        let byte = (value & 0x7f) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(byte);
-            return;
-        }
-        out.push(byte | 0x80);
-    }
-}
-
-fn sleb(out: &mut Vec<u8>, mut value: i64) {
-    loop {
-        let byte = (value & 0x7f) as u8;
-        value >>= 7;
-        if (value == 0 && byte & 0x40 == 0) || (value == -1 && byte & 0x40 != 0) {
-            out.push(byte);
-            return;
-        }
-        out.push(byte | 0x80);
-    }
-}
-
 /// Rewrite every SHT_RELA section of a little-endian ELF32 object as
 /// SHT_CREL (LLVM's encoding: shift 0, explicit addends), appended at the end.
 fn elf32_rela_to_crel(object: &[u8]) -> Vec<u8> {
@@ -312,7 +289,7 @@ fn elf32_rela_to_crel(object: &[u8]) -> Vec<u8> {
         }
         let (offset, size) = (word(&out, header + 16) as usize, word(&out, header + 20) as usize);
         let mut crel = Vec::new();
-        uleb(&mut crel, (size / 12) as u64 * 8 + 4);
+        uleb((size / 12) as u64 * 8 + 4, &mut crel);
         let (mut at, mut symbol, mut kind, mut addend) = (0u32, 0u32, 0u32, 0i32);
         for record in object[offset..offset + size].as_chunks::<12>().0 {
             let (r_offset, info, r_addend) = (word(record, 0), word(record, 4), word(record, 8) as i32);
@@ -325,18 +302,18 @@ fn elf32_rela_to_crel(object: &[u8]) -> Vec<u8> {
                 crel.push((delta as u8) << 3 | flags);
             } else {
                 crel.push(((delta << 3) as u8 & 0x7f) | 0x80 | flags);
-                uleb(&mut crel, delta >> 4);
+                uleb(delta >> 4, &mut crel);
             }
             if flags & 1 != 0 {
-                sleb(&mut crel, i64::from((info >> 8).wrapping_sub(symbol) as i32));
+                sleb(i64::from((info >> 8).wrapping_sub(symbol) as i32), &mut crel);
                 symbol = info >> 8;
             }
             if flags & 2 != 0 {
-                sleb(&mut crel, i64::from((info & 0xff).wrapping_sub(kind) as i32));
+                sleb(i64::from((info & 0xff).wrapping_sub(kind) as i32), &mut crel);
                 kind = info & 0xff;
             }
             if flags & 4 != 0 {
-                sleb(&mut crel, i64::from(r_addend.wrapping_sub(addend)));
+                sleb(i64::from(r_addend.wrapping_sub(addend)), &mut crel);
                 addend = r_addend;
             }
         }

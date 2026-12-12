@@ -13,6 +13,7 @@ use bald_test_support_elf::elf_cache::{
 use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, link_image, x86_64_host};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_incremental::crel::{sleb, uleb};
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
 
@@ -479,26 +480,6 @@ fn map_file_relinks_restore_the_proven_map() {
 fn convert_to_crel(path: &std::path::Path) {
     const SHT_RELA: u32 = 4;
     const SHT_CREL: u32 = 0x4000_0014;
-    fn uleb(out: &mut Vec<u8>, mut value: u64) {
-        loop {
-            let byte = (value & 0x7f) as u8;
-            value >>= 7;
-            if value == 0 {
-                return out.push(byte);
-            }
-            out.push(byte | 0x80);
-        }
-    }
-    fn sleb(out: &mut Vec<u8>, mut value: i64) {
-        loop {
-            let byte = (value & 0x7f) as u8;
-            value >>= 7;
-            if (value == 0 && byte & 0x40 == 0) || (value == -1 && byte & 0x40 != 0) {
-                return out.push(byte);
-            }
-            out.push(byte | 0x80);
-        }
-    }
     let u16_at = |d: &[u8], o: usize| u16::from_le_bytes(d[o..o + 2].try_into().unwrap());
     let u32_at = |d: &[u8], o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
     let u64_at = |d: &[u8], o: usize| u64::from_le_bytes(d[o..o + 8].try_into().unwrap());
@@ -518,7 +499,7 @@ fn convert_to_crel(path: &std::path::Path) {
             .map(|r| (u64_at(r, 0), u64_at(r, 8), u64_at(r, 16) as i64))
             .collect();
         let mut crel = Vec::new();
-        uleb(&mut crel, (records.len() as u64) << 3 | 4);
+        uleb((records.len() as u64) << 3 | 4, &mut crel);
         let (mut offset, mut symbol, mut kind, mut addend) = (0u64, 0u32, 0u32, 0i64);
         for &(r_offset, r_info, r_addend) in &records {
             let delta = r_offset - offset;
@@ -528,16 +509,16 @@ fn convert_to_crel(path: &std::path::Path) {
             let rest = delta >> 4;
             crel.push(((delta << 3) as u8 & 0x7f) | flags | if rest != 0 { 0x80 } else { 0 });
             if rest != 0 {
-                uleb(&mut crel, rest);
+                uleb(rest, &mut crel);
             }
             if flags & 1 != 0 {
-                sleb(&mut crel, i64::from(new_symbol.wrapping_sub(symbol) as i32));
+                sleb(i64::from(new_symbol.wrapping_sub(symbol) as i32), &mut crel);
             }
             if flags & 2 != 0 {
-                sleb(&mut crel, i64::from(new_kind.wrapping_sub(kind) as i32));
+                sleb(i64::from(new_kind.wrapping_sub(kind) as i32), &mut crel);
             }
             if flags & 4 != 0 {
-                sleb(&mut crel, r_addend.wrapping_sub(addend));
+                sleb(r_addend.wrapping_sub(addend), &mut crel);
             }
             (offset, symbol, kind, addend) = (r_offset, new_symbol, new_kind, r_addend);
         }
