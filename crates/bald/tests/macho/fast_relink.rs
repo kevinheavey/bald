@@ -7,7 +7,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{c_str, chained_imports, load_commands};
 use bald_test_support_macho::macho::{
-    Md, Sdk, assert_success, can_execute_macho, exports_text, have_tools, nm_with, objdump, run,
+    Md, Sdk, assert_success, can_execute_macho, exports_text, have_tools, link_command, nm_with, objdump, run,
 };
 #[cfg(unix)]
 use bald_test_support_output_edits::coarse_times_prove_the_output;
@@ -26,6 +26,9 @@ int main(int argc, char **argv) {
     return 0;
 }
 "#;
+
+const CALL_F: &str = "int printf(const char *, ...);\nint f(int);\n\
+         int main(int argc, char **argv) { printf(\"%d\\n\", f(argc)); return 0; }\n";
 
 /// Changing `add` changes one instruction's immediate, never a size.
 fn scale(add: u32) -> String {
@@ -85,6 +88,18 @@ impl Project {
         self.t.archive(name, members)
     }
 
+    /// Build an SDK link with libSystem before the input objects. Keep the
+    /// explicit deployment target for tests of chained fixups.
+    fn app_command(&self, flags: &[&str], version: Option<&str>, output: &Path, inputs: &[&Path]) -> Command {
+        let mut command = link_command();
+        command.args(flags).args(["-arch", "arm64"]);
+        if let Some(version) = version {
+            command.args(["-platform_version", "macos", version, version]);
+        }
+        command.arg("-syslibroot").arg(&self.sdk.path).arg("-lSystem").output_file(output).args(inputs);
+        command
+    }
+
     /// Link `inputs` to `dir/app` and return its path and bald's stderr.
     /// `cache` false links from scratch.
     fn link(&self, dir: &str, inputs: &[&Path], cache: bool) -> (PathBuf, String) {
@@ -92,12 +107,8 @@ impl Project {
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("app");
         let cache_path = self.t.path("relink-cache");
-        let result = bald_test_support_macho::macho::link_command()
-            .args(["--no-fork", "--stats", "-arch", "arm64", "-syslibroot"])
-            .arg(&self.sdk.path)
-            .args(["-lSystem", "-o"])
-            .arg(&out)
-            .args(inputs)
+        let result = self
+            .app_command(&["--no-fork", "--stats"], None, &out, inputs)
             .env("BALD_CACHE", if cache { cache_path.as_os_str() } else { "0".as_ref() })
             .checked_as("bald");
         (out, String::from_utf8_lossy(&result.stderr).into_owned())
@@ -112,10 +123,7 @@ impl Project {
             std::fs::read(&out).unwrap() == std::fs::read(&scratch).unwrap(),
             "the relinked output differs from a scratch link:\n{stats}"
         );
-        let verify = Command::new("codesign").arg("-v").arg(&out).output();
-        if let Ok(verify) = verify {
-            assert!(verify.status.success(), "{verify:?}");
-        }
+        verify_signature(&out, &["-v"]);
         if can_execute_macho() {
             let run = run(&out);
             assert_eq!(String::from_utf8_lossy(&run.stdout), expect, "{run:?}");
@@ -136,6 +144,36 @@ fn check_stdout(out: &Path, expected: &str) {
     }
 }
 
+const INCREMENTAL: &[&str] = &["--incremental", "--no-fork", "--stats"];
+
+#[track_caller]
+fn verify_signature(out: &Path, flags: &[&str]) {
+    if let Ok(verify) = Command::new("codesign").args(flags).arg(out).output() {
+        assert!(verify.status.success(), "{verify:?}");
+    }
+}
+
+/// Use the same output basename with and without the cache: it is part of
+/// the ad-hoc signature. Here the inputs precede the output option.
+#[track_caller]
+fn link_image(command: &mut Command, out: PathBuf, cache: Option<PathBuf>, label: &str) -> (PathBuf, String) {
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    let result =
+        command.output_file(&out).env("BALD_CACHE", cache.as_deref().unwrap_or(Path::new("0"))).checked_as(label);
+    (out, String::from_utf8_lossy(&result.stderr).into_owned())
+}
+
+fn incremental_dylib(install: &str, version: &str) -> Command {
+    let mut command = Command::new(bald_test_support_base::bald_executable());
+    command.args(INCREMENTAL).args(["-dylib", "-install_name", install, "-arch", "arm64"]).args([
+        "-platform_version",
+        "macos",
+        version,
+        version,
+    ]);
+    command
+}
+
 fn patched(stats: &str) -> bool {
     stats.contains("patch-link")
 }
@@ -151,29 +189,10 @@ fn incremental_local_personalities_keep_their_unwind_indices() {
         let t = Md::new();
         let link = |cached: bool, object: &Path| {
             let dir = t.path(if cached { "cached" } else { "scratch" });
-            std::fs::create_dir_all(&dir).unwrap();
-            let output = dir.join("personality.dylib");
-            let result = Command::new(bald_test_support_base::bald_executable())
-                .args([
-                    "--incremental",
-                    "--no-fork",
-                    "--stats",
-                    "-dylib",
-                    "-install_name",
-                    "/usr/lib/personality.dylib",
-                    "-arch",
-                    "arm64",
-                    "-platform_version",
-                    "macos",
-                    if chained { "14" } else { "11" },
-                    if chained { "14" } else { "11" },
-                    "-undefined",
-                    "dynamic_lookup",
-                ])
-                .input_output(object, &output)
-                .env("BALD_CACHE", if cached { t.path("cache") } else { PathBuf::from("0") })
-                .checked_as("personality relink");
-            (output, String::from_utf8_lossy(&result.stderr).into_owned())
+            let version = if chained { "14" } else { "11" };
+            let mut cmd = incremental_dylib("/usr/lib/personality.dylib", version);
+            cmd.args(["-undefined", "dynamic_lookup"]).arg(object);
+            link_image(&mut cmd, dir.join("personality.dylib"), cached.then(|| t.path("cache")), "personality relink")
         };
         let encoding = |image: &Path, symbol: &str| {
             let user = sym_addr(image, symbol);
@@ -373,18 +392,10 @@ fn incremental_images_keep_room_and_run() {
     let Some(p) = Project::new() else { return };
     let [main, scale_o, offset_o] = p.original_objects();
     let out = p.t.path("app");
-    bald_test_support_macho::macho::link_command()
-        .args(["--incremental", "-arch", "arm64", "-syslibroot"])
-        .arg(&p.sdk.path)
-        .args(["-lSystem", "-o"])
-        .arg(&out)
-        .args([&main, &scale_o, &offset_o])
+    p.app_command(&["--incremental"], None, &out, &[&main, &scale_o, &offset_o])
         .env("BALD_CACHE", "0")
         .checked_as("bald --incremental");
-    let verify = Command::new("codesign").args(["-v", "--strict"]).arg(&out).output();
-    if let Ok(verify) = verify {
-        assert!(verify.status.success(), "{verify:?}");
-    }
+    verify_signature(&out, &["-v", "--strict"]);
     // Each code atom has a slot, and __text a reserve past its last slot.
     let text = bald_test_support_macho::image::section_size(&out, "__text");
     assert!(text >= 16 << 10, "__text holds no reserve: {text} bytes");
@@ -397,12 +408,7 @@ fn incremental_links_record_where_every_name_is() {
     let [main, scale_o, offset_o] = p.original_objects();
     let out = p.t.path("app");
     let cache = p.t.path("cache");
-    bald_test_support_macho::macho::link_command()
-        .args(["--incremental", "--no-fork", "-arch", "arm64", "-syslibroot"])
-        .arg(&p.sdk.path)
-        .args(["-lSystem", "-o"])
-        .arg(&out)
-        .args([&main, &scale_o, &offset_o])
+    p.app_command(&["--incremental", "--no-fork"], None, &out, &[&main, &scale_o, &offset_o])
         .env("BALD_CACHE", &cache)
         .checked_as("bald --incremental");
     let bytes = std::fs::read(bald_macho_incr_state::path_beside(&cache)).unwrap();
@@ -440,24 +446,12 @@ fn link_incremental(p: &Project, inputs: &[&Path], chained: bool) -> (PathBuf, S
 fn link_incremental_with(p: &Project, inputs: &[&Path], chained: bool, extra: &[&str]) -> (PathBuf, String) {
     let out = p.t.path("inc/app");
     std::fs::create_dir_all(p.t.path("inc")).unwrap();
-    let mut command = bald_test_support_macho::macho::link_command();
-    command.args(["--incremental", "--no-fork", "--stats", "-arch", "arm64"]);
-    if chained {
-        command.args(["-platform_version", "macos", "14.0", "14.0"]);
-    }
-    let result = command
-        .arg("-syslibroot")
-        .arg(&p.sdk.path)
-        .args(["-lSystem", "-o"])
-        .arg(&out)
-        .args(inputs)
+    let result = p
+        .app_command(INCREMENTAL, chained.then_some("14.0"), &out, inputs)
         .args(extra)
         .env("BALD_CACHE", p.t.path("inc-cache"))
         .checked_as("bald --incremental");
-    let verify = Command::new("codesign").args(["-v", "--strict"]).arg(&out).output();
-    if let Ok(verify) = verify {
-        assert!(verify.status.success(), "{verify:?}");
-    }
+    verify_signature(&out, &["-v", "--strict"]);
     (out, String::from_utf8_lossy(&result.stderr).into_owned())
 }
 
@@ -468,12 +462,8 @@ fn ld64_statistics_options_keep_a_null_relink() {
     let Some(p) = Project::new() else { return };
     let [main, scale_o, offset_o] = p.original_objects();
     let link = |extra: &[&str]| {
-        let result = bald_test_support_macho::macho::link_command()
-            .args(["--no-fork", "-arch", "arm64", "-syslibroot"])
-            .arg(&p.sdk.path)
-            .args(["-lSystem", "-o"])
-            .arg(p.t.path("app"))
-            .args([&main, &scale_o, &offset_o])
+        let result = p
+            .app_command(&["--no-fork"], None, &p.t.path("app"), &[&main, &scale_o, &offset_o])
             .args(extra)
             .env("BALD_CACHE", p.t.path("stats-cache"))
             .checked_as("bald");
@@ -507,7 +497,7 @@ fn incremental_state_survives_inputs_deleted_after_the_link() {
     // Data enough that the child is still at work when the objects go.
     let data_o = p.t.cc("data.s", ".section __DATA,__data\n.globl _bulk\n_bulk: .fill 33554432,1,7\n");
     let link = |inputs: &[&Path], fork: bool| {
-        let mut command = bald_test_support_macho::macho::link_command();
+        let mut command = link_command();
         command.args(["--incremental", "--stats", "-arch", "arm64"]);
         if !fork {
             command.arg("--no-fork");
@@ -1056,7 +1046,7 @@ fn incremental_patches_codegen_units_coming_and_going() {
     let link = |unit: &Path| {
         let out = p.t.path("inc/app");
         std::fs::create_dir_all(p.t.path("inc")).unwrap();
-        let result = bald_test_support_macho::macho::link_command()
+        let result = link_command()
             .args(["--incremental", "--no-fork", "--stats", "-arch", "arm64", "-syslibroot"])
             .arg(&p.sdk.path)
             .arg("-o")
@@ -1117,6 +1107,19 @@ fn incremental_patches_numbered_codegen_units() {
     check_stdout(&out, "119\n");
 }
 
+fn link_absolute_symbols(t: &Md, out: PathBuf, inputs: &[&Path], cached: bool) -> (PathBuf, String) {
+    let cache = t.path("cache");
+    let result = Command::new(bald_test_support_base::bald_executable())
+        .args(INCREMENTAL)
+        .args(["-dylib", "-arch", "arm64", "-install_name", "/usr/lib/libabs.dylib"])
+        .args(["-platform_version", "macos", "14.0", "14.0"])
+        .output_file(&out)
+        .args(inputs)
+        .env("BALD_CACHE", if cached { cache.as_os_str() } else { "0".as_ref() })
+        .checked_as("bald --incremental");
+    (out, String::from_utf8_lossy(&result.stderr).into_owned())
+}
+
 /// An absolute symbol the image records is absolute to a patch too: a
 /// pointer to it gets no rebase, as in a fresh link. It was once recorded
 /// as an address in the image, with no defining object, and a patch whose
@@ -1143,16 +1146,7 @@ fn incremental_patch_keeps_absolute_symbols_absolute() {
     let link = |dir: &str, inputs: &[&Path], cache: bool| {
         let out = t.path(dir).join("libabs.dylib");
         std::fs::create_dir_all(t.path(dir)).unwrap();
-        let cache_path = t.path("cache");
-        let result = Command::new(bald_test_support_base::bald_executable())
-            .args(["--incremental", "--no-fork", "--stats", "-dylib", "-arch", "arm64"])
-            .args(["-install_name", "/usr/lib/libabs.dylib"])
-            .args(["-platform_version", "macos", "14.0", "14.0", "-o"])
-            .arg(&out)
-            .args(inputs)
-            .env("BALD_CACHE", if cache { cache_path.as_os_str() } else { "0".as_ref() })
-            .checked_as("bald --incremental");
-        (out, String::from_utf8_lossy(&result.stderr).into_owned())
+        link_absolute_symbols(&t, out, inputs, cache)
     };
     let fixups = |image: &Path| {
         let text = bald_test_support_macho::macho::objdump(
@@ -1457,18 +1451,7 @@ fn incremental_patch_changes_absolute_values_as_a_full_link() {
         )
     };
     let user = t.cc("user.s", ".section __DATA,__data\n.globl _p\n_p: .quad _abs\n.subsections_via_symbols\n");
-    let link = |inputs: &[&Path]| {
-        let out = t.path("libabs.dylib");
-        let result = Command::new(bald_test_support_base::bald_executable())
-            .args(["--incremental", "--no-fork", "--stats", "-dylib", "-arch", "arm64"])
-            .args(["-install_name", "/usr/lib/libabs.dylib"])
-            .args(["-platform_version", "macos", "14.0", "14.0", "-o"])
-            .arg(&out)
-            .args(inputs)
-            .env("BALD_CACHE", t.path("cache"))
-            .checked_as("bald --incremental");
-        (out, String::from_utf8_lossy(&result.stderr).into_owned())
-    };
+    let link = |inputs: &[&Path]| link_absolute_symbols(&t, t.path("libabs.dylib"), inputs, true);
     let values = |image: &Path, name: &str| {
         let symbols: Vec<String> = (nm_with(&[], image).lines())
             .filter(|line| line.ends_with(&format!(" {name}")))
@@ -1515,11 +1498,7 @@ fn incremental_links_too_much_code_for_room_without_it() {
 #[test]
 fn incremental_patches_name_new_imports_and_drop_unused_ones_in_full() {
     let Some(p) = Project::new() else { return };
-    let main = p.object(
-        "main.c",
-        "int printf(const char *, ...);\nint f(int);\n\
-         int main(int argc, char **argv) { printf(\"%d\\n\", f(argc)); return 0; }\n",
-    );
+    let main = p.object("main.c", CALL_F);
     let plain = "int f(int x) { return x + 1; }\n";
     let (_, stats) = link_incremental(&p, &[&main, &p.object("a.c", plain)], false);
     assert!(!patched(&stats), "{stats}");
@@ -1636,11 +1615,7 @@ fn incremental_readded_got_data_patch_classic_images() {
 #[test]
 fn renamed_debug_objects_relink_their_debug_map() {
     let Some(p) = Project::new() else { return };
-    let main = p.object(
-        "main.c",
-        "int printf(const char *, ...);\nint f(int);\n\
-         int main(int argc, char **argv) { printf(\"%d\\n\", f(argc)); return 0; }\n",
-    );
+    let main = p.object("main.c", CALL_F);
     let source = "int f(int x) { return x * 3 + 5; }\n";
     for incremental in [false, true] {
         let link = |object: &Path| {
@@ -1690,22 +1665,14 @@ fn renamed_debug_objects_relink_their_debug_map() {
 #[test]
 fn null_links_keep_load_reports() {
     let Some(p) = Project::new() else { return };
-    let main = p.object(
-        "main.c",
-        "int printf(const char *, ...);\nint f(int);\n\
-         int main(int argc, char **argv) { printf(\"%d\\n\", f(argc)); return 0; }\n",
-    );
+    let main = p.object("main.c", CALL_F);
     let lib = p.archive("libf.a", &[&p.object("f.c", "int f(int x) { return x; }\n")]);
     let dep = p.t.path("dep.d");
     let dep_arg = format!("--dependency-file={}", dep.display());
     // Both streams, and the verdict.
     let link = |extra: &str| {
-        let result = bald_test_support_macho::macho::link_command()
-            .args(["--no-fork", "--stats", "-arch", "arm64", "-syslibroot"])
-            .arg(&p.sdk.path)
-            .args(["-lSystem", "-o"])
-            .arg(p.t.path("reports"))
-            .args([&main, &lib])
+        let result = p
+            .app_command(&["--no-fork", "--stats"], None, &p.t.path("reports"), &[&main, &lib])
             .arg(extra)
             .checked_as("bald");
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
@@ -1877,6 +1844,29 @@ fn incremental_shrunk_data_leaves_no_stale_tail() {
     check_stdout(&out, "11\n");
 }
 
+fn alias_chain(reverse: bool) -> [&'static str; 6] {
+    if reverse {
+        ["-alias", "_alias", "_chain", "-alias", "_value", "_alias"]
+    } else {
+        ["-alias", "_value", "_alias", "-alias", "_alias", "_chain"]
+    }
+}
+
+fn native_alias_flags(reverse: bool, exported: bool) -> Vec<&'static str> {
+    let mut flags = Vec::with_capacity(18);
+    flags.extend_from_slice(INCREMENTAL);
+    flags.extend(["-dylib", "-arch", "arm64", "-platform_version", "macos", "14.0", "14.0"]);
+    flags.extend(alias_chain(reverse));
+    if exported {
+        flags.extend(["-exported_symbol", "_chain"]);
+    }
+    flags
+}
+
+fn alias_export<'a>(exports: &'a str, name: &str) -> Option<&'a str> {
+    exports.lines().find(|line| line.split_whitespace().any(|word| word == name))
+}
+
 /// A changed alias target must keep the full link's export and symbol metadata,
 /// including chains whose original name is filtered out of the export list.
 #[test]
@@ -1901,21 +1891,16 @@ fn changed_alias_targets_relink_with_complete_metadata() {
             "-exported_symbol",
             "_chain",
         ];
-        if reverse {
-            flags.extend(["-alias", "_alias", "_chain", "-alias", "_value", "_alias"]);
-        } else {
-            flags.extend(["-alias", "_value", "_alias", "-alias", "_alias", "_chain"]);
-        }
+        flags.extend(alias_chain(reverse));
         let link = |cached: bool, object: &Path| {
             let dir = t.path(if cached { "cached" } else { "scratch" });
-            std::fs::create_dir_all(&dir).unwrap();
-            let output = dir.join("attributes.dylib");
-            let result = bald_test_support_macho::macho::link_command()
-                .args(&flags)
-                .input_output(object, &output)
-                .env("BALD_CACHE", if cached { t.path("cache") } else { PathBuf::from("0") })
-                .checked_as("alias relink");
-            (std::fs::read(output).unwrap(), String::from_utf8_lossy(&result.stderr).into_owned())
+            let (output, stats) = link_image(
+                link_command().args(&flags).arg(object),
+                dir.join("attributes.dylib"),
+                cached.then(|| t.path("cache")),
+                "alias relink",
+            );
+            (std::fs::read(output).unwrap(), stats)
         };
         for source in [
             "int value = 42;",
@@ -1955,32 +1940,13 @@ fn native_alias_edits_keep_patching() {
     ] {
         for reverse in [false, true] {
             let t = Md::new();
-            let flags = &mut vec![
-                "--incremental",
-                "--no-fork",
-                "--stats",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "14.0",
-                "14.0",
-            ];
-            if reverse {
-                flags.extend(["-alias", "_alias", "_chain", "-alias", "_value", "_alias"]);
-            } else {
-                flags.extend(["-alias", "_value", "_alias", "-alias", "_alias", "_chain"]);
-            }
-            if exported {
-                flags.extend(["-exported_symbol", "_chain"]);
-            }
+            let flags = native_alias_flags(reverse, exported);
             let compile = |grow: bool| {
                 let body = if grow { "volatile int y = x; y += 1; y *= 3; return y;" } else { "return x + 1;" };
                 t.cc_with("definition.c", &format!("{attribute} int value(int x) {{ {body} }}"), &["-O1"])
             };
             let link = |object: &Path| {
-                let (out, result) = t.link_to("attributes.dylib", &[object], flags);
+                let (out, result) = t.link_to("attributes.dylib", &[object], &flags);
                 assert_success(&result, "incremental alias link");
                 (out, String::from_utf8_lossy(&result.stderr).into_owned())
             };
@@ -1994,7 +1960,7 @@ fn native_alias_edits_keep_patching() {
                 let hidden = private || (exported && name != "_chain");
                 assert_eq!(symbol.contains("non-external"), hidden, "{symbol}");
                 assert_eq!(symbol.contains(" weak "), !hidden && attribute.contains("weak"), "{symbol}");
-                let export = exports.lines().find(|line| line.split_whitespace().any(|word| word == name));
+                let export = alias_export(&exports, name);
                 assert_eq!(export.is_none(), hidden, "{exports}");
                 if let Some(export) = export {
                     assert_eq!(export.contains("weak_def"), attribute.contains("weak"), "{export}");
@@ -2006,7 +1972,7 @@ fn native_alias_edits_keep_patching() {
                 assert!(patched(&stats), "{stats}");
                 let exports = exports_text(&out);
                 for name in ["_alias", "_chain"] {
-                    assert!(!exports.lines().any(|line| line.split_whitespace().any(|word| word == name)), "{exports}");
+                    assert!(alias_export(&exports, name).is_none(), "{exports}");
                     assert!(
                         nm_with(&["-m"], &out)
                             .lines()
@@ -2027,27 +1993,7 @@ fn native_absolute_alias_edits_replace_symbols() {
     bald_test_support_host_tools::skip_unless!(have_tools());
     for exported in [false, true] {
         let t = Md::new();
-        let flags = &mut vec![
-            "--incremental",
-            "--no-fork",
-            "--stats",
-            "-dylib",
-            "-arch",
-            "arm64",
-            "-platform_version",
-            "macos",
-            "14.0",
-            "14.0",
-            "-alias",
-            "_alias",
-            "_chain",
-            "-alias",
-            "_value",
-            "_alias",
-        ];
-        if exported {
-            flags.extend(["-exported_symbol", "_chain"]);
-        }
+        let flags = native_alias_flags(true, exported);
         let compile = |value| {
             t.cc(
                 "absolute.s",
@@ -2056,7 +2002,7 @@ fn native_absolute_alias_edits_replace_symbols() {
         };
         let untouched = t.cc("local.s", ".data\n.globl _unrelated\n_unrelated: .quad 0\n_alias = 99\n");
         let link = |object: &Path| {
-            let (out, result) = t.link_to("absolute.dylib", &[object, &untouched], flags);
+            let (out, result) = t.link_to("absolute.dylib", &[object, &untouched], &flags);
             assert_success(&result, "incremental absolute alias link");
             (out, String::from_utf8_lossy(&result.stderr).into_owned())
         };
@@ -2076,14 +2022,17 @@ fn native_absolute_alias_edits_replace_symbols() {
             }
             let exports = exports_text(&out);
             for name in ["_alias", "_chain"] {
-                assert_eq!(
-                    exports.lines().any(|line| line.split_whitespace().any(|word| word == name)),
-                    !exported || name == "_chain",
-                    "{exports}"
-                );
+                assert_eq!(alias_export(&exports, name).is_some(), !exported || name == "_chain", "{exports}");
             }
         }
     }
+}
+
+#[track_caller]
+fn check_optional_import(image: &Path, weak: bool) {
+    let symbols = nm_with(&["-m"], image);
+    let optional = symbols.lines().find(|line| line.contains("_optional (from")).unwrap();
+    assert_eq!(optional.contains("weak external"), weak, "{symbols}");
 }
 
 /// Declaration edits must update dyld's optional-import policy, even when
@@ -2103,17 +2052,8 @@ fn incremental_import_strength_changes_patch_binding_policy() {
             let directory = p.t.path(if cached { "cached" } else { "scratch" });
             std::fs::create_dir_all(&directory).unwrap();
             let output = directory.join("app");
-            let mut command = bald_test_support_macho::macho::link_command();
-            command.args(["--incremental", "--no-fork", "--stats", "-arch", "arm64"]);
-            if chained {
-                command.args(["-platform_version", "macos", "14", "14"]);
-            }
-            let result = command
-                .arg("-syslibroot")
-                .arg(&p.sdk.path)
-                .args(["-lSystem", "-o"])
-                .arg(&output)
-                .args(inputs)
+            let result = p
+                .app_command(INCREMENTAL, chained.then_some("14"), &output, inputs)
                 .env("BALD_CACHE", if cached { p.t.path("cache") } else { PathBuf::from("0") })
                 .checked_as("import-strength relink");
             (output, String::from_utf8_lossy(&result.stderr).into_owned())
@@ -2135,9 +2075,7 @@ fn incremental_import_strength_changes_patch_binding_policy() {
             let (scratch, _) = link(false, &inputs);
             // Declaration edits can change code geometry; compare both policies.
             for image in [&output, &scratch] {
-                let symbols = nm_with(&["-m"], image);
-                let optional = symbols.lines().find(|line| line.contains("_optional (from")).unwrap();
-                assert_eq!(optional.contains("weak external"), weak, "{symbols}");
+                check_optional_import(image, weak);
                 let headers = objdump(&["--macho", "--private-headers"], image);
                 let weak_load = headers
                     .split("cmd LC_LOAD_WEAK_DYLIB")
@@ -2182,20 +2120,12 @@ fn incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes(
     strong(2);
     let (output, stats) = link_incremental(&p, &[&main, &object, &lib], true);
     assert!(patched(&stats), "{stats}");
-    let symbols = nm_with(&["-m"], &output);
-    assert!(
-        !symbols.lines().find(|line| line.contains("_optional (from")).unwrap().contains("weak external"),
-        "{symbols}"
-    );
+    check_optional_import(&output, false);
     p.settle();
     p.object("strong.c", "int helper(void){return 3;}");
     let (output, stats) = link_incremental(&p, &[&main, &object, &lib], true);
     assert!(patched(&stats), "{stats}");
-    let symbols = nm_with(&["-m"], &output);
-    assert!(
-        symbols.lines().find(|line| line.contains("_optional (from")).unwrap().contains("weak external"),
-        "{symbols}"
-    );
+    check_optional_import(&output, true);
     p.settle();
     strong(3);
     let (_, stats) = link_incremental(&p, &[&main, &object, &lib], true);
@@ -2333,30 +2263,9 @@ fn incremental_classic_strong_overrides_refresh_weak_notifications() {
     std::fs::write(&dependency, "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/x/libweak.dylib'\nexports:\n  - targets: [ arm64-macos ]\n    weak-symbols: [ _value ]\n...\n").unwrap();
     let link = |object: &Path, cached: bool| {
         let dir = t.path(if cached { "cached" } else { "scratch" });
-        std::fs::create_dir_all(&dir).unwrap();
-        let output = dir.join("override.dylib");
-        let result = Command::new(bald_test_support_base::bald_executable())
-            .args([
-                "--incremental",
-                "--no-fork",
-                "--stats",
-                "-dylib",
-                "-install_name",
-                "/x/override.dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-no_fixup_chains",
-            ])
-            .args([object, dependency.as_path()])
-            .arg("-o")
-            .arg(&output)
-            .env("BALD_CACHE", if cached { t.path("cache") } else { PathBuf::from("0") })
-            .checked_as("weak override relink");
-        (output, String::from_utf8_lossy(&result.stderr).into_owned())
+        let mut cmd = incremental_dylib("/x/override.dylib", "11");
+        cmd.arg("-no_fixup_chains").args([object, dependency.as_path()]);
+        link_image(&mut cmd, dir.join("override.dylib"), cached.then(|| t.path("cache")), "weak override relink")
     };
     for (index, source) in [
         "int value=42; int read_value(void){return value;}",
@@ -2447,6 +2356,11 @@ fn incremental_linkedit_tables_stay_ordered_after_relinks() {
     }
 }
 
+/// Read MH_BINDS_TO_WEAK from the Mach-O header.
+fn binds_weakly(path: &Path) -> bool {
+    Le::get_at::<u32>(&std::fs::read(path).unwrap(), 24) & 0x10000 != 0
+}
+
 /// An image can initially export weak definitions without referencing them.
 /// An edit adding the first reference must install dyld coalescing fixups.
 #[test]
@@ -2465,18 +2379,17 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 let definition = p.object(&format!("{key}-def.c"), defs);
                 let link = |object: &Path, cached: bool| {
                     let dir = p.t.path(&format!("{key}-{}", if cached { "cached" } else { "fresh" }));
-                    std::fs::create_dir_all(&dir).unwrap();
-                    let out = dir.join("weak.dylib");
                     let mut cmd = bald_test_support_macho::macho::incremental_import_command(chained, "/x/weak.dylib");
                     cmd.arg(&anchor);
                     if separate {
                         cmd.arg(&definition);
                     }
-                    let result = cmd
-                        .input_output(object, &out)
-                        .env("BALD_CACHE", if cached { p.t.path(&format!("{key}-cache")) } else { PathBuf::from("0") })
-                        .checked_as("first weak reference link");
-                    (out, String::from_utf8_lossy(&result.stderr).into_owned())
+                    link_image(
+                        cmd.arg(object),
+                        dir.join("weak.dylib"),
+                        cached.then(|| p.t.path(&format!("{key}-cache"))),
+                        "first weak reference link",
+                    )
                 };
                 let source = |body: &str| {
                     format!(
@@ -2489,7 +2402,7 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 // Weak exports set MH_BINDS_TO_WEAK even before the first
                 // location needs coalescing. Inspect the actual fixups rather
                 // than using that header bit as a reference counter.
-                assert_ne!(Le::get_at::<u32>(&std::fs::read(&initial).unwrap(), 24) & 0x10000, 0);
+                assert!(binds_weakly(&initial));
                 // Apple's objdump prints no chained import names, so read them.
                 let fixups = |image: &Path| {
                     if chained {
@@ -2508,9 +2421,12 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 let object = p.object(&format!("{key}.c"), &source(body));
                 let (cached, stats) = link(&object, true);
                 let (fresh, _) = link(&object, false);
-                let flags = |path: &Path| Le::get_at::<u32>(&std::fs::read(path).unwrap(), 24) & 0x10000;
-                assert_ne!(flags(&fresh), 0, "fresh link must coalesce {key}");
-                assert_eq!(flags(&cached), flags(&fresh), "{key}: cached link misses first weak binding:\n{stats}");
+                assert!(binds_weakly(&fresh), "fresh link must coalesce {key}");
+                assert_eq!(
+                    binds_weakly(&cached),
+                    binds_weakly(&fresh),
+                    "{key}: cached link misses first weak binding:\n{stats}"
+                );
                 let symbol = if label == "call" { "_target" } else { "_value" };
                 let fresh_fixups = fixups(&fresh);
                 let cached_fixups = fixups(&cached);
@@ -2546,18 +2462,17 @@ fn incremental_new_flat_references_and_hidden_weak_controls() {
             let object_name = format!("{key}.c");
             let link = |object: &Path, cached: bool| {
                 let dir = p.t.path(&format!("{key}-{cached}"));
-                std::fs::create_dir_all(&dir).unwrap();
-                let out = dir.join("lookup.dylib");
                 let mut cmd = bald_test_support_macho::macho::incremental_import_command(chained, "/x/lookup.dylib");
                 if flat {
                     cmd.arg("-flat_namespace");
                 }
                 cmd.args([&anchor, &definition]);
-                let result = cmd
-                    .input_output(object, &out)
-                    .env("BALD_CACHE", if cached { p.t.path(&format!("{key}-cache")) } else { PathBuf::from("0") })
-                    .checked_as("lookup relink");
-                (out, String::from_utf8_lossy(&result.stderr).into_owned())
+                link_image(
+                    cmd.arg(object),
+                    dir.join("lookup.dylib"),
+                    cached.then(|| p.t.path(&format!("{key}-cache"))),
+                    "lookup relink",
+                )
             };
             let object = p.object(&object_name, "extern int anchor,value; int get(void){return anchor;}");
             link(&object, true);
@@ -2592,29 +2507,13 @@ fn incremental_executable_weak_references_check_dependency_identity() {
             let key = format!("exec-weak-{chained}-{overlap}");
             let stub = p.t.path(&format!("{key}.tbd"));
             std::fs::write(&stub, format!("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '{}'\nexports:\n  - targets: [ arm64-macos ]\n    weak-symbols: [ {} ]\n...\n", stub.display(), if overlap { "_value" } else { "_unrelated" })).unwrap();
+            let version = if chained { "13" } else { "11" };
+            let target = ["-arch", "arm64", "-platform_version", "macos", version, version];
             let link = |object: &Path, cached: bool| {
-                let dir = p.t.path(&format!("{key}-{cached}"));
-                std::fs::create_dir_all(&dir).unwrap();
-                let out = dir.join("app");
-                let version = if chained { "13" } else { "11" };
-                let result = Command::new(bald_test_support_base::bald_executable())
-                    .args([
-                        "--incremental",
-                        "--no-fork",
-                        "--stats",
-                        "-arch",
-                        "arm64",
-                        "-platform_version",
-                        "macos",
-                        version,
-                        version,
-                    ])
-                    .args([object, stub.as_path(), &anchor])
-                    .arg("-o")
-                    .arg(&out)
-                    .env("BALD_CACHE", if cached { p.t.path(&format!("{key}-cache")) } else { PathBuf::from("0") })
-                    .checked_as("executable weak relink");
-                (out, String::from_utf8_lossy(&result.stderr).into_owned())
+                let out = p.t.path(&format!("{key}-{cached}")).join("app");
+                let mut cmd = Command::new(bald_test_support_base::bald_executable());
+                cmd.args(INCREMENTAL).args(target).args([object, stub.as_path(), &anchor]);
+                link_image(&mut cmd, out, cached.then(|| p.t.path(&format!("{key}-cache"))), "executable weak relink")
             };
             let source = |body: &str| {
                 format!(
@@ -2628,12 +2527,10 @@ fn incremental_executable_weak_references_check_dependency_identity() {
             let object = p.object(&name, &source("return anchor+value;"));
             let (cached, stats) = link(&object, true);
             let (fresh, _) = link(&object, false);
-            let binds_weakly = |path: &Path| Le::get_at::<u32>(&std::fs::read(path).unwrap(), 24) & 0x10000 != 0;
             let reference = p.t.path(&format!("{key}-reference"));
-            let version = if chained { "13" } else { "11" };
             assert_success(
                 &bald_test_support_lld::reference_lld(bald_test_support_lld::Flavor::Ld64Lld)
-                    .args(["-arch", "arm64", "-platform_version", "macos", version, version])
+                    .args(target)
                     .args([object.as_path(), stub.as_path(), anchor.as_path()])
                     .arg("-o")
                     .arg(&reference)
@@ -2693,7 +2590,7 @@ fn check_x86_64_self_addresses(tail: bool) {
             let folder = t.path(if scratch { "scratch" } else { "cached" });
             std::fs::create_dir_all(&folder).unwrap();
             let out = folder.join("self.dylib");
-            let mut command = bald_test_support_macho::macho::link_command();
+            let mut command = link_command();
             command
                 .args([
                     "--incremental",
@@ -2792,16 +2689,9 @@ fn incremental_imports_apply_sdk_deployment_directives() {
 fn crashed_relink(p: &Project, inputs: &[&Path], incremental: bool) {
     use std::os::unix::process::ExitStatusExt as _;
     let (dir, cache) = if incremental { ("inc", "inc-cache") } else { ("cached", "relink-cache") };
-    let mut command = bald_test_support_macho::macho::link_command();
-    if incremental {
-        command.arg("--incremental");
-    }
-    let out = command
-        .args(["--no-fork", "--stats", "-arch", "arm64", "-syslibroot"])
-        .arg(&p.sdk.path)
-        .args(["-lSystem", "-o"])
-        .arg(p.t.path(dir).join("app"))
-        .args(inputs)
+    let flags = if incremental { INCREMENTAL } else { &["--no-fork", "--stats"] };
+    let out = p
+        .app_command(flags, None, &p.t.path(dir).join("app"), inputs)
         .env("BALD_CACHE", p.t.path(cache))
         .env("BALD_INTERNAL_TEST_COMMIT_CRASH", "1")
         .output()
