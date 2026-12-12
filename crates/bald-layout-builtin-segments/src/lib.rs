@@ -189,6 +189,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         0
     };
     let page = if headerless && control.ld_lld { 1 } else { page };
+    let relro_page = control.relro_page(arch, page);
     let bss = (bss_word != 0).then(|| outsecs.iter().position(|s| s.name.as_ref() == b".bss" && s.size != 0)).flatten();
     let bss_size = bss.map_or(0, |id| outsecs[id].size);
     let data_start = gnu_insert
@@ -625,9 +626,11 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 let prefix = if exact { 0 } else { lazy_header(section, got_plt_header) };
                 let prefix_contiguous = prefix != 0 && (relro_start.is_none() || prev_relro && *relro_end == *vaddr);
                 if prefix != 0 {
+                    // The reserved GOT words end RELRO. Using the full LOAD alignment here
+                    // can pad the file by megabytes before the writable lazy slots.
                     let end = vaddr
                         .checked_add(prefix)
-                        .and_then(|end| checked_align_up(end, page))
+                        .and_then(|end| checked_align_up(end, relro_page))
                         .ok_or_else(|| bald_error::implementation::missing("lazy GOT header address overflows"))?;
                     let start = end - prefix;
                     *off = off
@@ -658,7 +661,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     bald_layout_builtin_step::Step {
                         section: &mut *section,
                         magic: if raw_lld || control.ld_lld && magic == Magic::NMagic { Magic::OMagic } else { magic },
-                        page: if magic == Magic::Normal { control.relro_page(arch, page) } else { page },
+                        page: if magic == Magic::Normal { relro_page } else { page },
                         relro,
                         segment_address: seg_vaddr,
                         segment_offset: seg_off,
@@ -696,7 +699,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 *off = (*off).max(offset);
             }
             if prev_relro {
-                *vaddr = checked_align_up(*vaddr, control.relro_page(arch, page))
+                *vaddr = checked_align_up(*vaddr, relro_page)
                     .ok_or_else(|| bald_error::implementation::missing("RELRO segment address overflows"))?;
             }
             seg.filesz = *off - seg_off;
