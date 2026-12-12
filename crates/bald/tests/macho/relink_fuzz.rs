@@ -616,6 +616,7 @@ fn macho() -> Option<Macho> {
             opt_levels: &["-O1", "-O2", "-Os", "-g"],
             hub_tail: MAIN,
             call_hook: None,
+            data_hook: None,
             table: None,
             custom_section: Some("__DATA,__fuzz"),
             imports: &[],

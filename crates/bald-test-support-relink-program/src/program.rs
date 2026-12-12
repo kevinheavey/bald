@@ -73,6 +73,11 @@ pub struct Dialect {
     pub hub_tail: &'static str,
     /// A function every generated function calls (a stack walk).
     pub call_hook: Option<&'static str>,
+    /// A function (`unsigned (const volatile void *)`) the hub passes the
+    /// address of every writable global that is not thread-local, folding
+    /// in what it answers: a check of where the data is, made by a library
+    /// the link takes and does not make.
+    pub data_hook: Option<&'static str>,
     /// A section named by an identifier, where every third unit keeps a
     /// word for each of its functions, which the function reads: a table
     /// the hub walks from `__start_` to `__stop_`, whose members a
@@ -485,6 +490,9 @@ impl Program {
         if dialect.elf {
             text.push_str("volatile unsigned fuzz_tiny_sink;\n");
         }
+        if let Some(hook) = dialect.data_hook {
+            text.push_str(&format!("unsigned {hook}(const volatile void *);\n"));
+        }
         // Each unit's own names for its functions: told by the unit, which
         // may hold a copy another unit's overrides.
         let mut checks = String::new();
@@ -528,6 +536,12 @@ impl Program {
             }
         }
         text.push_str(&checks);
+        if let Some(hook) = dialect.data_hook {
+            for global in globals.iter().filter(|global| matches!(global.kind, Kind::Data | Kind::Bss)) {
+                let name = &global.name;
+                text.push_str(&format!("  {}h = h * 31u + {hook}({name});\n", guard(name, name)));
+            }
+        }
         if let Some(table) = dialect.table {
             let walk = format!("for (volatile unsigned *m = __start_{table}; m < __stop_{table}; m++)");
             text.push_str(&format!("  {walk} h = h * 31u + *m;\n"));

@@ -21,6 +21,11 @@ enum Shape {
     Pie,
     /// The program's units in `libfuzz.so`, and a main program using it.
     Shared,
+    /// A position-independent executable that loads `libprobe.so`, which
+    /// the system's linker makes once: the hub has the library check where
+    /// each writable global is against the data bounds, which the library
+    /// reads through the executable's dynamic symbols.
+    Probed,
 }
 
 struct Elf {
@@ -39,6 +44,13 @@ struct Elf {
 
 const MAIN: &str = "#include <stdio.h>\nunsigned fuzz_check(void);\n\
     int main(void) { printf(\"%08x\\n\", fuzz_check()); return 0; }\n";
+
+/// [`Shape::Probed`]'s library. GNU ld defines the bounds in a library it
+/// links, and the library's references to them bind to the executable's.
+const PROBE: &str = "extern char __bss_start[], _edata[], _end[];\n\
+    unsigned fuzz_probe(const volatile void *p) {\n\
+    \x20 const char *c = (const char *)p;\n\
+    \x20 return (c < _edata) | (c >= __bss_start) << 1 | (c < _end) << 2;\n}\n";
 
 const COMMON_FLAGS: &[&str] = &[
     "--incremental",
@@ -107,6 +119,7 @@ impl Elf {
                 opt_levels: &["-O1", "-O2", "-Os", "-g"],
                 hub_tail: tail,
                 call_hook: None,
+                data_hook: (shape == Shape::Probed).then_some("fuzz_probe"),
                 table: Some("fuzz_table"),
                 custom_section: None,
                 imports: &[
@@ -147,7 +160,7 @@ impl Elf {
     fn pic(&self) -> &'static str {
         match self.shape {
             Shape::Static => "-fno-pic",
-            Shape::Pie => "-fPIE",
+            Shape::Pie | Shape::Probed => "-fPIE",
             Shape::Shared => "-fPIC",
         }
     }
@@ -202,6 +215,12 @@ impl Format for Elf {
             std::fs::write(dir.join("aux/main.c"), MAIN).map_err(|e| e.to_string())?;
             self.compile(&dir.join("aux/main.c"), &dir.join("aux/main.o"), &["-O1"])?;
         }
+        if self.shape == Shape::Probed {
+            std::fs::write(dir.join("aux/probe.c"), PROBE).map_err(|e| e.to_string())?;
+            let library = dir.join("aux/libprobe.so");
+            let source = dir.join("aux/probe.c");
+            checked(self.gcc().args(["-shared", "-fPIC", "-O1", "-o"]).arg(library).arg(source), 120)?;
+        }
         Ok(())
     }
 
@@ -245,8 +264,10 @@ impl Format for Elf {
         SCRIPTS.len() as u32
     }
 
+    /// None for [`Shape::Probed`]: one that makes the bounds local leaves
+    /// the library reading its own.
     fn version_variants(&self) -> u32 {
-        if self.shape == Shape::Static { 0 } else { VERSION_SCRIPTS.len() as u32 }
+        if matches!(self.shape, Shape::Static | Shape::Probed) { 0 } else { VERSION_SCRIPTS.len() as u32 }
     }
 
     fn write_aux(&self, spec: &Spec) -> Result<(), String> {
@@ -294,6 +315,12 @@ impl Format for Elf {
                 run.outputs.push("prog".into());
             }
             Shape::Pie => {
+                output(command.arg("-pie").arg("-o"), "prog");
+                run.run(&mut command);
+                run.outputs.push("prog".into());
+            }
+            Shape::Probed => {
+                command.arg(spec.aux.join("libprobe.so")).arg(format!("-Wl,-rpath,{}", spec.aux.display()));
                 output(command.arg("-pie").arg("-o"), "prog");
                 run.run(&mut command);
                 run.outputs.push("prog".into());
@@ -392,6 +419,18 @@ fn x86_64_pie_relinks_match_scratch_links() {
 fn x86_64_shared_relinks_match_scratch_links() {
     if let Some(elf) = host(Shape::Shared) {
         fuzz(&elf, 2, 10);
+    }
+}
+
+/// Every link may move data, which must stay within the bounds a library
+/// the link takes reads.
+#[test]
+fn x86_64_probed_relinks_match_scratch_links() {
+    if let Some(elf) = host(Shape::Probed) {
+        fuzz(&elf.incremental(), 2, 10);
+    }
+    if let Some(elf) = host(Shape::Probed) {
+        fuzz(&elf.lld().incremental(), 1, 8);
     }
 }
 
@@ -512,7 +551,7 @@ const SCENARIO: &[Edit] = &[
 
 #[test]
 fn x86_64_scenarios_match_scratch_links() {
-    for shape in [Shape::Static, Shape::Pie, Shape::Shared] {
+    for shape in [Shape::Static, Shape::Pie, Shape::Shared, Shape::Probed] {
         if let Some(elf) = host(shape) {
             for seed in [101, 102] {
                 eprintln!("{:?}", scenario(&elf, seed, SCENARIO));
