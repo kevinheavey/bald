@@ -17,10 +17,14 @@ INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() -
 INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
 INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	hashes_out.write(run * RUN + index,	hashes_out.write(run + index,	self.0[i].replace(Some(value)).is_none()
 INIT13.copy	layout-dyn-info/dynsym.rs	raw_name_copy_preserves_neighbors	destination.add(name.len()).write(0);	destination.add(name.len()).write(1);	bytes[i] == 0
+INIT14.compact	layout-merge-types/bounds.rs	compact_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
+INIT14.wide	layout-merge-types/bounds.rs	wide_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
 INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	self.prepared.install(fm.prepare_offset_map());	if self.last_sym.0 == usize::MAX { self.prepared.install(fm.prepare_offset_map()); }	value == offset + if sym == 0 { 329 } else { 113 }
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
+INIT17.full	output-reloc-order/partition.rs	counts_drive_stable_publication	counts[usize::from(category)] += 1;	counts[usize::from(category)] = 1;	index < self.1 && self.0[index].replace(Some(value)).is_none()
+INIT17.short	output-reloc-order/partition.rs	short_tail_preserves_order_and_neighbor	counts[usize::from(category)] += 1;	counts[usize::from(category)] += usize::from(chunk.len() == CHUNK);	index < self.1 && self.0[index].replace(Some(value)).is_none()
 INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
@@ -96,5 +100,6 @@ RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	a
 WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	selected == expected
 WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected
 WAS4	wasm-replace-check/indices.rs	three_claims_preserve_the_exact_disjoint_set	base.checked_add(len.max(1))?	base.checked_add(len)?	result.map(|range| range.0) == fits.then_some(start)
+WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limits	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	result.is_ok() == fits
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)

@@ -33,3 +33,31 @@ fn independent_maxima_and_aligned_ranges() {
     kani::cover!(a > b && y > x && got.is_ok(), "competing declarations");
     kani::cover!(got.is_err(), "cursor overflow");
 }
+
+// Every supported alignment power and every 64-bit input size, before
+// narrowing to the section size limit. Use mathematical endpoints up to 2^65.
+#[kani::proof]
+#[kani::unwind(3)]
+fn wide_common_sizes_and_alignment_obey_both_limits() {
+    let power = kani::any_where(|p: &u64| *p < 64);
+    let size: u64 = kani::any();
+    let start: u64 = kani::any();
+    let mut entries = [(power, size)];
+    let mut end = start;
+    let result = super::place_allocations(entries.iter_mut(), &mut end);
+    let unit = 1u128 << power;
+    let aligned = ((u128::from(start) + unit - 1) >> power) << power;
+    let expected = aligned + u128::from(size);
+    let fits = size < 1 << 32 && expected <= u128::from(u64::MAX);
+    assert!(result.is_ok() == fits);
+    if fits {
+        assert!(u128::from(entries[0].0) == aligned && entries[0].1 == size);
+        assert!(u128::from(end) == expected);
+    } else if size >= 1 << 32 {
+        assert!(entries[0].0 == power && end == start);
+    }
+    kani::cover!(fits && size == 4294967295 && power == 63 && start != 0, "largest size and power");
+    kani::cover!(size == 4294967296 && power > 31 && expected < 1 << 64, "section alone overflows");
+    kani::cover!(size == 1 && aligned == 1 << 64, "alignment overflows");
+    kani::cover!(size == 2 && aligned < 1 << 64 && expected == 1 << 64, "addition overflows");
+}
