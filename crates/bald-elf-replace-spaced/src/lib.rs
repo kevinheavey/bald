@@ -105,6 +105,8 @@ impl Record {
             bytes.as_deref().and_then(|bytes| bytes.get(at..at + 4)?.try_into().ok()).map(u32::from_le_bytes)
         };
         let [refused, skip, full, lost, stopped, template] = [0, 4, 8, 12, 16, 20].map(|at| word(at).unwrap_or(0));
+        // No legitimate countdown can exceed its original pause.
+        let (refused, skip) = if skip <= pause(refused) { (refused, skip) } else { (0, 0) };
         let entry = |entry: &[u8; 12]| {
             let (object, left) = entry.split_at(8);
             Some((u64::from_le_bytes(object.try_into().ok()?), u32::from_le_bytes(left.try_into().ok()?)))
