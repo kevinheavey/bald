@@ -4641,6 +4641,7 @@ version = "3.0.0"
 dependencies = [
  "bald-input-cache-patch",
  "bald-input-name",
+ "bald-par",
  "bald-relink-reason",
 ]
 
@@ -22061,6 +22062,7 @@ dependencies = [
  "bald-output-io",
  "bald-par",
  "bald-reproduce",
+ "bald-test-support-par",
  "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-binary",

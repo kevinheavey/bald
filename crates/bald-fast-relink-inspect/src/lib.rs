@@ -120,9 +120,9 @@ fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Optio
     Some(time)
 }
 
-fn resize_fits(candidate: &Candidate<'_, '_>, data: &[u8], reads: Reads<'_>) -> bool {
+fn resize_fits(par: &bald_par::Par, candidate: &Candidate<'_, '_>, data: &[u8], reads: Reads<'_>) -> bool {
     candidate.kind != CandidateKind::SizeChanged
-        || reads.fixed_macho_inputs.is_none_or(|proof| proof.permits(candidate.check.cache_path, data))
+        || reads.fixed_macho_inputs.is_none_or(|proof| proof.permits(par, candidate.check.cache_path, data))
 }
 
 /// Whether the candidate is a loose object: one the cache records, and
@@ -299,7 +299,7 @@ fn inspect_candidate<P>(
         return Err(FastRelinkMiss::PatchProofFailed);
     }
     let (data, verified_time) = read_candidate(check, observed, limit).ok_or(FastRelinkMiss::InputProofFailed)?;
-    if !resize_fits(candidate, &data, limit) {
+    if !resize_fits(par, candidate, &data, limit) {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
     if limit.requires_patch_entry
@@ -467,7 +467,7 @@ fn inspect_bulk_rename<P: Send>(
         Repair(CacheMtimeRepair),
         Changed(usize, InputBytes, u64, Option<NoteTime>),
     }
-    let probe = |(index, candidate): (usize, &Candidate<'_, '_>)| {
+    let probe = |par: &bald_par::Par, (index, candidate): (usize, &Candidate<'_, '_>)| {
         let check = candidate.check;
         // An object of its size that hashes as it did is told by pieces
         // read through its thread's storage: mapping each of a Rust
@@ -479,7 +479,7 @@ fn inspect_bulk_rename<P: Send>(
             return Some(RenameProbe::Repair(cache_repair(loaded, check, Some(time))));
         }
         let (data, verified_time) = read_candidate(check, candidate.observed, limit)?;
-        if !resize_fits(candidate, &data, limit) {
+        if !resize_fits(par, candidate, &data, limit) {
             return None;
         }
         let content_hash = probe_hash(&data);
@@ -491,9 +491,9 @@ fn inspect_bulk_rename<P: Send>(
         }
     };
     let probed: Option<Vec<RenameProbe>> = if parallel {
-        par.iter(candidates).enumerate().map(probe).collect()
+        par.iter(candidates).enumerate().map_par(|par, item| probe(par, item)).collect()
     } else {
-        candidates.iter().enumerate().map(probe).collect()
+        candidates.iter().enumerate().map(|item| probe(par, item)).collect()
     };
     let probed = probed.ok_or(FastRelinkMiss::InputProofFailed)?;
     let mut result = Inspection::empty();

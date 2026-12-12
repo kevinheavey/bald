@@ -32,7 +32,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     let cache = context.cache_read();
     let mut retry = None;
     let replaced = unmoved::Replaced::new(cache);
-    let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(cache, args) {
+    let (mut verdict, lazy) = match bald_par::temp_root(|par| bald_relink_lazy_patch::prepare(par, cache, args)) {
         None => (prove(cache, args, &mut retry, &replaced), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (FastVerdict::Null(plan), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Patch(patch))) => (FastVerdict::Null(Default::default()), Some(patch)),
@@ -312,7 +312,7 @@ pub fn complete(
 ) -> Option<Result<()>> {
     if let Some(lazy) = plan.lazy {
         let warnings = lazy.warnings().to_vec();
-        match lazy.apply(cache, output, transaction) {
+        match bald_par::temp_root(|par| lazy.apply(par, cache, output, transaction)) {
             Ok(()) => {
                 for warning in warnings {
                     diagnostics.replay_warning(&warning);

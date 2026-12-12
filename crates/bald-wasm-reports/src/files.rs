@@ -130,7 +130,12 @@ pub fn dependency_order(opts: &Options, dependencies: Vec<PathBuf>) -> Vec<PathB
     dependencies.into_iter().filter(|path| !opts.aux_files.contains(path)).collect()
 }
 
-fn write_depfile(opts: &Options, dependencies: &[PathBuf], transaction: &OutputTransaction) -> Result<()> {
+fn write_depfile(
+    par: &bald_par::Par,
+    opts: &Options,
+    dependencies: &[PathBuf],
+    transaction: &OutputTransaction,
+) -> Result<()> {
     if let Some(path) = &opts.dependency_file {
         let dependencies_without_aux;
         let dependencies = if opts.aux_files.is_empty() {
@@ -139,31 +144,35 @@ fn write_depfile(opts: &Options, dependencies: &[PathBuf], transaction: &OutputT
             dependencies_without_aux = dependency_order(opts, dependencies.to_vec());
             &dependencies_without_aux
         };
-        bald_par::temp_root(|par| {
-            bald_driver_reports::write_dependency_file(
-                par,
-                path,
-                &opts.output,
-                dependencies,
-                &opts.aux_files,
-                transaction,
-            )
-        })?;
+        bald_driver_reports::write_dependency_file(
+            par,
+            path,
+            &opts.output,
+            dependencies,
+            &opts.aux_files,
+            transaction,
+        )?;
     }
     Ok(())
 }
 
-pub fn prepare_cached_depfile(opts: &Options, context: &InputContext<'_>) -> Result<Option<OutputTransaction>> {
+pub fn prepare_cached_depfile(
+    par: &bald_par::Par,
+    opts: &Options,
+    context: &InputContext<'_>,
+) -> Result<Option<OutputTransaction>> {
     if opts.dependency_file.is_none() || context.cache_read().loaded().is_none() {
         return Ok(None);
     }
     let transaction = OutputTransaction::default();
-    write_depfile(opts, &cached_dependencies(context), &transaction)?;
-    bald_par::temp_root(|par| transaction.publish(par))?;
+    write_depfile(par, opts, &cached_dependencies(context), &transaction)?;
+    transaction.publish(par)?;
     Ok(Some(transaction))
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn finish(
+    par: &bald_par::Par,
     opts: &Options,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     dependencies: &[PathBuf],
@@ -203,7 +212,7 @@ pub fn finish(
     );
     check_inputs(&keys, dependencies)?;
     if let Some(path) = trace.as_deref() {
-        bald_par::temp_root(|par| bald_timing::write_time_trace(par, path, 0, timer.samples(), transaction))?;
+        bald_timing::write_time_trace(par, path, 0, timer.samples(), transaction)?;
     }
     if let Some(path) = &opts.reproduce {
         let argv: Vec<_> = opts.command_line.iter().map(String::as_str).collect();
@@ -212,27 +221,25 @@ pub fn finish(
             Some("bald-wasm" | "bald-wasm-lto") => "bald-wasm @response.txt\n",
             _ => "bald --flavor wasm-ld @response.txt\n\nFor the standalone linker, run bald-wasm @response.txt.\n",
         };
-        bald_par::temp_root(|par| {
-            bald_reproduce::write(
-                par,
-                path,
-                &opts.output,
-                &opts.aux_files,
-                dependencies.iter().cloned(),
-                &argv,
-                bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
-                replay,
-                transaction,
-                None,
-                false,
-                bald_reproduce::ResponseSyntax::Wasm,
-                &[],
-                |path, error| diagnostics.warn(format_args!("cannot reproduce {}: {error}", path.display())),
-            )
-        })?;
+        bald_reproduce::write(
+            par,
+            path,
+            &opts.output,
+            &opts.aux_files,
+            dependencies.iter().cloned(),
+            &argv,
+            bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
+            replay,
+            transaction,
+            None,
+            false,
+            bald_reproduce::ResponseSyntax::Wasm,
+            &[],
+            |path, error| diagnostics.warn(format_args!("cannot reproduce {}: {error}", path.display())),
+        )?;
     }
     if succeeded {
-        write_depfile(opts, dependencies, transaction)?;
+        write_depfile(par, opts, dependencies, transaction)?;
     }
-    bald_par::temp_root(|par| transaction.publish(par))
+    transaction.publish(par)
 }

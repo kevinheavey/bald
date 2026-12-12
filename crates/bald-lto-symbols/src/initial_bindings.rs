@@ -6,39 +6,38 @@ use rustc_hash::FxHashMap;
 
 pub type InitialOrder<'a, 'link> = (&'a [usize], Option<&'a [usize]>, &'a [ClaimedFile<'link>]);
 
-pub fn preserve(inputs: &mut [RawInput<'_>], references: &[&[u8]]) {
-    bald_par::temp_root(|par| bald_lto_initial_bindings::preserve(par, inputs, references));
+pub fn preserve(par: &bald_par::Par, inputs: &mut [RawInput<'_>], references: &[&[u8]]) {
+    bald_lto_initial_bindings::preserve(par, inputs, references);
 }
 
 pub fn preserve_at<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
 ) {
-    bald_par::temp_root(|par| bald_lto_initial_bindings::preserve_at(par, inputs, references, order));
+    bald_lto_initial_bindings::preserve_at(par, inputs, references, order);
 }
 
 pub fn preserve_with_history<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
     deferred: &[usize],
 ) {
-    bald_par::temp_root(|par| {
-        bald_lto_initial_bindings::preserve_with_history(par, inputs, references, order, deferred)
-    });
+    bald_lto_initial_bindings::preserve_with_history(par, inputs, references, order, deferred);
 }
 
 pub fn preserve_with_native_history<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
     deferred: &[usize],
     native: &NativeSymbols<'_>,
 ) {
-    bald_par::temp_root(|par| {
-        bald_lto_initial_bindings::preserve_with_native_history(par, inputs, references, order, deferred, native)
-    });
+    bald_lto_initial_bindings::preserve_with_native_history(par, inputs, references, order, deferred, native);
 }
 
 /// Seed sparse collision history before the existing native-symbol walk.

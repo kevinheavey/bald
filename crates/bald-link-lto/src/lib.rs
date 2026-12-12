@@ -281,20 +281,23 @@ fn claim_inputs<'link: 'names, 'names>(
     }
     let plugin_count = plugins.len();
     bald_lto_symbols::initial_bindings::prepare_commons(&claimed, &mut native);
-    let comdats = bald_lto_symbols::groups::select(
-        storage,
-        &kept,
-        (
-            &kept_positions,
-            selection.map(|s| s.live.as_slice()),
-            selection.map(|s| s.extracted.as_slice()),
-            index_order.filter(|_| symbol_options.extraction.ld_lld),
-        ),
-        index_order.filter(|_| !symbol_options.extraction.ld_lld),
-        &claimed,
-        |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
-        (&mut native, selection.map_or(&[], |selection| selection.runtime.call_members.as_slice())),
-    )?;
+    let comdats = bald_par::temp_root(|par| {
+        bald_lto_symbols::groups::select(
+            par,
+            storage,
+            &kept,
+            (
+                &kept_positions,
+                selection.map(|s| s.live.as_slice()),
+                selection.map(|s| s.extracted.as_slice()),
+                index_order.filter(|_| symbol_options.extraction.ld_lld),
+            ),
+            index_order.filter(|_| !symbol_options.extraction.ld_lld),
+            &claimed,
+            |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
+            (&mut native, selection.map_or(&[], |selection| selection.runtime.call_members.as_slice())),
+        )
+    })?;
     for name in symbol_options.wrap {
         // Wrapping redirects real references; listing a name alone does not
         // make an otherwise unused bitcode wrapper externally used (GNU ld PR
@@ -499,13 +502,16 @@ pub fn run<'link: 'options, 'options>(
         Vec::new()
     };
     if let Some(selection) = &selection {
-        bald_lto_symbols::order::retain_members(
-            storage,
-            &mut raw,
-            &selection.live,
-            &selection.extracted,
-            selection.index_order.as_deref().filter(|_| !options.symbols.extraction.ld_lld),
-        )?;
+        bald_par::temp_root(|par| {
+            bald_lto_symbols::order::retain_members(
+                par,
+                storage,
+                &mut raw,
+                &selection.live,
+                &selection.extracted,
+                selection.index_order.as_deref().filter(|_| !options.symbols.extraction.ld_lld),
+            )
+        })?;
     }
     let reads = (!options.symbols.extraction.ld_lld).then(|| {
         bald_lto_extraction_history::reads::ReadOrder::capture(
@@ -563,13 +569,16 @@ pub fn run<'link: 'options, 'options>(
         bald_par::temp_root(|par| {
             bald_lto_rescan::reload::reopen_commons(par, &mut kept, &kept_positions, &claimed, &mut native)
         });
-        bald_lto_symbols::initial_bindings::preserve_with_native_history(
-            &mut kept,
-            &lto_references,
-            Some((&kept_positions, selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed)),
-            &deferred_bindings,
-            &native,
-        );
+        bald_par::temp_root(|par| {
+            bald_lto_symbols::initial_bindings::preserve_with_native_history(
+                par,
+                &mut kept,
+                &lto_references,
+                Some((&kept_positions, selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed)),
+                &deferred_bindings,
+                &native,
+            )
+        });
         let reads = bald_lto_symbols::references::provided_reads(
             options.symbols.extraction.expressions,
             selection.as_ref().and_then(|s| s.script_provided.as_deref()),
@@ -676,14 +685,17 @@ pub fn run<'link: 'options, 'options>(
         ));
     }
     if options.symbols.extraction.ld_lld {
-        bald_lto_symbols::lld::preserve(
-            storage,
-            &mut kept,
-            &kept_positions,
-            selection.as_ref().and_then(|s| s.index_order.as_deref()),
-            &claimed,
-            (options.symbols.extraction.keep_commons, &native),
-        )?;
+        bald_par::temp_root(|par| {
+            bald_lto_symbols::lld::preserve(
+                par,
+                storage,
+                &mut kept,
+                &kept_positions,
+                selection.as_ref().and_then(|s| s.index_order.as_deref()),
+                &claimed,
+                (options.symbols.extraction.keep_commons, &native),
+            )
+        })?;
     }
     let prevailing =
         options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&claimed, &resolutions));
@@ -803,15 +815,18 @@ pub fn run<'link: 'options, 'options>(
     generated_at = start;
     let library_rescan = library_rescan.map(|at| at + restored);
     let plugin_count = plugins.len();
-    let mut held = bald_lto_symbols::groups::preserve(
-        storage,
-        &mut out,
-        generated_at..generated_at + generated_count,
-        comdats.as_ref(),
-        &claimed,
-        |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
-        !options.symbols.extraction.ld_lld,
-    )?;
+    let mut held = bald_par::temp_root(|par| {
+        bald_lto_symbols::groups::preserve(
+            par,
+            storage,
+            &mut out,
+            generated_at..generated_at + generated_count,
+            comdats.as_ref(),
+            &claimed,
+            |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
+            !options.symbols.extraction.ld_lld,
+        )
+    })?;
     if options.symbols.extraction.ld_lld && !resolutions.visibility.is_empty() {
         let names: Vec<_> = resolutions
             .visibility
@@ -826,22 +841,28 @@ pub fn run<'link: 'options, 'options>(
         }
     }
     if let Some(prevailing) = prevailing {
-        bald_lto_symbols::order::suppress_native_groups(
+        bald_par::temp_root(|par| {
+            bald_lto_symbols::order::suppress_native_groups(
+                par,
+                storage,
+                &mut out,
+                generated_at..generated_at + generated_count + held,
+                &prevailing,
+                options.symbols.allow_multiple_definitions,
+                comdats.as_ref(),
+            )
+        })?;
+    }
+    bald_par::temp_root(|par| {
+        bald_lto_symbols::apply_bindings(
+            par,
             storage,
             &mut out,
-            generated_at..generated_at + generated_count + held,
-            &prevailing,
-            options.symbols.allow_multiple_definitions,
-            comdats.as_ref(),
-        )?;
-    }
-    bald_lto_symbols::apply_bindings(
-        storage,
-        &mut out,
-        &resolutions.visibility,
-        &lto_undefined,
-        native.weak_references.as_deref(),
-    )?;
+            &resolutions.visibility,
+            &lto_undefined,
+            native.weak_references.as_deref(),
+        )
+    })?;
     if library_rescan.is_some() {
         lto_undefined.extend(bald_lto_rescan::weak_member_references(&out, native.rescan_weak.as_deref()));
     }

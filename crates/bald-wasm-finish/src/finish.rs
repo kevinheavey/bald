@@ -365,7 +365,9 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
                 crate::reports::Location::Index(global_imports.len() as u64 + u64::from(index)),
             ));
         }
-        crate::reports::map(opts, &output, imports.len() as u32, global_imports.len() as u32, rows)?;
+        bald_par::temp_root(|par| {
+            crate::reports::map(par, opts, &output, imports.len() as u32, global_imports.len() as u32, rows)
+        })?;
     }
     Ok(Linked { bytes: output, staged, placed: None, data_end: 0 })
 }

@@ -225,7 +225,8 @@ fn link_inner(
         // Read before this link's record of its arguments replaces it.
         #[cfg(unix)]
         let previous = incremental.then(|| bald_macho_incr_churn::exchange(input_context.cache_read()));
-        let verdict = cached_foreign_relink(input_context.cache_read(), inputs, !incremental);
+        let verdict =
+            bald_par::temp_root(|par| cached_foreign_relink(par, input_context.cache_read(), inputs, !incremental));
         #[cfg(unix)]
         let verdict = bald_macho_incr_churn::churned(input_context.cache_read(), previous, verdict, inputs, stats);
         // A renamed input the debug map names needs its new path there, as
@@ -993,7 +994,7 @@ fn write_signed(
                 file.write_all_at(&linkedit[..blob.start - base], base as u64)?;
                 file.write_all_at(&linkedit[blob.end - base..], blob.end as u64)
             },
-            |_| bald_macho_finish_emit::signed_page_hashes(&image, &linkedit, base, &signature, early),
+            |par| bald_macho_finish_emit::signed_page_hashes(par, &image, &linkedit, base, &signature, early),
         )
     });
     written.with_context(|| format!("cannot write {}", path.display()))?;
@@ -1022,7 +1023,9 @@ fn write_signed(
     patch: Option<&mut Vec<[u8; 32]>>,
 ) -> Result<Option<[u8; 16]>> {
     let macho_layout::LinkedImage { mut image, mut linkedit, linkedit_start, signature, .. } = linked;
-    let mut hashes = bald_macho_finish_emit::signed_page_hashes(&image, &linkedit, linkedit_start, &signature, None);
+    let mut hashes = bald_par::temp_root(|par| {
+        bald_macho_finish_emit::signed_page_hashes(par, &image, &linkedit, linkedit_start, &signature, None)
+    });
     let uuid =
         bald_macho_finish_emit::complete_signature(&mut image, &mut linkedit, linkedit_start, &signature, &mut hashes)?;
     if let Some(patch) = patch.filter(|_| signature.unsigned()) {

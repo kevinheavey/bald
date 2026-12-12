@@ -9,7 +9,13 @@ pub(crate) fn large_object(data: &[u8]) -> bool {
         && !PRODUCTION.incremental_patch_pays(data.len() as u64, data.len() as u64)
 }
 
-pub(crate) fn permits(cache: CacheRead<'_>, snapshot: &Snapshot, file: &FileRecord, data: &[u8]) -> bool {
+pub(crate) fn permits(
+    par: &bald_par::Par,
+    cache: CacheRead<'_>,
+    snapshot: &Snapshot,
+    file: &FileRecord,
+    data: &[u8],
+) -> bool {
     let [member] = file.members.as_slice() else {
         return true;
     };
@@ -32,7 +38,7 @@ pub(crate) fn permits(cache: CacheRead<'_>, snapshot: &Snapshot, file: &FileReco
     let Ok(bytes) = (unsafe { memmap2::Mmap::map(&file) }) else {
         return true;
     };
-    let Some(state) = bald_par::temp_root(|par| StateView::parse(par, &bytes)) else {
+    let Some(state) = StateView::parse(par, &bytes) else {
         return true;
     };
     if state.uuid != snapshot.uuid

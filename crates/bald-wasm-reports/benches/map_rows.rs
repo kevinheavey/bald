@@ -94,12 +94,13 @@ fn main() {
     let path = args.get(5).map(String::as_str).unwrap_or(DISCARD);
     let (bytes, rows) = fixture(count, aliases, shape);
     let opts = Options { map: (shape != "disabled").then(|| path.into()), demangle: false, ..Options::default() };
-    map(&opts, &bytes, 3, 0, clone_rows(&rows)).unwrap();
+    bald_test_support_par::par(|par| map(par, &opts, &bytes, 3, 0, clone_rows(&rows))).unwrap();
     let mut ns = 0;
     for _ in 0..iterations {
         let input = clone_rows(&rows);
         let start = Instant::now();
-        map(black_box(&opts), black_box(&bytes), 3, 0, black_box(input)).unwrap();
+        bald_test_support_par::par(|par| map(par, black_box(&opts), black_box(&bytes), 3, 0, black_box(input)))
+            .unwrap();
         ns += start.elapsed().as_nanos();
     }
     println!("{{\"ns\":{ns},\"rows\":{}}}", rows.len());

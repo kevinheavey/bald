@@ -53,6 +53,7 @@ fn selected<'a, const EXCLUDED: bool>(
 /// Native members extracted for IR stay included even when codegen removes
 /// their triggering references, and retain the original extraction order.
 pub fn retain_members<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: &mut [RawInput<'link>],
     live: &[bool],
@@ -64,7 +65,7 @@ pub fn retain_members<'link>(
         if live[index]
             && let RawInput::Member(member) = unit
         {
-            let object = bald_par::temp_root(|par| parse_object(par, storage, member.name, member.data))?;
+            let object = parse_object(par, storage, member.name, member.data)?;
             let mut origin = object
                 .origin
                 .with_archive_name_len(member.archive_name_len)
@@ -91,16 +92,18 @@ pub fn retain_members<'link>(
 }
 
 pub fn suppress_native<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: &mut [RawInput<'link>],
     generated: std::ops::Range<usize>,
     prevailing: &FxHashMap<Vec<u8>, u8>,
     allow_multiple: bool,
 ) -> Result<()> {
-    suppress_native_groups(storage, raw, generated, prevailing, allow_multiple, None)
+    suppress_native_groups(par, storage, raw, generated, prevailing, allow_multiple, None)
 }
 
 pub fn suppress_native_groups<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: &mut [RawInput<'link>],
     generated: std::ops::Range<usize>,
@@ -184,7 +187,7 @@ pub fn suppress_native_groups<'link>(
         let bytes = storage.retain(bytes).as_slice();
         *unit = match unit {
             RawInput::Object(original) => {
-                let parsed = bald_par::temp_root(|par| parse_object(par, storage, name, bytes))?;
+                let parsed = parse_object(par, storage, name, bytes)?;
                 bald_input_parse::object_only::preserve_native_payload(parsed, original);
                 storage.with_arena(|arena| {
                     // SAFETY: all borrowed metadata belongs to link storage.
@@ -194,7 +197,7 @@ pub fn suppress_native_groups<'link>(
                 })
             }
             RawInput::Member(original) => {
-                let summary = bald_par::temp_root(|par| scan_member_retained(par, storage, name, bytes))?;
+                let summary = scan_member_retained(par, storage, name, bytes)?;
                 let (symbols, metadata) = crate::retained_catalog(storage, original, summary.symbols, summary.metadata);
                 storage.with_arena(|arena| {
                     // SAFETY: bytes and symbol metadata belong to link storage.

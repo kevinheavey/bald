@@ -42,7 +42,7 @@ pub fn link(
     );
     let fast = |timer: &mut bald_timing::Timer| -> Result<bool> {
         let depfile = if opts.dependency_file.is_some() && !crate::relink::side_effects(opts) {
-            report_files::prepare_cached_depfile(opts, &context)?
+            bald_par::temp_root(|par| report_files::prepare_cached_depfile(par, opts, &context))?
         } else {
             None
         };
@@ -106,15 +106,18 @@ pub fn link(
                 }
             }
         }
-        report_files::finish(
-            opts,
-            diagnostics,
-            &dependencies,
-            &timer,
-            transaction,
-            linked.is_ok(),
-            cache.commit().cache_path(),
-        )?;
+        bald_par::temp_root(|par| {
+            report_files::finish(
+                par,
+                opts,
+                diagnostics,
+                &dependencies,
+                &timer,
+                transaction,
+                linked.is_ok(),
+                cache.commit().cache_path(),
+            )
+        })?;
     }
     let failed_before_publish = linked.is_err();
     let result = linked.and_then(|mut linked| {
@@ -253,7 +256,7 @@ fn link_impl<'a>(
     }
     let effective_opts = opts.with_resolved_wraps(&wrapped);
     let opts = effective_opts.as_ref();
-    reports::extracted(opts, &extraction_rows)?;
+    bald_par::temp_root(|par| reports::extracted(par, opts, &extraction_rows))?;
     timer.phase("wasm-resolution");
     drop(lazy);
     let mut definition_stubs = HashSet::new();

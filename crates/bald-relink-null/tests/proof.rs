@@ -53,7 +53,7 @@ fn recording(change: impl FnOnce(&Path), probe: Option<String>, private: bool) -
     });
     change(dir.path());
     let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
-    let published = bald_relink_null::publish::publish(finalized).is_ok();
+    let published = bald_test_support_par::par(|par| bald_relink_null::publish::publish(par, finalized)).is_ok();
     Fixture { dir, arguments, published }
 }
 fn proof(f: &Fixture, arguments: u64) -> Option<FastVerdict> {
