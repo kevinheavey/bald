@@ -69,6 +69,32 @@ fn rejected(bytes: &[u8]) {
 }
 
 #[test]
+fn each_string_table_owner_retains_its_diagnostic_names() {
+    let read = |bytes: &[u8]| {
+        let storage = LinkStorage::new();
+        bald_test_support_par::par(|par| {
+            SharedObject::parse(par, &storage, "a.so".into(), "a.so", bytes, false)
+                .err()
+                .expect("invalid string table")
+                .to_string()
+        })
+    };
+    for (index, label, range) in [(2, "dynsym", "dynstr"), (3, ".dynamic", ".dynamic strtab")] {
+        let mut bytes = image(Some((SHT_DYNAMIC, 16, &[0; 16])), 0);
+        // Give each owner an independent broken link. Keep the dynsym link
+        // valid while checking the later dynamic section.
+        let link = 64 + index * 64 + 40;
+        Le::put_at(&mut bytes, link, 4u32);
+        assert_eq!(read(&bytes), format!("a.so: bad {label} strtab link"));
+        Le::put_at(&mut bytes, link, 0u32);
+        assert!(read(&bytes).contains(&format!("{label} string table has type")));
+        let invalid = Shdr { sh_type: SHT_STRTAB, sh_offset: bytes.len() as u64, sh_size: 1, ..Shdr::zeroed() };
+        bytes[64..128].copy_from_slice(bytemuck::bytes_of(&invalid));
+        assert_eq!(read(&bytes), format!("a.so: {range} out of range"));
+    }
+}
+
+#[test]
 fn partial_dynamic_symbols_are_rejected() {
     let mut bytes = image(None, 0);
     Le::put_at(&mut bytes, 64 + 2 * 64 + 32, 49u64);

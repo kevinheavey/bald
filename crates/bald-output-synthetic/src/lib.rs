@@ -53,6 +53,19 @@ pub struct VeneerLayout<'a> {
     pub arm_thunks: bald_elf_arm::branch::ThunkStyle,
 }
 
+// Length calculation and emission must select the same architecture and payload.
+enum PatchAction {
+    PpcGot(u32),
+    Arm(ArmPatch),
+    Aarch64,
+}
+enum ArmPatch {
+    Moved,
+    V4bx,
+    Vfp11,
+    Stm32l4xx,
+}
+
 impl<'a> VeneerLayout<'a> {
     pub fn of(layout: &'a Layout<'_>) -> Self {
         Self {
@@ -137,8 +150,9 @@ impl<'a> VeneerLayout<'a> {
     }
 
     fn purecode(&self, veneer: &Veneer) -> bool {
-        self.outsecs
-            .get(veneer.section as usize)
+        veneer
+            .section()
+            .and_then(|s| self.outsecs.get(s as usize))
             .or_else(|| {
                 self.outsecs.iter().find(|s| {
                     s.flags & (SHF_ALLOC | SHF_EXECINSTR) == SHF_ALLOC | SHF_EXECINSTR
@@ -150,18 +164,26 @@ impl<'a> VeneerLayout<'a> {
 
     /// Bytes `write` writes for an erratum patch's stub (see `veneer_len`).
     pub fn patch_len(&self, patch: &bald_aarch64_errata_types::Patch) -> u64 {
-        if matches!(patch.kind, PatchKind::PpcGot(_)) {
-            return 16;
+        match self.patch_action(patch.kind) {
+            PatchAction::PpcGot(_) => 16,
+            PatchAction::Aarch64 => bald_aarch64_errata::STUB_SIZE,
+            PatchAction::Arm(arm) => match arm {
+                ArmPatch::Moved | ArmPatch::V4bx => bald_arm_a8::STUB_SIZE,
+                ArmPatch::Vfp11 => bald_arm_errata::vfp11::VENEER_SIZE,
+                ArmPatch::Stm32l4xx => bald_arm_errata::stm32l4xx::VENEER_SIZE,
+            },
         }
-        if !self.arch.is_arm() {
-            return 8;
-        }
-        match patch.kind {
-            PatchKind::PpcGot(_) => 16,
-            PatchKind::Moved | PatchKind::V4bx => bald_arm_a8::STUB_SIZE,
-            PatchKind::Vfp11 => bald_arm_errata::vfp11::VENEER_SIZE,
-            PatchKind::Stm32l4xx => bald_arm_errata::stm32l4xx::VENEER_SIZE,
-        }
+    }
+
+    fn patch_action(&self, kind: PatchKind) -> PatchAction {
+        let arm = match kind {
+            PatchKind::PpcGot(got) => return PatchAction::PpcGot(got),
+            PatchKind::Moved => ArmPatch::Moved,
+            PatchKind::V4bx => ArmPatch::V4bx,
+            PatchKind::Vfp11 => ArmPatch::Vfp11,
+            PatchKind::Stm32l4xx => ArmPatch::Stm32l4xx,
+        };
+        if self.arch.is_arm() { PatchAction::Arm(arm) } else { PatchAction::Aarch64 }
     }
 }
 
@@ -181,7 +203,10 @@ fn code_offset(outsecs: &[OutputSection], addr: u64) -> Option<usize> {
 /// File offset of `veneer`, in its own output section when it names one:
 /// OVERLAY members share addresses.
 pub fn veneer_offset(outsecs: &[OutputSection], veneer: &Veneer) -> Option<usize> {
-    offset_in(outsecs, veneer.section, veneer.address)
+    match veneer.section() {
+        Some(section) => offset_in(outsecs, section, veneer.address),
+        None => code_offset(outsecs, veneer.address),
+    }
 }
 
 /// File offset of `addr` in output section `section`, or with `u32::MAX`
@@ -559,40 +584,45 @@ fn write_veneers(out: &mut [u8], layout: VeneerLayout<'_>) -> anyhow::Result<()>
         if let (Some(site), Some(stub)) =
             (offset_in(layout.outsecs, patch.section, patch.site), offset_in(layout.outsecs, patch.section, patch.stub))
         {
-            if let PatchKind::PpcGot(got) = patch.kind {
-                bald_reloc_scan_ppc32::protected::write_stub(out, (site, patch.site), (stub, patch.stub), got)?;
-                continue;
-            }
-            // 32-bit ARM's stubs make the site's branch or load themselves.
-            // A big-endian site is still BE32 here (see `bald_arm_a8`).
-            if layout.arch.is_arm() {
-                let (big, site, stub) = (layout.arch.big_endian(), (site, patch.site), (stub, patch.stub));
-                let (written, what) = match patch.kind {
-                    PatchKind::PpcGot(_) => unreachable!("PPC patch already written"),
-                    PatchKind::Vfp11 => (bald_arm_errata::vfp11::write(out, site, stub, big), "VFP11 erratum veneer"),
-                    PatchKind::Stm32l4xx => {
-                        (bald_arm_errata::stm32l4xx::write(out, site, stub, big), "STM32L4xx erratum veneer")
-                    }
-                    PatchKind::V4bx => (bald_arm_a8::write_v4bx(out, site, stub, big), "--fix-v4bx-interworking glue"),
-                    PatchKind::Moved => (bald_arm_a8::write(out, site, stub, big), "Cortex-A8 erratum stub"),
-                };
-                if !written {
-                    anyhow::bail!(
-                        "cannot write the {what} at {:#x} for {:#x}: a branch is out of range \
-                         or the instruction is not the one scanned",
-                        patch.stub,
-                        patch.site
-                    );
+            match layout.patch_action(patch.kind) {
+                PatchAction::PpcGot(got) => {
+                    bald_reloc_scan_ppc32::protected::write_stub(out, (site, patch.site), (stub, patch.stub), got)?;
                 }
-                continue;
-            }
-            // The ADR fix where one reaches; otherwise (and under `=adrp`)
-            // the stub, which layout reserved in either case. An unused
-            // stub stays zero, as GNU ld leaves it, over a reused output too.
-            if patch.adr && bald_aarch64_errata::adr_fix(out, site, patch.site) {
-                out[stub..stub + bald_aarch64_errata::STUB_SIZE as usize].fill(0);
-            } else {
-                bald_aarch64_errata::write(out, site, stub, patch);
+                // 32-bit ARM's stubs make the site's branch or load themselves.
+                // A big-endian site is still BE32 here (see `bald_arm_a8`).
+                PatchAction::Arm(arm) => {
+                    let (big, site, stub) = (layout.arch.big_endian(), (site, patch.site), (stub, patch.stub));
+                    let (written, what) = match arm {
+                        ArmPatch::Vfp11 => {
+                            (bald_arm_errata::vfp11::write(out, site, stub, big), "VFP11 erratum veneer")
+                        }
+                        ArmPatch::Stm32l4xx => {
+                            (bald_arm_errata::stm32l4xx::write(out, site, stub, big), "STM32L4xx erratum veneer")
+                        }
+                        ArmPatch::V4bx => {
+                            (bald_arm_a8::write_v4bx(out, site, stub, big), "--fix-v4bx-interworking glue")
+                        }
+                        ArmPatch::Moved => (bald_arm_a8::write(out, site, stub, big), "Cortex-A8 erratum stub"),
+                    };
+                    if !written {
+                        anyhow::bail!(
+                            "cannot write the {what} at {:#x} for {:#x}: a branch is out of range \
+                         or the instruction is not the one scanned",
+                            patch.stub,
+                            patch.site
+                        );
+                    }
+                }
+                PatchAction::Aarch64 => {
+                    // The ADR fix where one reaches; otherwise (and under `=adrp`)
+                    // the stub, which layout reserved in either case. An unused
+                    // stub stays zero, as GNU ld leaves it, over a reused output too.
+                    if patch.adr && bald_aarch64_errata::adr_fix(out, site, patch.site) {
+                        out[stub..stub + bald_aarch64_errata::STUB_SIZE as usize].fill(0);
+                    } else {
+                        bald_aarch64_errata::write(out, site, stub, patch);
+                    }
+                }
             }
         }
     }

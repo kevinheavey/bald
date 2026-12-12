@@ -34,11 +34,17 @@ fn evaluate_for<const PARTIAL: bool, const FLAGS: bool>(
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
 ) -> bald_error_core::Result<u64> {
+    const { assert!(!PARTIAL || FLAGS) }
     let phase = Phase {
         layout,
-        partial: PARTIAL,
+        evaluation: if PARTIAL {
+            Evaluation::PartialFlags
+        } else if FLAGS {
+            Evaluation::Flags
+        } else {
+            Evaluation::Address
+        },
         warnings,
-        flags: FLAGS,
         elf_header_size,
         unresolved: Cell::new(false),
         dot_used: Cell::new(false),
@@ -102,11 +108,17 @@ fn explicit_align(expression: &mut Expr) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Evaluation {
+    Address,
+    Flags,
+    PartialFlags,
+}
+
 struct Phase<'a> {
     layout: &'a dyn Env,
-    partial: bool,
+    evaluation: Evaluation,
     warnings: Option<&'a RefCell<Vec<String>>>,
-    flags: bool,
     elf_header_size: u64,
     unresolved: Cell<bool>,
     dot_used: Cell<bool>,
@@ -154,7 +166,7 @@ impl Env for Phase<'_> {
         self.dot()
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
-        if self.lld() && self.flags {
+        if self.lld() && self.evaluation != Evaluation::Address {
             return None;
         }
         let value = self.layout.symbol(name);
@@ -164,10 +176,10 @@ impl Env for Phase<'_> {
         value
     }
     fn defined(&self, name: &[u8]) -> bool {
-        !(self.lld() && self.flags) && self.layout.defined(name)
+        !(self.lld() && self.evaluation != Evaluation::Address) && self.layout.defined(name)
     }
     fn section(&self, name: &[u8]) -> Option<(u64, u64)> {
-        if self.partial && !self.lld() {
+        if self.evaluation == Evaluation::PartialFlags && !self.lld() {
             self.unresolved.set(true);
         }
         self.layout.section(name).map(|(_, size)| (0, if self.lld() { 0 } else { size })).or(Some((0, 0)))
@@ -204,23 +216,23 @@ impl Env for Phase<'_> {
         Some(0)
     }
     fn section_align(&self, name: &[u8]) -> Option<u64> {
-        if self.partial && !self.lld() {
+        if self.evaluation == Evaluation::PartialFlags && !self.lld() {
             self.unresolved.set(true);
         }
         self.layout
             .section_align(name)
-            .map(|align| if self.lld() && self.flags { 1 } else { align })
+            .map(|align| if self.lld() && self.evaluation != Evaluation::Address { 1 } else { align })
             .or_else(|| self.lld().then_some(1))
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        if self.lld() && self.flags && self.source.is_some() {
+        if self.lld() && self.evaluation != Evaluation::Address && self.source.is_some() {
             self.early_region::<false>(name)
         } else {
             self.region(name).map(|(origin, _)| origin)
         }
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        if self.lld() && self.flags && self.source.is_some() {
+        if self.lld() && self.evaluation != Evaluation::Address && self.source.is_some() {
             self.early_region::<true>(name)
         } else {
             self.region(name).map(|(_, length)| length)
@@ -257,7 +269,7 @@ impl Env for Phase<'_> {
         Some((0, u64::MAX))
     }
     fn headers_size(&self) -> u64 {
-        if self.partial && !self.lld() {
+        if self.evaluation == Evaluation::PartialFlags && !self.lld() {
             self.unresolved.set(true);
         }
         if self.lld() { self.elf_header_size } else { 0 }
@@ -539,9 +551,8 @@ mod member_decisions {
         let probe = Distinct::default();
         let phase = Phase {
             layout: &probe,
-            partial: false,
+            evaluation: super::Evaluation::Address,
             warnings: None,
-            flags: false,
             elf_header_size: 64,
             unresolved: Cell::new(false),
             dot_used: Cell::new(false),

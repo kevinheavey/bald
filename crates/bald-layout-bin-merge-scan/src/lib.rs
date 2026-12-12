@@ -126,7 +126,7 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     counts: [u32; SHARDS],
     record_order: bool,
 ) -> (ScanSec<'link, OFFSETS>, FragOrder<'link>) {
-    debug_assert_eq!(OFFSETS, SHARDS + 1);
+    const { assert!(OFFSETS == SHARDS + 1) }
     let mut offsets = [0u32; OFFSETS];
     for sh in 0..SHARDS {
         offsets[sh + 1] = offsets[sh] + counts[sh];

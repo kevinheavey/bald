@@ -80,8 +80,7 @@ impl<'view, 'link> ErrataLayout<'view, 'link> {
 /// One instruction to move, named by input position so it survives layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Site {
-    file: u32,
-    section: u32,
+    input: InputSectionId,
     offset: u32,
     kind: PatchKind,
 }
@@ -92,7 +91,7 @@ impl Site {
     }
 
     fn of(kind: PatchKind, file: usize, section: usize, offset: usize) -> Self {
-        Self { file: file as u32, section: section as u32, offset: offset as u32, kind }
+        Self { input: InputSectionId::from_usize_unchecked(file, section), offset: offset as u32, kind }
     }
 }
 
@@ -206,7 +205,7 @@ impl Patches {
     ) -> Result<()> {
         let mut sites: Vec<(OutputSectionId, u64, Site)> = Vec::with_capacity(self.sites.len());
         for &site in &self.sites {
-            let placement = layout.placements[site.file as usize][site.section as usize];
+            let placement = layout.placements[site.input.file().index()][site.input.section().index()];
             let output = placement
                 .out_sec
                 .output_section()
@@ -226,9 +225,9 @@ impl Patches {
         // that owner's tail so changes do not move another contribution.
         if layout.incremental {
             let mut ordinary = Vec::new();
-            for run in sites.chunk_by(|a, b| (a.2.file, a.2.section) == (b.2.file, b.2.section)) {
+            for run in sites.chunk_by(|a, b| a.2.input == b.2.input) {
                 let site = run[0].2;
-                let (file, section) = (site.file as usize, site.section as usize);
+                let (file, section) = (site.input.file().index(), site.input.section().index());
                 let size = files[file].section_geometry(section).0;
                 let capacity = pool_capacity(files, layout, file, section);
                 let used = bald_arithmetic::align_up_pow2(size, 4) - size + run.len() as u64 * self.stub_size;
@@ -238,7 +237,7 @@ impl Patches {
                 });
                 if let Some(capacity) = capacity.filter(|&capacity| reachable && used <= capacity - size) {
                     self.groups.push(Group {
-                        anchor: InputSectionId::from_usize_unchecked(file, section),
+                        anchor: site.input,
                         output: run[0].0,
                         sites: run.iter().map(|&(.., site)| site).collect(),
                         bytes: capacity - size,
@@ -288,14 +287,14 @@ impl Patches {
             // A section too large for one group puts each site's stub after
             // the section holding the site, padded to keep the alignment of
             // the sections after it.
-            for run in here.chunk_by(|a, b| (a.2.file, a.2.section) == (b.2.file, b.2.section)) {
+            for run in here.chunk_by(|a, b| a.2.input == b.2.input) {
                 let site = run[0].2;
-                let (file, section) = (site.file as usize, site.section as usize);
+                let (file, section) = (site.input.file().index(), site.input.section().index());
                 let group_start =
                     pool_capacity(files, layout, file, section).unwrap_or(files[file].section_geometry(section).0);
                 let end = binned.placements[file][section].offset + group_start;
                 self.groups.push(Group {
-                    anchor: InputSectionId::from_u32(site.file, site.section),
+                    anchor: site.input,
                     output,
                     sites: run.iter().map(|&(.., site)| site).collect(),
                     bytes: bytes(run.len(), end),
@@ -402,7 +401,7 @@ impl Patches {
                 )));
             }
             for site in &group.sites {
-                let placement = layout.placements[site.file as usize][site.section as usize];
+                let placement = layout.placements[site.input.file().index()][site.input.section().index()];
                 let address = osec.addr + placement.offset + u64::from(site.offset);
                 if matches!(site.kind, PatchKind::PpcGot(_)) {
                     anyhow::ensure!(
@@ -899,4 +898,15 @@ fn pool_capacity(files: &[FileRef], layout: ErrataLayout<'_, '_>, file: usize, s
             &layout.outsecs[output].name,
         ))
     .then(|| bald_incremental_slots::incremental_slot_of(object.section_geometry(section).0))
+}
+
+#[test]
+fn erratum_sites_are_ordered_by_file_then_section_then_offset() {
+    let mut sites = [Site::new(2, 0, 0), Site::new(1, 1, 0), Site::new(1, 0, 8), Site::new(1, 0, 4)];
+    sites.sort_unstable();
+    assert_eq!(
+        sites.map(|s| (s.input.file().index(), s.input.section().index(), s.offset)),
+        [(1, 0, 4), (1, 0, 8), (1, 1, 0), (2, 0, 0)]
+    );
+    assert_eq!(size_of::<Site>(), size_of::<(u32, u32, u32, PatchKind)>());
 }

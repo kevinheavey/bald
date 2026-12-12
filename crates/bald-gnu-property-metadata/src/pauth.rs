@@ -29,13 +29,7 @@ impl CoreInfo {
         self.platform != 0
     }
     pub const fn property(self) -> GnuProperty {
-        GnuProperty {
-            kind: PROPERTY,
-            value: self.platform as u32,
-            upper: (self.platform >> 32) as u32,
-            size: 16,
-            tail: self.version,
-        }
+        GnuProperty::pair(PROPERTY, self.platform, self.version)
     }
 }
 

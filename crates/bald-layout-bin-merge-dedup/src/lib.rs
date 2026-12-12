@@ -466,7 +466,7 @@ pub fn expand_results<'link, const SHARDS: usize, const OFFSETS: usize>(
     results: &[u32],
     bases: [u32; SHARDS],
 ) -> &'link mut [MergeFrag] {
-    debug_assert_eq!(OFFSETS, SHARDS + 1);
+    const { assert!(OFFSETS == SHARDS + 1) }
     debug_assert_eq!(scan.len(), results.len());
     let slots = storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(scan.len()));
     for (sh, &base) in bases.iter().enumerate() {
@@ -497,7 +497,7 @@ pub fn expand_ordered<'link, const SHARDS: usize, const OFFSETS: usize>(
     bases: [u32; SHARDS],
     compact_radix: bool,
 ) -> (&'link [MergeFrag], PreparedOffsetMap<'link>) {
-    debug_assert_eq!(OFFSETS, SHARDS + 1);
+    const { assert!(OFFSETS == SHARDS + 1) }
     debug_assert!(SHARDS == 1 << ORDER_SHARD_BITS);
     let mut radix = OrderedRadix::new(compact_radix, order.len());
     debug_assert_eq!(scan.len(), order.len());
@@ -529,11 +529,17 @@ pub fn expand_ordered<'link, const SHARDS: usize, const OFFSETS: usize>(
 
 /// Fragment 0 of a table `expand_results` would build, without building it.
 /// Each shard's run is in fragment order, so fragment 0 heads one of them.
+///
+/// The offsets must include one end marker after the last shard.
+/// ```compile_fail,E0080
+/// let _ = bald_layout_bin_merge_dedup::first_result::<2, 2>((&[], &[0, 0]), &[], [0, 0]);
+/// ```
 pub fn first_result<const SHARDS: usize, const OFFSETS: usize>(
     (scan, offsets): ScanSec<'_, OFFSETS>,
     results: &[u32],
     bases: [u32; SHARDS],
 ) -> Option<MergeFrag> {
+    const { assert!(OFFSETS == SHARDS + 1) }
     (0..SHARDS).find_map(|sh| {
         let at = offsets[sh] as usize;
         let fragment = scan[at..offsets[sh + 1] as usize].first()?;
@@ -601,7 +607,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     scans: DedupScans<'link, OFFSETS>,
     naming: OrphanNaming,
 ) -> Result<PreDedupN<'link, OFFSETS>> {
-    debug_assert_eq!(OFFSETS, SHARDS + 1);
+    const { assert!(OFFSETS == SHARDS + 1) }
     let DedupScans { sections: scanned, orders, representatives, estimates: scan_estimates, hashed2 } = scans;
     let nsec = merge_inputs.len();
     let MergeNames {

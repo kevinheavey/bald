@@ -13,26 +13,32 @@ pub fn output_proof(paths: &[PathBuf]) -> Option<Vec<u8>> {
 /// wrote; an untouched artifact must never be certified after another writer
 /// modified it while the patch was being prepared or committed.
 pub struct SideOutputs {
-    paths: Vec<PathBuf>,
-    records: Vec<Vec<u8>>,
+    entries: Vec<SideOutput>,
+}
+
+struct SideOutput {
+    path: PathBuf,
+    record: Vec<u8>,
 }
 impl SideOutputs {
     pub fn read(paths: &[PathBuf]) -> Option<Self> {
         Some(Self {
-            paths: paths.to_vec(),
-            records: paths.iter().map(|p| path_proof::<false>(p)).collect::<Option<_>>()?,
+            entries: paths
+                .iter()
+                .map(|p| Some(SideOutput { path: p.clone(), record: path_proof::<false>(p)? }))
+                .collect::<Option<_>>()?,
         })
     }
     pub fn proof(&self) -> Vec<u8> {
         let mut bytes = b"BPEOUTSD".to_vec();
-        for record in &self.records {
+        for SideOutput { record, .. } in &self.entries {
             bytes.extend_from_slice(record);
         }
         bytes
     }
     /// An absence snapshot contains no artifact bytes that need a replay seal.
     pub fn all_missing(&self) -> bool {
-        self.records.iter().all(|record| {
+        self.entries.iter().all(|SideOutput { record, .. }| {
             record.get(..4).is_some_and(|length| {
                 let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
                 length.checked_add(5) == Some(record.len()) && record.last() == Some(&0)
@@ -44,7 +50,7 @@ impl SideOutputs {
     pub fn matches_except(&self, old: &[u8], allowed: &[&Path]) -> bool {
         let parse = || -> Option<bool> {
             let mut bytes = old.strip_prefix(b"BPEOUTSD")?;
-            for (path, current) in self.paths.iter().zip(&self.records) {
+            for SideOutput { path, record: current } in &self.entries {
                 let before = bytes;
                 let len = Le::read::<u32>(bytes, 0)? as usize;
                 let name = bytes.get(4..4usize.checked_add(len)?)?;
@@ -76,7 +82,7 @@ impl SideOutputs {
     pub fn time_drift(&self, old: &[u8], dated: Option<u64>) -> Option<Vec<PathBuf>> {
         let mut bytes = old.strip_prefix(b"BPEOUTSD")?;
         let mut drifted = Vec::new();
-        for (path, current) in self.paths.iter().zip(&self.records) {
+        for SideOutput { path, record: current } in &self.entries {
             let len = Le::read::<u32>(bytes, 0)? as usize;
             let size = match *bytes.get(4 + len)? {
                 0 => 1,
@@ -106,7 +112,7 @@ impl SideOutputs {
     /// Refresh a small replayed artifact only when the published bytes are
     /// exactly the payload written, with a stable identity across the read.
     pub fn refresh_bytes(&mut self, path: &Path, expected: &[u8]) -> bool {
-        let Some(index) = self.paths.iter().position(|p| p == path) else {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.path == path) else {
             return false;
         };
         let Some(record) = path_proof::<true>(path) else {
@@ -127,17 +133,17 @@ impl SideOutputs {
         if matches() != Some(true) || path_proof::<true>(path).as_ref() != Some(&record) {
             return false;
         }
-        self.records[index] = record;
+        entry.record = record;
         true
     }
     pub fn refresh(&mut self, path: &Path) -> bool {
-        let Some(index) = self.paths.iter().position(|p| p == path) else {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.path == path) else {
             return false;
         };
         let Some(record) = path_proof::<true>(path) else {
             return false;
         };
-        self.records[index] = record;
+        entry.record = record;
         true
     }
 }
@@ -187,6 +193,23 @@ pub fn read_bounded<const MAXIMUM: usize>(path: &Path) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{SideOutputs, output_proof};
+    #[test]
+    fn missing_proofs_keep_their_path_order_after_one_refresh() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut paths = [directory.path().join("a"), directory.path().join("b")];
+        let mut held = SideOutputs::read(&paths).unwrap();
+        assert!(held.all_missing());
+        let old = held.proof();
+        std::fs::write(&paths[1], b"updated").unwrap();
+        assert!(held.refresh_bytes(&paths[1], b"updated"));
+        assert!(!held.all_missing());
+        assert!(held.matches_except(&old, &[&paths[1]]));
+        assert!(!held.matches_except(&old, &[&paths[0]]));
+        assert_eq!(Some(held.proof()), output_proof(&paths));
+        paths.reverse();
+        assert!(!held.matches_except(&output_proof(&paths).unwrap(), &[&paths[1], &paths[0]]));
+    }
+
     /// A build tool setting an output's times moves its change time alone
     /// (Siso, for every output of a step): that, and nothing else, is drift.
     #[test]

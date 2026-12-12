@@ -7,21 +7,21 @@ use bald_par::Once;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 
-struct Description {
-    command: usize,
+struct Description<'a> {
+    output: &'a bald_script_sections::OutputSection,
     class: Once<Option<(bool, bool, u32)>>,
 }
 
 struct Ordinary<'a> {
     names: FxHashMap<&'a [u8], usize>,
-    descriptions: Vec<(Description, Option<usize>)>,
+    descriptions: Vec<(Description<'a>, Option<usize>)>,
 }
 
 pub struct Classes<'a, 'link> {
     script: &'a Sections,
     files: &'a [FileRef<'link>],
     discarded: &'a [Option<Vec<bool>>],
-    names: FxHashMap<&'a [u8], Vec<Description>>,
+    names: FxHashMap<&'a [u8], Vec<Description<'a>>>,
     ordinary: Once<Ordinary<'a>>,
 }
 impl<'a, 'link> Classes<'a, 'link> {
@@ -43,7 +43,7 @@ impl<'a, 'link> Classes<'a, 'link> {
                     && !script.dropped(command)
                     && let Some(descriptions) = names.get_mut(o.name.as_bytes())
                 {
-                    descriptions.push(Description { command, class: Once::new() });
+                    descriptions.push(Description { output: o, class: Once::new() });
                 }
             }
         }
@@ -52,9 +52,9 @@ impl<'a, 'link> Classes<'a, 'link> {
     // BFD compares allocation, load and the ELF type before final emission.
     // A retyped initialized description can still have SHT_NULL at that point.
     // Resolve actual input classes only for a colliding orphan.
-    fn class(&self, description: &Description) -> Option<(bool, bool, u32)> {
+    fn class(&self, description: &Description<'_>) -> Option<(bool, bool, u32)> {
         *description.class.get_or_init(|| {
-            let Command::Output(output) = &self.script.commands()[description.command] else { unreachable!() };
+            let output = description.output;
             let data = output.body.iter().any(|item| matches!(item, SecCommand::Data(_)));
             let assigned = output.body.iter().any(|item| matches!(item, SecCommand::Assign(_)));
             if output.noload && (data || assigned) {
@@ -118,7 +118,7 @@ impl<'a, 'link> Classes<'a, 'link> {
                     && !self.script.dropped(command)
                 {
                     let previous = names.insert(output.name.as_bytes(), descriptions.len());
-                    descriptions.push((Description { command, class: Once::new() }, previous));
+                    descriptions.push((Description { output, class: Once::new() }, previous));
                 }
             }
             Ordinary { names, descriptions }

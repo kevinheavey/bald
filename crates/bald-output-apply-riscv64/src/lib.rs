@@ -42,6 +42,61 @@ use bald_riscv_encoding::{
     patch_lo12_s as set_lo12_s, set_branch, set_jal, set_rvc_branch, set_rvc_jump,
 };
 use rustc_hash::FxHashMap;
+
+/// A SUB at a different offset uses the current field without consuming
+/// the SET. Repeated matching SUBs all subtract from the original value.
+#[derive(Clone, Copy)]
+enum UlebPair {
+    Empty,
+    Pending { off: usize, value: u64, input: u64 },
+    Paired { off: usize, value: u64 },
+}
+
+impl UlebPair {
+    #[inline]
+    fn finish(self) -> Result<(), u64> {
+        match self {
+            Self::Pending { input, .. } => Err(input),
+            Self::Empty | Self::Paired { .. } => Ok(()),
+        }
+    }
+
+    #[inline]
+    fn set(&mut self, off: usize, value: u64, input: u64) -> Result<(), u64> {
+        self.finish()?;
+        *self = Self::Pending { off, value, input };
+        Ok(())
+    }
+
+    #[inline]
+    fn subtract(&mut self, at: usize, current: u64, sub: u64) -> u64 {
+        let base = match *self {
+            Self::Pending { off, value, .. } if off == at => {
+                *self = Self::Paired { off, value };
+                value
+            }
+            Self::Paired { off, value } if off == at => value,
+            Self::Empty | Self::Pending { .. } | Self::Paired { .. } => current,
+        };
+        base.wrapping_sub(sub)
+    }
+}
+#[test]
+fn uleb_set_must_be_consumed_at_its_own_offset() {
+    assert!(size_of::<UlebPair>() <= size_of::<(usize, u64, bool, u64)>());
+    let mut pair = UlebPair::Empty;
+    assert_eq!(pair.subtract(4, 0, 1), u64::MAX);
+    assert_eq!(pair.finish(), Ok(()));
+    pair.set(4, 300, 0x44).unwrap();
+    assert_eq!(pair.subtract(8, 20, 2), 18);
+    assert_eq!(pair.set(8, 40, 0x48), Err(0x44));
+    assert_eq!(pair.finish(), Err(0x44));
+    assert_eq!(pair.subtract(4, 44, 270), 30);
+    assert_eq!(pair.subtract(4, 30, 275), 25);
+    assert_eq!(pair.finish(), Ok(()));
+    pair.set(8, 40, 0x48).unwrap();
+    assert_eq!(pair.finish(), Err(0x48));
+}
 #[derive(Default)]
 enum HighParts {
     #[default]
@@ -378,8 +433,7 @@ pub fn apply_section<'link, const BE: bool>(
             (first, last, count, aligned)
         });
     }
-    let mut uleb_set = (usize::MAX, 0);
-    let (mut uleb_paired, mut uleb_input) = (true, 0u64);
+    let mut uleb = UlebPair::Empty;
     let mut tombstone_uleb = None;
     for rela in relas {
         let rtype = rela.rtype();
@@ -773,14 +827,10 @@ pub fn apply_section<'link, const BE: bool>(
                 let out = if rtype == R_RISCV_SET_ULEB128 {
                     // The psABI pairs every SET with a SUB at its offset; a
                     // lone SET would leave a truncated address behind.
-                    if uleb_set.0 != usize::MAX && !uleb_paired {
-                        return Err(unpaired_set_uleb128(obj, uleb_input));
-                    }
-                    (uleb_set, uleb_paired, uleb_input) = ((off, v), false, rela.r_offset);
+                    uleb.set(off, v, rela.r_offset).map_err(|input| unpaired_set_uleb128(obj, input))?;
                     v
                 } else {
-                    uleb_paired |= uleb_set.0 == off;
-                    (if uleb_set.0 == off { uleb_set.1 } else { cur }).wrapping_sub(v)
+                    uleb.subtract(off, cur, v)
                 };
                 if !bald_binary_write::write_uleb128_fixed(&mut dst[off..off + len], out)
                     && rtype == R_RISCV_SUB_ULEB128
@@ -859,10 +909,7 @@ pub fn apply_section<'link, const BE: bool>(
             }
         }
     }
-    if !uleb_paired {
-        return Err(unpaired_set_uleb128(obj, uleb_input));
-    }
-    Ok(())
+    uleb.finish().map_err(|input| unpaired_set_uleb128(obj, input))
 }
 #[cold]
 #[inline(never)]

@@ -22,8 +22,8 @@ fn local_stubs(layout: &Layout<'_>) -> Vec<Stub> {
     }
     let mut stubs = Vec::with_capacity(layout.relocations.veneers.len());
     for veneer in &layout.relocations.veneers {
-        let section = if veneer.section != u32::MAX {
-            Some(OutputSectionId::from_u32(veneer.section))
+        let section = if let Some(section) = veneer.section() {
+            Some(OutputSectionId::from_u32(section))
         } else {
             layout.sections.order.iter().copied().find(|&id| {
                 let s = &layout.sections.outsecs[id];

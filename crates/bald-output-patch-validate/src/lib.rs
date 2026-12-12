@@ -278,7 +278,7 @@ pub fn validate_patch_plan<'a>(
     } else {
         Vec::new()
     };
-    let mut operations: Vec<_> = originals.iter().cloned().map(ValidatedPatchOperation::FieldWrite).collect();
+    let mut operations: Vec<_> = originals.0.iter().cloned().map(ValidatedPatchOperation::FieldWrite).collect();
     // Read only when some section is patched past its size.
     let mut slotted: Option<Vec<Range<usize>>> = None;
     let mut check_slot = |slot: Range<usize>| -> Result<()> {
@@ -415,7 +415,7 @@ pub fn validate_patch_plan<'a>(
                         }
                         writes.push(compile_transplant(
                             map,
-                            &originals,
+                            originals.view(),
                             output_offset,
                             *transplant,
                             &patch_file.data[section.src_off + new_offset..section.src_off + new_end],
@@ -467,7 +467,7 @@ pub fn validate_patch_plan<'a>(
     }
     if let Some(id) = build_id {
         anyhow::ensure!(
-            originals.iter().chain(&repairs).chain(&post_writes).all(|write| {
+            originals.0.iter().chain(&repairs).chain(&post_writes).all(|write| {
                 let range = write.output();
                 range.end() <= id.start || range.start >= id.end()
             }),
@@ -540,7 +540,7 @@ fn repair_writes(
     destinations: &mut Vec<Range<usize>>,
 ) -> Result<Vec<ValidatedWrite>> {
     if writes.iter().all(|write| write.target == bald_input_cache_patch::FieldTarget::Section) {
-        return code_writes(map, writes);
+        return code_writes(map, writes).map(|writes| writes.0);
     }
     name_repairs(map, writes, destinations)
 }
@@ -552,14 +552,23 @@ fn name_repairs(
 ) -> Result<Vec<ValidatedWrite>> {
     let (names, code): (Vec<_>, Vec<_>) =
         writes.iter().copied().partition(|write| write.target == bald_input_cache_patch::FieldTarget::SymbolName);
-    let mut repairs = code_writes(map, &code)?;
+    let mut repairs = code_writes(map, &code)?.0;
     let strings = code_writes_inner::<true>(map, &names)?;
     destinations.extend(strings.iter().map(|write| write.output.as_range()));
     repairs.extend(strings);
     Ok(repairs)
 }
-fn code_writes(map: &[u8], writes: &[bald_input_cache_patch::FieldWrite]) -> Result<Vec<ValidatedWrite>> {
-    code_writes_inner::<false>(map, writes)
+// Only the non-overlapping code validator can supply the ordered end
+// coordinates used by original_field's partition_point.
+struct CodeWrites(Vec<ValidatedWrite>);
+struct Originals<'a>(&'a [ValidatedWrite]);
+impl CodeWrites {
+    fn view(&self) -> Originals<'_> {
+        Originals(&self.0)
+    }
+}
+fn code_writes(map: &[u8], writes: &[bald_input_cache_patch::FieldWrite]) -> Result<CodeWrites> {
+    code_writes_inner::<false>(map, writes).map(CodeWrites)
 }
 fn code_writes_inner<const STRINGS: bool>(
     map: &[u8],
@@ -652,7 +661,7 @@ fn checked_writes<const OVERLAPS: bool>(
 fn original_field<'a>(
     image: &'a [u8],
     range: Range<usize>,
-    originals: &[ValidatedWrite],
+    Originals(originals): Originals<'_>,
     restored: &'a mut [u8; 8],
 ) -> Option<&'a [u8]> {
     let source = image.get(range.clone())?;
@@ -675,9 +684,17 @@ fn original_field<'a>(
     }
 }
 
+#[test]
+fn disjoint_originals_restore_both_edges() {
+    let write = |start, value| ValidatedWrite { output: ValidatedRange { start, end: start + 2 }, bytes: [value; 8] };
+    let writes = CodeWrites(vec![write(0, 1), write(4, 2)]);
+    let mut scratch = [0; 8];
+    assert_eq!(original_field(&[0; 6], 1..5, writes.view(), &mut scratch), Some(&[1, 0, 0, 2][..]));
+}
+
 fn compile_transplant(
     map: &[u8],
-    originals: &[ValidatedWrite],
+    originals: Originals<'_>,
     output_offset: usize,
     transplant: bald_input_patch_relocs::RelocTransplant,
     input: &[u8],
@@ -709,13 +726,11 @@ fn compile_transplant(
             );
             u64::from(old).to_le_bytes()
         }
-        PatchReloc::Pc(field) => {
-            field.project_pc(old, transplant.old_offset, transplant.new_offset, big).with_context(|| match field {
-                ScalarWidth::B2 => "transplanted PC16 out of range",
-                ScalarWidth::B4 => "transplanted PC32 out of range",
-                ScalarWidth::B8 => "invalid PC64 transplant width",
-            })?
-        }
+        PatchReloc::Pc(field) => transplant.project_pc(old, big).with_context(|| match field {
+            ScalarWidth::B2 => "transplanted PC16 out of range",
+            ScalarWidth::B4 => "transplanted PC32 out of range",
+            ScalarWidth::B8 => "invalid PC64 transplant width",
+        })?,
         PatchReloc::Abs(_) | PatchReloc::Fixed(_) => {
             let mut bytes = [0; 8];
             bytes[..width].copy_from_slice(old);

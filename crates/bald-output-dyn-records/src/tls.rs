@@ -5,6 +5,7 @@ use bald_elf_abi::Rela;
 use bald_elf_arch_dynamic::{r_dtpmod, r_dtpoff, r_tlsdesc, r_tpoff64};
 use bald_error::InternalErrorExt as _;
 use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_input_types::GlobalId;
 use bald_layout_types::DynsymMap;
 use bald_resolve_types::Resolution;
 pub fn write(
@@ -177,6 +178,30 @@ fn write_impl<const PLT: bool>(
     Ok(())
 }
 
+// Borrow precisely the entries checked for symbolic, contiguous IE slots.
+// No per-entry storage is needed between the validation and emission passes.
+struct SymbolicOffsets<'a>(&'a [(GotEntry, u64)]);
+impl<'a> SymbolicOffsets<'a> {
+    #[inline]
+    fn checked(got: &'a GotTable, flags: &[u8]) -> Option<Self> {
+        if got.word != 8 {
+            return None;
+        }
+        got.thread_offset_span(|target| {
+            matches!(target, GotTarget::Global(global)
+                if flags.get(global.index()).is_some_and(|flag| flag & bald_reloc_scan::GF_INTERPOSABLE != 0))
+        })?;
+        Some(Self(&got.entries))
+    }
+    #[inline]
+    fn entries(self) -> impl ExactSizeIterator<Item = (GlobalId, u64)> + 'a {
+        self.0.iter().map(|&(entry, offset)| {
+            let GotEntry::TpOff(GotTarget::Global(global)) = entry else { unreachable!("checked symbolic span") };
+            (global, offset)
+        })
+    }
+}
+
 /// A homogeneous symbolic IE table has one fixed-width record per slot.
 /// Check its entire destination once before writing native records; the final
 /// ELF byte-order pass treats these like the generic writer's records.
@@ -188,21 +213,12 @@ fn symbolic_tpoff(
     (got_addr, relocation_type): (u64, u32),
     offset: &mut usize,
 ) -> Result<bool> {
-    if got.word != 8
-        || got
-            .thread_offset_span(|target| {
-                matches!(target, GotTarget::Global(global)
-                    if flags.get(global.index()).is_some_and(|flag| flag & bald_reloc_scan::GF_INTERPOSABLE != 0))
-            })
-            .is_none()
-    {
-        return Ok(false);
-    }
-    let bytes = got.entries.len().checked_mul(24).context("TLS relocation table size overflows usize")?;
+    let Some(span) = SymbolicOffsets::checked(got, flags) else { return Ok(false) };
+    let entries = span.entries();
+    let bytes = entries.len().checked_mul(24).context("TLS relocation table size overflows usize")?;
     let end = offset.checked_add(bytes).context("TLS relocation table offset overflows usize")?;
     let records = out.get_mut(*offset..end).context("TLS relocation table exceeds output buffer")?;
-    for (&(entry, got_offset), record) in got.entries.iter().zip(records.as_chunks_mut::<24>().0) {
-        let GotEntry::TpOff(GotTarget::Global(global)) = entry else { unreachable!() };
+    for ((global, got_offset), record) in entries.zip(records.as_chunks_mut::<24>().0) {
         record.copy_from_slice(bytemuck::bytes_of(&Rela {
             r_offset: got_addr + got_offset,
             r_info: (u64::from(dynsyms.index(global).get()) << 32) | u64::from(relocation_type),
@@ -233,6 +249,17 @@ mod tests {
             map.insert(global, DynamicSymbolId::from_u32(index + 3));
         }
         (got, map)
+    }
+
+    #[test]
+    fn projection_requires_contiguous_eligible_slots() {
+        let (mut got, _) = table();
+        let flags = [GF_INTERPOSABLE; 2];
+        assert!(super::SymbolicOffsets::checked(&got, &flags[..1]).is_none());
+        let entries = super::SymbolicOffsets::checked(&got, &flags).unwrap().entries();
+        assert!(entries.eq([(GlobalId::from_u32(0), 24), (GlobalId::from_u32(1), 32)]));
+        got.entries[1].1 += 8;
+        assert!(super::SymbolicOffsets::checked(&got, &flags).is_none());
     }
 
     #[test]

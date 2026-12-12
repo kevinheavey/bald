@@ -21,16 +21,10 @@ impl Metadata {
 
     pub fn append(self, properties: &mut Vec<GnuProperty>, elf32: bool) {
         if let Some(stack) = self.stack {
-            properties.push(GnuProperty {
-                kind: 1,
-                value: stack as u32,
-                upper: (stack >> 32) as u32,
-                tail: 0,
-                size: if elf32 { 4 } else { 8 },
-            });
+            properties.push(GnuProperty::stack(stack, elf32));
         }
         if self.no_copy {
-            properties.push(GnuProperty { kind: 2, value: 0, upper: 0, size: 0, tail: 0 });
+            properties.push(GnuProperty::empty(2));
         }
     }
 }
@@ -157,9 +151,9 @@ mod tests {
                 let mut props = Vec::new();
                 merged.append(&mut props, elf32);
                 assert_eq!(props.len(), 2);
-                assert_eq!(u64::from(props[0].value) | u64::from(props[0].upper) << 32, large);
-                assert_eq!(props[0].size, if elf32 { 4 } else { 8 });
-                assert_eq!((props[1].kind, props[1].size, props[1].encoded_size(elf32)), (2, 0, 8));
+                assert_eq!(props[0].first(), large);
+                assert_eq!(props[0].payload_size(), if elf32 { 4 } else { 8 });
+                assert_eq!((props[1].kind, props[1].payload_size(), props[1].encoded_size(elf32)), (2, 0, 8));
             }
         }
     }

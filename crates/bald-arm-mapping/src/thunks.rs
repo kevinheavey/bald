@@ -67,9 +67,8 @@ pub(super) fn symbols<'link>(
     let mut strings = Vec::new();
     let mut records = Vec::new();
     for veneer in &layout.relocations.veneers {
-        let section = ((veneer.section as usize) < layout.sections.outsecs.len())
-            .then_some(veneer.section as usize)
-            .or_else(|| {
+        let section =
+            veneer.section().map(|s| s as usize).filter(|&i| i < layout.sections.outsecs.len()).or_else(|| {
                 layout.sections.outsecs.iter().position(|section| {
                     section.flags & SHF_EXECINSTR != 0
                         && (section.addr..section.addr + section.size).contains(&veneer.address)

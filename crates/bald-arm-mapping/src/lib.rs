@@ -75,7 +75,7 @@ pub fn map_stubs<'link>(
     .without_literals(layout.sections.outsecs.iter().any(|s| s.flags & 0x2000_0000 != 0));
     for veneer in &layout.relocations.veneers {
         for &(offset, name) in thunk_mapping(veneer.target, style) {
-            runs.push((veneer.address + offset, name, Some(veneer.section as usize)));
+            runs.push((veneer.address + offset, name, veneer.section().map(|s| s as usize)));
         }
     }
     if let Some(plt) = outsecs.iter().position(|s| &*s.name == b".plt")

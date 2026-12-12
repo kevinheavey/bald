@@ -758,16 +758,17 @@ fn far_parts(
                     };
                     // Moved from the plan where the output's layout is known
                     // exactly; found again from its relocation otherwise.
-                    let moved = moves.as_ref().map(|moves| {
-                        (moves.site(planned_call.out_sec, planned_call.site), moves.target(planned_call.target))
+                    let moved = moves.as_ref().and_then(|moves| {
+                        let site = moves.site(planned_call.out_sec, planned_call.site)?;
+                        Some((site, moves.target(planned_call.target)?))
                     });
                     let (site, target) = match moved {
-                        Some((Some(site), Some(target))) => (site, target),
-                        _ => found()?,
+                        Some(pair) => {
+                            debug_assert_eq!(found().ok(), Some(pair));
+                            pair
+                        }
+                        None => found()?,
                     };
-                    debug_assert!(moved.is_none_or(|moved| moved.0.is_none()
-                        || moved.1.is_none()
-                        || found().ok() == Some((site, target))));
                     let call = Call { site, target, ..*planned_call };
                     if call.in_reach(plan.wide_range.with_ordinary(range)) {
                         continue;

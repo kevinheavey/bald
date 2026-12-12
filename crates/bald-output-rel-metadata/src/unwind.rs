@@ -100,10 +100,10 @@ pub fn bytes<'a>(
 ) -> Result<Cow<'a, [u8]>> {
     let data = object.section_bytes(section)?;
     let mut bytes = deletions.relaxed(id, data);
-    if deletions.total(id) == 0 {
+    if bytes.len() == data.len() {
         return Ok(bytes);
     }
-    let section_deletions = deletions.section(id).expect("nonempty EH deletions");
+    let section_deletions = deletions.section(id).context("missing EH section deletions")?;
     for entry in records(data, if object.big_endian { Endian::Big } else { Endian::Little }) {
         let Entry::Record(record) = entry? else {
             continue;
@@ -112,8 +112,8 @@ pub fn bytes<'a>(
             continue;
         }
         let old_cie = (record.id_offset() as u64).checked_sub(record.id()).context("invalid FDE CIE reference")?;
-        let at = deletions.remap(id, (record.id_offset() as u64).into()).get();
-        let distance = at - deletions.remap(id, old_cie.into()).get();
+        let at = section_deletions.remap((record.id_offset() as u64).into()).get();
+        let distance = at - section_deletions.remap(old_cie.into()).get();
         let encoded = match record.format() {
             Format::Dwarf32 => {
                 let value = u32::try_from(distance)?;

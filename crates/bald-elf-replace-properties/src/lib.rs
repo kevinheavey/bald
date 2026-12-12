@@ -164,7 +164,7 @@ fn verify_sources<const SELECTED: bool>(
         .map(|property| {
             let mut bytes = vec![0; property.encoded_size(false) as usize];
             property.encode_into(&mut bytes, false);
-            (property.kind, bytes[8..8 + property.size as usize].to_vec())
+            (property.kind, bytes[8..8 + property.payload_size() as usize].to_vec())
         })
         .collect();
     match owners {

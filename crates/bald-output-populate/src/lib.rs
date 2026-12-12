@@ -11,6 +11,30 @@ pub const GROWABLE_MIN: usize = 2 << 30;
 /// is ever touched.
 pub const GROWABLE_SPAN: usize = 64 << 30;
 
+/// A released hold leaves the byte limit unchanged when taking the minimum.
+#[repr(transparent)]
+struct FastHold(AtomicUsize);
+
+impl FastHold {
+    const RELEASED: usize = usize::MAX;
+
+    fn new() -> Self {
+        Self(AtomicUsize::new(Self::RELEASED))
+    }
+
+    fn pause_at(&self, bytes: usize) {
+        self.0.store(bytes, Ordering::Release);
+    }
+
+    fn release(&self) {
+        self.0.store(Self::RELEASED, Ordering::Release);
+    }
+
+    fn limit(&self) -> usize {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
 /// Shared with the preparing workers: when to stop, and how far they may go.
 ///
 /// The output size is only an estimate until the link knows its live input,
@@ -25,7 +49,7 @@ pub struct Control {
     progress: (Mutex<()>, Condvar),
     limit: AtomicUsize,
     /// See [`Self::hold_while_fast`]; `usize::MAX` when there is none.
-    fast_hold: AtomicUsize,
+    fast_hold: FastHold,
     fast_rate: AtomicUsize,
     /// Bytes the file backs. A growable mapping extends past the file, and
     /// workers never fault beyond its end.
@@ -48,7 +72,7 @@ impl Control {
             deferred_start: AtomicBool::new(false),
             progress: (Mutex::new(()), Condvar::new()),
             limit: AtomicUsize::new(limit),
-            fast_hold: AtomicUsize::new(usize::MAX),
+            fast_hold: FastHold::new(),
             fast_rate: AtomicUsize::new(0),
             end: AtomicUsize::new(usize::MAX),
             requested: AtomicUsize::new(0),
@@ -146,7 +170,7 @@ impl Control {
     /// Let workers prepare up to `bytes` and no further: a held reservation
     /// continues, and one priced past its image stops early.
     pub fn settle_at(&self, bytes: usize) {
-        self.fast_hold.store(usize::MAX, Ordering::Release);
+        self.fast_hold.release();
         self.limit.store(bytes, Ordering::Release);
         self.notify_progress();
     }
@@ -167,7 +191,7 @@ impl Control {
     /// would catch up late.
     pub fn hold_while_fast(&self, bytes: usize, bytes_per_second: usize) {
         self.fast_rate.store(bytes_per_second, Ordering::Relaxed);
-        self.fast_hold.store(bytes, Ordering::Release);
+        self.fast_hold.pause_at(bytes);
         self.notify_progress();
     }
 
@@ -201,7 +225,7 @@ impl Control {
             &self.progress.0,
             |_| {
                 let end = self.end.load(Ordering::Acquire);
-                let hold = if reused { usize::MAX } else { self.fast_hold.load(Ordering::Acquire) };
+                let hold = if reused { FastHold::RELEASED } else { self.fast_hold.limit() };
                 !self.stopped()
                     && off >= self.limit.load(Ordering::Acquire).min(end).min(hold)
                     && !(off >= end && self.requested.load(Ordering::Acquire) > end)
@@ -339,16 +363,16 @@ pub fn start(
                             control.extend();
                         }
                         let bound = control.limit.load(Ordering::Acquire).min(control.end.load(Ordering::Acquire));
-                        let hold = control.fast_hold.load(Ordering::Acquire);
+                        let hold = control.fast_hold.limit();
                         if off >= hold && !reused {
                             // Decide once: a paused worker's rate only falls.
                             let rate = hold as f64 / started.elapsed().as_secs_f64();
                             if rate < control.fast_rate.swap(0, Ordering::Relaxed) as f64 {
-                                control.fast_hold.store(usize::MAX, Ordering::Release);
+                                control.fast_hold.release();
                                 control.notify_progress();
                             }
                         }
-                        if off >= bound.min(if reused { usize::MAX } else { hold }) {
+                        if off >= bound.min(if reused { FastHold::RELEASED } else { hold }) {
                             slot.release();
                             control.wait_for_progress(off, reused);
                             continue;
