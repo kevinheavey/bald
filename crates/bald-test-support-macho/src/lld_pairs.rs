@@ -189,8 +189,12 @@ impl LldPairs {
         bald_test_support_lld::args_verbatim(&mut command, flags, &self.path(&format!("flags{}.rsp", self.next())));
         let result = command.args(inputs).arg("-o").arg(&out).output().unwrap();
         let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
-        let linker = if reference { "ld64.lld" } else { "bald" };
-        assert_eq!(result.status.success(), success, "{linker} {arch} {flags:?} {inputs:?}:\n{stderr}");
+        assert_eq!(
+            result.status.success(),
+            success,
+            "{} {arch} {flags:?} {inputs:?}:\n{stderr}",
+            if reference { "ld64.lld" } else { "bald" }
+        );
         (success.then_some(out), stderr)
     }
 

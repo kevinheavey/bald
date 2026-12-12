@@ -93,8 +93,8 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.set_platform_version((platform, minos, sdk))?;
         }
         "-soname" | "-h" | "--soname" => state.common.soname = Some(next(arg)?.to_string()),
-        "-E" | "--export-dynamic" | "-export-dynamic" => state.elf_link.export_dynamic = true,
-        "--no-export-dynamic" => state.elf_link.export_dynamic = false,
+        "-E" | "--export-dynamic" | "-export-dynamic" => state.elf_link.args.export_dynamic = true,
+        "--no-export-dynamic" => state.elf_link.args.export_dynamic = false,
         "-syslibroot" => state.macho.syslibroot.push(PathBuf::from(next("-syslibroot")?)),
         "-objc_stubs_small" => state.macho.objc_stubs_small = true,
         "-objc_stubs_fast" => state.macho.objc_stubs_small = false,

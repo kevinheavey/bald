@@ -57,7 +57,7 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
                 state.input.link_static = true;
             }
             state.macho.static_executable = false;
-            state.elf_link.relocatable_constructors |= arg == "-Ur";
+            state.elf_link.args.relocatable_constructors |= arg == "-Ur";
         }
         _ => return Ok(false),
     }

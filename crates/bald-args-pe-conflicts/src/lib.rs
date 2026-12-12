@@ -37,7 +37,7 @@ impl Conflict {
 
     #[cold]
     pub fn error(self, state: &mut bald_args_state::ParseState<'_>) -> anyhow::Error {
-        match self.report(&mut state.pe_size_errors, state.diagnostics.error_limit, state.pe.lld_mingw) {
+        match self.report(&mut state.pe_size_errors, state.diagnostics.args.error_limit, state.pe.lld_mingw) {
             Report::Single(error) => error,
             Report::RelocationThen(error) => anyhow::anyhow!("{RELOCATION}\n{error}"),
         }

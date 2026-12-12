@@ -32,10 +32,10 @@ fn check<const INDEX: bool>() {
         assert!(state.common.mode.select(kind, false).is_ok());
     }
     state.input.push_file("x");
-    state.elf_dynamic.filter.push(String::new());
-    state.elf_dynamic.auxiliary.push(String::new());
-    state.diagnostics.gdb_index = INDEX;
-    state.diagnostics.error_limit = 0;
+    state.elf_dynamic.args.filter.push(String::new());
+    state.elf_dynamic.args.auxiliary.push(String::new());
+    state.diagnostics.args.gdb_index = INDEX;
+    state.diagnostics.args.error_limit = 0;
     let first = finish_options(&mut state, false, true);
     assert_eq!(first.is_err(), INDEX);
     let error = ManuallyDrop::new(match first {

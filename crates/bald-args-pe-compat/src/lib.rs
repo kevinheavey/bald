@@ -25,7 +25,7 @@ pub fn opt(options: &str, state: &mut ParseState<'_>) -> Result<OptNamed> {
         let number = |value: &str| value.bytes().all(|b| b.is_ascii_digit()) && !value.is_empty();
         match lower.as_str() {
             "ref" | "noref" => {
-                state.elf_layout.gc_sections = lower == "ref";
+                state.elf_layout.args.gc_sections = lower == "ref";
                 named.reference = true;
             }
             // lld-link reads ICF=N (link.exe's iteration count) as ICF.
@@ -50,7 +50,7 @@ pub fn opt(options: &str, state: &mut ParseState<'_>) -> Result<OptNamed> {
                 let options = &mut state.common.llvm_options;
                 options.retain(|option| !matches!(option.as_str(), "-O0" | "-O1" | "-O2" | "-O3"));
                 options.push(format!("-O{level}"));
-                state.elf_link.plugin_opts.push(format!("O{level}"));
+                state.elf_link.args.plugin_opts.push(format!("O{level}"));
             }
             _ if lower.starts_with("lldltocgo=") => {
                 let text = &lower["lldltocgo=".len()..];
@@ -448,18 +448,18 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
 }
 
 pub fn incremental_ref_warning(state: &ParseState<'_>, explicit_ref: bool) -> bool {
-    state.pe.lld_link && state.elf_link.incremental && explicit_ref && state.elf_layout.gc_sections
+    state.pe.lld_link && state.elf_link.args.incremental && explicit_ref && state.elf_layout.args.gc_sections
 }
 
 /// An explicit /incremental is ignored, with lld-link's warning, beside
 /// /profile, /order, or an explicit REF or ICF. As in link.exe, the REF
 /// that is the default without /debug does not turn it off.
 pub fn lld_incremental_override(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf: bool) {
-    if !state.elf_link.incremental {
+    if !state.elf_link.args.incremental {
         return;
     }
     let profile = state.pe.profile;
-    let gc = explicit_ref && state.elf_layout.gc_sections;
+    let gc = explicit_ref && state.elf_layout.args.gc_sections;
     let icf = explicit_icf && state.common.icf.mode() != bald_args_common::IcfArg::None;
     state.pe.incremental_ignored = if profile {
         Some("ignoring '/incremental' due to '/profile' specification")
@@ -472,7 +472,7 @@ pub fn lld_incremental_override(state: &mut ParseState<'_>, explicit_ref: bool, 
     } else {
         None
     };
-    state.elf_link.incremental = state.pe.incremental_ignored.is_none();
+    state.elf_link.args.incremental = state.pe.incremental_ignored.is_none();
 }
 
 /// Last-wins SDK path options use an empty joined value to cancel an earlier one.

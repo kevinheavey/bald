@@ -110,7 +110,7 @@ fn pr_11899_phdrs_with_descending_load_addresses() {
     );
     let out = f.gold(&["-T", "phdrs.ld", "phdr.o", "-o", "out"]);
     assert!(out.status.success(), "link failed:\n{}", stderr(&out));
-    let loads = f.segments("out", "LOAD");
+    let loads = f.segments_of_type("out", "LOAD");
     let (data, _, _) = f.section("out", ".data").unwrap();
     let (text, _, _) = f.section("out", ".text").unwrap();
     let holding =

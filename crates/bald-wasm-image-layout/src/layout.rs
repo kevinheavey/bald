@@ -1,67 +1,35 @@
-use crate::{Options, object::Import};
+use crate::Options;
 use anyhow::{Context, Result, ensure};
 use bald_input_archive::display_name as member;
-use bald_ragged_table::RaggedTable;
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{uint, uint_len};
-use bald_wasm_definitions::definitions::Definitions;
-use bald_wasm_inputs::inputs::ArchivePool;
+use bald_wasm_memory_types::MemoryState;
 use bald_wasm_resolution::link::function_type_index;
 use hashbrown::{HashMap, HashSet};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Image<'ctx, 'a> {
-    pub active: Vec<bool>,
-    pub address_limit: u64,
-    pub archive_pool: Option<ArchivePool>,
-    pub commons: BTreeMap<(usize, usize), (u64, u64)>,
+    pub memory: MemoryState<'ctx, 'a>,
     pub constructors: Vec<(u32, (usize, usize))>,
-    pub data: Vec<(usize, usize)>,
-    pub data_addrs: RaggedTable<Option<u64>>,
-    pub data_end: u64,
-    pub defs: Definitions<'a>,
     pub dtors: Option<(usize, usize)>,
     pub dynamic_got: BTreeMap<(usize, usize), u32>,
-    pub element_ids: hashbrown::HashMap<(usize, usize), u32>,
     pub exports: BTreeMap<String, (usize, usize)>,
     pub features: BTreeSet<String>,
-    pub function_ids: RaggedTable<Option<u32>>,
-    pub functions: Vec<(usize, usize)>,
-    pub global_imports: Vec<Import<'a>>,
-    pub imports: Vec<(Import<'a>, u32)>,
-    pub init_flag: Option<u64>,
-    pub memory_type: bald_wasm_memory_policy::MemoryType,
     pub libraries: Vec<bald_wasm_dso::dso::Library>,
-    pub live_globals: Vec<(usize, usize)>,
-    pub live_tags: BTreeSet<(usize, usize)>,
     pub objects: &'ctx Vec<bald_wasm_object::object::Object<'a>>,
     pub opts: &'ctx Options,
-    pub passive_data: Vec<(usize, usize)>,
-    pub passive_elements: Vec<(usize, usize, &'ctx bald_wasm_const_expr::Element)>,
-    pub passive_ids: hashbrown::HashMap<(usize, usize), u32>,
     pub pointer_type: u8,
-    pub resolution_cache: bald_wasm_values::values::ResolutionCache,
-    pub retained_dwarf: Vec<bool>,
     pub runtime_exports: BTreeSet<String>,
     pub signature_stubs: hashbrown::HashSet<(usize, usize)>,
-    pub stack_top: u64,
-    pub strings: bald_wasm_strings::strings::Strings,
-    pub symbols: Vec<(usize, usize)>,
     pub synthetic_global_ids: hashbrown::HashMap<bald_wasm_options::SyntheticGlobal, u32>,
-    pub synthetic_globals: Vec<(bald_wasm_options::SyntheticGlobal, bool)>,
-    pub synthetic_object: usize,
     pub table64: bool,
-    pub tag_imports: Vec<(Import<'a>, u32)>,
     pub timer: &'ctx mut bald_timing::Timer,
-    pub tls: bald_wasm_memory_types::TlsLayout,
     pub tls_type: u32,
     pub type_maps: Vec<Vec<u32>>,
     pub types: bald_wasm_types::types::Types,
-    pub values: bald_wasm_values::values::SymbolValues,
     pub void_type: u32,
     pub want_ctors: bool,
-    pub weak_functions: Vec<bald_wasm_object::object::Stub>,
 }
 
 pub struct Layout<'a> {
@@ -99,40 +67,43 @@ pub fn prepare<'ctx, 'a>(
     provisional: bald_wasm_memory_types::ProvisionalFunctions,
 ) -> Result<(Image<'ctx, 'a>, Layout<'a>)> {
     let Image {
-        ref active,
-        ref commons,
         ref constructors,
-        ref data,
-        ref defs,
         dtors,
         ref dynamic_got,
-        ref element_ids,
         ref exports,
         ref features,
-        ref mut functions,
-        ref mut function_ids,
-        ref global_imports,
-        ref live_globals,
         ref libraries,
         objects,
         opts,
-        ref passive_ids,
-        ref resolution_cache,
-        ref retained_dwarf,
         ref signature_stubs,
-        ref symbols,
-        ref synthetic_globals,
         table64,
         ref mut timer,
         tls_type,
         void_type,
         ref runtime_exports,
         ref type_maps,
-        ref mut values,
         want_ctors,
-        ref weak_functions,
         ..
     } = input;
+    let MemoryState {
+        ref active,
+        ref commons,
+        ref data,
+        ref defs,
+        ref element_ids,
+        ref mut functions,
+        ref mut function_ids,
+        ref global_imports,
+        ref live_globals,
+        ref passive_ids,
+        ref resolution_cache,
+        ref retained_dwarf,
+        ref symbols,
+        ref synthetic_globals,
+        ref mut values,
+        ref weak_functions,
+        ..
+    } = input.memory;
     let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
     // wasm-ld always defines __wasm_call_ctors, and keeps it without
     // garbage collection.
@@ -149,9 +120,9 @@ pub fn prepare<'ctx, 'a>(
     // any; imported memory clears its BSS.
     // With cooperative threading, it initializes the main thread's TLS.
     use bald_wasm_memory_types::Initialization;
-    let action = if let Some(flag) = input.init_flag.take() {
+    let action = if let Some(flag) = input.memory.init_flag.take() {
         Some(Initialization::Shared { flag })
-    } else if opts.cooperative_threading() && (input.tls.present() || initialize_imported_bss) {
+    } else if opts.cooperative_threading() && (input.memory.tls.present() || initialize_imported_bss) {
         Some(Initialization::Cooperative { clear_bss: initialize_imported_bss })
     } else if initialize_imported_bss {
         Some(Initialization::ImportedBss)
@@ -207,7 +178,7 @@ pub fn prepare<'ctx, 'a>(
         functions.sort_by_key(|r| !synthetic.contains(r));
         signature_prefix = functions.iter().take_while(|r| synthetic.contains(*r)).count();
     }
-    let imported = input.imports.len() as u32;
+    let imported = input.memory.imports.len() as u32;
     let bald_wasm_memory_types::ProvisionalFunctions {
         weak_start: old_weak_start,
         tls_id: old_tls_id,

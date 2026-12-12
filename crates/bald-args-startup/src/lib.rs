@@ -8,11 +8,9 @@ use std::path::PathBuf;
 fn resolve(state: &mut bald_args_state::ParseState<'_>, file: PathBuf) -> InputKind<'static> {
     let found =
         std::iter::once(file.clone())
-            .chain(
-                state.input.lib_dirs.iter().map(|dir| {
-                    bald_args_values::expand_sysroot_path(dir, state.elf_link.sysroot.as_deref()).join(&file)
-                }),
-            )
+            .chain(state.input.lib_dirs.iter().map(|dir| {
+                bald_args_values::expand_sysroot_path(dir, state.elf_link.args.sysroot.as_deref()).join(&file)
+            }))
             .find(|path| bald_chroot::resolve(state.common.chroot.as_deref(), path).is_file())
             .unwrap_or(file);
     state.common.aux_hash = state.common.aux_hash.rotate_left(11) ^ fnv1a(found.as_os_str().as_encoded_bytes());
@@ -31,10 +29,10 @@ pub fn declare(slot: &mut Option<PathBuf>, file: PathBuf) -> anyhow::Result<()> 
 pub fn prepend(state: &mut bald_args_state::ParseState<'_>) {
     // STARTUP(file) in a script is an input, and the first one of all.
     if let Some(file) = state.script.startup_file.clone() {
-        for (_, position, _, _) in &mut state.elf_dynamic.extraction_definitions {
+        for (_, position, _, _) in &mut state.elf_dynamic.args.extraction_definitions {
             *position = position.saturating_add(1);
         }
-        for position in &mut state.elf_link.just_symbol_positions {
+        for position in &mut state.elf_link.args.just_symbol_positions {
             *position += 1;
         }
         if let Some(position) = &mut state.script.script_position {

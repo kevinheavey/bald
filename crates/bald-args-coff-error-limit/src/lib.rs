@@ -19,8 +19,8 @@ pub fn handle(arg: &str, coff: bool, state: &mut ParseState<'_>, diagnostics: &D
     }
     let limit = bald_args_spelling::numbers::coff_error_limit(text);
     state.coff_limit_error = limit.is_none().then(|| arg.into());
-    state.diagnostics.error_limit = limit.unwrap_or(20);
-    diagnostics.set_error_limit(state.diagnostics.error_limit);
+    state.diagnostics.args.error_limit = limit.unwrap_or(20);
+    diagnostics.set_error_limit(state.diagnostics.args.error_limit);
     state.pe.lld_link |= slash;
     true
 }

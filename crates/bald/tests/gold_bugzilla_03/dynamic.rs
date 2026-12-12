@@ -59,7 +59,7 @@ fn pr_11533_overaligned_data_in_shared_library_loads() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "foo.c", "int foo __attribute__ ((aligned(16384))) = 128;\n", &["-fPIC"]);
     f.gold_ok(&["-z", "max-page-size=0x1000", "-shared", "-o", "libgold.so", "foo.o"]);
-    for load in f.segments("libgold.so", "LOAD") {
+    for load in f.segments_of_type("libgold.so", "LOAD") {
         assert_eq!(load.offset % load.align, load.vaddr % load.align, "misaligned PT_LOAD {load:?}");
     }
     f.write(
@@ -88,7 +88,7 @@ fn pr_11712_section_start_interp_moves_headers_with_it() {
     assert_eq!(stdout(&f.exec("wine")), "hello\n");
     let (interp, _, _) = f.section("wine", ".interp").unwrap();
     assert_eq!(interp, 0x7bf0_0400);
-    let phdr = f.segments("wine", "PHDR");
+    let phdr = f.segments_of_type("wine", "PHDR");
     assert!(
         phdr.first().is_some_and(|p| (0x7bf0_0000..0x7bf0_0400).contains(&p.vaddr)),
         "program headers not placed below .interp: {phdr:?}"
@@ -147,10 +147,10 @@ fn pr_11866_relro_library_still_loads_after_strip() {
         &["-fPIC", "-O2"],
     );
     f.driver_link_ok("gcc", &["-shared", "-Wl,-z,relro", "l.o", "-o", "libl.so"]);
-    for relro in f.segments("libl.so", "GNU_RELRO") {
+    for relro in f.segments_of_type("libl.so", "GNU_RELRO") {
         let end = relro.vaddr + relro.memsz;
         let ends_on_page = end % 0x1000 == 0;
-        let ends_load = f.segments("libl.so", "LOAD").iter().any(|load| load.vaddr + load.memsz == end);
+        let ends_load = f.segments_of_type("libl.so", "LOAD").iter().any(|load| load.vaddr + load.memsz == end);
         assert!(ends_on_page || ends_load, "PT_GNU_RELRO ends mid-page: {relro:?}");
     }
     f.run_ok("strip", &["--strip-unneeded", "libl.so"]);

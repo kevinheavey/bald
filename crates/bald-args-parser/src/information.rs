@@ -13,7 +13,7 @@ pub fn infer_output_format(
     state: &mut ParseState<'_>,
     frontend: Option<InputFormat>,
 ) -> Result<String> {
-    let remap = OptimizationArgs::remap_rules(&state.optimization.remap_inputs);
+    let remap = OptimizationArgs::remap_rules(&state.optimization.args.remap_inputs);
     let target = frontend.or(if state.macho.ld64_syntax || state.macho.arch.is_some() {
         Some(InputFormat::Macho)
     } else if state.pe.lld_link || state.pe.machine.is_some() {
@@ -45,18 +45,18 @@ pub fn infer_output_format(
     let name = match format {
         InputFormat::Elf => {
             state.finish_output_format()?;
-            if let Some(raw) = state.optimization.oformat {
+            if let Some(raw) = state.optimization.args.oformat {
                 return Ok(format!("{}\n", raw.name()));
             }
             let script = state.script.script_targets.iter().find_map(|name| bald_script_targets::format_arch(name));
-            let arch = state.optimization.emulation.or(script).or(elf_arch).ok_or_else(|| {
+            let arch = state.optimization.args.emulation.or(script).or(elf_arch).ok_or_else(|| {
                 anyhow::anyhow!("--print-output-format cannot determine the ELF architecture; pass -m EMULATION")
             })?;
             bald_script_targets::canonical_format(arch)
         }
         InputFormat::Coff => {
-            anyhow::ensure!(state.optimization.emulation.is_none(), "an ELF -m emulation requires ELF inputs");
-            anyhow::ensure!(!state.optimization.oformat_explicit, "--oformat requires ELF inputs");
+            anyhow::ensure!(state.optimization.args.emulation.is_none(), "an ELF -m emulation requires ELF inputs");
+            anyhow::ensure!(!state.optimization.args.oformat_explicit, "--oformat requires ELF inputs");
             let machine = state.pe.machine.or(coff_machine).ok_or_else(|| {
                 anyhow::anyhow!("--print-output-format cannot determine the PE/COFF machine; pass /machine:NAME")
             })?;
@@ -71,14 +71,14 @@ pub fn infer_output_format(
 
 #[cold]
 pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>) -> Result<Option<String>> {
-    if !state.common.information.print_output_format && !state.elf_link.verbose {
+    if !state.common.information.print_output_format && !state.elf_link.args.verbose {
         return Ok(None);
     }
-    let arch = state.optimization.emulation.unwrap_or_else(bald_args_gnu_defaults::host);
+    let arch = state.optimization.args.emulation.unwrap_or_else(bald_args_gnu_defaults::host);
     let explicit = state.common.information.output_format.as_deref();
     let format = explicit.unwrap_or_else(|| bald_script_targets::canonical_format(arch));
     let mut text = String::new();
-    if state.elf_link.verbose
+    if state.elf_link.args.verbose
         && !state.common.mode.lld()
         && !pe_gnu
         && !state.pe.lld_link

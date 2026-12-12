@@ -69,7 +69,7 @@ pub fn handle<'a>(
         state.common.llvm_options.push(option.to_owned());
         // ELF uses the linker-plugin interface; native Mach-O/PE LTO uses
         // common.llvm_options. Keep ELF aliases interleaved with -plugin-opt.
-        state.elf_link.plugin_opts.push(option.to_owned());
+        state.elf_link.args.plugin_opts.push(option.to_owned());
         return Ok(true);
     }
     // LLD spells it with two dashes only: `-lto-O2` is `-l to-O2`.
@@ -85,7 +85,7 @@ pub fn handle<'a>(
         let level = level.unwrap();
         state.common.llvm_options.retain(|option| !matches!(option.as_str(), "-O0" | "-O1" | "-O2" | "-O3"));
         state.common.llvm_options.push(format!("-O{level}"));
-        state.elf_link.plugin_opts.push(format!("O{level}"));
+        state.elf_link.args.plugin_opts.push(format!("O{level}"));
         return Ok(true);
     }
     // ld64.lld's code-generation level, which Mach-O LTO passes on; the
@@ -104,13 +104,13 @@ pub fn handle<'a>(
         }
         // The default has no plugin spelling. Remove the setting it supersedes.
         if arg == "--no-lto-basic-block-address-map" {
-            state.elf_link.plugin_opts.retain(|opt| opt != "-basic-block-address-map");
+            state.elf_link.args.plugin_opts.retain(|opt| opt != "-basic-block-address-map");
         } else if arg == "--lto" || arg.starts_with("--lto=") {
-            state.elf_link.plugin_opts.retain(|opt| !opt.starts_with("bald-unified-lto="));
+            state.elf_link.args.plugin_opts.retain(|opt| !opt.starts_with("bald-unified-lto="));
         }
         // Mach-O LTO reads them here, and refuses what it cannot do.
         (state.macho.lld_lto).push((arg.to_owned(), options.clone()));
-        state.elf_link.plugin_opts.extend(options);
+        state.elf_link.args.plugin_opts.extend(options);
         return Ok(true);
     }
     Ok(false)

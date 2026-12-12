@@ -1,9 +1,7 @@
 use bald_args_common::{IcfArg, Input, InputKind};
-use bald_args_elf::{Bsymbolic, ContentOptions, DebugCompress, HashStyle, Magic, OrphanHandling, SectionOrder, ZFlags};
-use bald_args_elf_formats::Memtag;
+use bald_args_elf::ZFlags;
 use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
-use bald_call_graph_types::NamedCallGraphEdge;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
 pub mod pe_sizes;
@@ -228,100 +226,43 @@ pub struct CommonState {
 impl CommonState {
     /// GNU uses the last map destination; LLD gives -M precedence.
     pub fn select_map_file(&mut self, reports: &mut DiagnosticsState, value: &str) {
-        if !self.mode.lld() || !reports.print_map {
+        if !self.mode.lld() || !reports.args.print_map {
             self.map_file = (!value.is_empty()).then(|| value.into());
-            reports.print_map = false;
+            reports.args.print_map = false;
         }
     }
 }
 pub struct ElfLayoutState {
-    pub xosegment: bool,
-    pub gc_sections: bool,
+    pub args: bald_args_elf::LayoutArgs,
     pub static_mode: bool,
-    pub dynamic_linker: String,
-    pub dynamic_linker_given: bool,
     pub build_id: bald_args_build_id::Selection,
-    pub package_metadata: Option<String>,
-    pub magic: Magic,
     pub lld_nmagic: bool,
-    pub unique: Option<String>,
-    pub section_order: SectionOrder,
-    pub compress_rules: Vec<(String, DebugCompress)>,
-    pub symbol_order: Vec<Vec<u8>>,
-    pub symbol_order_file: bool,
-    pub section_ordering: Vec<Vec<u8>>,
-    pub section_ordering_script: Option<Box<bald_script_sections::Sections>>,
-    pub warn_symbol_ordering: bool,
-    pub print_icf_sections: bool,
-    pub keep_unique: Vec<String>,
-    pub ignore_data_address_equality: bool,
-    pub ignore_function_address_equality: bool,
-    pub spare_program_headers: Option<u64>,
-    pub rosegment: bool,
-    pub eh_frame_hdr: bool,
-    pub no_ld_generated_unwind_info: bool,
     /// Whether `--[no-]eh-frame-hdr` was given.
     pub eh_frame_hdr_explicit: bool,
-    pub hash_style: HashStyle,
-    pub compress_debug: DebugCompress,
-    pub section_start: Vec<(String, u64)>,
     pub named_address_error: Option<anyhow::Error>,
     /// LLD validates only the last short address for each section.
     short_address_errors: Option<Box<[Option<InvalidSectionAddress>; 3]>>,
-    pub content: ContentOptions,
-    pub control: bald_layout_control::LayoutControl,
 }
 pub struct ElfLinkState {
+    pub args: bald_args_elf::LinkingArgs,
     pub ignored_z: Vec<String>,
-    pub retain_symbols: Option<Vec<Vec<u8>>>,
     pub unresolved_diagnostics: bald_args_unresolved::DiagnosticPolicy,
-    pub just_symbols: Vec<String>,
-    pub just_symbol_positions: Vec<usize>,
     pub z: ZOptions,
-    pub gc_report: bald_args_common::GcReport,
-    pub target_options: Vec<bald_args_targets::TargetOption>,
-    pub orphan_handling: OrphanHandling,
-    pub verbose: bool,
-    pub gc_keep_exported: bool,
-    pub ignore_unresolved: Vec<String>,
-    pub cmse_implib: bool,
-    pub in_implib: Option<PathBuf>,
-    pub export_dynamic: bool,
-    pub sysroot: Option<PathBuf>,
-    pub spare_dynamic_tags: Option<u64>,
-    pub fini: Option<String>,
-    /// The incremental layout. On by default; see `default_incremental`.
-    pub incremental: bool,
-    /// `--[no-]incremental` or `/INCREMENTAL[:NO]` was given.
-    pub incremental_explicit: bool,
-    pub force_common: bool,
-    /// GNU `-Ur`: bind encapsulation symbols inside the partial object.
-    pub relocatable_constructors: bool,
-    pub fortran_common: Option<bool>,
-    pub sort_common: bald_args_elf::SortCommon,
-    pub inhibit_common: bool,
     pub default_symver: bool,
-    pub dependent_libraries: bool,
-    pub gnu_unique: bool,
-    pub no_cross_refs: Vec<(bool, Vec<Vec<u8>>)>,
-    pub plugins: Vec<(String, Vec<String>)>,
-    pub plugin: Option<String>,
-    pub plugin_opts: Vec<String>,
-    pub fat_lto_objects: bool,
 }
 impl ElfLinkState {
     /// `--[no-]incremental`, `/INCREMENTAL[:NO]`: last wins over the default.
     pub fn set_incremental(&mut self, on: bool) {
-        self.incremental = on;
-        self.incremental_explicit = true;
+        self.args.incremental = on;
+        self.args.incremental_requested = true;
     }
     /// GNU options belong to the most recently named plugin. ld.lld accepts the compiler driver's plugin selection without loading it.
     pub fn set_plugin(&mut self, path: String, lld: bool) {
         if lld {
             return;
         }
-        if let Some(previous) = self.plugin.replace(path) {
-            self.plugins.push((previous, std::mem::take(&mut self.plugin_opts)));
+        if let Some(previous) = self.args.plugin.replace(path) {
+            self.args.plugins.push((previous, std::mem::take(&mut self.args.plugin_opts)));
         }
     }
     pub fn push_plugin_option(&mut self, option: String, lld: bool) {
@@ -332,7 +273,7 @@ impl ElfLinkState {
         {
             return;
         }
-        self.plugin_opts.push(option);
+        self.args.plugin_opts.push(option);
     }
 }
 
@@ -371,22 +312,22 @@ impl ParseState<'_> {
         // `-z start-stop-gc` is still honoured.
         self.elf_link.z.flags.symbols.start_stop_gc = false;
         // ld.lld 16 and later default to --no-undefined-version.
-        self.elf_dynamic.no_undefined_version = lld;
+        self.elf_dynamic.args.no_undefined_version = lld;
         // ld.lld reports ordering-file names it cannot place unless told not to.
-        self.elf_layout.warn_symbol_ordering = lld;
-        self.optimization.call_graph_profile_sort = if lld {
+        self.elf_layout.args.warn_symbol_ordering = lld;
+        self.optimization.args.call_graph_profile_sort = if lld {
             bald_call_graph_types::CallGraphProfileSort::Cdsort
         } else {
             bald_call_graph_types::CallGraphProfileSort::Hfsort
         };
         // ld.lld uses -z execstack for stack permissions; its RWX warning defaults off.
         self.elf_link.z.execstack = lld.then_some(false);
-        self.diagnostics.warn_execstack = true;
-        self.diagnostics.warn_rwx_segments = !lld;
+        self.diagnostics.args.warn_execstack = true;
+        self.diagnostics.args.warn_rwx_segments = !lld;
         // ld.lld relaxes to gp only under an explicit --relax-gp.
-        self.optimization.relax_gp = !lld;
-        self.optimization.arm.fix_arm1176 = !lld;
-        self.optimization.arm.fix_cortex_a8 = lld.then_some(false);
+        self.optimization.args.relax_gp = !lld;
+        self.optimization.args.arm.fix_arm1176 = !lld;
+        self.optimization.args.arm.fix_cortex_a8 = lld.then_some(false);
         // ld never threads branches; ld.lld does from -O2 unless told not to.
         self.optimization.branch_to_branch = (!lld).then_some(false);
     }
@@ -407,15 +348,18 @@ impl ParseState<'_> {
         if self.common.mode.relocatable() {
             if self.common.mode.lld() {
                 if !self.common.gold_or_mold || self.common.gold {
-                    self.common.icf.mode().check_partial(!self.common.gold_or_mold && self.diagnostics.gdb_index)?;
+                    self.common
+                        .icf
+                        .mode()
+                        .check_partial(!self.common.gold_or_mold && self.diagnostics.args.gdb_index)?;
                 }
                 // LLD's checkOptions refuses -r with --export-dynamic too.
-                if self.elf_link.export_dynamic && !self.macho.ld64_syntax && !self.common.gold_or_mold {
+                if self.elf_link.args.export_dynamic && !self.macho.ld64_syntax && !self.common.gold_or_mold {
                     return Err("-r and --export-dynamic may not be used together");
                 }
                 (self.common.strip_all, self.common.strip_debug) = (false, false);
             }
-            self.diagnostics.gdb_index = false;
+            self.diagnostics.args.gdb_index = false;
         }
         Ok(())
     }
@@ -440,7 +384,7 @@ impl ElfLayoutState {
         if let Some(errors) = &mut self.short_address_errors {
             errors[index] = None;
         }
-        self.control.short_segment_starts[index] = Some(address);
+        self.args.control.short_segment_starts[index] = Some(address);
         self.store_section_start((section.name().into(), address));
         Ok(())
     }
@@ -452,7 +396,7 @@ impl ElfLayoutState {
     pub fn set_section_start(&mut self, request: (String, u64), lld: bool) {
         if lld
             && let Some(section) = ShortSection::from_name(&request.0)
-            && self.control.short_segment_starts[section as usize].is_some()
+            && self.args.control.short_segment_starts[section as usize].is_some()
         {
             return;
         }
@@ -460,10 +404,10 @@ impl ElfLayoutState {
     }
 
     fn store_section_start(&mut self, request: (String, u64)) {
-        if let Some(existing) = self.section_start.iter_mut().find(|(name, _)| *name == request.0) {
+        if let Some(existing) = self.args.section_start.iter_mut().find(|(name, _)| *name == request.0) {
             existing.1 = request.1;
         } else {
-            self.section_start.push(request);
+            self.args.section_start.push(request);
         }
     }
 }
@@ -472,32 +416,17 @@ impl ElfDynamicState {
     /// `--filter`/`-F`: GNU ld keeps the last name, ld.lld every one.
     pub fn push_filter(&mut self, name: &str, lld: bool) {
         if !lld {
-            self.filter.clear();
+            self.args.filter.clear();
         }
-        self.filter.push(name.to_string());
+        self.args.filter.push(name.to_string());
     }
 }
 
 #[derive(Default)]
 pub struct ElfDynamicState {
-    pub rpath_link: Vec<String>,
-    pub legacy_rpath: bool,
-    pub audit: Vec<String>,
-    pub depaudit: Vec<String>,
-    pub filter: Vec<String>,
-    pub auxiliary: Vec<String>,
-    pub version_script: Option<bald_version_script::VersionScript>,
-    pub version_exports_section: Option<String>,
+    pub args: bald_args_elf::DynamicArgs,
     pub version_text: Vec<bald_version_script::CheckedText>,
-    pub dynamic_list: Option<bald_version_script::DynamicList>,
-    pub dynamic_list_symbolic: bool,
-    pub dynamic_data: bool,
     pub dynamic_list_explicit: bool,
-    pub no_undefined_version: bool,
-    pub wrap: Vec<String>,
-    pub defsyms: Vec<(String, u64)>,
-    pub defsym_aliases: Vec<(String, String)>,
-    pub extraction_definitions: Vec<(Vec<u8>, usize, bool, u32)>,
     /// `--defsym name=expr` with any other expression: (name, expr text),
     /// assignments the link's script evaluates.
     pub defsym_exprs: Vec<(String, String)>,
@@ -509,37 +438,11 @@ pub struct ElfDynamicState {
     /// the last `-T` script: a script assignment beats those and loses to
     /// the rest, as GNU ld and lld assign them in command-line order.
     pub defsyms_before_script: Option<[usize; 3]>,
-    pub bsymbolic: Bsymbolic,
-    pub undefined: Vec<bald_script_name::Name>,
-    pub wrap_script_reads: Vec<(bald_script_name::Name, Option<bald_script_name::Name>)>,
-    pub require_defined: Vec<String>,
-    pub exclude_libs: Vec<String>,
-    pub undefined_glob: Vec<String>,
 }
 
 pub struct DiagnosticsState {
-    pub warn_execstack: bool,
-    pub warn_execstack_explicit: bool,
-    pub error_execstack: bool,
-    pub warn_textrel: Option<bool>,
-    pub warn_common: bool,
-    pub warn_rwx_segments: bool,
-    pub warn_rwx_explicit: bool,
-    pub error_rwx_segments: bool,
-    pub print_archive_stats: Option<PathBuf>,
-    pub why_extract: Option<PathBuf>,
-    pub print_symbol_counts: Option<PathBuf>,
-    pub gdb_index: bool,
-    pub debug_names: bool,
+    pub args: bald_args_elf::DiagnosticsArgs,
     pub separate_debug_file: bald_args_common::side_output::SideOutput,
-    pub print_map: bool,
-    pub why_live: Vec<String>,
-    pub error_limit: usize,
-    pub save_temps: bool,
-    pub print_symbol_order: Option<PathBuf>,
-    pub trace_symbols: Vec<String>,
-    pub cref: bool,
-    pub print_dependencies: bool,
 }
 
 pub struct DefaultScript {
@@ -615,7 +518,7 @@ impl ParseState<'_> {
             let _discarded = keep.offer(&mut first, event);
         }
         if let Some(event) = first {
-            let big = self.optimization.big_endian;
+            let big = self.optimization.args.big_endian;
             let text = event.format.selected_text(big).map_err(|error| error.into_anyhow())?;
             raw = RawFormat::from_name(text);
             *targets = match raw {
@@ -628,12 +531,12 @@ impl ParseState<'_> {
             anyhow::bail!("unknown output format");
         }
         // GNU --oformat replaces the script; LLD's ELF spelling leaves script binary active.
-        if !self.optimization.oformat_explicit
-            || self.common.mode.lld() && self.optimization.oformat.is_none() && raw.is_some()
+        if !self.optimization.args.oformat_explicit
+            || self.common.mode.lld() && self.optimization.args.oformat.is_none() && raw.is_some()
         {
-            self.optimization.oformat = raw;
+            self.optimization.args.oformat = raw;
         }
-        if self.optimization.oformat.is_none() || self.common.mode.lld() {
+        if self.optimization.args.oformat.is_none() || self.common.mode.lld() {
             return Ok(());
         }
         for sections in self.script.script_sections.iter_mut() {
@@ -651,42 +554,11 @@ impl ParseState<'_> {
 }
 
 pub struct OptimizationState {
-    pub unique_orphans: bool,
-    pub relax: bool,
-    pub relax_gp: bool,
+    pub args: bald_args_elf::OptimizationArgs,
     /// Explicit `--[no-]branch-to-branch`; unset follows lld: on at `-O2`.
     pub branch_to_branch: Option<bool>,
     pub opt_level: Option<u8>,
-    pub merge_sections: bool,
-    pub optimize_bb_jumps: bool,
-    pub fix_cortex_a53_843419: bool,
-    pub fix_cortex_a53_843419_adr: bool,
-    pub arm: bald_args_elf::ArmOptions,
-    pub fix_cortex_a53_835769: bool,
-    /// `-EB` (true) / `-EL` (false): the byte order the command expects.
-    pub big_endian: Option<bool>,
-    /// `--be8` (true) / `--be32` (false): big-endian ARM's image form.
-    pub arm_be8: Option<bool>,
-    pub power10_stubs: Option<bool>,
-    pub emulation: Option<bald_elf_types::Arch>,
-    /// The executable name supplies a default, which OUTPUT_FORMAT can replace.
-    pub emulation_default: bool,
-    pub osabi: Option<u8>,
     pub emulation_error: Option<String>,
-    pub remap_inputs: Vec<(Vec<u8>, PathBuf, usize)>,
-    pub android_relr_tags: bool,
-    pub memtag: Memtag,
-    pub execute_only: bool,
-    pub balanced_order: bald_balanced_order_types::BalancedOrder,
-    pub call_graph_profile_sort: bald_call_graph_types::CallGraphProfileSort,
-    pub call_graph_order: Vec<NamedCallGraphEdge>,
-    pub call_graph_order_file: bool,
-    pub oformat: Option<bald_args_elf_formats::RawFormat>,
-    /// Explicit --oformat overrides the script, even when naming an ELF format.
-    pub oformat_explicit: bool,
-    pub print_memory_usage: bool,
-    pub check_sections: bool,
-    pub emit_relocs: bool,
 }
 impl Default for CommonState {
     fn default() -> Self {
@@ -739,144 +611,58 @@ impl Default for CommonState {
 impl Default for ElfLayoutState {
     fn default() -> Self {
         Self {
-            xosegment: false,
-            gc_sections: false,
+            args: bald_args_elf::LayoutArgs {
+                dynamic_linker: String::from("/lib64/ld-linux-x86-64.so.2"),
+                rosegment: true,
+                ..Default::default()
+            },
             static_mode: false,
-            dynamic_linker: String::from("/lib64/ld-linux-x86-64.so.2"),
-            dynamic_linker_given: false,
             build_id: Default::default(),
-            package_metadata: None,
-            magic: Magic::default(),
             lld_nmagic: false,
-            unique: None,
-            section_order: SectionOrder::Input,
-            compress_rules: Vec::new(),
-            symbol_order: Vec::new(),
-            symbol_order_file: false,
-            section_ordering: Vec::new(),
-            section_ordering_script: None,
-            warn_symbol_ordering: false,
-            print_icf_sections: false,
-            keep_unique: Vec::new(),
-            ignore_data_address_equality: false,
-            ignore_function_address_equality: false,
-            spare_program_headers: None,
-            rosegment: true,
-            eh_frame_hdr: false,
-            no_ld_generated_unwind_info: false,
             eh_frame_hdr_explicit: false,
-            hash_style: HashStyle::Both,
-            compress_debug: DebugCompress::None,
-            section_start: Vec::new(),
             named_address_error: None,
             short_address_errors: None,
-            content: ContentOptions::default(),
-            control: Default::default(),
         }
     }
 }
 impl Default for ElfLinkState {
     fn default() -> Self {
         Self {
+            args: bald_args_elf::LinkingArgs { dependent_libraries: true, gnu_unique: true, ..Default::default() },
             ignored_z: Vec::new(),
-            retain_symbols: None,
             unresolved_diagnostics: Default::default(),
-            just_symbols: Vec::new(),
-            just_symbol_positions: Vec::new(),
             z: ZOptions::default(),
-            gc_report: Default::default(),
-            target_options: Vec::new(),
-            orphan_handling: OrphanHandling::default(),
-            verbose: false,
-            gc_keep_exported: false,
-            ignore_unresolved: Vec::new(),
-            cmse_implib: false,
-            in_implib: None,
-            export_dynamic: false,
-            sysroot: None,
-            spare_dynamic_tags: None,
-            fini: None,
-            incremental: false,
-            incremental_explicit: false,
-            force_common: false,
-            relocatable_constructors: false,
-            fortran_common: None,
-            sort_common: bald_args_elf::SortCommon::None,
-            inhibit_common: false,
             default_symver: false,
-            dependent_libraries: true,
-            gnu_unique: true,
-            no_cross_refs: Vec::new(),
-            plugins: Vec::new(),
-            plugin: None,
-            plugin_opts: Vec::new(),
-            fat_lto_objects: false,
         }
     }
 }
 impl Default for DiagnosticsState {
     fn default() -> Self {
         Self {
-            warn_execstack: true,
-            warn_execstack_explicit: false,
-            error_execstack: false,
-            warn_textrel: None,
-            warn_common: false,
-            warn_rwx_segments: true,
-            warn_rwx_explicit: false,
-            error_rwx_segments: false,
-            print_archive_stats: None,
-            why_extract: None,
-            print_symbol_counts: None,
-            gdb_index: false,
-            debug_names: false,
+            args: bald_args_elf::DiagnosticsArgs {
+                warn_execstack: true,
+                warn_rwx_segments: true,
+                error_limit: 20,
+                ..Default::default()
+            },
             separate_debug_file: Default::default(),
-            print_map: false,
-            why_live: Vec::new(),
-            error_limit: 20,
-            save_temps: false,
-            print_symbol_order: None,
-            trace_symbols: Vec::new(),
-            cref: false,
-            print_dependencies: false,
         }
     }
 }
-
 impl Default for OptimizationState {
     fn default() -> Self {
         Self {
-            unique_orphans: false,
-            relax: true,
-            relax_gp: true,
+            args: bald_args_elf::OptimizationArgs {
+                relax: true,
+                relax_gp: true,
+                merge_sections: true,
+                arm: bald_args_elf::ArmOptions { merge_exidx: true, fix_arm1176: true, ..Default::default() },
+                check_sections: true,
+                ..Default::default()
+            },
             branch_to_branch: None,
             opt_level: None,
-            merge_sections: true,
-            optimize_bb_jumps: false,
-            fix_cortex_a53_843419: false,
-            fix_cortex_a53_843419_adr: false,
-            arm: bald_args_elf::ArmOptions { merge_exidx: true, fix_arm1176: true, ..Default::default() },
-            fix_cortex_a53_835769: false,
-            big_endian: None,
-            arm_be8: None,
-            power10_stubs: None,
-            emulation: None,
-            emulation_default: false,
-            osabi: None,
             emulation_error: None,
-            remap_inputs: Vec::new(),
-            android_relr_tags: false,
-            memtag: Memtag::default(),
-            execute_only: false,
-            balanced_order: Default::default(),
-            call_graph_profile_sort: bald_call_graph_types::CallGraphProfileSort::Hfsort,
-            call_graph_order: Vec::new(),
-            call_graph_order_file: false,
-            oformat: None,
-            oformat_explicit: false,
-            print_memory_usage: false,
-            check_sections: true,
-            emit_relocs: false,
         }
     }
 }

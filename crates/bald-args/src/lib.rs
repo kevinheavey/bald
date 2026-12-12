@@ -219,27 +219,27 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if !pe_gnu
                 && !state.macho.ld64_syntax
                 && !state.pe.lld_link
-                && state.optimization.emulation.is_none()
+                && state.optimization.args.emulation.is_none()
                 && state.optimization.emulation_error.is_none()
             {
                 let program_default = bald_args_gnu_defaults::program_emulation(program);
                 let name = gnu_emulation.or(program_default.as_deref());
                 if let Some(name) = name {
-                    state.optimization.emulation_default = gnu_emulation.is_none();
+                    state.optimization.args.emulation_default = gnu_emulation.is_none();
                     let selected = bald_args_values::emulation(name)?;
-                    state.optimization.emulation = selected
-                        .target
-                        .map(|arch| bald_args_gnu_defaults::implicit_byte_order(arch, state.optimization.big_endian));
-                    state.optimization.osabi = selected.osabi;
-                    state.optimization.arm.bare_metal = selected.bare_metal;
+                    state.optimization.args.emulation = selected.target.map(|arch| {
+                        bald_args_gnu_defaults::implicit_byte_order(arch, state.optimization.args.big_endian)
+                    });
+                    state.optimization.args.osabi = selected.osabi;
+                    state.optimization.args.arm.bare_metal = selected.bare_metal;
                     state.common.generic_ppc = name == "elf32ppc";
                 }
             }
             if !lld {
-                state.optimization.emulation = state
-                    .optimization
-                    .emulation
-                    .map(|arch| bald_args_gnu_defaults::implicit_byte_order(arch, state.optimization.big_endian));
+                state.optimization.args.emulation =
+                    state.optimization.args.emulation.map(|arch| {
+                        bald_args_gnu_defaults::implicit_byte_order(arch, state.optimization.args.big_endian)
+                    });
             }
             if pe_gnu && state.pe.machine.is_none() {
                 let selected = gnu_emulation.map(bald_args_values::emulation).transpose()?;
@@ -278,9 +278,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             {
                 state.common.output = "./-".into();
             }
-            if let Some(arch) = state.optimization.emulation {
+            if let Some(arch) = state.optimization.args.emulation {
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)
-                    ^ u64::from(state.optimization.osabi.unwrap_or(0)).rotate_left(41);
+                    ^ u64::from(state.optimization.args.osabi.unwrap_or(0)).rotate_left(41);
             }
             if linking
                 && driver == Driver::Native
@@ -290,7 +290,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 let text = bald_args_parser::information::infer_output_format(par, &mut state, frontend)?;
                 return Ok(ControlFlow::Break(text));
             }
-            if (state.common.information.print_output_format || state.elf_link.verbose)
+            if (state.common.information.print_output_format || state.elf_link.args.verbose)
                 && let Some(text) = bald_args_parser::information::finish(&mut state, pe_gnu, program)?
             {
                 return Ok(ControlFlow::Break(text));
@@ -302,7 +302,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 if let Some(message) = state.macho.selected_platform_error(state.common.mode.relocatable()) {
                     bail!(message);
                 }
-                bald_env::check_incremental(state.elf_link.incremental_explicit)?;
+                bald_env::check_incremental(state.elf_link.args.incremental_requested)?;
             }
             state.pe_size_errors.finish()?;
             state.last_wins.finish()?;
@@ -357,25 +357,25 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
             if echo { anyhow::anyhow!("{option}: {error}: {pattern}") } else { anyhow::anyhow!("{option}: {error}") }
         })
     };
-    if let SectionOrder::ShuffleMatching(rules) = &state.elf_layout.section_order {
+    if let SectionOrder::ShuffleMatching(rules) = &state.elf_layout.args.section_order {
         rules.iter().try_for_each(|(glob, _)| check("--shuffle-sections=", glob.as_bytes(), true))?;
     }
-    for (glob, _, _) in &state.optimization.remap_inputs {
+    for (glob, _, _) in &state.optimization.args.remap_inputs {
         check("--remap-inputs", glob, true)?;
     }
     for (glob, _) in &state.elf_link.z.flags.dead_reloc {
         check("-z dead-reloc-in-nonalloc=", glob.as_bytes(), true)?;
     }
-    for glob in &state.elf_dynamic.undefined_glob {
+    for glob in &state.elf_dynamic.args.undefined_glob {
         check("--undefined-glob", glob.as_bytes(), true)?;
     }
     for glob in diagnostics.backrefs_exclude_globs() {
         check("--warn-backrefs-exclude", glob.as_bytes(), true)?;
     }
-    for (glob, _) in &state.elf_layout.compress_rules {
+    for (glob, _) in &state.elf_layout.args.compress_rules {
         check("--compress-sections", glob.as_bytes(), false)?;
     }
-    for glob in &state.diagnostics.why_live {
+    for glob in &state.diagnostics.args.why_live {
         check("--why-live", glob.as_bytes(), false)?;
     }
     Ok(())
@@ -412,17 +412,17 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         state.common.image_base.get_or_insert(0x0180_0000);
     }
     // GNU's bare-metal emulation defaults (TARGET2 as REL32, ...) are not LLD's.
-    state.optimization.arm.bare_metal &= !state.common.mode.lld();
+    state.optimization.args.arm.bare_metal &= !state.common.mode.lld();
     if !state.common.mode.lld()
         && !state.common.mode.relocatable()
-        && state.optimization.arm.bare_metal
+        && state.optimization.args.arm.bare_metal
         && state.script.script_sections.is_none()
     {
         state.elf_link.z.relro = false;
-        if !state.elf_layout.section_start.iter().any(|(name, _)| name == ".stack") {
-            state.elf_layout.section_start.push((".stack".into(), 0x80000));
+        if !state.elf_layout.args.section_start.iter().any(|(name, _)| name == ".stack") {
+            state.elf_layout.args.section_start.push((".stack".into(), 0x80000));
         }
-        state.elf_dynamic.defsyms.push(("_stack".into(), 0x80000));
+        state.elf_dynamic.args.defsyms.push(("_stack".into(), 0x80000));
     }
     // Event endpoints still name the source command program. INSERT can prune
     // duplicate PROVIDEs, so preserve that program before applying its ranges.
@@ -443,17 +443,17 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     state.script.defsyms_only = bald_args_script::add_defsym_assignments(
         &mut state.script.script_sections,
         &dynamic.defsym_exprs,
-        &mut dynamic.defsyms,
-        &mut dynamic.defsym_aliases,
+        &mut dynamic.args.defsyms,
+        &mut dynamic.args.defsym_aliases,
         state.common.mode.relocatable(),
         state.common.mode.lld(),
     )? || ordered_defsyms_only;
     if state.common.mode.lld() {
         state.script.defsyms_only |= promote_wrapped_definitions(
             &mut state.script.script_sections,
-            &mut dynamic.defsyms,
-            &mut dynamic.defsym_aliases,
-            &dynamic.wrap,
+            &mut dynamic.args.defsyms,
+            &mut dynamic.args.defsym_aliases,
+            &dynamic.args.wrap,
         );
     }
     let mut sections = state.script.script_sections.as_mut();
@@ -463,14 +463,18 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if state.common.mode.lld() {
         bald_script_wrap::roots::original_reads(
             sections.as_deref(),
-            &dynamic.defsym_aliases,
-            &dynamic.wrap,
-            &mut dynamic.wrap_script_reads,
+            &dynamic.args.defsym_aliases,
+            &dynamic.args.wrap,
+            &mut dynamic.args.wrap_script_reads,
         );
-        bald_script_wrap::rename_value_names(&mut dynamic.defsyms, &dynamic.wrap);
-        bald_script_wrap::rename_assignments(sections.as_deref_mut(), &mut dynamic.defsym_aliases, &dynamic.wrap);
+        bald_script_wrap::rename_value_names(&mut dynamic.args.defsyms, &dynamic.args.wrap);
+        bald_script_wrap::rename_assignments(
+            sections.as_deref_mut(),
+            &mut dynamic.args.defsym_aliases,
+            &dynamic.args.wrap,
+        );
     }
-    bald_script_wrap::rename_references(sections, &mut dynamic.defsym_aliases, &dynamic.wrap);
+    bald_script_wrap::rename_references(sections, &mut dynamic.args.defsym_aliases, &dynamic.args.wrap);
     bald_args_script::validate_classes(state.script.script_sections.as_ref())?;
     bald_args_script::apply_address_overrides(state);
     if ignored_style {
@@ -483,8 +487,8 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         diagnostics.warn(format_args!("-z {value} ignored"));
     }
     (state.script.warnings.drain(..)).for_each(|w| diagnostics.warn(format_args!("{w}")));
-    (state.optimization.memtag).settle(|w| diagnostics.warn(format_args!("{w}")));
-    match (state.elf_link.orphan_handling, state.script.script_sections.as_mut()) {
+    (state.optimization.args.memtag).settle(|w| diagnostics.warn(format_args!("{w}")));
+    match (state.elf_link.args.orphan_handling, state.script.script_sections.as_mut()) {
         (OrphanHandling::Place, _) => {}
         (OrphanHandling::Discard, Some(sections)) if sections.insert().is_none() => {
             sections.set_discard_orphans();
@@ -499,17 +503,17 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         bail!("common page size ({common:#x}) > maximum page size ({maximum:#x})");
     }
     if let (order @ (SectionOrder::SortByName | SectionOrder::SortByAlignment), Some(sections)) =
-        (&state.elf_layout.section_order, state.script.script_sections.as_mut())
+        (&state.elf_layout.args.section_order, state.script.script_sections.as_mut())
     {
         bald_script_sort_section::apply(sections, *order == SectionOrder::SortByAlignment);
     }
-    if state.common.mode.lld() && state.elf_link.orphan_handling == OrphanHandling::Discard {
+    if state.common.mode.lld() && state.elf_link.args.orphan_handling == OrphanHandling::Discard {
         bail!("unknown --orphan-handling mode: discard");
     }
     state.finish_output_format()?;
-    if state.optimization.oformat.is_some() {
+    if state.optimization.args.oformat.is_some() {
         if !state.common.mode.lld() {
-            state.elf_layout.gc_sections = false;
+            state.elf_layout.args.gc_sections = false;
         }
         // A raw image has no loader: -pie and -shared cannot apply (gold PR
         // 21518), so keep the requested address origin while suppressing
@@ -519,12 +523,12 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         }
         state.common.mode.suppress_dynamic();
         state.elf_layout.static_mode = true;
-        state.elf_layout.dynamic_linker.clear();
-        state.elf_layout.dynamic_linker_given = false;
-        state.elf_layout.eh_frame_hdr = false;
+        state.elf_layout.args.dynamic_linker.clear();
+        state.elf_layout.args.dynamic_linker_given = false;
+        state.elf_layout.args.eh_frame_hdr = false;
     }
     if !state.common.mode.lld()
-        && state.optimization.oformat.is_none()
+        && state.optimization.args.oformat.is_none()
         && let Some(format) = &state.common.information.output_format
     {
         // GNU's CLI target replaces the script target for every ELF link.
@@ -534,10 +538,10 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     bald_args_common::finish_library_search(&mut state.input.inputs, state.common.mode.relocatable());
     // A replacing script controls .eh_frame_hdr placement, as in GNU ld.
     if !state.elf_layout.eh_frame_hdr_explicit
-        && (state.optimization.oformat.is_some()
+        && (state.optimization.args.oformat.is_some()
             || state.script.script_sections.as_ref().is_some_and(|sc| sc.insert().is_none()))
     {
-        state.elf_layout.eh_frame_hdr = false;
+        state.elf_layout.args.eh_frame_hdr = false;
     }
     if state.common.icf == bald_args_state::IcfRequest::SafeThunks {
         if state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
@@ -553,7 +557,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     }
     state.take_script_entry();
     if !state.elf_dynamic.version_text.is_empty() {
-        state.elf_dynamic.version_script = Some(
+        state.elf_dynamic.args.version_script = Some(
             bald_args_implicit_directives::version_files(
                 std::mem::take(&mut state.elf_dynamic.version_text),
                 state.common.mode.lld(),
@@ -567,13 +571,13 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
             let base = output.file_name().unwrap_or(output.as_os_str());
             base.to_string_lossy().into_owned()
         });
-        let script = state.elf_dynamic.version_script.take().unwrap_or_default();
-        state.elf_dynamic.version_script = Some(script.with_default_version(&name));
+        let script = state.elf_dynamic.args.version_script.take().unwrap_or_default();
+        state.elf_dynamic.args.version_script = Some(script.with_default_version(&name));
     }
     if !bald_args_native::has_link_inputs(state) {
         bail!("no input files");
     }
-    if state.elf_link.inhibit_common && !state.common.mode.shared() {
+    if state.elf_link.args.no_define_common && !state.common.mode.shared() {
         bail!("--no-define-common may not be used without -shared");
     }
     normalize_input_paths(state);
@@ -582,7 +586,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     // pass through the same output-path rebase exactly once.
     let mut time_trace = std::mem::take(&mut state.common.time_trace).into_trace(&state.common.output);
     bald_chroot::rebase(root.as_deref(), &mut state.common.output);
-    if let bald_args_common::GcReport::File(path) = &mut state.elf_link.gc_report {
+    if let bald_args_common::GcReport::File(path) = &mut state.elf_link.args.gc_report {
         bald_chroot::rebase(root.as_deref(), path);
     }
     for path in [&mut state.common.map_file, &mut state.common.dependency_file, &mut time_trace].into_iter().flatten() {
@@ -701,16 +705,16 @@ fn finish_parse<'arg>(
     rejected: Option<&mut Option<RejectedElfInputs<'arg>>>,
 ) -> Result<Args<'arg>> {
     let pe_gnu = driver.is_pe();
-    if state.macho.ld64_syntax && state.diagnostics.save_temps {
+    if state.macho.ld64_syntax && state.diagnostics.args.save_temps {
         bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
     }
     let warn = |warning: &str| diagnostics.warn(format_args!("{warning}"));
     bald_args_pe_compat::mingw_guard(&mut state.pe, warn);
-    let bp = &state.optimization.balanced_order;
+    let bp = &state.optimization.args.balanced_order;
     if (bp.startup || bp.startup_compression) && bp.traces.is_none() {
         bail!("startup section ordering requires --irpgo-profile");
     }
-    if bp.enabled() && !state.optimization.call_graph_order.is_empty() {
+    if bp.enabled() && !state.optimization.args.call_graph_order.is_empty() {
         bail!("balanced section ordering is incompatible with --call-graph-ordering-file");
     }
     // GNU ld's lexsup.c refuses the pair too.
@@ -719,11 +723,11 @@ fn finish_parse<'arg>(
     }
     if state.common.mode.lld() && state.elf_link.z.no_section_headers {
         state.common.strip_all = true;
-        state.diagnostics.gdb_index = false;
+        state.diagnostics.args.gdb_index = false;
     }
     // The kept records would name symbols the stripped table no longer has.
     if state.common.mode.lld()
-        && state.optimization.emit_relocs
+        && state.optimization.args.emit_relocs
         && state.common.strip_all
         && !state.common.mode.relocatable()
     {
@@ -755,8 +759,8 @@ fn finish_parse<'arg>(
             && bald_args_elf_formats::gnu_entry_address(state.common.entry.text()).is_some())
     {
         let name = state.common.entry.as_bytes().to_vec();
-        if !name.is_empty() && !state.elf_dynamic.undefined.iter().any(|known| known.as_bytes() == name) {
-            state.elf_dynamic.undefined.push(name.into());
+        if !name.is_empty() && !state.elf_dynamic.args.undefined.iter().any(|known| known.as_bytes() == name) {
+            state.elf_dynamic.args.undefined.push(name.into());
         }
     }
     let no_standard_libraries = state.common.information.no_standard_libraries;
@@ -789,13 +793,13 @@ fn finish_parse<'arg>(
     let aux_hash = common.aux_hash;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
-    let (plugins, llvm_options) = ((elf_link.plugin.as_deref(), &elf_link.plugins[..]), &common.llvm_options);
-    let plugin_opts = &elf_link.plugin_opts;
+    let (plugins, llvm_options) = ((elf_link.args.plugin.as_deref(), &elf_link.args.plugins[..]), &common.llvm_options);
+    let plugin_opts = &elf_link.args.plugin_opts;
     bald_args_pe_compat::mingw_lto(plugins, pe_gnu, plugin_opts, llvm_options, (&mut pe, warn))?;
-    pe.excluded_libraries = elf_dynamic.exclude_libs.clone();
-    pe.call_graph_profile_sort = optimization.call_graph_profile_sort.enabled();
-    pe.call_graph_order = optimization.call_graph_order.clone();
-    pe.call_graph_order_file = optimization.call_graph_order_file;
+    pe.excluded_libraries = elf_dynamic.args.exclude_libs.clone();
+    pe.call_graph_profile_sort = optimization.args.call_graph_profile_sort.enabled();
+    pe.call_graph_order = optimization.args.call_graph_order.clone();
+    pe.call_graph_order_file = optimization.args.call_graph_order_file;
     let mut elf = build_elf_args(
         ElfBuildStates { lld, build_id, elf_layout, elf_link, elf_dynamic, diagnostics, script, optimization },
         (output_kind, left_shared_mode),

@@ -26,7 +26,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             );
         }
         "--spare-dynamic-tags" => {
-            state.elf_link.spare_dynamic_tags =
+            state.elf_link.args.spare_dynamic_tags =
                 Some(u64::from(bald_args_spelling::numbers::strtoul(next(arg)?).0.unwrap_or(0) as u32));
         }
         // Advisory, or a description of what bald does anyway: gold's
@@ -112,15 +112,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
 
         // `--fortran-common`: an archive member defining a common symbol
         // is extracted to upgrade it, GNU ld's rule; lld's default is not to.
-        "--fortran-common" => state.elf_link.fortran_common = Some(true),
-        "--no-fortran-common" => state.elf_link.fortran_common = Some(false),
+        "--fortran-common" => state.elf_link.args.fortran_common = Some(true),
+        "--no-fortran-common" => state.elf_link.args.fortran_common = Some(false),
         // `--ignore-function-address-equality`: permission for an
         // optimization bald does not perform.
         // `--mmap-output-file`: bald always writes through a mapping.
         // `--no-fat-lto-objects` (lld's default): a fat object links from
         // its machine code, ignoring its `.llvm.lto` bitcode.
         // `--no-mmap-output-file`: gold's way of writing the same bytes.
-        "--ignore-function-address-equality" => state.elf_layout.ignore_function_address_equality = true,
+        "--ignore-function-address-equality" => state.elf_layout.args.ignore_function_address_equality = true,
         "--mmap-output-file" | "--no-mmap-output-file" | "--no-warn-ifunc-textrel" => {}
         // lld 18 and 23 accept it and warn of nothing: the glibc 2.28
         // warning it once enabled is gone.
@@ -150,7 +150,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
         }
         "--fat-lto-objects" | "--no-fat-lto-objects" => {
-            state.elf_link.fat_lto_objects = arg == "--fat-lto-objects";
+            state.elf_link.args.fat_lto_objects = arg == "--fat-lto-objects";
         }
         _ => return Ok(false),
     }

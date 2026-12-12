@@ -27,7 +27,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     match kind {
         PathOption::Rpath => state.common.rpath.push(value),
         PathOption::OsoPrefix => state.macho.oso_prefix = Some(value),
-        PathOption::RpathLink => state.elf_dynamic.rpath_link.push(value),
+        PathOption::RpathLink => state.elf_dynamic.args.rpath_link.push(value),
         PathOption::DefaultLibrary => state.pe.directives.push(format!("/defaultlib:{value}")),
     }
     Ok(true)
@@ -42,7 +42,7 @@ pub fn gold_or_mold(program: Option<&std::ffi::OsStr>) -> bool {
 /// A script STARTUP can supply the first input before it has been prepended.
 pub fn has_link_inputs(state: &ParseState<'_>) -> bool {
     !state.input.inputs.is_empty()
-        || !state.elf_link.just_symbols.is_empty()
+        || !state.elf_link.args.just_symbols.is_empty()
         || state.script.startup_file.is_some()
         || (state.macho.filelist_given && state.macho.ld64_syntax)
 }
@@ -56,7 +56,7 @@ pub fn input_format(par: &bald_par::Par, state: &ParseState<'_>) -> Option<Input
     if state.pe.lld_link || state.pe.forces_coff_input() {
         return Some(InputFormat::Coff);
     }
-    let remap = OptimizationArgs::remap_rules(&state.optimization.remap_inputs);
+    let remap = OptimizationArgs::remap_rules(&state.optimization.args.remap_inputs);
     let (detected, _, _) = bald_input_format::detect_with_remap(
         par,
         state.common.chroot.as_deref(),

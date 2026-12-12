@@ -24,7 +24,7 @@ fn only_the_winning_frontend_can_emit_a_rejected_links_version() {
         state.input.push_file("o");
     }
     if symbols {
-        state.elf_link.just_symbols.push("s".into());
+        state.elf_link.args.just_symbols.push("s".into());
     }
 
     let mut rendered = 0;
