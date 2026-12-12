@@ -330,7 +330,8 @@ pub fn moved<'a>(
     state: &State,
     replaced: &HashSet<usize>,
     moves: impl Iterator<Item = (&'a str, Option<u32>, Option<u32>)>,
-) -> Result<(), String> {
+) -> Result<HashMap<u32, u32>, String> {
+    let mut retarget = HashMap::new();
     let mut moved = HashSet::new();
     for (name, was, now) in moves {
         let Some(was) = was else { continue };
@@ -341,6 +342,9 @@ pub fn moved<'a>(
         if exports.contains(&index) || table.contains_key(&indices::FunctionIndex(index)) {
             return Err(format!("`{name}` moves, which an export or table entry names"));
         }
+        if let Some(now) = now {
+            retarget.insert(index, now);
+        }
         moved.insert(name);
     }
     if !moved.is_empty() {
@@ -349,7 +353,7 @@ pub fn moved<'a>(
             return Err(format!("an unchanged caller still refers to the old body of `{name}`"));
         }
     }
-    Ok(())
+    Ok(retarget)
 }
 
 /// A relocated field's value as `kind` writes it.
@@ -427,4 +431,34 @@ fn placed_strength_controls_precedence() {
     assert_eq!(binding(Some((3, BindingStrength::Strong)), || unreachable!()), Some(3));
     assert_eq!(binding(Some((3, BindingStrength::Weak)), || Some(4)), Some(4));
     assert_eq!(binding(Some((3, BindingStrength::Weak)), || None), Some(3));
+}
+
+/// Refresh only the chunks pulled into the image from an unchanged unit.
+pub fn update_pull(
+    objects: &mut Vec<bald_wasm_replace_state::Object>,
+    unit: &str,
+    object: &Object<'_>,
+    bodies: &[Option<indices::Placement>],
+    segments: &[Option<indices::SegmentPlacement>],
+    want: &(Vec<bool>, Vec<bool>),
+) {
+    use bald_wasm_replace_state::Object as Record;
+    let at = match objects.iter().position(|r| r.name == unit) {
+        Some(at) => at,
+        None => {
+            let name = unit.to_string();
+            let all = |n: usize| (0..n as u32).collect();
+            let unplaced = (all(object.code.len()), all(object.data.len()));
+            let (interface, uses) = link_facts(object);
+            objects.push(Record { name, unplaced, interface, uses, ..Default::default() });
+            objects.len() - 1
+        }
+    };
+    let record = &mut objects[at];
+    (record.functions, record.data) = placed(object, bodies, segments);
+    let now: HashSet<&str> = record.functions.iter().map(|f| f.name.as_str()).collect();
+    let now_data: HashSet<&str> = record.data.iter().map(|d| d.name.as_str()).collect();
+    record.dead.retain(|n| !now.contains(n.as_str()) && !now_data.contains(n.as_str()));
+    record.unplaced.0.retain(|&c| !want.0[c as usize]);
+    record.unplaced.1.retain(|&c| !want.1[c as usize]);
 }

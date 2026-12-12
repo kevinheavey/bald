@@ -125,7 +125,7 @@ impl Resolver<'_, '_> {
                 self.types.insert(key, found);
                 Ok(u64::from(found.0))
             }
-            7 => {
+            7 | 13 => {
                 let s = symbol()?;
                 if s.local() {
                     return Err("a local global cannot be resolved by name".into());
