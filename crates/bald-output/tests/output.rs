@@ -41,7 +41,7 @@ fn output_hard_link_is_replaced_without_truncating_its_peer() {
     assert!(!reused);
     file.write_all(b"new output").unwrap();
     drop(file);
-    let committed = output_transaction.commit().unwrap();
+    let committed = bald_test_support_par::par(|par| output_transaction.commit(par)).unwrap();
     assert_eq!(std::fs::read(&peer).unwrap(), b"peer must survive");
     assert_eq!(std::fs::read(&output).unwrap(), b"new output");
 

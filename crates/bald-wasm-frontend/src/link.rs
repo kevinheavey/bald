@@ -48,7 +48,7 @@ pub fn link(
         };
         let relinked = crate::relink::try_fast(opts, argv, &context, cache.commit(), timer);
         if relinked && let Some(depfile) = depfile {
-            depfile.commit()?;
+            bald_par::temp_root(|par| depfile.commit(par))?;
         }
         Ok(relinked)
     };
@@ -137,7 +137,7 @@ pub fn link(
     if let Some(transaction) = transaction
         && (result.is_ok() || failed_before_publish)
     {
-        transaction.commit()?;
+        bald_par::temp_root(|par| transaction.commit(par))?;
     }
     let dependencies = report_files::dependency_order(opts, dependencies);
     let result = result.map(|placed| {

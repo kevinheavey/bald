@@ -34,7 +34,7 @@ fn prepared_existing_output_survives_abort_and_retains_its_inode() {
     assert!(reused);
     assert_eq!(file.metadata().unwrap().ino(), inode);
     assert_eq!(&*map, bytes.as_slice());
-    transaction.commit().unwrap();
+    bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
 }
 
 #[test]

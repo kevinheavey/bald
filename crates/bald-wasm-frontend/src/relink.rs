@@ -150,15 +150,16 @@ pub fn try_fast(
     let prepare_map = |replacement: Option<&[u8]>| -> Result<_, String> {
         let Some((path, bytes)) = opts.map.as_ref().zip(replacement.or(map)) else { return Ok(None) };
         let transaction = bald_output_io::OutputTransaction::default();
-        bald_output_io::write_artifact(path, bytes, &transaction)
-            .and_then(|()| transaction.publish())
-            .map_err(|error| format!("{error:#}"))?;
+        bald_par::temp_root(|par| {
+            bald_output_io::write_artifact(par, path, bytes, &transaction).and_then(|()| transaction.publish(par))
+        })
+        .map_err(|error| format!("{error:#}"))?;
         Ok(Some(transaction))
     };
     let finish_map = |report: Option<bald_output_io::OutputTransaction>| {
         if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
             bald_relink_artifact::after_publish(cache.read(), &opts.output, path, &transaction);
-            return transaction.commit().is_ok();
+            return bald_par::temp_root(|par| transaction.commit(par)).is_ok();
         }
         true
     };

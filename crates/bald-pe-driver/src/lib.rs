@@ -38,7 +38,7 @@ fn link_inner<'link>(
     // `/lldemit:llvm` or `/lldemit:asm`: what LTO emitted is the output.
     if let Some(files) = loaded.lto_emitted.take() {
         for (path, bytes) in files {
-            bald_output_io::write_artifact(&path, &bytes, request.output_transaction)?;
+            bald_par::temp_root(|par| bald_output_io::write_artifact(par, &path, &bytes, request.output_transaction))?;
         }
         return Ok(false);
     }

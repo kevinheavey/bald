@@ -115,11 +115,14 @@ impl Proof {
             {
                 continue;
             }
-            bald_output_io::write_artifact(
-                path,
-                bytes.bytes().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?,
-                request.output_transaction,
-            )?;
+            bald_par::temp_root(|par| {
+                bald_output_io::write_artifact(
+                    par,
+                    path,
+                    bytes.bytes().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?,
+                    request.output_transaction,
+                )
+            })?;
         }
         Ok(())
     }

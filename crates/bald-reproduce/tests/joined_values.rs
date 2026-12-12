@@ -44,7 +44,7 @@ fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) 
     });
     std::env::set_current_dir(previous).unwrap();
     written.unwrap();
-    transaction.commit().unwrap();
+    bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
     let bytes = std::fs::read(&tar).unwrap();
     // The first member is r/response.txt.
     assert!(bytes.starts_with(b"r/response.txt\0"));

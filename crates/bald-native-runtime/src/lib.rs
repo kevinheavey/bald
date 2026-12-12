@@ -752,12 +752,12 @@ fn run(
                 let outputs = output_transaction.paths();
                 // Only a committed generation may reach the cache below.
                 let committed = match completion {
-                    Ok(snapshot) => {
-                        output_transaction.commit().map(|committed| (committed, snapshot)).map_err(|failure| {
+                    Ok(snapshot) => bald_par::temp_root(|par| output_transaction.commit(par))
+                        .map(|committed| (committed, snapshot))
+                        .map_err(|failure| {
                             let error = bald_error::categorize(ErrorKind::Environment, failure.error);
                             (error, *failure.transaction)
-                        })
-                    }
+                        }),
                     Err(error) => Err((error, output_transaction)),
                 };
                 let (committed, snapshot) = match committed {
@@ -861,7 +861,7 @@ fn run(
                     bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, side);
                     bald_link_outcome::rollback_output_reporting(color, report_transaction, None);
                 } else {
-                    match report_transaction.commit() {
+                    match bald_par::temp_root(|par| report_transaction.commit(par)) {
                         Err(failure) => {
                             bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, failure.error)
                         }

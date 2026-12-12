@@ -18,7 +18,7 @@ fn record_sidecar(transaction: &OutputTransaction, log: &Log, name: &str, sideca
     let (record_name, retract_name) = (format!("record {name}"), format!("retract {name}"));
     let retract_path = sidecar.clone();
     transaction.after_publish(
-        move || {
+        move |_| {
             std::fs::write(&sidecar, b"proof").unwrap();
             ran.with(|v| v.push(record_name));
         },
@@ -38,92 +38,100 @@ fn names(directory: &Path) -> Vec<String> {
 
 #[test]
 fn rollback_after_publication_retracts_records_then_restores_sentinels() {
-    let directory = tempfile::tempdir().unwrap();
-    let (image, map) = (directory.path().join("image"), directory.path().join("map"));
-    std::fs::write(&image, b"image sentinel").unwrap();
-    std::fs::write(&map, b"map sentinel").unwrap();
-    let log = Log::default();
-    let transaction = OutputTransaction::default();
-    write_artifact(&image, b"image 2", staged(&transaction)).unwrap();
-    write_artifact(&map, b"map 2", &transaction).unwrap();
-    record_sidecar(&transaction, &log, "a", directory.path().join("proof-a"));
-    record_sidecar(&transaction, &log, "b", directory.path().join("proof-b"));
-    transaction.publish().unwrap();
-    assert_eq!(std::fs::read(&image).unwrap(), b"image 2");
-    assert!(directory.path().join("proof-b").exists());
-    transaction.rollback().unwrap();
-    assert_eq!(log.with(|v| v.clone()), ["record a", "record b", "retract b", "retract a"]);
-    assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
-    assert_eq!(std::fs::read(&map).unwrap(), b"map sentinel");
-    assert_eq!(names(directory.path()), ["image", "map"]);
+    bald_test_support_par::par(|par| {
+        let directory = tempfile::tempdir().unwrap();
+        let (image, map) = (directory.path().join("image"), directory.path().join("map"));
+        std::fs::write(&image, b"image sentinel").unwrap();
+        std::fs::write(&map, b"map sentinel").unwrap();
+        let log = Log::default();
+        let transaction = OutputTransaction::default();
+        write_artifact(par, &image, b"image 2", staged(&transaction)).unwrap();
+        write_artifact(par, &map, b"map 2", &transaction).unwrap();
+        record_sidecar(&transaction, &log, "a", directory.path().join("proof-a"));
+        record_sidecar(&transaction, &log, "b", directory.path().join("proof-b"));
+        transaction.publish(par).unwrap();
+        assert_eq!(std::fs::read(&image).unwrap(), b"image 2");
+        assert!(directory.path().join("proof-b").exists());
+        transaction.rollback().unwrap();
+        assert_eq!(log.with(|v| v.clone()), ["record a", "record b", "retract b", "retract a"]);
+        assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
+        assert_eq!(std::fs::read(&map).unwrap(), b"map sentinel");
+        assert_eq!(names(directory.path()), ["image", "map"]);
 
-    // The next generation succeeds over the restored sentinels.
-    let next = OutputTransaction::default();
-    write_artifact(&image, b"image 3", staged(&next)).unwrap();
-    write_artifact(&map, b"map 3", &next).unwrap();
-    record_sidecar(&next, &log, "c", directory.path().join("proof-c"));
-    for aside in next.commit().unwrap().take_superseded() {
-        std::fs::remove_file(aside).unwrap();
-    }
-    assert_eq!(std::fs::read(&image).unwrap(), b"image 3");
-    assert_eq!(std::fs::read(&map).unwrap(), b"map 3");
-    assert_eq!(names(directory.path()), ["image", "map", "proof-c"]);
-    assert_eq!(log.with(|v| v.last().unwrap().clone()), "record c");
+        // The next generation succeeds over the restored sentinels.
+        let next = OutputTransaction::default();
+        write_artifact(par, &image, b"image 3", staged(&next)).unwrap();
+        write_artifact(par, &map, b"map 3", &next).unwrap();
+        record_sidecar(&next, &log, "c", directory.path().join("proof-c"));
+        for aside in next.commit(par).unwrap().take_superseded() {
+            std::fs::remove_file(aside).unwrap();
+        }
+        assert_eq!(std::fs::read(&image).unwrap(), b"image 3");
+        assert_eq!(std::fs::read(&map).unwrap(), b"map 3");
+        assert_eq!(names(directory.path()), ["image", "map", "proof-c"]);
+        assert_eq!(log.with(|v| v.last().unwrap().clone()), "record c");
+    });
 }
 
 #[test]
 fn failure_between_sibling_renames_runs_no_record_and_restores_both() {
-    let directory = tempfile::tempdir().unwrap();
-    let (image, map) = (directory.path().join("image"), directory.path().join("map"));
-    std::fs::write(&image, b"image sentinel").unwrap();
-    std::fs::write(&map, b"map sentinel").unwrap();
-    let log = Log::default();
-    let transaction = OutputTransaction::default();
-    write_artifact(&image, b"image 2", staged(&transaction)).unwrap();
-    write_artifact(&map, b"map 2", &transaction).unwrap();
-    record_sidecar(&transaction, &log, "a", directory.path().join("proof"));
-    // Inject a failure at the second rename: the first is already in place.
-    std::fs::remove_file(transaction.resolve(&map)).unwrap();
-    assert!(transaction.publish().is_err());
-    assert_eq!(std::fs::read(&image).unwrap(), b"image 2");
-    assert!(log.with(|v| v.is_empty()));
-    // Commit cannot certify the half-published generation.
-    let Err(failure) = transaction.commit() else { panic!("commit published a torn generation") };
-    failure.transaction.rollback().unwrap();
-    assert!(log.with(|v| v.is_empty()));
-    assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
-    assert_eq!(std::fs::read(&map).unwrap(), b"map sentinel");
-    assert_eq!(names(directory.path()), ["image", "map"]);
+    bald_test_support_par::par(|par| {
+        let directory = tempfile::tempdir().unwrap();
+        let (image, map) = (directory.path().join("image"), directory.path().join("map"));
+        std::fs::write(&image, b"image sentinel").unwrap();
+        std::fs::write(&map, b"map sentinel").unwrap();
+        let log = Log::default();
+        let transaction = OutputTransaction::default();
+        write_artifact(par, &image, b"image 2", staged(&transaction)).unwrap();
+        write_artifact(par, &map, b"map 2", &transaction).unwrap();
+        record_sidecar(&transaction, &log, "a", directory.path().join("proof"));
+        // Inject a failure at the second rename: the first is already in place.
+        std::fs::remove_file(transaction.resolve(&map)).unwrap();
+        assert!(transaction.publish(par).is_err());
+        assert_eq!(std::fs::read(&image).unwrap(), b"image 2");
+        assert!(log.with(|v| v.is_empty()));
+        // Commit cannot certify the half-published generation.
+        let Err(failure) = transaction.commit(par) else { panic!("commit published a torn generation") };
+        failure.transaction.rollback().unwrap();
+        assert!(log.with(|v| v.is_empty()));
+        assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
+        assert_eq!(std::fs::read(&map).unwrap(), b"map sentinel");
+        assert_eq!(names(directory.path()), ["image", "map"]);
+    });
 }
 
 #[test]
 fn dropping_a_published_open_transaction_retracts_its_records() {
-    let directory = tempfile::tempdir().unwrap();
-    let image = directory.path().join("image");
-    std::fs::write(&image, b"image sentinel").unwrap();
-    let log = Log::default();
-    {
-        let transaction = OutputTransaction::default();
-        write_artifact(&image, b"image 2", staged(&transaction)).unwrap();
-        record_sidecar(&transaction, &log, "a", directory.path().join("proof"));
-        transaction.publish().unwrap();
-    }
-    assert_eq!(log.with(|v| v.clone()), ["record a", "retract a"]);
-    assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
-    assert_eq!(names(directory.path()), ["image"]);
+    bald_test_support_par::par(|par| {
+        let directory = tempfile::tempdir().unwrap();
+        let image = directory.path().join("image");
+        std::fs::write(&image, b"image sentinel").unwrap();
+        let log = Log::default();
+        {
+            let transaction = OutputTransaction::default();
+            write_artifact(par, &image, b"image 2", staged(&transaction)).unwrap();
+            record_sidecar(&transaction, &log, "a", directory.path().join("proof"));
+            transaction.publish(par).unwrap();
+        }
+        assert_eq!(log.with(|v| v.clone()), ["record a", "retract a"]);
+        assert_eq!(std::fs::read(&image).unwrap(), b"image sentinel");
+        assert_eq!(names(directory.path()), ["image"]);
+    });
 }
 
 #[test]
 fn records_registered_after_a_publish_run_at_commit_and_are_never_retracted() {
-    let directory = tempfile::tempdir().unwrap();
-    let image = directory.path().join("image");
-    let log = Log::default();
-    let transaction = OutputTransaction::default();
-    write_artifact(&image, b"image", staged(&transaction)).unwrap();
-    record_sidecar(&transaction, &log, "a", directory.path().join("proof-a"));
-    transaction.publish().unwrap();
-    record_sidecar(&transaction, &log, "b", directory.path().join("proof-b"));
-    transaction.commit().unwrap();
-    assert_eq!(log.with(|v| v.clone()), ["record a", "record b"]);
-    assert_eq!(names(directory.path()), ["image", "proof-a", "proof-b"]);
+    bald_test_support_par::par(|par| {
+        let directory = tempfile::tempdir().unwrap();
+        let image = directory.path().join("image");
+        let log = Log::default();
+        let transaction = OutputTransaction::default();
+        write_artifact(par, &image, b"image", staged(&transaction)).unwrap();
+        record_sidecar(&transaction, &log, "a", directory.path().join("proof-a"));
+        transaction.publish(par).unwrap();
+        record_sidecar(&transaction, &log, "b", directory.path().join("proof-b"));
+        transaction.commit(par).unwrap();
+        assert_eq!(log.with(|v| v.clone()), ["record a", "record b"]);
+        assert_eq!(names(directory.path()), ["image", "proof-a", "proof-b"]);
+    });
 }

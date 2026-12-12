@@ -62,7 +62,7 @@ fn dependency_paths_roundtrip_through_gnu_make() {
                 let dependencies =
                     if reverse { vec![auxiliary.clone(), input] } else { vec![input, auxiliary.clone()] };
                 write_dependency_file(&depfile, &output, &dependencies, &[], &transaction).unwrap();
-                transaction.commit().unwrap();
+                bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
                 let result = Command::new(&make)
                     .args(["-rR", "--no-print-directory", "-f"])
                     .arg(&depfile)

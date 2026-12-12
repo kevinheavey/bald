@@ -2,26 +2,28 @@ use bald_output_io::{OutputTransaction, write_artifact};
 
 #[test]
 fn cleanup_leaves_replaced_predecessors_alone() {
-    for replace in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let output = directory.path().join("output");
-        std::fs::write(&output, b"old").unwrap();
-        let transaction = OutputTransaction::default();
-        write_artifact(&output, b"new", &transaction).unwrap();
-        let committed = transaction.commit().unwrap();
-        let backup =
-            std::fs::read_dir(directory.path()).unwrap().map(|e| e.unwrap().path()).find(|p| p != &output).unwrap();
-        if replace {
-            std::fs::rename(&backup, directory.path().join("saved")).unwrap();
-            std::fs::write(&backup, b"unrelated").unwrap();
+    bald_test_support_par::par(|par| {
+        for replace in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let output = directory.path().join("output");
+            std::fs::write(&output, b"old").unwrap();
+            let transaction = OutputTransaction::default();
+            write_artifact(par, &output, b"new", &transaction).unwrap();
+            let committed = transaction.commit(par).unwrap();
+            let backup =
+                std::fs::read_dir(directory.path()).unwrap().map(|e| e.unwrap().path()).find(|p| p != &output).unwrap();
+            if replace {
+                std::fs::rename(&backup, directory.path().join("saved")).unwrap();
+                std::fs::write(&backup, b"unrelated").unwrap();
+            }
+            let pending = committed.take_superseded();
+            assert_eq!(pending.is_empty(), replace);
+            if replace {
+                assert_eq!(std::fs::read(&backup).unwrap(), b"unrelated");
+            } else {
+                assert_eq!(pending, [backup]);
+            }
+            assert_eq!(std::fs::read(&output).unwrap(), b"new");
         }
-        let pending = committed.take_superseded();
-        assert_eq!(pending.is_empty(), replace);
-        if replace {
-            assert_eq!(std::fs::read(&backup).unwrap(), b"unrelated");
-        } else {
-            assert_eq!(pending, [backup]);
-        }
-        assert_eq!(std::fs::read(&output).unwrap(), b"new");
-    }
+    });
 }

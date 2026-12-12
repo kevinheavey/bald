@@ -217,7 +217,8 @@ fn attempt(
         timer,
     );
     if relinked && matches!(result, Some(Ok(()))) {
-        let replay = proof.stage(request).and_then(|()| request.output_transaction.publish());
+        let replay =
+            proof.stage(request).and_then(|()| bald_par::temp_root(|par| request.output_transaction.publish(par)));
         if let Err(error) = replay {
             result = Some(Err(error));
         } else {

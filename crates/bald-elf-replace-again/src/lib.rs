@@ -48,7 +48,10 @@ pub fn write_and_publish(
         (write(), state.stage_image(cache_path))
     };
     let required = state.selected_members.is_some();
-    if written.is_err() || (required && staged.is_none()) || transaction.publish().is_err() {
+    if written.is_err()
+        || (required && staged.is_none())
+        || bald_par::temp_root(|par| transaction.publish(par)).is_err()
+    {
         let _ = (transaction.discard(output), state.publish_stage(cache_path, false));
         return Err("the patched output or its state could not be written".into());
     }

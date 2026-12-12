@@ -755,7 +755,8 @@ pub fn patch(
     if !relocated.borrowed.is_empty() && !bald_macho_patch::patch::borrowed_inputs_unchanged(request.context, changes) {
         return Err("a borrowed patch input changed before publication".into());
     }
-    request.transaction.publish().map_err(|error| format!("the output cannot be published: {error}"))?;
+    bald_par::temp_root(|par| request.transaction.publish(par))
+        .map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| "the output cannot be touched")?;
     bald_elf_replace_churn::commit_changes_with_state(request.cache, changes, &dirty, None);
 

@@ -46,6 +46,6 @@ pub fn write(
         }
     });
     record(0x40, output.as_os_str().as_encoded_bytes());
-    write_artifact(path, &bytes, output_transaction)
+    bald_par::temp_root(|par| write_artifact(par, path, &bytes, output_transaction))
         .with_context(|| format!("cannot write -dependency_info {}", path.display()))
 }

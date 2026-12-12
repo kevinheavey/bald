@@ -106,7 +106,7 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
     // (Chromium's 24k, for each of three outputs).
     let fixed: Inputs = declared.into_iter().chain(cached).collect();
     let known = bald_par::Mutex::new((None, Inputs::default()));
-    OutputTransaction::default().with_artifact_check(Box::new(move |path, publishing| {
+    OutputTransaction::default().with_artifact_check(Box::new(move |par, path, publishing| {
         if publishing && has_image && path == output {
             // Native personality rules govern the image's own input aliasing.
             return Ok(());
@@ -122,11 +122,10 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
             inputs.clone_from(&fixed);
         }
         inputs.extend(recorded.iter().map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned()));
-        let checked =
-            bald_par::temp_root(|par| match conflicting_input(par, destination, identity, &inputs, &entries) {
-                Some(input) => Err(bald_special_output::artifact_overwrites_input(path, input)),
-                None => Ok(()),
-            });
+        let checked = match conflicting_input(par, destination, identity, &inputs, &entries) {
+            Some(input) => Err(bald_special_output::artifact_overwrites_input(path, input)),
+            None => Ok(()),
+        };
         known.with(move |known| *known = (cursor, inputs));
         checked
     }))

@@ -108,7 +108,7 @@ fn bounded_reads_match_native_window_gap_and_resize_execution() {
             let preview = Preview::new(&original, &plan).unwrap();
             let transaction = OutputTransaction::default();
             bald_output_patch::patch_output_mode(&path, &plan, &transaction, OutputMode::Regular).unwrap();
-            transaction.commit().unwrap();
+            bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
             let actual = std::fs::read(&path).unwrap();
             for start in 0x1fe..0x222 {
                 for len in 0..=16 {
@@ -172,7 +172,7 @@ fn window_queries_match_native_execution_at_dense_and_empty_boundaries() {
         std::fs::write(&path, &original).unwrap();
         let transaction = OutputTransaction::default();
         bald_output_patch::patch_output_mode(&path, &plan, &transaction, OutputMode::Regular).unwrap();
-        transaction.commit().unwrap();
+        bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
         let actual = std::fs::read(&path).unwrap();
         for reads in [1, 1024] {
             let preview = Preview::for_reads(&original, &plan, reads).unwrap();

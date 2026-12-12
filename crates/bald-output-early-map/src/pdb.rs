@@ -90,7 +90,8 @@ impl<'a> PdbOutput<'a> {
 
     #[cfg(windows)]
     fn begin(&self) -> Early {
-        let Ok(file) = bald_output_io::create_artifact(self.path, self.transaction) else {
+        let Ok(file) = bald_par::temp_root(|par| bald_output_io::create_artifact(par, self.path, self.transaction))
+        else {
             return Early::Failed;
         };
         if !(bald_output_windows_map::image_mapping_supported()
@@ -140,7 +141,8 @@ impl<'a> PdbOutput<'a> {
                     .with_context(context);
             }
         }
-        bald_output_io::write_pdb_artifact(self.path, size, self.transaction, populate).with_context(context)
+        bald_par::temp_root(|par| bald_output_io::write_pdb_artifact(par, self.path, size, self.transaction, populate))
+            .with_context(context)
     }
 }
 

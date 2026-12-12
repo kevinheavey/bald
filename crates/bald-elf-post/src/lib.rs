@@ -451,7 +451,7 @@ pub fn post_process_debug(
         Some(debug) => {
             let name = debug.file_name().map(|n| n.as_encoded_bytes().to_vec()).unwrap_or_default();
             let (debug_bytes, program) = debug_split::split(&image, &name)?;
-            bald_output_io::write_artifact(debug, &debug_bytes, output_transaction)
+            bald_par::temp_root(|par| bald_output_io::write_artifact(par, debug, &debug_bytes, output_transaction))
                 .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
             std::fs::write(output, &program)
                 .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())))?;
