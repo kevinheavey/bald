@@ -22,7 +22,7 @@ pub fn apply(sections: &mut Sections, by_alignment: bool) {
                 let SecCommand::Input(spec) = item else {
                     continue;
                 };
-                if spec.pattern_sorts.is_empty() {
+                if spec.pattern_sorts.len() < spec.sections.len() {
                     spec.pattern_sorts.resize(spec.sections.len(), (spec.sort, false));
                 }
                 for (pattern, (kind, none)) in spec.sections.iter().zip(&mut spec.pattern_sorts) {

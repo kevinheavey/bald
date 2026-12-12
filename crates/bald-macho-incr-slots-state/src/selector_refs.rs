@@ -44,10 +44,12 @@ impl SelectorRefs {
     }
 }
 pub fn valid(bytes: &[u8]) -> bool {
-    bytes.as_chunks::<WIDTH>().0.iter().all(|row| {
-        let (start, count, stride) = run(row);
-        count != 0 && start.checked_add(u64::from(count - 1) * u64::from(stride)).is_some()
-    })
+    let (rows, tail) = bytes.as_chunks::<WIDTH>();
+    tail.is_empty()
+        && rows.iter().all(|row| {
+            let (start, count, stride) = run(row);
+            count != 0 && start.checked_add(u64::from(count - 1) * u64::from(stride)).is_some()
+        })
 }
 fn run(row: &[u8; WIDTH]) -> (u64, u32, u32) {
     (
@@ -61,4 +63,24 @@ pub fn values(bytes: &[u8]) -> impl Iterator<Item = u64> + '_ {
         let (start, count, stride) = run(row);
         (0..count).map(move |index| start + u64::from(index) * u64::from(stride))
     })
+}
+
+#[test]
+fn runs_must_be_complete_nonempty_and_bounded() {
+    let encoded = SelectorRefs::from_values([1, 3, 5].into_iter());
+    assert!(valid(encoded.encoded()));
+    assert_eq!(encoded.values().collect::<Vec<_>>(), [1, 3, 5]);
+    for len in 1..WIDTH {
+        assert!(!valid(&encoded.encoded()[..len]));
+    }
+    let mut malformed = encoded.encoded().to_vec();
+    malformed.push(0);
+    assert!(!valid(&malformed));
+    malformed.pop();
+    malformed[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(!valid(&malformed));
+    malformed[8..12].copy_from_slice(&1u32.to_le_bytes());
+    assert!(valid(&malformed));
+    malformed[8..12].fill(0);
+    assert!(!valid(&malformed));
 }

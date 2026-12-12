@@ -120,8 +120,6 @@ pub fn link<'link>(
         mut warnings,
         init_offsets,
         arch,
-        page,
-        stub_size,
         mode,
         mut dylib_uses,
         previous_dylibs,
@@ -144,6 +142,7 @@ pub fn link<'link>(
         resolved_imports,
         hidden_weak,
     } = prepare(par, opts, &explicit_alias_roots, objects, dylibs, dylib_uses, phase)?;
+    let (page, stub_size) = (arch.page(), arch.stub_size());
     let kept_aliases: Vec<_> = opts
         .aliases
         .iter()

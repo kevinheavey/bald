@@ -101,7 +101,7 @@ pub fn handle(
         }
         "functionpadmin" => {
             pe.function_pad_min = Some(match value {
-                // The machine's default, resolved once the machine is known.
+                // The public PeArgs encoding also maps explicit MAX to the machine default.
                 None | Some("") => u32::MAX,
                 Some(text) => match bald_args_pe_values::number(text).ok().and_then(|n| u32::try_from(n).ok()) {
                     Some(n) => n,

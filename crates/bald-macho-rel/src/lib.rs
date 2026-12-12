@@ -114,7 +114,7 @@ pub fn build_reusing(
         bald_macho_rel_symbols::commons::allocate(objects, demangle, common_options.1)?;
     }
     bald_macho_atoms::split_atoms(par, objects);
-    bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects);
+    bald_macho_eh_prune::implicit::try_explicit_frame_pointers(par, objects)?;
     let merged_globals = merge_globals(objects, demangle, common_options.1)?;
     let debug_aliases = merged_globals.debug_aliases(objects);
     let live = reachability::plan(par, objects, arch, merged_globals.demoted(), debug_aliases);

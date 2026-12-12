@@ -97,7 +97,7 @@ pub fn rewrite(
     } else {
         for (&ordinal, usage) in &mut optional {
             if !usage.0 {
-                usage.0 = bald_macho_incr_import_declarations::library(state, mini, ordinal).1;
+                usage.0 = bald_macho_incr_import_declarations::library(state, mini, ordinal).after();
             }
         }
     }

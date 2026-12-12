@@ -500,15 +500,15 @@ fn load_resolved_inputs<'link>(
     } else {
         Vec::new()
     };
-    let mut loaded = par_collect_ok(
+    par_collect_ok(
         par,
-        par.iter(paths).enumerate().map_par(|par, (index, (path, whole, weak, _))| {
+        par.iter(paths).enumerate().map_par(|par, (index, (path, whole, weak, lazy))| {
             let archive = if repeats.get(index) == Some(&true) {
                 ArchiveLoad::Repeated
             } else {
                 ArchiveLoad::First { whole: *whole }
             };
-            load_resolved_input(
+            let input = load_resolved_input(
                 par,
                 input_context,
                 path,
@@ -516,32 +516,30 @@ fn load_resolved_inputs<'link>(
                 target,
                 (objc_load, arch_errors_fatal),
                 diagnostics,
-            )
+            )?;
+            Ok(if *lazy && !*whole { lazy_input(input) } else { input })
         }),
-    )?;
-    // --start-lib contributes lazy providers without loading the object body.
-    for ((_, whole, _, lazy), input) in paths.iter().zip(&mut loaded) {
-        if !lazy || *whole {
-            continue;
-        }
-        let value = std::mem::replace(input, LoadedInput::Archive(Vec::new()));
-        *input = match value {
-            LoadedInput::Object(object) => LoadedInput::Archive(vec![ArchiveMember::Parsed(object)]),
-            LoadedInput::Bitcode(name, data) => LoadedInput::ArchiveBitcode {
-                source_order: vec![data.as_ptr() as usize],
-                forced: Vec::new(),
-                members: Vec::new(),
-                bitcode: vec![(name, None, data)],
-                whole: false,
-            },
-            other @ (LoadedInput::Dylib(..)
-            | LoadedInput::Archive(_)
-            | LoadedInput::WholeArchive(_)
-            | LoadedInput::ObjcArchive(..)
-            | LoadedInput::ArchiveBitcode { .. }) => other,
-        };
+    )
+}
+
+// --start-lib contributes lazy providers. Consume the input while it is
+// still paired with its own path options, before ordered collection.
+fn lazy_input(input: LoadedInput<'_>) -> LoadedInput<'_> {
+    match input {
+        LoadedInput::Object(object) => LoadedInput::Archive(vec![ArchiveMember::Parsed(object)]),
+        LoadedInput::Bitcode(name, data) => LoadedInput::ArchiveBitcode {
+            source_order: vec![data.as_ptr() as usize],
+            forced: Vec::new(),
+            members: Vec::new(),
+            bitcode: vec![(name, None, data)],
+            whole: false,
+        },
+        other @ (LoadedInput::Dylib(..)
+        | LoadedInput::Archive(_)
+        | LoadedInput::WholeArchive(_)
+        | LoadedInput::ObjcArchive(..)
+        | LoadedInput::ArchiveBitcode { .. }) => other,
     }
-    Ok(loaded)
 }
 
 fn load_resolved_input<'link>(
@@ -897,5 +895,25 @@ fn keep_static_input(input: &LoadedInput<'_>, diagnostics: &bald_args_diagnostic
         false
     } else {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lazy_conversion_preserves_empty_archives_and_source_order() {
+        let empty = LoadedInput::Archive(Vec::new());
+        assert!(matches!(lazy_input(empty), LoadedInput::Archive(members) if members.is_empty()));
+        let data = b"bitcode";
+        let input = LoadedInput::Bitcode("a.bc".into(), data);
+        let LoadedInput::ArchiveBitcode { source_order, bitcode, whole, .. } = lazy_input(input) else {
+            panic!("expected a lazy bitcode archive")
+        };
+        assert!(!whole);
+        assert_eq!(source_order, [data.as_ptr() as usize]);
+        assert_eq!(bitcode[0].0, "a.bc");
+        assert_eq!(bitcode[0].2, data);
     }
 }

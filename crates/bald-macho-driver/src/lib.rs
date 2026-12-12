@@ -51,12 +51,12 @@ pub fn link(
     request: LinkRequest<'_, '_>,
     timer: &mut Timer,
 ) -> bald_error_core::Result<()> {
-    validate_output_options(&request)?;
+    let kind = validate_output_options(&request)?;
     if input_context.cache_recorder().is_enabled() {
         diagnostics.retain_warnings();
     }
-    let result =
-        link_inner(par, input_context, cache_commit, diagnostics, request, timer).with_kind(ErrorKind::InvalidInput);
+    let result = link_inner(par, input_context, cache_commit, diagnostics, request, kind, timer)
+        .with_kind(ErrorKind::InvalidInput);
     for text in diagnostics.take_retained_warnings() {
         if !bald_input_cache_state::fast_relink_committed(input_context.cache_read()) {
             bald_input_cache_state::note_warning(input_context.cache_recorder(), &text);
@@ -66,13 +66,14 @@ pub fn link(
 }
 
 /// Validate before cache replay, LTO or writing any artifacts.
-fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Result<()> {
+fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Result<OutputKind> {
     let args = request.load.options;
     let relocatable = request.load.relocatable;
     if let Some(message) = args.platform_error(relocatable) {
         return Err(bald_error::message(ErrorKind::InvalidInput, message));
     }
-    let executable = !relocatable && !request.load.shared && !args.bundle;
+    let kind = OutputKind::from_flags(request.load.shared, args.bundle);
+    let executable = !relocatable && kind == OutputKind::Executable;
     let static_output = executable && request.static_executable;
     let conflict = if args.stack_size.is_some() && !executable {
         Some("-stack_size requires an executable output")
@@ -88,7 +89,7 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
         Some("-r and -dead_strip cannot be used together")
     } else if relocatable && args.client_name.is_some() {
         Some("-client_name requires a final linked image")
-    } else if request.load.init.is_some() && (!request.load.shared || args.bundle || relocatable) {
+    } else if request.load.init.is_some() && (kind != OutputKind::Dylib || relocatable) {
         Some("-init requires -dylib")
     } else {
         None
@@ -102,7 +103,7 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
         }
         args.validate_partial_options().map_err(anyhow::Error::msg).with_kind(ErrorKind::UnsupportedFeature)?;
     }
-    Ok(())
+    Ok(kind)
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -112,6 +113,7 @@ fn link_inner(
     cache_commit: bald_input_cache_state::CacheCommit<'_>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     request: LinkRequest<'_, '_>,
+    kind: OutputKind,
     timer: &mut Timer,
 ) -> Result<()> {
     let LinkRequest {
@@ -149,7 +151,8 @@ fn link_inner(
     bald_macho_driver_ld64::validate_namespace(macho_args, shared)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
     let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, rpaths)[..];
-    let static_output = static_executable && !shared && !macho_args.bundle;
+    let executable = kind == OutputKind::Executable;
+    let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
     let lto = bald_macho_driver_lto::settings::settings(macho_args)?.adapter;
     let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
@@ -263,7 +266,7 @@ fn link_inner(
                 } else {
                     Vec::new()
                 };
-                let entry = (!shared && !macho_args.bundle).then_some(entry);
+                let entry = executable.then_some(entry);
                 let entries =
                     entry.map(|entry| bald_macho_core::entry_candidates(entry, static_executable)).unwrap_or_default();
                 let required: Vec<&str> = entries
@@ -296,14 +299,13 @@ fn link_inner(
                                             // An incremental link splits every symbol.
                                             all: true,
                                             dead_strip: macho_args.dead_strip,
-                                            keep_all_globals: shared || macho_args.bundle || macho_args.export_dynamic,
+                                            keep_all_globals: !executable || macho_args.export_dynamic,
                                             weak_exports: false,
                                             binds_to_weak: false,
                                             data_const: false,
                                         },
                                         symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {
-                                            header_symbol: OutputKind::from_flags(shared, macho_args.bundle)
-                                                .header_symbol(),
+                                            header_symbol: kind.header_symbol(),
                                             discard_locals: discard_locals || strip_all,
                                             oso_prefix: macho_args.oso_prefix.as_deref(),
                                             debug_map: !(strip_debug || strip_all),
@@ -332,10 +334,7 @@ fn link_inner(
                                             macho_args.section_renames.is_empty()
                                                 && macho_args.segment_renames.is_empty()
                                                 && macho_args.data_const.unwrap_or_else(|| {
-                                                    let no_pie = macho_args.no_pie
-                                                        && !shared
-                                                        && !macho_args.bundle
-                                                        && arch != Arch::Arm64;
+                                                    let no_pie = macho_args.no_pie && executable && arch != Arch::Arm64;
                                                     bald_macho_driver_ld64::data_const_by_default(
                                                         macho_args.platform.version,
                                                         no_pie,
@@ -466,7 +465,7 @@ fn link_inner(
     let ld64 = bald_macho_driver_ld64::apply(
         diagnostics,
         macho_args,
-        OutputKind::from_flags(shared, macho_args.bundle),
+        kind,
         Arch::from_cputype(target_cputype),
         soname,
         &missing_autolinks,
@@ -568,7 +567,7 @@ fn link_inner(
             framework_paths: &macho_args.framework_dirs,
             no_default_search: macho_args.no_default_search,
             syslibroot: &macho_args.syslibroot,
-            executable: (!shared && !macho_args.bundle).then_some(output),
+            executable: executable.then_some(output),
             runtime_paths: rpaths,
             flat_namespace: macho_args.flat_namespace,
             reexports,
@@ -577,7 +576,7 @@ fn link_inner(
             roots: &(undefined.iter().map(String::as_bytes))
                 .chain(lto_strong_references.iter().map(Vec::as_slice))
                 .chain(lto_references.iter().map(|(name, _)| name.as_slice()))
-                .chain((!shared && !macho_args.bundle).then_some(entry.as_bytes()))
+                .chain(executable.then_some(entry.as_bytes()))
                 .chain(macho_args.export_patterns().map(|name| name.as_bytes()))
                 .chain(macho_args.aliases.iter().map(|(real, _)| real.as_bytes()))
                 .chain(bald_macho_driver_ld64::common_roots(macho_args.commons, &objects))
@@ -635,7 +634,7 @@ fn link_inner(
     let output_file = {
         // Darwin caches signatures by inode; full images need fresh inodes.
         // A loaded dylib or bundle must not change under its process.
-        if cfg!(target_os = "macos") || shared || macho_args.bundle {
+        if cfg!(target_os = "macos") || !executable {
             output_transaction.reuse_in_place_only_when_unused();
         }
         let (file, _) = bald_output_io::open_output(output, output_transaction)?;
@@ -678,7 +677,7 @@ fn link_inner(
         retain_link: input_context.storage().is_one_shot(),
         record_patch: cfg!(unix) && !side_outputs && input_context.cache_read().is_enabled(),
         warn_unused_dylibs: macho_args.warn_unused_dylibs,
-        kind: OutputKind::from_flags(shared, macho_args.bundle),
+        kind,
         entry,
         demangle: macho_args.demangle,
         platform_version: macho_args.platform.version,
@@ -727,7 +726,7 @@ fn link_inner(
             dead_strippable_dylib: macho_args.dead_strippable_dylib,
             stack_size: macho_args.stack_size.unwrap_or(0),
             // Only a dylib carries LC_SUB_FRAMEWORK; see `bald_macho_driver_ld64::apply`.
-            umbrella: (macho_args.umbrella.clone()).filter(|_| shared && !macho_args.bundle),
+            umbrella: (macho_args.umbrella.clone()).filter(|_| kind == OutputKind::Dylib),
             no_uuid: macho_args.no_uuid,
             no_function_starts: macho_args.no_function_starts.unwrap_or(static_output),
             no_code_signature: macho_args.no_adhoc_codesign.unwrap_or(
@@ -785,7 +784,7 @@ fn link_inner(
     let mut dylib_uses = bald_macho_driver_ld64::dylib_uses(
         diagnostics,
         macho_args,
-        OutputKind::from_flags(shared, macho_args.bundle),
+        kind,
         &paths,
         (dylib_paths.iter()).map(|(path, _, weak, _)| (path.as_path(), *weak)),
         (explicit_dylibs, &implicit_parents),
@@ -878,4 +877,20 @@ fn link_inner(
     }
     timer.phase("macho-write");
     Ok(())
+}
+
+#[test]
+fn header_identity_respects_bundle_precedence() {
+    for (shared, bundle, expected) in [
+        (false, false, OutputKind::Executable),
+        (true, false, OutputKind::Dylib),
+        (false, true, OutputKind::Bundle),
+        (true, true, OutputKind::Bundle),
+    ] {
+        let kind = OutputKind::from_flags(shared, bundle);
+        assert!(kind == expected);
+        for dynamic in [false, true] {
+            assert_eq!(bald_macho_core::OutputMode::resolve(kind, dynamic).header_symbol(), kind.header_symbol());
+        }
+    }
 }

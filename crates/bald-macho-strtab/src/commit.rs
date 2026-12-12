@@ -4,6 +4,7 @@
 pub fn commit_pending(par: &bald_par::Par, strtab: &mut Vec<u8>, pending: Pending<'_>) {
     use rayon::prelude::*;
     use std::mem::MaybeUninit;
+    assert_eq!(strtab.len(), pending.committed, "pending strings must follow the committed prefix");
     let added = pending.end - pending.committed;
     strtab.reserve(added);
     let base = strtab.len();

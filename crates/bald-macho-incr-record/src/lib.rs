@@ -220,9 +220,11 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         };
         cursor[index] = slots.iter().map(|&slot| slot - section.addr + width).max().unwrap_or(0);
     }
-    let arch = (objects.first()).and_then(|o| bald_macho_core::Arch::from_cputype(o.cputype));
-    let mut objc = bald_macho_incr_refs::slots::objc(link, &cursor, arch);
-    objc.count(states.iter().flat_map(|object| object.selector_refs.values()));
+    let imports = bald_macho_incr_refs::slots::imports(
+        source,
+        &cursor,
+        states.iter().flat_map(|object| object.selector_refs.values()),
+    )?;
     let sections = (link.sections.iter().zip(cursor))
         .map(|(section, cursor)| SectionState {
             segname: section.segname.clone(),
@@ -244,7 +246,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         object_bytes: objects.iter().map(|object| object.data.len() as u64).sum(),
         sections,
         globals,
-        imports: bald_macho_incr_refs::slots::imports(link, &objc),
+        imports,
         local_got: (link.imports.local_got.iter()).map(|(&name, &slot)| (name_string(link, name), slot)).collect(),
         local_symbol_slots: bald_macho_incr_refs::slots::record(link)?,
         objects: states,

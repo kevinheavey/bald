@@ -20,6 +20,51 @@ pub const OBJC_STUB_SIZE: usize = 32;
 /// `jmpq *_objc_msgSend@GOT(%rip)`, packed without alignment.
 pub const OBJC_STUB_SIZE_X86_64: usize = 13;
 
+/// The dispatcher target and reserved space depend on the same encoding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjcEncoding {
+    X86,
+    Arm64Small,
+    Arm64Full,
+}
+impl ObjcEncoding {
+    fn select(arch: Arch, small: bool) -> Self {
+        match arch {
+            Arch::Arm64 if small => Self::Arm64Small,
+            Arch::Arm64 => Self::Arm64Full,
+            Arch::X86_64 => Self::X86,
+        }
+    }
+    #[inline]
+    pub const fn stride(self) -> usize {
+        match self {
+            Self::X86 => OBJC_STUB_SIZE_X86_64,
+            Self::Arm64Small => 12,
+            Self::Arm64Full => OBJC_STUB_SIZE,
+        }
+    }
+    const fn align(self) -> u32 {
+        match self {
+            Self::X86 => 0,
+            Self::Arm64Small => 2,
+            Self::Arm64Full => 5,
+        }
+    }
+}
+
+#[test]
+fn selector_encoding_matches_reservation() {
+    for (arch, small, stride, align) in [
+        (Arch::X86_64, true, 13, 0),
+        (Arch::X86_64, false, 13, 0),
+        (Arch::Arm64, true, 12, 2),
+        (Arch::Arm64, false, 32, 5),
+    ] {
+        let mode = ObjcEncoding::select(arch, small);
+        assert_eq!((mode.stride(), mode.align()), (stride, align));
+    }
+}
+
 use bald_macho_core::Def;
 use bald_macho_ids::{InputSymbolId, LocalGotSlotId};
 /// Keep name, definition and optional local owner in lockstep, including late GOT loads.
@@ -120,7 +165,7 @@ pub struct SyntheticSections {
     pub objc_methname_base: u64,
     pub objc_stubs: Option<OutputSectionId>,
     pub objc_stubs_base: u64,
-    pub objc_stub_size: usize,
+    pub objc_encoding: ObjcEncoding,
     pub objc_selrefs: Option<OutputSectionId>,
     pub objc_selrefs_base: u64,
     pub stubs: Option<OutputSectionId>,
@@ -263,11 +308,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             .and_then(|size| size.checked_add(1))
             .context("Mach-O Objective-C method-name section exceeds usize")
     })?;
-    let (objc_stub_size, objc_stub_align) = match arch {
-        Arch::Arm64 if header.objc_stubs_small => (12, 2),
-        Arch::Arm64 => (OBJC_STUB_SIZE, 5),
-        Arch::X86_64 => (OBJC_STUB_SIZE_X86_64, 0),
-    };
+    let objc_encoding = ObjcEncoding::select(arch, header.objc_stubs_small);
     let ((objc_methname, objc_methname_base), (objc_stubs, objc_stubs_base), (objc_selrefs, objc_selrefs_base)) =
         if objc_stub_names.is_empty() {
             ((None, 0), (None, 0), (None, 0))
@@ -287,8 +328,8 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                     &routing,
                     "__TEXT",
                     "__objc_stubs",
-                    objc_stub_align,
-                    table_size(objc_stub_names.len(), objc_stub_size, "Objective-C stub section")?,
+                    objc_encoding.align(),
+                    table_size(objc_stub_names.len(), objc_encoding.stride(), "Objective-C stub section")?,
                 )?,
                 append_objc::<{ S_LITERAL_POINTERS | S_ATTR_NO_DEAD_STRIP }>(
                     out_secs,
@@ -358,7 +399,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         objc_methname_base,
         objc_stubs,
         objc_stubs_base,
-        objc_stub_size,
+        objc_encoding,
         objc_selrefs,
         objc_selrefs_base,
         stubs,

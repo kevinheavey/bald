@@ -3,23 +3,42 @@
 use anyhow::{Result, bail};
 use bald_args_pe::PeArgs;
 use bald_coff::CoffObject;
+
+enum FunctionPadding {
+    Disabled,
+    MachineDefault,
+    Bytes(u32),
+}
+
+impl FunctionPadding {
+    fn from_args(args: &PeArgs) -> Self {
+        // PeArgs uses MAX for the bare switch, including an empty argument.
+        // Preserve that encoding here only. An explicit MAX still aliases it.
+        match args.function_pad_min {
+            None => Self::Disabled,
+            Some(u32::MAX) => Self::MachineDefault,
+            Some(bytes) => Self::Bytes(bytes),
+        }
+    }
+
+    fn bytes(self, machine: u16) -> Result<u32> {
+        match self {
+            Self::Disabled => Ok(0),
+            Self::MachineDefault => match machine {
+                bald_coff_types::IMAGE_FILE_MACHINE_ARM64 => {
+                    bail!("/functionpadmin: invalid argument for this machine")
+                }
+                bald_coff_types::IMAGE_FILE_MACHINE_I386 => Ok(5),
+                _ => Ok(6),
+            },
+            Self::Bytes(bytes) => Ok(bytes),
+        }
+    }
+}
+
 /// Apply the requested hot-patch padding to eligible input objects.
 pub fn function_padding(objects: &mut [CoffObject<'_>], pe_args: &PeArgs, machine: u16) -> Result<u32> {
-    let arm64 = machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64;
-    let padding = match pe_args.function_pad_min {
-        None => 0,
-        Some(u32::MAX) => {
-            // lld-link's hot-patch padding: x86's `mov edi, edi` is 5.
-            if arm64 {
-                bail!("/functionpadmin: invalid argument for this machine");
-            } else if machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
-                5
-            } else {
-                6
-            }
-        }
-        Some(padding) => padding,
-    };
+    let padding = FunctionPadding::from_args(pe_args).bytes(machine)?;
     if !pe_args.ex_dll_characteristics.accepts_function_padding(padding) {
         bail!("/hotpatchcompatible: requires at least 6 bytes of /functionpadmin");
     }
@@ -131,4 +150,36 @@ pub fn pdb_environment(
         bald_pe_write_types::pdb_absolute_path(&base, &bald_input_file_name::of_path(pdb)),
         command,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386};
+
+    #[test]
+    fn only_the_default_depends_on_the_machine() {
+        for (machine, default) in
+            [(IMAGE_FILE_MACHINE_I386, Some(5)), (IMAGE_FILE_MACHINE_AMD64, Some(6)), (IMAGE_FILE_MACHINE_ARM64, None)]
+        {
+            // The policy has no reserved byte count, even though PeArgs does.
+            assert_eq!(FunctionPadding::Bytes(u32::MAX).bytes(machine).unwrap(), u32::MAX);
+            for (function_pad_min, expected) in [
+                (None, Some(0)),
+                (Some(u32::MAX), default),
+                (Some(0), Some(0)),
+                (Some(5), Some(5)),
+                (Some(6), Some(6)),
+                (Some(u32::MAX - 1), Some(u32::MAX - 1)),
+            ] {
+                let args = PeArgs { function_pad_min, ..PeArgs::default() };
+                let result = function_padding(&mut [], &args, machine);
+                if let Some(bytes) = expected {
+                    assert_eq!(result.unwrap(), bytes);
+                } else {
+                    assert_eq!(result.unwrap_err().to_string(), "/functionpadmin: invalid argument for this machine");
+                }
+            }
+        }
+    }
 }

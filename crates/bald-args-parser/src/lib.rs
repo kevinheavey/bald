@@ -27,6 +27,7 @@ pub fn parse_options<'arg>(
     (words, target, program): (&[&'arg str], Target<'_>, Option<&std::ffi::OsStr>),
 ) -> Result<OptionsOutcome<'arg>> {
     let driver = selected.grammar();
+    let last_wins = last_wins_grammar(selected);
     let syntax = selected.elf_lld_syntax();
     let pe_gnu = selected.is_pe();
     let lld = selected.lld_semantics();
@@ -202,8 +203,7 @@ pub fn parse_options<'arg>(
         };
         let arg = canonical.as_deref().unwrap_or(arg);
         // LLVM validates only the last occurrence of most valued options.
-        let slot =
-            last_wins_grammar(lld, pe_gnu, driver, arg).and_then(|grammar| bald_args_last_wins::slot(arg, grammar));
+        let slot = last_wins(arg).and_then(|grammar| bald_args_last_wins::slot(arg, grammar));
         if let Some(slot) = slot {
             state.last_wins.replace(slot);
         }
@@ -553,13 +553,38 @@ fn spelling_error(error: String, spelling: &str, source: &str, native: &mut bald
 }
 
 /// The grammar of an option LLVM's drivers validate only at its last occurrence.
-fn last_wins_grammar(lld: bool, pe_gnu: bool, driver: Driver, arg: &str) -> Option<bald_args_last_wins::Grammar> {
+fn last_wins_grammar(
+    selected: bald_args_pe_gnu::ParserDriver,
+) -> impl Fn(&str) -> Option<bald_args_last_wins::Grammar> {
     use bald_args_last_wins::Grammar;
-    match () {
-        _ if driver == Driver::Coff => Some(Grammar::Coff),
-        _ if !lld || driver == Driver::Macho => None,
-        _ if arg.starts_with('/') => Some(Grammar::Coff),
-        _ if pe_gnu => Some(Grammar::MingwLld),
-        _ => Some(Grammar::ElfLld),
+    let default = if selected.grammar() == Driver::Coff {
+        Some(Grammar::Coff)
+    } else if !selected.lld_semantics() || selected.grammar() == Driver::Macho {
+        None
+    } else if selected.is_pe() {
+        Some(Grammar::MingwLld)
+    } else {
+        Some(Grammar::ElfLld)
+    };
+    move |arg| default.map(|grammar| if arg.starts_with('/') { Grammar::Coff } else { grammar })
+}
+
+#[test]
+fn last_wins_preserves_driver_policy_for_slash_words() {
+    use bald_args_last_wins::Grammar::{Coff, ElfLld, MingwLld};
+    use bald_args_pe_gnu::ParserDriver as DriverMode;
+    for (selected, dash, slash) in [
+        (DriverMode::Coff { pe_emulation: false }, Some(Coff), Some(Coff)),
+        (DriverMode::Mingw, Some(MingwLld), Some(Coff)),
+        (DriverMode::Elf { bfd_semantics: false }, Some(ElfLld), Some(Coff)),
+        (DriverMode::Elf { bfd_semantics: true }, None, None),
+        (DriverMode::Macho { pe_emulation: true }, None, None),
+        (DriverMode::Gnu, None, None),
+        (DriverMode::Native, Some(ElfLld), Some(Coff)),
+    ] {
+        let grammar = last_wins_grammar(selected);
+        assert_eq!(grammar("--entry"), dash);
+        assert_eq!(grammar("/entry"), slash);
+        assert_eq!(grammar("-e"), dash);
     }
 }

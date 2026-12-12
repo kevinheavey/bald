@@ -1,5 +1,5 @@
 use bald_macho_core::OutSec;
-use bald_macho_incr_state::{AtomState, StateView};
+use bald_macho_incr_state::{AtomState, StateView, gone::Gone};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable};
 use rustc_hash::FxHashMap;
@@ -21,11 +21,11 @@ pub fn anchor_atoms(
     global_index: &dyn Fn(usize, usize) -> Option<usize>,
     live: &[Vec<bool>],
     old: &[usize],
-    old_atoms: &[Vec<AtomState>],
-    taken: &mut [Vec<bool>],
+    gone: &mut Gone<'_>,
     state: &StateView<'_>,
     out_secs: &[OutSec],
 ) -> FxHashMap<(usize, usize), (usize, usize)> {
+    let old_atoms = gone.atoms();
     let changed_of: FxHashMap<usize, usize> =
         old.iter().enumerate().map(|(changed, &index)| (index, changed)).collect();
     let mut by_addr: FxHashMap<u64, (usize, usize)> = FxHashMap::default();
@@ -57,14 +57,14 @@ pub fn anchor_atoms(
                 let old_atom = &old_atoms[changed][old_index];
                 (changed == owner
                     && global.addr != 0
-                    && !taken[changed][old_index]
+                    && !gone.taken()[changed][old_index]
                     && old_atom.out_sec as usize == out
                     && old_atom.slot >= atom.size
                     && atom.alignment_padding(old_atom.addr) == 0)
                     .then_some((changed, old_index))
             });
             if let Some((changed, old_index)) = found {
-                taken[changed][old_index] = true;
+                gone.mark_taken(changed, old_index);
                 anchors.insert((object_index, atom_index), (changed, old_index));
             }
         }
@@ -163,7 +163,6 @@ pub struct ClaimInputs<'a> {
     pub anchors: &'a FxHashMap<(usize, usize), (usize, usize)>,
     /// The object's old atoms by key; content keys may repeat.
     pub by_key: &'a FxHashMap<u64, Vec<usize>>,
-    pub old_atoms: &'a [Vec<AtomState>],
     pub old_bytes: &'a dyn Fn(u64, usize) -> Option<Vec<u8>>,
 }
 
@@ -171,8 +170,8 @@ pub struct ClaimInputs<'a> {
 /// the atom where a name it defines was, else one with its key that it
 /// fits. A literal may be shared with other objects': it is reused only
 /// unchanged, and else left as it is. Claimed old atoms are marked `taken`.
-pub fn claim_old_selves(inputs: ClaimInputs<'_>, taken: &mut [Vec<bool>]) -> Vec<Option<(usize, usize)>> {
-    let ClaimInputs { object, object_index, out_secs, live, keys, anchors, by_key, old_atoms, old_bytes } = inputs;
+pub fn claim_old_selves(inputs: ClaimInputs<'_>, gone: &mut Gone<'_>) -> Vec<Option<(usize, usize)>> {
+    let ClaimInputs { object, object_index, out_secs, live, keys, anchors, by_key, old_bytes } = inputs;
     let mut claims = vec![None; object.sections.len()];
     for (atom_index, atom) in object.sections.iter().enumerate() {
         let out =
@@ -185,15 +184,15 @@ pub fn claim_old_selves(inputs: ClaimInputs<'_>, taken: &mut [Vec<bool>]) -> Vec
                 atom,
                 out,
                 by_key.get(&keys[atom_index])?,
-                &old_atoms[object_index],
-                &taken[object_index],
+                &gone.atoms()[object_index],
+                &gone.taken()[object_index],
                 old_bytes,
                 || object.section_bytes(atom),
             )
             .map(|index| (object_index, index))
         });
         if let Some((changed, index)) = claim {
-            taken[changed][index] = true;
+            gone.mark_taken(changed, index);
             claims[atom_index] = claim;
         }
     }

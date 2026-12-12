@@ -219,6 +219,41 @@ pub fn compute_selected(
         false,
     )
 }
+/// Published by the worker that first claimed the child. The traversal
+/// joins the workers before reading any parent.
+#[repr(transparent)]
+struct Parent(AtomicU64);
+impl Parent {
+    fn unseen() -> Self {
+        Self(AtomicU64::new(u64::MAX))
+    }
+
+    #[inline]
+    fn record(&self, atom: AtomId) {
+        let packed = (atom.object().index() as u64) << 32 | atom.section().index() as u64;
+        self.0.store(packed, Ordering::Relaxed);
+    }
+
+    #[inline]
+    fn get(&self) -> Option<AtomId> {
+        let packed = self.0.load(Ordering::Relaxed);
+        (packed != u64::MAX).then(|| AtomId::from_indices_unchecked((packed >> 32) as usize, packed as u32 as usize))
+    }
+}
+
+#[test]
+fn parent_preserves_both_coordinates_and_absence() {
+    assert_eq!(size_of::<Parent>(), size_of::<u64>());
+    let parent = Parent::unseen();
+    assert_eq!(parent.get(), None);
+    for atom in [AtomId::from_indices_unchecked(0, 0), AtomId::from_indices_unchecked(45, 123)] {
+        std::thread::scope(|scope| {
+            scope.spawn(|| parent.record(atom));
+        });
+        assert_eq!(parent.get(), Some(atom));
+    }
+}
+
 /// Everything reachable from `roots`, a level at a time. The set does not
 /// depend on the order atoms are visited in, so each level's atoms find
 /// their dependencies in parallel, claiming atoms and names atomically.
@@ -241,8 +276,7 @@ fn reachable(
         atoms += row.len();
     }
     let marks: Vec<AtomicBool> = (0..atoms).map(|_| AtomicBool::new(false)).collect();
-    let parents: Vec<AtomicU64> =
-        (0..if record_parents { atoms } else { 0 }).map(|_| AtomicU64::new(u64::MAX)).collect();
+    let parents: Vec<Parent> = (0..if record_parents { atoms } else { 0 }).map(|_| Parent::unseen()).collect();
     // Most references are to atoms already claimed; reading first leaves
     // their cache lines shared instead of pulling them to every core.
     let claim = |atom: &AtomId| {
@@ -265,8 +299,7 @@ fn reachable(
         dependencies.retain(|dependency| claim(dependency));
         for dependency in dependencies.iter().filter(|_| record_parents) {
             let at = starts[dependency.object().index()] + dependency.section().index();
-            let packed = (atom.object().index() as u64) << 32 | atom.section().index() as u64;
-            parents[at].store(packed, Ordering::Relaxed);
+            parents[at].record(*atom);
         }
         dependencies
     };
@@ -306,9 +339,7 @@ fn reachable(
         names: None,
         parents: record_parents.then(|| {
             RaggedTable::from_fn(edges.iter().map(|row| row.len()), |object, section| {
-                let packed = parents[starts[object] + section].load(Ordering::Relaxed);
-                (packed != u64::MAX)
-                    .then(|| AtomId::from_indices_unchecked((packed >> 32) as usize, packed as u32 as usize))
+                parents[starts[object] + section].get()
             })
         }),
     }

@@ -16,6 +16,38 @@ fn be64(data: &[u8], off: usize) -> Result<u64> {
     bald_binary_read::read_u64_be(data, off).with_context(|| format!("truncated universal header at {off:#x}"))
 }
 
+#[derive(Clone, Copy)]
+enum IndexFormat {
+    Fat32,
+    Fat64,
+}
+impl IndexFormat {
+    fn from_magic(magic: u32) -> Option<Self> {
+        match magic {
+            FAT_MAGIC => Some(Self::Fat32),
+            FAT_MAGIC_64 => Some(Self::Fat64),
+            _ => None,
+        }
+    }
+
+    fn stride(self) -> usize {
+        match self {
+            Self::Fat32 => 20,
+            Self::Fat64 => 32,
+        }
+    }
+
+    fn coordinates(self, entry: &[u8]) -> Result<(usize, usize)> {
+        match self {
+            Self::Fat32 => Ok((be32(entry, 8)? as usize, be32(entry, 12)? as usize)),
+            Self::Fat64 => {
+                let coordinate = |offset| usize::try_from(be64(entry, offset)?).context("truncated universal slice");
+                Ok((coordinate(8)?, coordinate(16)?))
+            }
+        }
+    }
+}
+
 /// Does this begin with a universal-file magic?
 ///
 /// 0xcafebabe is also the magic of a Java class file, which is why this is a
@@ -23,7 +55,7 @@ fn be64(data: &[u8], off: usize) -> Result<u64> {
 /// bounds-checked, so a misidentified file produces an error naming the file
 /// rather than a panic or a wrong slice.
 pub fn is_fat(data: &[u8]) -> bool {
-    data.len() >= 8 && matches!(bald_binary_read::read_u32_be(data, 0), Some(FAT_MAGIC | FAT_MAGIC_64))
+    data.len() >= 8 && bald_binary_read::read_u32_be(data, 0).and_then(IndexFormat::from_magic).is_some()
 }
 
 pub fn cputype_name(ct: i32) -> String {
@@ -60,11 +92,8 @@ pub fn select_slice<'a>(
     cputype: i32,
     cpusubtype: Option<i32>,
 ) -> Result<std::result::Result<&'a [u8], String>> {
-    let is64 = match be32(data, 0)? {
-        FAT_MAGIC => false,
-        FAT_MAGIC_64 => true,
-        _ => bail!("{name}: invalid universal-file magic"),
-    };
+    let format =
+        IndexFormat::from_magic(be32(data, 0)?).with_context(|| format!("{name}: invalid universal-file magic"))?;
     let nfat = be32(data, 4)? as usize;
     // A real universal file holds a handful of slices. The cap stops a corrupt
     // (or merely misidentified) header from spinning a huge loop before the
@@ -72,9 +101,9 @@ pub fn select_slice<'a>(
     if nfat > 64 {
         bail!("{name}: not a usable universal file ({nfat} slices claimed)");
     }
-    let esize = if is64 { 32 } else { 20 };
+    let esize = format.stride();
     let index_end = 8 + nfat * esize;
-    data.get(..index_end).with_context(|| format!("{name}: truncated universal architecture table"))?;
+    let table = data.get(8..index_end).with_context(|| format!("{name}: truncated universal architecture table"))?;
     let want_sub = match (cpusubtype, cputype) {
         (Some(sub), _) => sub & !CPU_SUBTYPE_MASK,
         (None, CPU_TYPE_ARM64) => CPU_SUBTYPE_ARM64_ALL,
@@ -83,15 +112,10 @@ pub fn select_slice<'a>(
     };
     let mut present: Vec<String> = Vec::new();
     let mut fallback: Option<&'a [u8]> = None;
-    for i in 0..nfat {
-        let e = 8 + i * esize;
-        let ct = be32(data, e)? as i32;
-        let sub = be32(data, e + 4)? as i32;
-        let (off, size) = if is64 {
-            (be64(data, e + 8)? as usize, be64(data, e + 16)? as usize)
-        } else {
-            (be32(data, e + 8)? as usize, be32(data, e + 12)? as usize)
-        };
+    for entry in table.chunks_exact(esize) {
+        let ct = be32(entry, 0)? as i32;
+        let sub = be32(entry, 4)? as i32;
+        let (off, size) = format.coordinates(entry)?;
         present.push(cputype_name(ct));
         if ct != cputype {
             continue;
@@ -216,6 +240,24 @@ mod fat_tests {
         );
         assert!(is_fat(&f));
         assert_eq!(fat_slice("u", &f, CPU_TYPE_ARM64).unwrap(), b"apple");
+    }
+
+    #[test]
+    fn the_magic_controls_entry_stride_and_coordinate_width() {
+        for (wide, stride) in [(false, 20), (true, 32)] {
+            let mut file = fat(wide, &[(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, b"x")]);
+            let err = fat_slice("u", &file[..8 + stride - 1], CPU_TYPE_ARM64).unwrap_err();
+            assert!(err.to_string().contains("truncated universal architecture table"));
+            if wide {
+                Be::put_at::<u64>(&mut file, 16, (1u64 << 32) + 0x1000);
+                assert!(
+                    fat_slice("u", &file, CPU_TYPE_ARM64)
+                        .unwrap_err()
+                        .to_string()
+                        .contains("truncated universal slice")
+                );
+            }
+        }
     }
 
     #[test]

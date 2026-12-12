@@ -8,7 +8,9 @@ use crate::AtomState;
 /// the size of everything that moved (a 29 KiB constant of ripgrep's
 /// moved back and forth on each of its dev edit loop's add-function and
 /// revert steps, and every third such pair linked in full).
-pub struct Gone {
+pub struct Gone<'a> {
+    old: &'a [Vec<AtomState>],
+    taken: Vec<Vec<bool>>,
     /// By section and key: the same item, or one of the same contents.
     by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>>,
     /// By section, smallest slot first.
@@ -20,11 +22,11 @@ fn reusable_key(atom: &AtomState) -> Option<(u32, u64)> {
     (!atom.pinned && !atom.shared).then_some((atom.out_sec, atom.key))
 }
 
-impl Gone {
+impl<'a> Gone<'a> {
     /// `old` holds every replaced object's old atoms, the removed ones'
     /// from `first`. A pinned atom (one defining a name others reach) and
     /// one another object's copy was folded into are never offered.
-    pub fn new(old: &[Vec<AtomState>], first: usize) -> Self {
+    pub fn new(old: &'a [Vec<AtomState>], first: usize) -> Self {
         let mut by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>> = rustc_hash::FxHashMap::default();
         let mut by_slot: rustc_hash::FxHashMap<u32, Vec<(u64, usize, usize)>> = rustc_hash::FxHashMap::default();
         for (object, atoms) in old.iter().enumerate().skip(first) {
@@ -35,19 +37,27 @@ impl Gone {
             }
         }
         by_slot.values_mut().for_each(|slots| slots.sort_unstable());
-        Self { by_key, by_slot }
+        let taken = old.iter().map(|atoms| vec![false; atoms.len()]).collect();
+        Self { old, taken, by_key, by_slot }
+    }
+    /// Anchor and same-object placement share these claims with moved atoms.
+    #[inline]
+    pub fn taken(&self) -> &[Vec<bool>] {
+        &self.taken
+    }
+    #[inline]
+    pub fn atoms(&self) -> &'a [Vec<AtomState>] {
+        self.old
+    }
+    #[inline]
+    pub fn mark_taken(&mut self, object: usize, index: usize) {
+        self.taken[object][index] = true;
     }
 
     /// A free old atom with this `key` in section `out` whose slot holds
     /// `size` bytes at an address `fits`, marked `taken`.
-    pub fn same(
-        &self,
-        (out, key, size): (u32, u64, u64),
-        old: &[Vec<AtomState>],
-        taken: &mut [Vec<bool>],
-        fits: impl Fn(u64) -> bool,
-    ) -> Option<(usize, usize)> {
-        Self::claim_same(self.by_key.get(&(out, key))?, size, old, taken, fits)
+    pub fn same(&mut self, (out, key, size): (u32, u64, u64), fits: impl Fn(u64) -> bool) -> Option<(usize, usize)> {
+        Self::claim_same(self.by_key.get(&(out, key))?, size, self.old, &mut self.taken, fits)
     }
 
     #[inline(always)]
@@ -67,14 +77,8 @@ impl Gone {
 
     /// The smallest free old slot in section `out` that holds `size` bytes
     /// at an address `fits`, marked `taken`.
-    pub fn smallest(
-        &mut self,
-        (out, size): (u32, u64),
-        old: &[Vec<AtomState>],
-        taken: &mut [Vec<bool>],
-        fits: impl Fn(u64) -> bool,
-    ) -> Option<(usize, usize)> {
-        Self::claim_smallest(self.by_slot.get_mut(&out)?, size, old, taken, fits)
+    pub fn smallest(&mut self, (out, size): (u32, u64), fits: impl Fn(u64) -> bool) -> Option<(usize, usize)> {
+        Self::claim_smallest(self.by_slot.get_mut(&out)?, size, self.old, &mut self.taken, fits)
     }
 
     #[inline(always)]

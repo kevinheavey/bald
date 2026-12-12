@@ -294,6 +294,28 @@ fn linker_option_size(option: &[String]) -> Result<u32> {
     unaligned.checked_add(7).map(|size| size & !7).context("Mach-O -r linker-option command exceeds u32")
 }
 
+// The builder emits locals (including stabs), then defined externals,
+// then undefined externals (including commons). Derive every range from
+// the same two splits, including when the adjacent partitions are empty.
+fn symbol_partitions(syms: &[Nlist64]) -> DysymtabCommand {
+    let (local, external) = syms.split_at(syms.iter().position(Nlist64::is_ext).unwrap_or(syms.len()));
+    let undefined = |sym: &Nlist64| sym.n_type_field() == N_UNDF;
+    let (defined, unresolved) = external.split_at(external.iter().position(undefined).unwrap_or(external.len()));
+    debug_assert!(external.iter().all(Nlist64::is_ext));
+    debug_assert!(unresolved.iter().all(undefined));
+    DysymtabCommand {
+        cmd: LC_DYSYMTAB,
+        cmdsize: DYSYMTAB_CMD_SIZE,
+        ilocalsym: 0,
+        nlocalsym: local.len() as u32,
+        iextdefsym: local.len() as u32,
+        nextdefsym: defined.len() as u32,
+        iundefsym: (syms.len() - unresolved.len()) as u32,
+        nundefsym: unresolved.len() as u32,
+        ..bytemuck::Zeroable::zeroed()
+    }
+}
+
 pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     let OutputSpec {
         objects,
@@ -382,6 +404,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     cursor = cursor.checked_add(hints.len() as u64).context("Mach-O -r optimization hints exceed u64")?;
     let symoff = checked_align_up(cursor, 8, "-r symbol table start")?;
     let symbol_count = u32::try_from(syms.len()).map_err(|e| int_context(e, "Mach-O -r symbol count exceeds u32"))?;
+    let dysymtab = symbol_partitions(syms);
     let symbol_bytes = u64::from(symbol_count).checked_mul(16).context("Mach-O -r symbol table size exceeds u64")?;
     let stroff = symoff.checked_add(symbol_bytes).context("Mach-O -r string-table offset exceeds u64")?;
     let string_size =
@@ -477,24 +500,6 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         strsize: string_size,
     };
     bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&symtab));
-    // Locals (stabs among them), then defined externals, then undefined
-    // ones: the symbol builder emits them in that order.
-    let nlocal = syms.iter().position(Nlist64::is_ext).unwrap_or(syms.len());
-    // Commons are undefined here too.
-    let undefined = |sym: &Nlist64| sym.n_type_field() == N_UNDF;
-    let nextdef = syms[nlocal..].iter().position(undefined).unwrap_or(syms.len() - nlocal);
-    debug_assert!(syms[nlocal + nextdef..].iter().all(undefined));
-    let dysymtab = DysymtabCommand {
-        cmd: LC_DYSYMTAB,
-        cmdsize: DYSYMTAB_CMD_SIZE,
-        ilocalsym: 0,
-        nlocalsym: nlocal as u32,
-        iextdefsym: nlocal as u32,
-        nextdefsym: nextdef as u32,
-        iundefsym: (nlocal + nextdef) as u32,
-        nundefsym: (syms.len() - nlocal - nextdef) as u32,
-        ..bytemuck::Zeroable::zeroed()
-    };
     bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&dysymtab));
     if dic_cmd_size != 0 {
         for word in [bald_macho_types::LC_DATA_IN_CODE, 16, dic_off, data_in_code.len() as u32] {
@@ -631,6 +636,24 @@ fn data_in_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn symbol_ranges_include_commons_in_undefined() {
+        use bald_macho_types::{N_EXT, N_SECT};
+        let sym = |n_type, n_value| Nlist64 { n_type, n_value, ..bytemuck::Zeroable::zeroed() };
+        let table = [sym(N_SECT, 0), sym(N_EXT | N_SECT, 0), sym(N_EXT | N_UNDF, 9), sym(N_EXT | N_UNDF, 0)];
+        for (rows, counts) in [
+            (&table[..], (1, 1, 2)),
+            (&table[2..], (0, 0, 2)),
+            (&table[..1], (1, 0, 0)),
+            (&table[1..2], (0, 1, 0)),
+            (&table[..0], (0, 0, 0)),
+        ] {
+            let cmd = symbol_partitions(rows);
+            assert_eq!((cmd.nlocalsym, cmd.nextdefsym, cmd.nundefsym), counts);
+            assert_eq!((cmd.ilocalsym, cmd.iextdefsym, cmd.iundefsym), (0, counts.0, counts.0 + counts.1));
+        }
+    }
 
     #[test]
     fn relocatable_string_table_interns_without_duplicate_bytes() {

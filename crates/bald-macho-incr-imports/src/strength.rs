@@ -27,13 +27,15 @@ pub fn update(
         }
         let before = i64::from(state.strong_import_users(index));
         let after = before + strong_delta;
-        if state.import_users(index) == 0 && users == 0 && import.ordinal() > 0 && (before == 0 || after == 0) {
-            let (was_declared, declared) = bald_macho_incr_import_declarations::library(state, mini, import.ordinal());
-            if was_declared && !declared {
-                // Implicit re-export loads can appear/disappear here. Changing
-                // their ordinal namespace needs the full load-command planner.
-                return Err("dead-only library declaration presence changed".into());
-            }
+        if state.import_users(index) == 0
+            && users == 0
+            && import.ordinal() > 0
+            && (before == 0 || after == 0)
+            && bald_macho_incr_import_declarations::library(state, mini, import.ordinal()).lost()
+        {
+            // Implicit re-export loads can appear/disappear here. Changing
+            // their ordinal namespace needs the full load-command planner.
+            return Err("dead-only library declaration presence changed".into());
         }
         if after < 0 {
             return Err("import reference counts are inconsistent".into());

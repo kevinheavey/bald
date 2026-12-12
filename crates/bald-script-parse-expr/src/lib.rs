@@ -4,7 +4,7 @@ use bald_script_fold::fold_constants_for;
 use bald_script_name::Name;
 use bald_script_number::Dialect;
 use bald_script_operators::{BinOp, ConstantKind};
-use bald_script_parse_policy::{is_sort_keyword, section_flag, unescape};
+use bald_script_parse_policy::{section_flag, unescape};
 use bald_script_parse_state::{Parser, Result, expression_char};
 use bald_script_sections::{DataCommand, Fill, InputSpec, InputSpecId, SecCommand};
 use bald_script_sort_kind::SortWord;
@@ -352,9 +352,11 @@ impl<'a> ExprParser for Parser<'a> {
                 bytes = bald_script_parse_selectors::filename_token(self)?;
                 w = std::str::from_utf8(bytes).unwrap_or("");
             }
-            if !quoted && is_sort_keyword(w) && self.peek() == Some(b'(') {
+            if !quoted
+                && let Some(keyword) = SortWord::parse(w)
+                && self.peek() == Some(b'(')
+            {
                 // SORT_BY_NAME(file)(sections): the files are put in order, and the section order applies within each one.
-                let keyword = SortWord::parse(w).expect("a sort keyword");
                 let (chain, names) = bald_script_parse_selectors::sort_group::<true>(self, keyword)?;
                 let [bald_script_parse_selectors::SortPattern { name: pattern, exclude, .. }] = names.as_slice() else {
                     return Err(
@@ -407,21 +409,20 @@ impl<'a> ExprParser for Parser<'a> {
                 continue;
             }
             let w = self.wild_word()?;
-            match w.as_str() {
-                "EXCLUDE_FILE" => {
+            match (w.as_str(), SortWord::parse(w.as_str())) {
+                ("EXCLUDE_FILE", _) => {
                     if pending_exclusion {
                         return Err("EXCLUDE_FILE requires a following section pattern".into());
                     }
                     exclusions = self.input_exclusions()?;
                     pending_exclusion = true;
                 }
-                keyword if is_sort_keyword(keyword) && self.peek() == Some(b'(') => {
+                (_, Some(keyword)) if self.peek() == Some(b'(') => {
                     if pending_exclusion {
                         return Err("EXCLUDE_FILE must be inside the sorting wrapper".into());
                     }
                     bald_script_parse_selectors::record_group(&mut spec, &mut plain_start, self.st.lld);
                     exclusions.clear();
-                    let keyword = SortWord::parse(keyword).expect("a sort keyword");
                     let (chain, names) = bald_script_parse_selectors::sort_group::<false>(self, keyword)?;
                     if !self.st.lld && names.len() != 1 {
                         return Err("GNU section sorting requires exactly one pattern".into());
@@ -447,14 +448,14 @@ impl<'a> ExprParser for Parser<'a> {
                     }
                     bald_script_parse_selectors::record_group(&mut spec, &mut plain_start, self.st.lld);
                 }
-                "COMMON" => {
+                ("COMMON", _) => {
                     spec.add_common(bald_script_parse_selectors::take_exclusions(&mut exclusions, self.st.lld));
                     pending_exclusion = false;
                 }
-                "INPUT_SECTION_FLAGS" => {
+                ("INPUT_SECTION_FLAGS", _) => {
                     return Err("INPUT_SECTION_FLAGS must precede the file selector".into());
                 }
-                _ => {
+                (_, _) => {
                     spec.add_pattern(
                         bald_symbol_pattern::Pattern::parse_section_bytes(w.as_bytes(), self.st.lld)?,
                         bald_script_parse_selectors::take_exclusions(&mut exclusions, self.st.lld),

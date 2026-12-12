@@ -100,7 +100,7 @@ pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
         }
     }
     for (index, name) in objc_stub_names.iter().enumerate() {
-        imports.objc_stub.insert(*name, objc_stubs + (index * synthetic.objc_stub_size) as u64);
+        imports.objc_stub.insert(*name, objc_stubs + (index * synthetic.objc_encoding.stride()) as u64);
     }
     for (index, name) in got_names.iter().enumerate() {
         imports.got.insert(*name, got + (index * 8) as u64);
