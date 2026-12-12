@@ -1804,3 +1804,30 @@ of mapping them was not attempted:
 Besides extraction, loading's serial stretches are short: the largest
 archive index's tail (about 10 ms on O3DE) and about 20 ms of
 single-thread interning and default-library lookup before extraction.
+
+## Serial stretches around PE ICF and the GUID wait (EPYC 9254, 2026-12-12)
+
+Untraced `--stats` with BALD_CACHE=0 showed two serial stretches inside
+`pe-icf-base` and an idle wait at `pe-sections`:
+
+| Stretch | Before | After |
+|---|---|---|
+| Safe ICF's address-significance closure (`addrsig::keep_unique`): 192 shard vectors per object freed serially, a serial alias merge, sections of the first round marked one at a time | O3DE 135 ms, Blender 72, Clang 28 | 89, 42, 16 (214169dcd9) |
+| ICF candidate ids, target ranges and nodes, one serial loop | O3DE 20-43 ms, Blender 10 | per object in parallel (28b76aeb6a) |
+| Planning waiting for the ahead GUID digests while its pool sat idle | uv 56 ms, Clang 41 | planning claims the unhashed objects (2ea0d5057a): uv 16-29, Clang 26-31 |
+
+Each change's own A/B was favorable (see its commit), but the three
+together against 35b23bf1ab (6 rounds, paired wall ratios) were only
+clear on Blender, 0.934 (rounds 0.911-0.958); Clang 0.986, O3DE 1.000, uv
+1.000, Godot 1.007, LLD 1.018, each with rounds on both sides of 1. The phases
+shrank as listed, but on this host the round-to-round spread (up to
++-8%) hides gains of 1-3%. Measured and not kept:
+256 address-significance shards instead of 64 (Blender's pass 42 -> 63
+ms; 24 workers balance 64 shards well enough, and the scan's per-run
+vectors grow fourfold).
+
+What remains largest on these links: `pe-archive-extract` (page faults,
+see above), O3DE's `pe-icf-refine` (63-78 ms), uv's `pe-pdb-modules` and
+`pe-pdb-collect-modules` (85-90 ms each), Blender's `pe-symbol-plan`
+(70 ms at about 16 CPUs) and its single-threaded largest archive index
+(26 ms).
