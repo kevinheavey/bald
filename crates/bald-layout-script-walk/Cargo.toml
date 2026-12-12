@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-dot-offset.workspace = true
 bald-layout-script-empty.workspace = true
 bald-script-type-choices.workspace = true
 bald-address-domains.workspace = true
@@ -19,7 +20,6 @@ bald-layout-script-defaults.workspace = true
 bald-layout-script-early.workspace = true
 bald-layout-script-regions.workspace = true
 bald-layout-script-body-index.workspace = true
-bald-script-eval-reuse.workspace = true
 bald-layout-script-replay.workspace = true
 bald-layout-placement.workspace = true
 bald-arithmetic.workspace = true

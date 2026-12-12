@@ -28,16 +28,6 @@ fn every_env_member_is_classified_exactly_once() {
     assert_eq!(listed, trait_members(), "add new Env members to Query or Hook, then decide them in every adapter");
 }
 
-#[test]
-fn query_ids_round_trip_and_stay_unique() {
-    let mut ids = BTreeSet::new();
-    for query in Query::ALL {
-        assert!(ids.insert(query.id()));
-        assert_eq!(Query::from_id(query.id()), Some(query));
-    }
-    assert_eq!(Query::from_id(u8::MAX), None);
-}
-
 /// Forwards only the members the trait requires, inheriting every default.
 struct Required<'a>(&'a Distinct);
 impl BaseEnv for Required<'_> {

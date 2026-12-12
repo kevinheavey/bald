@@ -1,7 +1,7 @@
 //! Verify the load commands a kernel reads after ordinary section layout.
 use bald_args_elf::Magic;
 use bald_elf_types::{Arch, EM_X86_64, PT_LOAD};
-use bald_layout_builtin_segments::{BuiltinLayout, layout_reusing};
+use bald_layout_builtin_segments::{BuiltinLayout, layout};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
@@ -87,36 +87,33 @@ fn check_loads(sizes: [u16; 4], alignments: [u8; 4], page_number: u32) {
     let headers = 64 + 3 * 56;
     let (mut vaddr, mut off) = (base + headers, headers);
     let control = LayoutControl { separate_code: Some(SeparateCode::Loadable), ..Default::default() };
-    layout_reusing(
-        BuiltinLayout {
-            outsecs: &mut sections,
-            order: &order,
-            segments: &mut segments,
-            section_start: &[],
-            control: &control,
-            arch,
-            magic: Magic::Normal,
-            now: false,
-            got_plt_header: 0,
-            script_addresses: None,
-            scriptless: true,
-            gnu_insert: None,
-            base: &mut base,
-            page,
-            bss_word: 8,
-            relro_enabled: false,
-            headerless: false,
-            separate: SeparateCode::Loadable,
-            headers_apart: false,
-            ld_relro: false,
-            vaddr: &mut vaddr,
-            off: &mut off,
-            relro_start: &mut None,
-            relro_end: &mut 0,
-            relro_pin: None,
-        },
-        None,
-    )
+    layout(BuiltinLayout {
+        outsecs: &mut sections,
+        order: &order,
+        segments: &mut segments,
+        section_start: &[],
+        control: &control,
+        arch,
+        magic: Magic::Normal,
+        now: false,
+        got_plt_header: 0,
+        script_addresses: None,
+        scriptless: true,
+        gnu_insert: None,
+        base: &mut base,
+        page,
+        bss_word: 8,
+        relro_enabled: false,
+        headerless: false,
+        separate: SeparateCode::Loadable,
+        headers_apart: false,
+        ld_relro: false,
+        vaddr: &mut vaddr,
+        off: &mut off,
+        relro_start: &mut None,
+        relro_end: &mut 0,
+        relro_pin: None,
+    })
     .unwrap();
     let header = emit(&sections, &segments, base, sections[1].addr);
     let u64_at = |start| u64::from_le_bytes(header[start..start + 8].try_into().unwrap());

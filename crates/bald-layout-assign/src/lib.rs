@@ -29,7 +29,6 @@ pub struct AssignOptions<'a> {
     pub no_cross_refs: bool,
     pub localize_hidden: bool,
     pub dynamic_list: Option<&'a bald_version_script::DynamicList>,
-    pub stats: bool,
     pub sections: SectionOptions<'a>,
     pub finish: FinishOptions<'a>,
     pub relax_gp: bool,
@@ -45,7 +44,6 @@ pub struct AssignOptions<'a> {
     pub lazy_local_values: bool,
 }
 pub struct AssignInputs<'a, 'link> {
-    pub cache: bald_input_cache_state::CacheRead<'link>,
     pub storage: &'link LinkStorage,
     pub diagnostics: &'a Diagnostics,
     pub objects: (&'a [FileRef<'link>], &'a [bald_dynamic::SharedObject<'link>]),
@@ -61,24 +59,14 @@ pub fn assign_addresses<'link>(
     bin: Bin<'link>,
     shape: DynShape,
 ) -> Result<Layout<'link>> {
-    let AssignInputs { cache, storage, diagnostics, options, deletions, folds, incremental_recording, .. } = inputs;
+    let AssignInputs { storage, diagnostics, options, deletions, folds, incremental_recording, .. } = inputs;
     let (files, _) = inputs.objects;
     let image = options.sections.image;
     let target = options.sections.target;
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
-    let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfLayout);
-    let Prepared { mut layout, mut symbols, emit_reloc_secs } = prepare(
-        par,
-        (reuse.as_deref(), diagnostics),
-        storage,
-        files,
-        resolution,
-        bin,
-        shape,
-        options.sections,
-        (&deletions, &icf_folded),
-    )?;
+    let Prepared { mut layout, mut symbols, emit_reloc_secs } =
+        prepare(par, diagnostics, storage, files, resolution, bin, shape, options.sections, (&deletions, &icf_folded))?;
     if options.sections.lld && options.sections.script.is_some() {
         for section in &layout.sections.outsecs {
             if section.addr % section.align.max(1) != 0 {
@@ -148,12 +136,6 @@ pub fn assign_addresses<'link>(
                 dynamic: layout.dyn_info.as_ref(),
             },
         )?;
-    }
-    if let Some(session) = reuse {
-        session.save();
-        if options.stats {
-            session.report_plans();
-        }
     }
     let sections = &mut layout.sections;
     bald_layout_script_merge::rebase(

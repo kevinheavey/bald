@@ -102,7 +102,6 @@ SHORT_CRATES = {
     "bald-elf-replace-symtab",
     "bald-gc-edges",
     "bald-icf-partition",
-    "bald-incremental-graph",
     "bald-incremental-slots",
     "bald-input-cache-check",
     "bald-input-cache-format",

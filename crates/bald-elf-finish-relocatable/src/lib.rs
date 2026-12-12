@@ -94,19 +94,12 @@ pub fn finish<'link>(
     )?;
     let alignment_padding = bald_elf_partial_align::prepare(files, &mut bin, arch)?;
     let script = args.elf.script.script_sections.as_deref();
-    let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());
     let policy = (arch, args.elf.linking.ld_lld, args.elf.linking.orphan_handling);
     script.map(|sc| report_orphans(diagnostics, sc, &bin.outsecs.secs, &bin.placements, policy)).transpose()?;
     let script_symbols = match script {
-        Some(sc) => Some(bald_layout_script_relocatable::assign_reusing(
-            sc,
-            &mut bin,
-            &*resolution,
-            files,
-            arch,
-            script_reuse.as_deref(),
-            early_defined,
-        )?),
+        Some(sc) => {
+            Some(bald_layout_script_relocatable::assign(sc, &mut bin, &*resolution, files, arch, early_defined)?)
+        }
         None => None,
     };
     bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
@@ -114,12 +107,6 @@ pub fn finish<'link>(
         symbols.apply_types(script, files, resolution);
         for message in &symbols.warnings {
             diagnostics.warn(format_args!("{message}"));
-        }
-    }
-    if let Some(session) = script_reuse {
-        session.save();
-        if args.common.stats {
-            session.report_plans();
         }
     }
     bald_elf_cross_refs::partial(

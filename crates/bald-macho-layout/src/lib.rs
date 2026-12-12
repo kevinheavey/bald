@@ -1,4 +1,3 @@
-mod reuse;
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_core::{
@@ -85,16 +84,8 @@ fn validate_output_segment_capacity(dylib: bool, data_segments: usize) -> Result
     Ok(())
 }
 
-/// Reuse the address plan when its complete input geometry is unchanged.
-pub fn layout_reusing(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse::Session>) -> Result<ImageLayout> {
-    reuse::layout(request, session)
-}
-
-#[cfg(test)]
-fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
-    layout_regions(request, None)
-}
-fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse::Session>) -> Result<ImageLayout> {
+/// Lay out the output sections and compute the image segment boundaries.
+pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
     let base = opts.header.base(mode);
     let dylib = mode.is_dylib_like();
@@ -372,11 +363,9 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
         let i = i.index();
         let align =
             1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
-        let (end, addresses) =
-            bald_layout_sequence::place(session, b"macho-text", addr, &[(align, out_secs[i].extent.allocated())])
-                .context("Mach-O text-section addresses exceed u64")?;
-        out_secs[i].addr = addresses[0];
-        addr = end;
+        let start = checked_align_up(addr, align, "text-section address")?;
+        addr = start.checked_add(out_secs[i].extent.allocated()).context("Mach-O text-section addresses exceed u64")?;
+        out_secs[i].addr = start;
     }
     let text_size = addr.checked_sub(base).context("Mach-O text section precedes the image base")?;
     let text_vmsize = checked_align_up(text_size, page, "text-segment size")?;
@@ -394,10 +383,9 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
             let i = i.index();
             let align =
                 1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
-            let (end, addresses) =
-                bald_layout_sequence::place(session, b"macho-data", addr, &[(align, out_secs[i].extent.allocated())])
-                    .context("Mach-O data-section addresses exceed u64")?;
-            addr = addresses[0];
+            addr = checked_align_up(addr, align, "data-section address")?;
+            let end =
+                addr.checked_add(out_secs[i].extent.allocated()).context("Mach-O data-section addresses exceed u64")?;
             out_secs[i].addr = addr;
             if !out_secs[i].zerofill {
                 filesz = addr

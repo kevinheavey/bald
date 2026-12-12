@@ -256,14 +256,6 @@ impl BaseEnv for LayoutEnv<'_> {
             SectionRef::Undefined => false,
         }
     }
-    fn section_lma_effectful(&self, name: &[u8]) -> bool {
-        !self.sc.lld
-            && self
-                .sc
-                .output(name)
-                .and_then(|output| output.at.as_ref())
-                .is_some_and(|at| !matches!(at, bald_script_expr::Expr::Num(_)) && self.sc.loadaddr_has_effects(name))
-    }
     fn assignment_name(&self) -> Option<&[u8]> {
         self.assignment
     }
@@ -698,7 +690,6 @@ pub struct PassInputs<'a> {
     /// Converging LOAD reservation; zero for raw expression-only walks.
     pub reserved_loads: u64,
     pub empty_retention: bald_script_empty_policy::Retention,
-    pub reuse: Option<&'a bald_relink_reuse::Session>,
     pub layout: ScriptLayoutInputs<'a>,
     pub plans: &'a [ScriptSecPlan],
     /// Orphan predecessor command (see order_keys); -1 means before the script.

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-dot-offset.workspace = true
 bald-graph-components.workspace = true
 bald-error-core.workspace = true
 bald-script-memory.workspace = true
@@ -17,8 +18,6 @@ bald-layout-script-empty.workspace = true
 bald-script-type-choices.workspace = true
 bald-script-symbol-types.workspace = true
 bald-layout-merge-types.workspace = true
-bald-relink-reuse.workspace = true
-bald-script-eval-reuse.workspace = true
 bald-layout-script-early.workspace = true
 bald-layout-script-regions.workspace = true
 bald-layout-script-output.workspace = true

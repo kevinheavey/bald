@@ -37,7 +37,6 @@ fn evaluate(
     expression: &Expr,
     environment: LayoutEnv<'_>,
     section: Option<&bald_script_env::SectionRef>,
-    reuse: Option<&bald_relink_reuse::Session>,
     dot: bool,
     data: bool,
 ) -> anyhow::Result<(u64, bald_script_expr::eval::SymbolSection)> {
@@ -49,7 +48,7 @@ fn evaluate(
     if dot && bald_layout_script_early::pending_dot(expression, &environment) {
         return Ok((environment.dot, bald_script_expr::eval::SymbolSection::Absolute));
     }
-    bald_script_eval_reuse::eval_assignment(expression, &environment, section, reuse, dot, environment.sc)
+    bald_script_dot_offset::eval_assignment(expression, &environment, section, dot, environment.sc)
         .or_else(|error| bald_layout_script_early::defer(expression, &environment, error))
         .map_err(|message| anyhow::anyhow!("linker script: {message}"))
 }
@@ -120,7 +119,7 @@ pub fn evaluate_current(
         empty,
     };
     environment.capture_type_choice(choices, assignment.map(|a| a.id), expression);
-    evaluate(expression, environment, section, inputs.reuse, assignment.is_some_and(|a| a.is_dot()), data)
+    evaluate(expression, environment, section, assignment.is_some_and(|a| a.is_dot()), data)
 }
 
 /// Keep the shared plan unless layout computed a different input alignment.

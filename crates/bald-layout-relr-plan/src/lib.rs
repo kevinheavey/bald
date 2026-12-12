@@ -1,7 +1,6 @@
 //! `.relr.dyn` sizing for a planning layout, from section placement alone.
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
-use bald_input_cache_state::CacheRecorder;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, SectionFold};
 use bald_layout_assign_sections::SectionOptions;
@@ -12,19 +11,13 @@ use bald_resolve_types::Resolution;
 /// What a planning pass sizes `.relr.dyn` with.
 pub struct Planner<'a, 'link> {
     diagnostics: &'a Diagnostics,
-    cache: CacheRecorder<'link>,
     storage: &'link LinkStorage,
     word: u64,
 }
 
 impl<'a, 'link> Planner<'a, 'link> {
-    pub fn new(
-        diagnostics: &'a Diagnostics,
-        cache: CacheRecorder<'link>,
-        storage: &'link LinkStorage,
-        word: u64,
-    ) -> Self {
-        Self { diagnostics, cache, storage, word }
+    pub fn new(diagnostics: &'a Diagnostics, storage: &'link LinkStorage, word: u64) -> Self {
+        Self { diagnostics, storage, word }
     }
 
     /// `.relr.dyn`'s size once `prepared` is placed. A full planning layout
@@ -64,13 +57,11 @@ impl<'a, 'link> Planner<'a, 'link> {
         let Prepared { mut bin, shape, .. } = prepared.duplicate(par, self.storage);
         bald_layout_placement::apply_folds(par, &mut bin.placements, folds);
         let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
-        let reuse =
-            bald_relink_reuse::Session::open_derived(self.cache.read(), bald_relink_reuse::ReuseStore::ElfLayout);
         let mut deletions = Deletions::default();
         deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
         let bald_layout_assign_state::Prepared { layout, .. } = bald_layout_assign_link_order::prepare(
             par,
-            (reuse.as_deref(), self.diagnostics),
+            self.diagnostics,
             self.storage,
             files,
             resolution,
@@ -79,9 +70,6 @@ impl<'a, 'link> Planner<'a, 'link> {
             sections,
             (&deletions, &folded),
         )?;
-        if let Some(session) = reuse {
-            session.save();
-        }
         let dynamic = layout.dyn_info.as_ref().filter(|info| info.layout.memtag_globals.is_none());
         let Some(dynamic) = dynamic else {
             return Ok(None);

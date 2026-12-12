@@ -27,6 +27,15 @@ fn link(dir: &Path, pe: bool, fresh: bool) -> String {
     checked(cmd.args(["input.o", "-o", if fresh { "scratch/out" } else { "out" }]).env("BALD_CACHE", cache(dir, fresh)))
 }
 fn run(triple: &str, pe: bool) {
+    check_geometry(triple, pe, false);
+    if pe {
+        check_geometry(triple, pe, true);
+    }
+}
+fn check_geometry(triple: &str, pe: bool, dense: bool) {
+    // A bank of pointers to the same symbol adds edges without changing
+    // the reachable code or the independent edge to extra.
+    let pointers = if dense { format!("int *refs[] = {{{}}};", "values,".repeat(64)) } else { String::new() };
     let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
     for (step, (size, value, multiplier, edge)) in
@@ -39,19 +48,22 @@ fn run(triple: &str, pe: bool) {
             "input",
             "c",
             format!(
-                "int values[{size}]={{{value},9}}; int extra=19; __attribute__((noinline)) int first(int x){{return x*3;}} __attribute__((noinline)) int second(int x){{return x*{multiplier};}} int entry(void){{return first(values[0])+second(values[1]){};}}",
+                "int values[{size}]={{{value},9}}; {pointers} int extra=19; __attribute__((noinline)) int first(int x){{return x*3;}} __attribute__((noinline)) int second(int x){{return x*{multiplier};}} int entry(void){{return first(values[0])+second(values[1]){};}}",
                 if edge { "+extra" } else { "" }
             ),
             &["-target", triple, "-O1", "-ffunction-sections", "-fdata-sections"],
         );
         let log = link(dir, pe, false);
-        if pe && (step == 1 || step == 2 || step == 3 || step == 5) {
+        if pe && !dense {
+            assert!(!log.contains("incremental gc:"), "{triple}, step={step}: {log}");
+        }
+        if dense && (step == 1 || step == 2 || step == 3 || step == 5) {
             assert!(log.contains("incremental gc: reused 1 groups, rebuilt 0 groups"), "{triple}, step={step}: {log}");
         }
         if pe && (step == 1 || step == 2 || step == 5) {
             assert!(log.contains("incremental icf: reused 1 groups, rebuilt 0 groups"), "{log}");
         }
-        if pe && step == 4 {
+        if dense && step == 4 {
             assert!(
                 log.contains("incremental gc: reused 0 groups, rebuilt 1 groups"),
                 "changed graph must miss: {log}"

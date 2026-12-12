@@ -95,7 +95,7 @@ fn readonly_to_writable_inheritance_replays_data_alignment_only() {
 fn readonly_physical_alignment_keeps_magic_headerless_and_other_arch_controls() {
     use bald_args_elf::Magic;
     use bald_elf_types::{Arch, PF_R, PF_W};
-    use bald_layout_builtin_segments::{BuiltinLayout, layout_reusing};
+    use bald_layout_builtin_segments::{BuiltinLayout, layout};
     use bald_layout_control::{LayoutControl, SeparateCode};
     use bald_layout_placement::Segment;
     for (arch, magic, headerless, expected) in [
@@ -121,36 +121,33 @@ fn readonly_physical_alignment_keeps_magic_headerless_and_other_arch_controls() 
             memsz: 0,
             align: 4096,
         }];
-        layout_reusing(
-            BuiltinLayout {
-                outsecs: &mut sections,
-                order: &[OutputSectionId::from_u32(0)],
-                segments: &mut segments,
-                section_start: &[(".rodata".into(), 0x20000003)],
-                control: &LayoutControl::default(),
-                arch,
-                magic,
-                now: false,
-                got_plt_header: 0,
-                script_addresses: None,
-                scriptless: true,
-                base: &mut 0x400000,
-                page: 4096,
-                bss_word: arch.word_size(),
-                relro_enabled: false,
-                headerless,
-                separate: SeparateCode::Code,
-                headers_apart: false,
-                ld_relro: false,
-                gnu_insert: None,
-                vaddr: &mut 0x4000b0,
-                off: &mut 0xb0,
-                relro_start: &mut None,
-                relro_end: &mut 0,
-                relro_pin: None,
-            },
-            None,
-        )
+        layout(BuiltinLayout {
+            outsecs: &mut sections,
+            order: &[OutputSectionId::from_u32(0)],
+            segments: &mut segments,
+            section_start: &[(".rodata".into(), 0x20000003)],
+            control: &LayoutControl::default(),
+            arch,
+            magic,
+            now: false,
+            got_plt_header: 0,
+            script_addresses: None,
+            scriptless: true,
+            base: &mut 0x400000,
+            page: 4096,
+            bss_word: arch.word_size(),
+            relro_enabled: false,
+            headerless,
+            separate: SeparateCode::Code,
+            headers_apart: false,
+            ld_relro: false,
+            gnu_insert: None,
+            vaddr: &mut 0x4000b0,
+            off: &mut 0xb0,
+            relro_start: &mut None,
+            relro_end: &mut 0,
+            relro_pin: None,
+        })
         .unwrap();
         assert_eq!(sections[0].addr, expected, "{arch:?}/{magic:?}/headerless={headerless}");
     }

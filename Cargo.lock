@@ -2651,7 +2651,6 @@ dependencies = [
  "bald-output-rel-compress",
  "bald-output-rel-metadata",
  "bald-par",
- "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-early",
  "bald-script-object-values",
@@ -5347,7 +5346,6 @@ dependencies = [
  "bald-relink-reuse",
  "bald-test-support-par",
  "rustc-hash",
- "serde_json",
  "tempfile",
 ]
 
@@ -5429,23 +5427,6 @@ dependencies = [
 [[package]]
 name = "bald-id"
 version = "1.0.0"
-
-[[package]]
-name = "bald-incremental-graph"
-version = "4.0.0"
-dependencies = [
- "bald-binary-read",
- "bald-cache-codec",
- "bald-env",
- "bald-input-cache-state",
- "bald-input-storage",
- "bald-relink-reuse",
- "rustc-hash",
- "serde",
- "serde_json",
- "tempfile",
- "twox-hash",
-]
 
 [[package]]
 name = "bald-incremental-slots"
@@ -6797,7 +6778,6 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-folded-sections",
- "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-assign-finish",
@@ -6825,7 +6805,6 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
- "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
@@ -6871,7 +6850,6 @@ dependencies = [
  "bald-layout-unloaded",
  "bald-output-patch",
  "bald-output-section-bits",
- "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-early",
  "bald-script-expr",
@@ -6932,7 +6910,6 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-par",
- "bald-relink-reuse",
  "bald-resolve-types",
 ]
 
@@ -7095,7 +7072,6 @@ dependencies = [
  "bald-layout-unloaded",
  "bald-layout-user-placement",
  "bald-par",
- "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-early",
  "bald-script-object-values",
@@ -7735,21 +7711,17 @@ name = "bald-layout-builtin-reuse"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-address-domains",
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-arithmetic",
  "bald-elf-types",
  "bald-layout-builtin-segments",
  "bald-layout-control",
- "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-segments",
- "bald-relink-reuse",
  "bald-script-sections",
  "bald-test-support-output-section",
- "serde_json",
 ]
 
 [[package]]
@@ -7767,7 +7739,6 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-user-placement",
- "bald-relink-reuse",
  "bald-script-decls",
  "bald-script-inserts",
  "bald-script-sections",
@@ -7783,15 +7754,8 @@ dependencies = [
  "bald-arithmetic",
  "bald-bumpalloc",
  "bald-elf-types",
- "bald-env",
- "bald-input-cache-state",
- "bald-input-storage",
  "bald-layout-merge-types",
  "bald-output-section-bits",
- "bald-relink-reuse",
- "bald-test-support-output-section",
- "bald-test-support-reuse-session",
- "tempfile",
 ]
 
 [[package]]
@@ -8782,7 +8746,6 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-folded-sections",
- "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-assign-link-order",
@@ -8792,7 +8755,6 @@ dependencies = [
  "bald-layout-retain",
  "bald-layout-types",
  "bald-par",
- "bald-relink-reuse",
  "bald-reloc",
  "bald-resolve-types",
 ]
@@ -8825,10 +8787,9 @@ dependencies = [
  "bald-layout-script-regions",
  "bald-layout-script-state",
  "bald-layout-script-types",
- "bald-relink-reuse",
+ "bald-script-dot-offset",
  "bald-script-early",
  "bald-script-env",
- "bald-script-eval-reuse",
  "bald-script-expr",
  "bald-script-memory",
  "bald-script-sections",
@@ -9091,7 +9052,6 @@ dependencies = [
  "bald-layout-script-walk",
  "bald-layout-segments",
  "bald-par",
- "bald-relink-reuse",
  "bald-script-class-spill",
  "bald-script-early",
  "bald-script-empty-policy",
@@ -9196,7 +9156,6 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-script-types",
  "bald-layout-script-walk",
- "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-early",
  "bald-script-expr",
@@ -9268,7 +9227,6 @@ dependencies = [
  "bald-layout-script-loadaddr",
  "bald-layout-script-phdr-members",
  "bald-layout-script-types",
- "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-decls",
  "bald-script-early",
@@ -9335,9 +9293,9 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-script-types",
  "bald-output-section-bits",
+ "bald-script-dot-offset",
  "bald-script-early",
  "bald-script-env",
- "bald-script-eval-reuse",
  "bald-script-expr",
  "bald-script-parse",
  "bald-script-rejected",
@@ -10708,7 +10666,6 @@ dependencies = [
  "bald-archive-providers",
  "bald-args-diagnostics",
  "bald-input-archive",
- "bald-input-cache-state",
  "bald-input-file-name",
  "bald-input-load",
  "bald-input-storage",
@@ -10722,10 +10679,8 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
- "bald-relink-reuse",
  "bald-test-support-par",
  "rustc-hash",
- "serde_json",
 ]
 
 [[package]]
@@ -11725,11 +11680,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-bumpalloc",
- "bald-env",
  "bald-error",
- "bald-input-cache-state",
- "bald-input-storage",
- "bald-layout-sequence",
  "bald-macho-core",
  "bald-macho-dylib",
  "bald-macho-ids",
@@ -11737,11 +11688,7 @@ dependencies = [
  "bald-macho-section-renames",
  "bald-macho-types",
  "bald-par",
- "bald-relink-reuse",
- "bald-test-support-reuse-session",
- "serde",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -18142,7 +18089,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
- "bald-incremental-graph",
  "bald-par",
  "bald-pe-auto-export",
  "bald-pe-comdat",
@@ -18153,7 +18099,6 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-relink-reuse",
  "bald-script-sections",
  "bald-test-support-par",
  "bstr",
@@ -18261,7 +18206,6 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reuse",
  "rustc-hash",
- "serde_json",
 ]
 
 [[package]]
@@ -20842,6 +20786,7 @@ dependencies = [
 name = "bald-script-dot-offset"
 version = "4.0.0"
 dependencies = [
+ "bald-error-core",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-locations",
@@ -20880,7 +20825,6 @@ version = "2.0.0"
 dependencies = [
  "bald-script-name",
  "bald-script-relro-types",
- "serde",
 ]
 
 [[package]]
@@ -20890,25 +20834,6 @@ dependencies = [
  "bald-script-env",
  "bald-script-env-methods",
  "bald-script-relro-types",
- "serde_json",
-]
-
-[[package]]
-name = "bald-script-eval-reuse"
-version = "4.0.0"
-dependencies = [
- "bald-error-core",
- "bald-relink-reuse",
- "bald-script-dot-offset",
- "bald-script-env",
- "bald-script-env-methods",
- "bald-script-expr",
- "bald-script-name",
- "bald-script-operators",
- "bald-script-relro-types",
- "bald-script-sections",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -20922,7 +20847,6 @@ dependencies = [
  "bald-script-name",
  "bald-script-operators",
  "bald-script-relro-types",
- "serde",
 ]
 
 [[package]]
@@ -21018,10 +20942,6 @@ dependencies = [
 [[package]]
 name = "bald-script-name"
 version = "2.0.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "bald-script-name-lex"
@@ -21260,9 +21180,6 @@ dependencies = [
 [[package]]
 name = "bald-script-relro-types"
 version = "1.0.0"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "bald-script-sections"
@@ -22478,18 +22395,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-wasm-definition-cache"
-version = "2.0.0"
-dependencies = [
- "bald-relink-reuse",
- "bald-wasm-definitions",
- "bald-wasm-object",
- "bald-wasm-options",
- "bald-wasm-resolution",
- "serde_json",
-]
-
-[[package]]
 name = "bald-wasm-definitions"
 version = "4.0.0"
 dependencies = [
@@ -23604,7 +23509,6 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bald-wasm-binary",
- "bald-wasm-definition-cache",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
  "bald-wasm-load-order",
@@ -23743,7 +23647,6 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-resolution",
  "hashbrown 0.15.5",
- "serde",
 ]
 
 [[package]]

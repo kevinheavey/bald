@@ -4,7 +4,7 @@ use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::par_collect_ok;
 use bald_llvm_lto::native::NativeInput;
 use bald_macho_core::Arch;
-use bald_macho_driver_archive::{extract_archive_members_cached, load_archive};
+use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
 use bald_macho_driver_lto::run_lto;
 use bald_macho_driver_paths::{Search, find_framework, find_lib, macho_target_cputype};
 use bald_macho_fat::is_fat;
@@ -155,8 +155,8 @@ pub fn load<'link>(
             },
         )
     }?;
-    // LTO owns the joint native/IR closure. Native-only links use the cached
-    // native extractor, retaining read positions for interleaved inputs.
+    // LTO owns the joint native/IR closure. Native-only links retain
+    // read positions for interleaved inputs.
     if native_only {
         let preceding = if state.archive_members.len() > explicit_members && !state.dylibs.is_empty() {
             // Auto-linked archives are registered after all command-line
@@ -193,9 +193,8 @@ pub fn load<'link>(
                 || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
                     .is_some_and(|&dylib| before.is_some_and(|n| dylib < n))
         };
-        extract_archive_members_cached(
+        extract_archive_members_in(
             par,
-            input_context.cache_read(),
             objects,
             state.archive_members,
             request.why_load,

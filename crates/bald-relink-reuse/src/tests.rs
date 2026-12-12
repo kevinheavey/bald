@@ -367,23 +367,18 @@ fn concurrent_large_recordings_keep_the_final_budget_check() {
 fn plan_phases_are_declared_in_name_order() {
     use crate::PlanPhase as P;
     let phases = [
-        P::AddressRegions,
         P::AddressRuns,
         P::ArchiveClosure,
         P::Compression,
         P::DebugCuRanges,
         P::DebugCuSymbols,
         P::DebugIndex,
-        P::Definitions,
         P::ExportMetadata,
         P::Gc,
         P::Icf,
         P::IcfCandidates,
-        P::Layout,
         P::MachoIcfComponents,
-        P::PeGcNodes,
         P::PeIcfComponents,
-        P::ScriptExpressions,
     ];
     for pair in phases.windows(2) {
         assert!(pair[0] < pair[1] && pair[0].name() < pair[1].name(), "{} {}", pair[0], pair[1]);

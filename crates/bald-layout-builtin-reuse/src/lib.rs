@@ -1,127 +1,9 @@
-//! Retain the built-in ELF address plan by geometry rather than object bytes.
+//! Built-in ELF layout helpers and positional snapshots.
 pub mod cycle;
 pub mod gaps;
 pub mod unpaged;
-use bald_address_domains::FileOffset;
-use bald_address_domains::Lma;
 use bald_layout_builtin_segments::BuiltinLayout;
 use bald_layout_placement::Segment;
-use bald_relink_reuse::{Key, Session};
-type State = (Vec<[u64; 4]>, Vec<[u64; 10]>, [u64; 4], Option<u64>);
-fn segment(s: &Segment) -> [u64; 10] {
-    [s.flags as u64, s.first as u64, s.last as u64, s.vaddr, s.paddr, s.offset, s.filesz, s.memsz, s.align, 0]
-}
-fn proof(i: &BuiltinLayout<'_, '_>) -> [u8; 16] {
-    let mut k = Key::default();
-    k.bytes(b"elf-builtin-addresses");
-    if let Some(addresses) = i.script_addresses {
-        k.bytes(b"insert-address-reflow");
-        for address in addresses {
-            k.optional(*address);
-        }
-    }
-    k.bytes(format!("{:?}", i.control).as_bytes());
-    k.bytes(format!("{:?}", i.magic).as_bytes());
-    k.word(i.arch as u64);
-    k.bytes(format!("{:?}", i.separate).as_bytes());
-    k.word(i.section_start.len() as u64);
-    for (name, address) in i.section_start {
-        k.bytes(name.as_bytes());
-        k.word(*address);
-    }
-    for n in [
-        i.now as u64,
-        i.got_plt_header,
-        *i.base,
-        i.page,
-        i.bss_word,
-        i.relro_enabled as u64,
-        i.headerless as u64,
-        i.scriptless as u64,
-        i.headers_apart as u64,
-        i.ld_relro as u64,
-        *i.vaddr,
-        *i.off,
-        *i.relro_end,
-    ] {
-        k.word(n);
-    }
-    k.optional(*i.relro_start);
-    k.optional(i.relro_pin);
-    if let Some(script) = i.gnu_insert {
-        k.bytes(b"gnu-insert-statements");
-        for section in i.outsecs.iter() {
-            let (rank, after) = bald_layout_insert_contract::output_position(script, section, i.outsecs, i.arch);
-            k.word((u64::from(rank) << 1) | u64::from(after));
-        }
-    }
-    k.word(i.order.len() as u64);
-    for id in i.order {
-        k.word(id.index() as u64);
-    }
-    k.word(i.segments.len() as u64);
-    for s in i.segments.iter() {
-        for n in segment(s) {
-            k.word(n);
-        }
-    }
-    k.word(i.outsecs.len() as u64);
-    for s in i.outsecs.iter() {
-        k.bytes(&s.name);
-        for n in [s.flags, s.sh_type as u64, s.align, s.size, s.addr, s.lma.get(), s.offset.get()] {
-            k.word(n);
-        }
-    }
-    k.finish()
-}
-fn snapshot(i: &BuiltinLayout<'_, '_>) -> State {
-    (
-        i.outsecs.iter().map(|s| [s.addr, s.lma.get(), s.offset.get(), s.size]).collect(),
-        i.segments.iter().map(segment).collect(),
-        [*i.base, *i.vaddr, *i.off, *i.relro_end],
-        *i.relro_start,
-    )
-}
-fn restore(bytes: &[u8], i: &mut BuiltinLayout<'_, '_>) -> Option<()> {
-    let (sections, segments, state, relro): State = serde_json::from_slice(bytes).ok()?;
-    if sections.len() != i.outsecs.len() {
-        return None;
-    }
-    let segments = segments
-        .into_iter()
-        .map(|s| {
-            let first = usize::try_from(s[1]).ok()?;
-            let last = usize::try_from(s[2]).ok()?;
-            if first <= last && last >= i.order.len() {
-                return None;
-            }
-            Some(Segment {
-                flags: u32::try_from(s[0]).ok()?,
-                first,
-                last,
-                vaddr: s[3],
-                paddr: s[4],
-                offset: s[5],
-                filesz: s[6],
-                memsz: s[7],
-                align: s[8],
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    for (s, values) in i.outsecs.iter_mut().zip(sections) {
-        s.addr = values[0];
-        s.lma = Lma::new(values[1]);
-        s.offset = FileOffset::new(values[2]);
-        s.size = values[3];
-    }
-    *i.segments = segments;
-    *i.base = state[0];
-    *i.vaddr = state[1];
-    *i.off = state[2];
-    *i.relro_end = state[3];
-    *i.relro_start = relro;
-    Some(())
-}
 /// Reborrows every destination of `input`, so the caller keeps it after a
 /// layout that consumes the copy.
 fn reborrow<'b, 'opts>(input: &'b mut BuiltinLayout<'_, 'opts>) -> BuiltinLayout<'b, 'opts> {
@@ -136,28 +18,6 @@ fn reborrow<'b, 'opts>(input: &'b mut BuiltinLayout<'_, 'opts>) -> BuiltinLayout
         ..*input
     }
 }
-pub fn layout(mut input: BuiltinLayout<'_, '_>, session: Option<&Session>) -> anyhow::Result<()> {
-    layout_mut(&mut input, session)
-}
-fn layout_mut(input: &mut BuiltinLayout<'_, '_>, session: Option<&Session>) -> anyhow::Result<()> {
-    let key = session.map(|_| proof(input));
-    if let Some((session, key)) = session.zip(key)
-        && let Some(bytes) = session.probe_plan(bald_relink_reuse::PlanPhase::Layout, key)
-        && restore(&bytes, input).is_some()
-    {
-        session.accept_plan(bald_relink_reuse::PlanPhase::Layout, key, bytes);
-        return Ok(());
-    }
-    // Reborrow all destinations so the successful plan can be retained.
-    bald_layout_builtin_segments::layout_reusing(reborrow(input), session)?;
-    if let Some((session, key)) = session.zip(key)
-        && let Ok(bytes) = serde_json::to_vec(&snapshot(input))
-    {
-        session.record(key, &bytes);
-    }
-    Ok(())
-}
-
 /// Decide whether the built-in layout needs a separate header LOAD and
 /// count its ordinary LOADs before the caller adds its other program headers.
 #[inline(always)]
@@ -300,42 +160,39 @@ pub fn positional_snapshot(
         _ => control.builtin_separate_code(arch, execute_only),
     };
     let (mut relro_start, mut relro_end) = (None, 0);
-    bald_layout_builtin_segments::layout_reusing(
-        BuiltinLayout {
-            outsecs,
-            order,
-            segments: &mut segments,
-            section_start,
-            control,
-            arch,
-            magic,
-            now,
-            got_plt_header: arch.got_plt_reserved() * arch.word_size(),
-            script_addresses: None,
-            scriptless: true,
-            base: &mut base,
-            page,
-            bss_word: if control.ld_lld {
-                0
-            } else if arch.is_32bit() {
-                4
-            } else {
-                8
-            },
-            relro_enabled,
-            headerless,
-            separate,
-            headers_apart: apart,
-            ld_relro,
-            gnu_insert,
-            vaddr: &mut vaddr,
-            off: &mut off,
-            relro_start: &mut relro_start,
-            relro_end: &mut relro_end,
-            relro_pin: None,
+    bald_layout_builtin_segments::layout(BuiltinLayout {
+        outsecs,
+        order,
+        segments: &mut segments,
+        section_start,
+        control,
+        arch,
+        magic,
+        now,
+        got_plt_header: arch.got_plt_reserved() * arch.word_size(),
+        script_addresses: None,
+        scriptless: true,
+        base: &mut base,
+        page,
+        bss_word: if control.ld_lld {
+            0
+        } else if arch.is_32bit() {
+            4
+        } else {
+            8
         },
-        None,
-    )?;
+        relro_enabled,
+        headerless,
+        separate,
+        headers_apart: apart,
+        ld_relro,
+        gnu_insert,
+        vaddr: &mut vaddr,
+        off: &mut off,
+        relro_start: &mut relro_start,
+        relro_end: &mut relro_end,
+        relro_pin: None,
+    })?;
     Ok(AddressSnapshot {
         headers_size,
         relro: relro_start.filter(|&start| start < relro_end).map(|start| (start, relro_end)),

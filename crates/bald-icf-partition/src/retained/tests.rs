@@ -41,8 +41,7 @@ fn retained_refinement_matches_fresh_after_edits_with_colliding_hashes() {
 }
 
 #[test]
-fn component_positions_have_canonical_keys_and_reuse_classes() {
-    use bald_relink_reuse::Key;
+fn stable_partitions_skip_storage_and_deep_chains_reuse_classes() {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     let directory = tempfile::tempdir().unwrap();
     let storage = LinkStorage::new();
@@ -58,40 +57,62 @@ fn component_positions_have_canonical_keys_and_reuse_classes() {
     .unwrap();
     let read = CacheHandles::new(Some(&cache)).commit().read();
     let calls = AtomicUsize::new(0);
-    let targets = [1, 0, 3, 2];
-    let equal = |a: usize, b: usize, classes: &[u32]| {
-        calls.fetch_add(1, Relaxed);
-        classes[a] == classes[b]
-    };
+    let open = || Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("component-key")).unwrap();
+    let session = open();
+    let stable = bald_test_support_par::par(|par| {
+        super::refine_pe_components(
+            par,
+            vec![0, 0],
+            |_| -> std::iter::Empty<usize> { panic!("stable classes need no edges") },
+            |_, _| 0,
+            |_, _, _| true,
+            Some(&session),
+        )
+    });
+    assert_eq!(stable, [0, 0]);
+    session.save_current();
+    drop(session);
+    let session = open();
+    assert!(!session.warm);
+
+    // Two interleaved chains with distinct leaves. Each pass distinguishes
+    // another pair of parents until every node has its own class.
     let run = |session: &Session| {
+        let mut initial = vec![0; 64];
+        initial.extend([64, 65]);
+        let target = |i: usize| if i < 64 { i + 2 } else { i };
         bald_test_support_par::par(|par| {
             super::refine_pe_components(
                 par,
-                vec![0, 0, 2, 2],
-                |i| std::iter::once(targets[i]),
-                |i, classes| u64::from(classes[i]),
-                equal,
+                initial,
+                |i| std::iter::once(target(i)),
+                |_, _| 0,
+                |a, b, classes| {
+                    calls.fetch_add(1, Relaxed);
+                    classes[target(a)] == classes[target(b)]
+                },
                 Some(session),
             )
         })
     };
-    let mut key = Key::default();
-    key.bytes(b"icf-component");
-    key.bytes(b"pe-icf-components");
-    // Both components have the same canonical local graph, whose key words
-    // are spelled out here independently of the implementation.
-    for word in [2, 0, 0, 1, 1, 0, 0, 1, 0] {
-        key.word(word);
-    }
-    let key = key.finish();
-    let session = Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("component-key")).unwrap();
-    assert_eq!(run(&session), [0, 0, 2, 2]);
-    assert_eq!(&*session.recorded(key).unwrap(), b"[0,0]");
+    let expected: Vec<_> = (0..66).collect();
+    assert_eq!(run(&session), expected);
     let cold = calls.swap(0, Relaxed);
     session.save_current();
     drop(session);
-    let session = Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("component-key")).unwrap();
-    assert_eq!(&*session.probe(key).unwrap(), b"[0,0]");
-    assert_eq!(run(&session), [0, 0, 2, 2]);
+    let session = open();
+    assert!(session.warm);
+    assert_eq!(run(&session), expected);
     assert!(calls.load(Relaxed) < cold, "cached components must skip final equality work");
+}
+
+#[test]
+fn reject_invalid_local_representatives() {
+    let valid = |classes: &[[usize; 1]]| super::valid_classes(classes, &[1, 2, 3, 4], &[0, 1, 1, 1, 4]);
+    assert!(valid(&[[0], [0], [2], [3]]));
+    assert!(!valid(&[[0]]));
+    assert!(!valid(&[[0], [2], [2], [3]]));
+    assert!(!valid(&[[0], [0], [1], [3]]));
+    assert!(!valid(&[[0], [0], [0], [0]]));
+    assert!(!valid(&[[0], [1], [2], [usize::MAX]]));
 }

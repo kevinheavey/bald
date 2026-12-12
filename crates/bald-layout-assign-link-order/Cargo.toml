@@ -22,7 +22,6 @@ bald-layout-bin-types.workspace = true
 bald-layout-dyn.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
-bald-relink-reuse.workspace = true
 bald-folded-sections.workspace = true
 bald-elf-types.workspace = true
 bald-layout-bin-ordering.workspace = true

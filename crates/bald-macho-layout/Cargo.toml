@@ -11,10 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-error.workspace = true
 bald-macho-section-renames.workspace = true
-bald-layout-sequence.workspace = true
-bald-relink-reuse.workspace = true
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 bald-macho-dylib.workspace = true
 anyhow.workspace = true
 bald-macho-types.workspace = true
@@ -26,13 +22,9 @@ bald-macho-input.workspace = true
 workspace = true
 
 [dev-dependencies]
+serde_json = "1"
 bald-par.workspace = true
-bald-test-support-reuse-session = { path = "../bald-test-support-reuse-session" }
 bald-bumpalloc = { path = "../bald-bumpalloc" }
-bald-env = { path = "../bald-env" }
-bald-input-cache-state = { path = "../bald-input-cache-state" }
-bald-input-storage = { path = "../bald-input-storage" }
-tempfile.workspace = true
 
 [[bench]]
 name = "layout_sort"

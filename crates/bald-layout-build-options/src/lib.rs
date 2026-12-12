@@ -157,7 +157,6 @@ fn assign_options<'a>(opts: &'a Options<'_>) -> bald_layout_assign::AssignOption
         no_cross_refs: opts.script.no_cross_refs,
         localize_hidden: opts.dynamic.export_dynamic,
         dynamic_list: opts.symbols.dynamic_list,
-        stats: opts.stats,
         sections: bald_layout_assign_sections::SectionOptions {
             image: &opts.image,
             target: &opts.target,

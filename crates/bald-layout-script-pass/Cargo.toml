@@ -28,7 +28,6 @@ bald-layout-script-phdr.workspace = true
 bald-arithmetic.workspace = true
 bald-script-early.workspace = true
 bald-script-relro-types.workspace = true
-bald-relink-reuse.workspace = true
 bald-layout-script-replay.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-placement.workspace = true

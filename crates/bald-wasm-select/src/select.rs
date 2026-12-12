@@ -91,28 +91,6 @@ pub fn definitions<'a>(
     pool: Option<&rayon::ThreadPool>,
     suspensions: &[(usize, usize, usize)],
 ) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
-    bald_wasm_definition_cache::selection::select(
-        objects,
-        active,
-        opts,
-        &lto.generated,
-        lto.winning_bitcode.iter(),
-        warnings,
-        |objects, warnings| definitions_fresh(par, objects, active, opts, warnings, lto, pool, suspensions),
-    )
-}
-
-#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
-fn definitions_fresh<'a>(
-    par: &bald_par::Par,
-    objects: &[Object<'a>],
-    active: &[bool],
-    opts: &Options,
-    warnings: &mut Vec<String>,
-    lto: &crate::lto::Lto,
-    pool: Option<&rayon::ThreadPool>,
-    suspensions: &[(usize, usize, usize)],
-) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
     if let Some(pool) = pool.filter(|pool| {
         pool.current_num_threads() > 1
             && !opts.relocatable()

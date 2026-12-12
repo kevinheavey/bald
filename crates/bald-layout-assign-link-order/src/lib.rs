@@ -12,7 +12,7 @@ use bald_resolve_types::Resolution;
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 pub fn prepare<'link>(
     par: &bald_par::Par,
-    (reuse, diagnostics): (Option<&bald_relink_reuse::Session>, &Diagnostics),
+    diagnostics: &Diagnostics,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -33,8 +33,7 @@ pub fn prepare<'link>(
     if mixed && let Some((inputs, outputs)) = fixed_inputs(files, &bin, &shape, options, deletions) {
         // Whole aligned slots can move without changing any section geometry.
         bin.link_order_targets.retain(|target| !outputs[target.section.index()]);
-        let mut prepared =
-            prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))?;
+        let mut prepared = prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded))?;
         let sections = &mut prepared.layout.sections;
         let mut ranks: Vec<_> = sections.outsecs.iter().map(|section| section.addr).collect();
         for (rank, section) in sections.order.iter().enumerate() {
@@ -72,7 +71,7 @@ pub fn prepare<'link>(
         for _ in 0..16 {
             let mut candidate = prepare_once(
                 par,
-                (None, diagnostics),
+                diagnostics,
                 files,
                 resolution,
                 bin.duplicate(par, storage),
@@ -114,7 +113,7 @@ pub fn prepare<'link>(
     if let Some(prepared) = staged {
         Ok(prepared)
     } else {
-        prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
+        prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded))
     }
 }
 

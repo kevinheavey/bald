@@ -13,7 +13,6 @@ bald-script-inserts.workspace = true
 bald-layout-insert-contract.workspace = true
 bald-script-sections.workspace = true
 bald-layout-builtin-step.workspace = true
-bald-relink-reuse.workspace = true
 anyhow.workspace = true
 bald-args-elf.workspace = true
 bald-arithmetic.workspace = true

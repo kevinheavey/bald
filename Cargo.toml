@@ -409,7 +409,6 @@ bald-icf-relocations = { path = "crates/bald-icf-relocations", version = "2.0.0"
 bald-icf-types = { path = "crates/bald-icf-types", version = "6.0.0" }
 bald-icf-unwind = { path = "crates/bald-icf-unwind", version = "5.0.0" }
 bald-id = { path = "crates/bald-id", version = "1.0.0" }
-bald-incremental-graph = { path = "crates/bald-incremental-graph", version = "4.0.0" }
 bald-indexed-names = { path = "crates/bald-indexed-names", version = "1.1.0" }
 bald-input = { path = "crates/bald-input", version = "1.0.0" }
 bald-input-archive = { path = "crates/bald-input-archive", version = "5.0.0" }
@@ -1276,7 +1275,6 @@ bald-script-early = { path = "crates/bald-script-early", version = "4.0.0" }
 bald-script-empty-policy = { path = "crates/bald-script-empty-policy", version = "4.0.0" }
 bald-script-env = { path = "crates/bald-script-env", version = "2.0.0" }
 bald-script-env-methods = { path = "crates/bald-script-env-methods", version = "2.0.0" }
-bald-script-eval-reuse = { path = "crates/bald-script-eval-reuse", version = "4.0.0" }
 bald-script-expr = { path = "crates/bald-script-expr", version = "3.0.0" }
 bald-script-file-match = { path = "crates/bald-script-file-match", version = "2.0.0" }
 bald-script-fill-eval = { path = "crates/bald-script-fill-eval", version = "4.0.0" }
@@ -1386,7 +1384,6 @@ bald-wasm-code-relocs = { path = "crates/bald-wasm-code-relocs", version = "5.0.
 bald-wasm-compress = { path = "crates/bald-wasm-compress", version = "7.0.0" }
 bald-wasm-const-expr = { path = "crates/bald-wasm-const-expr", version = "4.0.0" }
 bald-wasm-data-order = { path = "crates/bald-wasm-data-order", version = "3.0.0" }
-bald-wasm-definition-cache = { path = "crates/bald-wasm-definition-cache", version = "2.0.0" }
 bald-wasm-definitions = { path = "crates/bald-wasm-definitions", version = "4.0.0" }
 bald-wasm-dso = { path = "crates/bald-wasm-dso", version = "5.0.0" }
 bald-wasm-dwarf = { path = "crates/bald-wasm-dwarf", version = "2.0.0" }

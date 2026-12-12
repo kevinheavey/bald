@@ -1,20 +1,8 @@
 use bald_macho_core::{Arch, HeaderOptions, OutSec, OutputMode};
-use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout_reusing};
+use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout};
 use bald_macho_section_renames::Routing;
 use bald_macho_types::{S_ATTR_PURE_INSTRUCTIONS, S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL};
-use bald_relink_reuse::{Key, Session};
-use std::{path::Path, sync::Arc};
-fn session(path: &Path) -> Arc<Session> {
-    bald_test_support_reuse_session::session(path, &path.with_extension("out"), "macho-order-test")
-}
-fn seed_cache(path: &Path, key: [u8; 16], plan: &serde_json::Value) -> Arc<Session> {
-    let seed = session(path);
-    seed.record(key, &serde_json::to_vec(plan).unwrap());
-    seed.save();
-    let warm = session(path);
-    assert!(warm.warm);
-    warm
-}
+use std::path::Path;
 fn section(name: &str, flags: u32, text: bool) -> OutSec {
     OutSec {
         segname: if text { "__TEXT" } else { "__DATA" }.into(),
@@ -40,7 +28,7 @@ fn routed_dylib(mut sections: Vec<OutSec>, header: &HeaderOptions, arch: Arch) -
         section.segname = names.0;
         section.sectname = names.1;
     }
-    run(sections, header, arch, OutputMode::Dylib, None).1
+    run(sections, header, arch, OutputMode::Dylib).1
 }
 fn layout_options(header: &HeaderOptions) -> LayoutOptions<'_> {
     LayoutOptions {
@@ -58,82 +46,22 @@ fn layout_options(header: &HeaderOptions) -> LayoutOptions<'_> {
         platform_version: (1, 0x000b_0000, 0),
     }
 }
-fn run(
-    mut sections: Vec<OutSec>,
-    header: &HeaderOptions,
-    arch: Arch,
-    mode: OutputMode,
-    reuse: Option<&Session>,
-) -> (ImageLayout, Vec<OutSec>) {
-    let plan = layout_reusing(
-        LayoutRequest {
-            output: Path::new("out"),
-            options: layout_options(header),
-            objects: &[],
-            dylibs: &[],
-            out_secs: &mut sections,
-            arch,
-            page: arch.page(),
-            mode,
-        },
-        reuse,
-    )
+fn run(mut sections: Vec<OutSec>, header: &HeaderOptions, arch: Arch, mode: OutputMode) -> (ImageLayout, Vec<OutSec>) {
+    let plan = layout(LayoutRequest {
+        output: Path::new("out"),
+        options: layout_options(header),
+        objects: &[],
+        dylibs: &[],
+        out_secs: &mut sections,
+        arch,
+        page: arch.page(),
+        mode,
+    })
     .unwrap();
     (plan, sections)
 }
-fn snapshot(result: &(ImageLayout, Vec<OutSec>)) -> Vec<u8> {
-    let (p, sections) = result;
-    serde_json::to_vec(&serde_json::json!([
-        p.text_out.iter().map(|id| id.index()).collect::<Vec<_>>(),
-        p.data_out.iter().map(|id| id.index()).collect::<Vec<_>>(),
-        [
-            p.install_name,
-            p.sizeofcmds,
-            p.arm64e,
-            p.chained,
-            p.text_vmsize,
-            p.text_filesize,
-            p.data_vmaddr,
-            p.data_vmsize,
-            p.data_fileoff,
-            p.linkedit_fileoff
-        ],
-        p.data_segs
-            .iter()
-            .map(|s| serde_json::json!([
-                s.name,
-                s.vmaddr,
-                s.vmsize,
-                s.fileoff,
-                s.filesize,
-                s.maxprot,
-                s.initprot,
-                s.flags,
-                s.members.iter().map(|id| id.index()).collect::<Vec<_>>()
-            ]))
-            .collect::<Vec<_>>(),
-        sections
-            .iter()
-            .map(|s| serde_json::json!([
-                s.segname,
-                s.sectname,
-                s.flags,
-                s.align_pow2,
-                s.extent.allocated(),
-                s.extent.parts().1,
-                s.addr,
-                s.offset,
-                s.zerofill,
-                s.reserved1,
-                s.reserved2
-            ]))
-            .collect::<Vec<_>>()
-    ]))
-    .unwrap()
-}
 #[test]
 fn section_order_keeps_equal_keys_tls_groups_and_incremental_selectors() {
-    let temp = tempfile::tempdir().unwrap();
     let sections = vec![
         section("__z", S_ATTR_PURE_INSTRUCTIONS, true),
         section("__a", S_ATTR_PURE_INSTRUCTIONS, true),
@@ -149,20 +77,13 @@ fn section_order_keeps_equal_keys_tls_groups_and_incremental_selectors() {
         section("__datb", 0, false),
     ];
     for incremental in [false, true] {
-        for (arm, arch) in [(false, Arch::X86_64), (true, Arch::Arm64)] {
-            for (dylib, mode) in [(false, OutputMode::StaticExecutable), (true, OutputMode::Dylib)] {
+        for arch in [Arch::X86_64, Arch::Arm64] {
+            for mode in [OutputMode::StaticExecutable, OutputMode::Dylib] {
                 let header = HeaderOptions { incremental, ..HeaderOptions::default() };
-                let expected = run(sections.clone(), &header, arch, mode, None);
+                let expected = run(sections.clone(), &header, arch, mode);
                 assert_eq!(expected.0.text_out.iter().map(|id| id.index()).collect::<Vec<_>>(), [0, 1, 3, 2]);
                 let data = if incremental { [4, 6, 5, 9, 11, 7, 8, 10] } else { [4, 5, 6, 9, 11, 7, 8, 10] };
                 assert_eq!(expected.0.data_out.iter().map(|id| id.index()).collect::<Vec<_>>(), data);
-                let path = temp.path().join(format!("{incremental}-{arm}-{dylib}"));
-                let cold = session(&path);
-                assert_eq!(snapshot(&run(sections.clone(), &header, arch, mode, Some(&cold))), snapshot(&expected));
-                cold.save();
-                let warm = session(&path);
-                assert!(warm.warm);
-                assert_eq!(snapshot(&run(sections.clone(), &header, arch, mode, Some(&warm))), snapshot(&expected));
             }
         }
     }
@@ -174,110 +95,8 @@ fn utf8_names_keep_input_and_stable_tie_order() {
         section("__az", S_ATTR_PURE_INSTRUCTIONS, true),
         section("__aé", S_ATTR_PURE_INSTRUCTIONS, true),
     ];
-    let result = run(sections, &HeaderOptions::default(), Arch::Arm64, OutputMode::StaticExecutable, None);
+    let result = run(sections, &HeaderOptions::default(), Arch::Arm64, OutputMode::StaticExecutable);
     assert_eq!(result.0.text_out.iter().map(|id| id.index()).collect::<Vec<_>>(), [0, 1, 2]);
-}
-
-/// The cache's section record, written out field by field.
-fn section_wire(s: &OutSec) -> String {
-    let text = |value: &str| serde_json::to_string(value).unwrap();
-    format!(
-        r#"{{"segment":{},"name":{},"flags":{},"align":{},"size":{},"private_tail":{},"addr":{},"offset":{},"zerofill":{},"reserved1":{},"reserved2":{}}}"#,
-        text(&s.segname),
-        text(&s.sectname),
-        s.flags,
-        s.align_pow2,
-        s.extent.allocated(),
-        s.extent.parts().1,
-        s.addr,
-        s.offset,
-        s.zerofill,
-        s.reserved1,
-        s.reserved2
-    )
-}
-fn reference_key(sections: &[OutSec], header: &HeaderOptions) -> [u8; 16] {
-    let options = layout_options(header);
-    let mut key = Key::default();
-    key.bytes(b"macho-layout");
-    key.bytes(format!("{options:?}").as_bytes());
-    key.bytes(b"out");
-    for word in [
-        Arch::Arm64.cputype() as u64,
-        Arch::Arm64.page(),
-        OutputMode::StaticExecutable as u64,
-        0,
-        0,
-        sections.len() as u64,
-    ] {
-        key.word(word);
-    }
-    for section in sections {
-        key.bytes(section_wire(section).as_bytes());
-    }
-    key.finish()
-}
-#[test]
-fn cache_keys_records_and_replay_use_the_section_wire_format() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut sections = vec![
-        section("__aé", S_ATTR_PURE_INSTRUCTIONS, true),
-        section("__quote\"", S_ATTR_PURE_INSTRUCTIONS, true),
-        section("__slash\\", S_ATTR_PURE_INSTRUCTIONS, true),
-        section("__line\n", S_ATTR_PURE_INSTRUCTIONS, true),
-        section("__data", 0, false),
-        section("__target", 0, false),
-    ];
-    for (i, section) in sections.iter_mut().enumerate() {
-        section.reserved1 = i as u32;
-        section.reserved2 = 13 + i as u32;
-    }
-    for incremental in [false, true] {
-        let header = HeaderOptions { incremental, ..HeaderOptions::default() };
-        let key = reference_key(&sections, &header);
-        let cold = session(&temp.path().join(format!("new-{incremental}")));
-        let mut expected = run(sections.clone(), &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&cold));
-        let recorded = cold.recorded(key).unwrap();
-        let mut stored: serde_json::Value = serde_json::from_slice(&recorded).unwrap();
-        assert_eq!(stored["sections"].as_array().unwrap().len(), sections.len());
-        assert_eq!(stored["sections"][1]["name"], "__quote\"");
-        assert_eq!(stored["sections"][4]["reserved2"], 17);
-        let target = &expected.1[5];
-        assert_eq!(stored["sections"][5]["private_tail"], target.extent.parts().1);
-        assert_eq!(target.extent.parts().1 > 0, incremental);
-        assert_eq!(target.extent.visible(), 8);
-        assert_eq!(stored["text_vm"], expected.0.text_vmsize);
-        assert_eq!(stored["linkedit"], expected.0.linkedit_fileoff);
-        assert_eq!(stored["commands"], expected.0.sizeofcmds);
-        // A distinctive parent result proves actual replay through the key.
-        stored["text_vm"] = serde_json::json!(0x12345u64);
-        let path = temp.path().join(format!("legacy-{incremental}"));
-        let warm = seed_cache(&path, key, &stored);
-        expected.0.text_vmsize = 0x12345;
-        assert_eq!(
-            snapshot(&run(sections.clone(), &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&warm))),
-            snapshot(&expected)
-        );
-    }
-}
-
-#[test]
-fn invalid_private_tail_rejects_the_plan_before_any_section_is_restored() {
-    let temp = tempfile::tempdir().unwrap();
-    let sections = vec![section("__text", S_ATTR_PURE_INSTRUCTIONS, true), section("__data", 0, false)];
-    let header = HeaderOptions { incremental: true, ..HeaderOptions::default() };
-    let key = reference_key(&sections, &header);
-    let path = temp.path().join("invalid-tail");
-    let cold = session(&temp.path().join("cold"));
-    let expected = run(sections.clone(), &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&cold));
-    let mut plan: serde_json::Value = serde_json::from_slice(&cold.recorded(key).unwrap()).unwrap();
-    // A partial replay would leak this name into the fallback layout.
-    plan["sections"][0]["name"] = serde_json::json!("__stale");
-    let size = plan["sections"][1]["size"].as_u64().unwrap();
-    plan["sections"][1]["private_tail"] = serde_json::json!(size + 1);
-    let warm = seed_cache(&path, key, &plan);
-    let actual = run(sections, &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&warm));
-    assert_eq!(snapshot(&actual), snapshot(&expected));
 }
 
 #[test]
@@ -329,22 +148,12 @@ fn thread_variable_descriptors_have_pointer_alignment() {
             descriptor.extent = 24u64.into();
             let sections = vec![data, descriptor];
             let header = HeaderOptions::default();
-            let fresh = run(sections.clone(), &header, arch, OutputMode::Dylib, None);
+            let fresh = run(sections.clone(), &header, arch, OutputMode::Dylib);
             let descriptor = &fresh.1[1];
             assert_eq!(descriptor.align_pow2, alignment.max(3));
             assert_eq!(descriptor.addr % 8, 0);
             assert_eq!(descriptor.offset % 8, 0);
             assert!(descriptor.addr > fresh.1[0].addr);
-            let temp = tempfile::tempdir().unwrap();
-            let path = temp.path().join("cache");
-            let cold = session(&path);
-            assert_eq!(
-                snapshot(&run(sections.clone(), &header, arch, OutputMode::Dylib, Some(&cold))),
-                snapshot(&fresh)
-            );
-            cold.save();
-            let warm = session(&path);
-            assert_eq!(snapshot(&run(sections, &header, arch, OutputMode::Dylib, Some(&warm))), snapshot(&fresh));
         }
     }
 }

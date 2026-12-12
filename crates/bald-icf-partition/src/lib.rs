@@ -20,40 +20,10 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
 ) -> Vec<u32> {
     let n = classes.len();
-    assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
-    let (active, _) = shared_nodes(par, &classes);
-    if active.is_empty() {
-        return classes;
-    }
-    // First refine without a dependency graph. Many initial classes become
-    // singletons immediately; they need neither reverse edges nor membership
-    // lists. A stable first pass needs no graph at all.
-    let (next, _) = partition(
-        par,
-        active.len(),
-        |i| hash(active[i], &classes),
-        |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], &classes),
-    );
-    let view = SharedMut::new(&mut classes);
-    // Every node must be written, so no short-circuiting `any`.
-    let first_changed: Vec<usize> = par
-        .iter(&active)
-        .enumerate()
-        .filter_map(|(i, &node)| {
-            let class = active[next[i] as usize] as u32;
-            // SAFETY: active nodes are distinct, so each is read and written
-            // by this iteration only.
-            unsafe {
-                let changed = view.as_mut_ptr().add(node).read() != class;
-                view.write(node, class);
-                changed.then_some(node)
-            }
-        })
-        .collect();
+    let first_changed = refine_once(par, &mut classes, &hash, &equal);
     if first_changed.is_empty() {
         return classes;
     }
-    drop(next);
     let (active, mut live) = shared_nodes(par, &classes);
     if active.is_empty() {
         return classes;
@@ -254,6 +224,43 @@ impl Graph<'_> {
             .collect();
         par.sort_unstable(out);
     }
+}
+fn refine_once(
+    par: &bald_par::Par,
+    classes: &mut [u32],
+    hash: &(impl Fn(usize, &[u32]) -> u64 + Sync),
+    equal: &(impl Fn(usize, usize, &[u32]) -> bool + Sync),
+) -> Vec<usize> {
+    let n = classes.len();
+    assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
+    let (active, _) = shared_nodes(par, classes);
+    if active.is_empty() {
+        return Vec::new();
+    }
+    // First refine without a dependency graph. Many initial classes become
+    // singletons immediately; they need neither reverse edges nor membership
+    // lists. A stable first pass needs no graph at all.
+    let (next, _) = partition(
+        par,
+        active.len(),
+        |i| hash(active[i], classes),
+        |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], classes),
+    );
+    let view = SharedMut::new(classes);
+    // Every node must be written, so no short-circuiting `any`.
+    par.iter(&active)
+        .enumerate()
+        .filter_map(|(i, &node)| {
+            let class = active[next[i] as usize] as u32;
+            // SAFETY: active nodes are distinct, so each is read and written
+            // by this iteration only.
+            unsafe {
+                let changed = view.as_mut_ptr().add(node).read() != class;
+                view.write(node, class);
+                changed.then_some(node)
+            }
+        })
+        .collect()
 }
 
 /// Nodes whose class has another member, in order, and that membership per

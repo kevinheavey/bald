@@ -40,7 +40,6 @@ bald-output-rel.workspace = true
 bald-output-rel-compress.workspace = true
 bald-output-rel-metadata.workspace = true
 bald-par.workspace = true
-bald-relink-reuse.workspace = true
 bald-resolve-types.workspace = true
 bald-script-early.workspace = true
 bald-script-object-values.workspace = true

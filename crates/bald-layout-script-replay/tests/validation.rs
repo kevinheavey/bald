@@ -29,7 +29,6 @@ fn validate(outputs: usize, order: &[u32], plans: &[u32]) -> anyhow::Result<()> 
         &PassInputs {
             reserved_loads: 0,
             empty_retention: Default::default(),
-            reuse: None,
             layout: ScriptLayoutInputs {
                 by_command: &[],
                 early_defined: None,

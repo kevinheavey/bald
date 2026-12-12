@@ -977,9 +977,6 @@ impl Sections {
             )
         })
     }
-    pub fn loadaddr_has_effects(&self, name: &[u8]) -> bool {
-        self.at_effects().contains(name)
-    }
     pub fn loadaddr_is_stable(&self, name: &[u8]) -> bool {
         self.at_effects().stable(name)
     }

@@ -15,8 +15,8 @@ use bald_layout_script_regions::{
 };
 use bald_layout_script_state::{Event, PassInputs, PassResult, Replayed};
 use bald_layout_script_types::{ReplayOut, ScriptSecPlan, region_slot};
+use bald_script_dot_offset::eval_assignment;
 use bald_script_env::SectionRef;
-use bald_script_eval_reuse::eval_assignment;
 use bald_script_expr::{AssignId, Expr, eval::SymbolSection};
 use bald_script_sections::{Command, SecCommand};
 use bald_script_symbol_types::offsets::DotSections;
@@ -670,7 +670,6 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     expression,
                     &environment,
                     Some(&SectionRef::Output(section as u32)),
-                    inputs.reuse,
                     name.is_none(),
                     inputs.layout.sections,
                 );

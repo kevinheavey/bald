@@ -53,16 +53,25 @@ pub fn plan_with_security_timed<'a>(
     phase("pe-comdat-select");
     // What selection kept, to tell collected COMDATs from rejected ones.
     let selected = gc.is_some().then(|| comdat_kept.clone());
-    let gc_key = icf.reuse.zip(gc).map(|(_, options)| {
-        bald_pe_section_reuse::key::<false>(
-            par,
-            objects,
-            &comdat_info,
-            &comdat_kept,
-            None,
-            format!("{options:?}").as_bytes(),
-        )
-    });
+    // On sparse graphs even a mask hit can cost more than walking the
+    // reachable edges. Only fingerprint graphs with more edges than nodes.
+    let gc_key = icf
+        .reuse
+        .zip(gc)
+        .filter(|_| {
+            objects.iter().flat_map(|o| &o.sections).map(|s| usize::from(s.number_of_relocations)).sum::<usize>()
+                > total_sections
+        })
+        .map(|(_, options)| {
+            bald_pe_section_reuse::key::<false>(
+                par,
+                objects,
+                &comdat_info,
+                &comdat_kept,
+                None,
+                format!("{options:?}").as_bytes(),
+            )
+        });
     let definitions = if let Some((session, key)) = icf.reuse.zip(gc_key)
         && let Some(kept) = bald_pe_section_reuse::load_masks(session, key, objects)
     {
@@ -70,9 +79,7 @@ pub fn plan_with_security_timed<'a>(
         None
     } else {
         let definitions = gc
-            .map(|options| {
-                gc::retain_reachable_reusing(par, objects, &comdat_info, &mut comdat_kept, options, phase, icf.reuse)
-            })
+            .map(|options| gc::retain_reachable(par, objects, &comdat_info, &mut comdat_kept, options, phase))
             .transpose()?;
         if let Some((session, key)) = icf.reuse.zip(gc_key) {
             bald_pe_section_reuse::record_masks(session, key, &comdat_kept);
