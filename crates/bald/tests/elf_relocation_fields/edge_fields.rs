@@ -3,7 +3,7 @@ use crate::support::{records, success, test_dir};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -12,8 +12,7 @@ fn link(image: &Path, objects: &[&Path], flags: &[&str]) -> Output {
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(objects)
-        .arg("-o")
-        .arg(image)
+        .output_file(image)
         .output()
         .unwrap()
 }
@@ -204,14 +203,7 @@ fn link_as(t: &TestDir, lld: bool, image: &Path, objects: &[&Path], flags: &[&st
         return link(image, objects, flags);
     }
     let program = bald_as(t.dir.path(), "ld.lld");
-    uncached(program)
-        .args(["--no-fork", "--threads=1"])
-        .args(flags)
-        .args(objects)
-        .arg("-o")
-        .arg(image)
-        .output()
-        .unwrap()
+    uncached(program).args(["--no-fork", "--threads=1"]).args(flags).args(objects).output_file(image).output().unwrap()
 }
 fn x86_64_object(t: &TestDir, name: &str, source: &str) -> std::path::PathBuf {
     clang_object(&t.path(name), source, &["-target", "x86_64-linux-gnu"])
@@ -500,13 +492,7 @@ fn riscv64_gnu_nopie_word_naming_library_ifunc_uses_canonical_plt() {
         };
         if let Some(reference) = reference {
             success(
-                Command::new(reference)
-                    .arg("-no-pie")
-                    .args([&object, &library])
-                    .arg("-o")
-                    .arg(&image)
-                    .output()
-                    .unwrap(),
+                Command::new(reference).arg("-no-pie").args([&object, &library]).output_file(&image).output().unwrap(),
             );
             check(&image, lld);
         }
@@ -1244,8 +1230,7 @@ fn ppc64_gnu_nopie_weak_fields_take_loader_records() {
                 Command::new("powerpc64le-linux-gnu-ld")
                     .args(&options)
                     .args([&object, &library])
-                    .arg("-o")
-                    .arg(&reference)
+                    .output_file(&reference)
                     .output()
                     .unwrap(),
             );

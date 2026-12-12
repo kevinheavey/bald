@@ -1,11 +1,10 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_elf::elf_harness::x86_64_host;
-use std::process::Command;
 
 fn check(sections: &str, body: &str, start: &str, distinct: bool) {
     bald_test_support_host_tools::skip_unless!(x86_64_host());
@@ -39,7 +38,7 @@ fn check_binding(sections: &str, body: &str, start: &str, distinct: bool, global
             if cache && revision == 2 && !globals {
                 std::fs::remove_file(&image).unwrap();
             }
-            Command::new(bald_bfd_executable())
+            bald_ld()
                 .args(["--no-fork", "--threads=2", "--stats", "--incremental", mode])
                 .input_output(&object, &image)
                 .env("BALD_CACHE", if cache { t.path("cache") } else { "0".into() })
@@ -167,10 +166,7 @@ fn comdat_and_plain_code_fold() {
     {
         let mode = "--icf=all";
         let image = t.path("groups");
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", mode])
-            .input_output(&object, &image)
-            .checked_as("link group ICF");
+        bald_ld().args(["--no-fork", mode]).input_output(&object, &image).checked_as("link group ICF");
         let pointers = read_at_va(&image, sym_addr(&image, "probes"), 16);
         assert_eq!(&pointers[..8], &pointers[8..]);
     }

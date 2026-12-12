@@ -33,8 +33,7 @@ fn link(t: &TestDir, linker: &Path, output: &Path, flags: &[&str]) {
     uncached(linker)
         .args(["--no-fork", "-shared"])
         .args(flags)
-        .arg("-o")
-        .arg(output)
+        .output_file(output)
         .args(&t.objects)
         .checked_as("cold shared alias link");
 }

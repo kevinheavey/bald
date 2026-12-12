@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,8 +34,7 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("payload.bin"), b"@@PAYLOAD-MARKER@@ embedded installer data\n").expect("write payload");
     std::fs::write(
         dir.join("main.c"),
@@ -57,18 +55,12 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
     let bald_dir = link_dir(dir, "bald", &bald_bfd_executable());
 
     let build = |ld_dir: &Path, out: &str, partial: bool| -> (String, String) {
-        output_ok(
-            uncached_in("gcc", dir)
-                .arg(format!("-B{}", ld_dir.display()))
-                .args(["main.o", "-Wl,--gc-sections"])
-                .args(if partial {
-                    vec![format!("{out}.o")]
-                } else {
-                    vec!["-Wl,-b,binary,payload.bin,-b,default".into()]
-                })
-                .args(["-o", out]),
-            out,
-        );
+        uncached_in("gcc", dir)
+            .arg(format!("-B{}", ld_dir.display()))
+            .args(["main.o", "-Wl,--gc-sections"])
+            .args(if partial { vec![format!("{out}.o")] } else { vec!["-Wl,-b,binary,payload.bin,-b,default".into()] })
+            .args(["-o", out])
+            .checked_as(out);
         let run = command_in(dir.join(out), dir).checked_as("run");
         let nm = Command::new("nm").arg(dir.join(out)).checked_output();
         let mut syms: Vec<String> = String::from_utf8_lossy(&nm.stdout)

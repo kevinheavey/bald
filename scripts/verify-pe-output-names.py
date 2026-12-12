@@ -1,5 +1,4 @@
 """Compare PE image, PDB, map and import-library names with pinned lld-link."""
-import argparse
 from itertools import product
 import os
 from pathlib import Path
@@ -9,6 +8,7 @@ import subprocess
 import tempfile
 
 from reference_lld import reference_lld
+from linker_survey import linker_survey
 
 
 def replace_extension(path, ext):
@@ -209,9 +209,6 @@ def survey(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        producers, consumers = survey(args.linker.resolve(strict=True), Path(directory))
+    with linker_survey(__doc__) as (linker, work):
+        producers, consumers = survey(linker, work)
     print(f"Verified {producers} PE output-name cases and {consumers} consumer links.")

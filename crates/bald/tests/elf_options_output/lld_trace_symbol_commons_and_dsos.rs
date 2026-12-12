@@ -5,6 +5,7 @@
 //! own undefined references.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 
 #[test]
 fn trace_lines_follow_lld() {
@@ -20,7 +21,7 @@ fn trace_lines_follow_lld() {
         "t.s",
         ".comm cmn,4,4\n.globl _start\n_start: call libf@PLT\nret\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let output = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+    let output = bald_ld()
         .args(["-flavor", "ld.lld", "-o", t.path("out").to_str().unwrap(), main.to_str().unwrap(), library])
         .args(["--allow-shlib-undefined", "-y", "cmn", "-y", "libf", "-y", "nowhere"])
         .checked_output();

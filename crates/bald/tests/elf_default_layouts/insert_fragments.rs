@@ -1,9 +1,10 @@
 #![cfg(target_os = "linux")]
 use crate::support::w_in_relro_pages;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached, uncached_in, write_fixture};
+use bald_test_support_drivers::{
+    CheckedCommand, ScratchDir, bald_bin, llvm_mc_file, uncached, uncached_in, write_fixture,
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,8 +19,7 @@ fn gcc_link(dir: &Path, source: &str, args: &[&str], out: &str) -> Result<(), St
         .arg(format!("-B{}", bin.display()))
         .arg(&src)
         .args(args)
-        .arg("-o")
-        .arg(dir.join(out))
+        .output_file(dir.join(out))
         .output()
         .unwrap();
     if result.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
@@ -47,8 +47,7 @@ const DLOPEN_MAIN: &str = "#include <stdio.h>\n#include <dlfcn.h>\n\
 /// `42`; the static-PIE program links and prints `42` as well.
 #[test]
 fn a34_insertrun_01_insert_before_first_builtin_section_stays_past_headers() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(dir.join("lib.ld"), "SECTIONS { tab_start = .; .tab : { KEEP(*(.tab)) } } INSERT BEFORE .hash;\n")
         .unwrap();
     let library = "extern const char tab_start[];\n\
@@ -100,8 +99,7 @@ fn a34_insertrun_01_insert_before_first_builtin_section_stays_past_headers() {
 /// the RELRO segment, so the program can fill the buffer and prints `1 7 3`.
 #[test]
 fn a34_insertrun_02_lld_static_insert_before_tdata_keeps_writable_section_off_relro_page() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(
         dir.join("ins.ld"),
         "SECTIONS {\n  .wb : { KEEP(*(.wbuf)) }\n  .mytls : { . = ALIGN(16); KEEP(*(.mytd)) }\n} INSERT BEFORE .tdata;\n",
@@ -124,10 +122,7 @@ fn a34_insertrun_02_lld_static_insert_before_tdata_keeps_writable_section_off_re
 
 /// Assemble `source` for `triple` with LLVM MC into `dir/name.o`.
 fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(dir.join(format!("{name}.s")), source);
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[], name, source)
 }
 
 /// GNU ld 2.44's built-in ARM scripts (`armelf_linux_eabi`, every
@@ -138,8 +133,7 @@ fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
 /// under qemu.
 #[test]
 fn a34_insertrun_03_gnu_insert_accepts_arm_rela_and_loongarch_iplt_statements() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
     for (triple, qemu, source, anchor) in [
         (
             "armv7a-linux-gnueabihf",
@@ -185,8 +179,7 @@ fn a34_insertrun_03_gnu_insert_accepts_arm_rela_and_loongarch_iplt_statements() 
 /// prints `41 0 1`.
 #[test]
 fn a34_insertrun_04_lld_insert_nobits_segment_after_tbss_keeps_tls_image_page() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(
         dir.join("ins.ld"),
         "SECTIONS { .a : { . = ALIGN(16); } } INSERT BEFORE .eh_frame_hdr;\n\
@@ -215,8 +208,7 @@ fn a34_insertrun_04_lld_insert_nobits_segment_after_tbss_keeps_tls_image_page() 
 /// qemu.
 #[test]
 fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let script = write_fixture(dir.join("g.ld"), "SECTIONS { .xx : { LONG(1) } } INSERT BEFORE .got.plt;\n");
     for (triple, qemu, source) in [
         ("aarch64-linux-gnu", "qemu-aarch64-static", ".globl _start\n_start: mov x0, #7\n mov x8, #93\n svc #0\n"),
@@ -230,8 +222,7 @@ fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
             .arg(&obj)
             .arg("-T")
             .arg(&script)
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .output()
             .unwrap();
         assert!(out.status.success(), "{triple}: {}", String::from_utf8_lossy(&out.stderr));
@@ -249,8 +240,7 @@ fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
 /// the freestanding program below exits 7.
 #[test]
 fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let obj = asm(
         &dir,
         "x86_64-linux-gnu",
@@ -266,8 +256,7 @@ fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
         .arg(&obj)
         .arg("-T")
         .arg(&script)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .checked_output();
     assert_eq!(Command::new(&image).output().unwrap().status.code(), Some(7));
 }
@@ -281,8 +270,7 @@ fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
 /// GNU's program faults too).
 #[test]
 fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
     let obj = asm(
         &dir,
         "armv7a-linux-gnueabihf",
@@ -299,8 +287,7 @@ fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
         .arg(&obj)
         .arg("-T")
         .arg(&script)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .checked_output();
     if let Some(violation) = w_in_relro_pages(&image, 0x1000) {
         panic!("{violation}");

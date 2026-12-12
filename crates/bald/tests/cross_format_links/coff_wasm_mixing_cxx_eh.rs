@@ -1,4 +1,4 @@
-use crate::support::bald_as;
+use crate::support::{bald_as, cc_pe};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
@@ -245,16 +245,8 @@ fn lld_thin_lto_weak_data_definition_keeps_an_earlier_archive_strong_member_lazy
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let mut wrong = Vec::new();
     for (target, flavor) in [("x86_64-pc-windows-msvc", "lld-link"), ("x86_64-w64-mingw32", "ld.lld")] {
-        let compile = |name: &str, source: &str, flags: &[&str]| {
-            let path = write_fixture(t.path(&format!("{target}-{name}")), source);
-            let object = path.with_extension("o");
-            run(Command::new("clang")
-                .arg(format!("--target={target}"))
-                .args(["-O1", "-c"])
-                .args(flags)
-                .input_output(&path, &object));
-            object
-        };
+        let compile =
+            |name: &str, source: &str, flags: &[&str]| cc_pe(&t, target, &format!("{target}-{name}"), source, flags);
         let strong = compile("s.c", "int e4 = 1;\n", &[]);
         let weak = compile(
             "w.c",
@@ -313,18 +305,8 @@ fn lld_mingw_debug_reference_to_a_collected_weak_variable_links() {
     skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
-    let compile = |name: &str, source: &str, flags: &[&str]| {
-        let path = write_fixture(t.path(name), source);
-        let object = path.with_extension("o");
-        run(Command::new("clang")
-            .arg(format!("--target={target}"))
-            .args(["-O1", "-c"])
-            .args(flags)
-            .input_output(&path, &object));
-        object
-    };
-    let weak = compile("a.c", "__attribute__((weak)) const char *e5 = \"w\";\n", &["-g", "-fdata-sections"]);
-    let main = compile("m.c", "int main(void) { return 0; }\n", &[]);
+    let weak = cc_pe(&t, target, "a.c", "__attribute__((weak)) const char *e5 = \"w\";\n", &["-g", "-fdata-sections"]);
+    let main = cc_pe(&t, target, "m.c", "int main(void) { return 0; }\n", &[]);
     let bald = bald_as(&t, "ld.lld");
     for (linker, who) in [(&ld_lld, "ref"), (&bald, "bald")] {
         for shared in [false, true] {

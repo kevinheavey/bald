@@ -3,7 +3,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{ScratchDir, command_in, scratch_dir};
+use bald_test_support_drivers::{ScratchDir, command_in, llvm_mc_relative, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,14 +24,7 @@ impl Case {
     }
 
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
-        let obj = format!("{name}.o");
-        let out = command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc {triple}: {}", String::from_utf8_lossy(&out.stderr));
-        obj
+        llvm_mc_relative(&self.dir, triple, &[], name, source)
     }
 
     fn link(&self, args: &[&str]) {

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -43,14 +43,12 @@ _start:
 fn a34_crossrand_01_ppc64le_power10_far_savegpr_call_does_not_use_r2() {
     skip_unless!(have("llvm-mc", "--version"), "skipping: llvm-mc unavailable");
     skip_unless!(have("qemu-ppc64le-static", "--version"), "skipping: qemu-ppc64le-static unavailable");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     let obj = assemble(d, "powerpc64le-linux-gnu", "t", PPC64LE_POWER10_SAVEGPR_FAR);
     let mut failures = Vec::new();
     for flavor in ["ld", "ld.lld"] {
         let exe = d.join(format!("t-{flavor}"));
-        let out = uncached(bald_as(d, flavor)).arg("-static").arg("-o").arg(&exe).arg(&obj).output().unwrap();
-        assert!(out.status.success(), "{flavor}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached(bald_as(d, flavor)).arg("-static").arg("-o").arg(&exe).arg(&obj).checked_output();
         let run = Command::new("qemu-ppc64le-static").args(["-cpu", "power10"]).arg(&exe).output().unwrap();
         if run.status.code() != Some(42) {
             failures.push(format!("{flavor}: {:?} {}", run.status, String::from_utf8_lossy(&run.stderr)));

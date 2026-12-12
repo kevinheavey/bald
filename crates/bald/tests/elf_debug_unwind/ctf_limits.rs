@@ -1,12 +1,12 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::{CheckedCommand, output_with_timeout};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::output_with_timeout;
 use serde_json::{Value, json};
 
 const LIMIT_PREFIX: &str = "BALD_INTERNAL_CTF_MAX_";
@@ -66,9 +66,7 @@ impl<'a> Suite<'a> {
             .env("LD_PRELOAD", &self.shim)
             .envs(overrides.iter().copied())
             .args(["--no-fork", "-r"])
-            .arg(input)
-            .arg("-o")
-            .arg(&output_path);
+            .input_output(input, &output_path);
         let output = run(&mut command)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         let accepted = match expected_error {

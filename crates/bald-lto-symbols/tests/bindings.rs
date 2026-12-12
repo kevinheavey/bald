@@ -6,6 +6,23 @@ use bald_lto_symbols::apply_bindings;
 use bald_test_support_elf_images::object_bytes;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+#[track_caller]
+fn archive_member<'a>(storage: &'a LinkStorage, name: &'a str, data: &'a [u8]) -> bald_input_types::MemberUnit<'a> {
+    let summary =
+        bald_test_support_par::par(|par| bald_input_scan::scan_member_retained(par, storage, name, data)).unwrap();
+    bald_input_types::MemberUnit {
+        grouped: false.into(),
+        has_deplibs: false,
+        name,
+        archive_name_len: name.find('(').unwrap() as u32,
+        rank: 4,
+        read_until: u32::MAX.into(),
+        data,
+        syms: summary.symbols,
+        meta: summary.metadata,
+    }
+}
+
 #[test]
 fn original_strong_ir_binding_strengthens_only_existing_native_weak_uses() {
     for original_strong in [false, true] {
@@ -65,21 +82,7 @@ fn settled_native_definitions_do_not_reopen_lazy_providers_after_codegen() {
                     .record_object(object, bald_lto_comdat::Place { index: 2, extracted: 1 }, &mut |_| false)
                     .unwrap();
                 let payload = object_bytes(&[(b"target", false), (b"other", false)]);
-                let summary = bald_test_support_par::par(|par| {
-                    bald_input_scan::scan_member_retained(par, &storage, "later.a(later.o)", &payload)
-                })
-                .unwrap();
-                let member = bald_input_types::MemberUnit {
-                    grouped: false.into(),
-                    has_deplibs: false,
-                    name: "later.a(later.o)",
-                    archive_name_len: 7,
-                    rank: 4,
-                    read_until: u32::MAX.into(),
-                    data: &payload,
-                    syms: summary.symbols,
-                    meta: summary.metadata,
-                };
+                let member = archive_member(&storage, "later.a(later.o)", &payload);
                 let mut raw = [RawInput::Member(&member)];
                 bald_test_support_par::par(|par| {
                     bald_lto_symbols::lld::preserve(par, &storage, &mut raw, &[3], None, &[], (keep_commons, &native))
@@ -111,21 +114,7 @@ fn late_member_definition_strength_and_duplicate_policy_survive_codegen() {
                     bytes[420] = binding << 4;
                     let object =
                         bald_test_support_par::par(|par| parse_object(par, &storage, "member.o", &bytes)).unwrap();
-                    let summary = bald_test_support_par::par(|par| {
-                        bald_input_scan::scan_member_retained(par, &storage, "a.a(member.o)", &bytes)
-                    })
-                    .unwrap();
-                    let member = bald_input_types::MemberUnit {
-                        grouped: false.into(),
-                        has_deplibs: false,
-                        name: "a.a(member.o)",
-                        archive_name_len: 3,
-                        rank: 4,
-                        read_until: u32::MAX.into(),
-                        data: &bytes,
-                        syms: summary.symbols,
-                        meta: summary.metadata,
-                    };
+                    let member = archive_member(&storage, "a.a(member.o)", &bytes);
                     let generated_bytes = object_bytes(&[(b"target", false)]);
                     let generated =
                         bald_test_support_par::par(|par| parse_object(par, &storage, "generated.o", &generated_bytes))
@@ -178,21 +167,7 @@ fn settled_shared_definitions_do_not_reopen_lazy_providers_after_codegen() {
             native.dynamic.insert(b"api");
         }
         let payload = object_bytes(&[(b"api", false), (b"new_backend_call", false)]);
-        let summary = bald_test_support_par::par(|par| {
-            bald_input_scan::scan_member_retained(par, &storage, "fallback.a(member.o)", &payload)
-        })
-        .unwrap();
-        let member = bald_input_types::MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "fallback.a(member.o)",
-            archive_name_len: 10,
-            rank: 4,
-            read_until: u32::MAX.into(),
-            data: &payload,
-            syms: summary.symbols,
-            meta: summary.metadata,
-        };
+        let member = archive_member(&storage, "fallback.a(member.o)", &payload);
         let mut raw = [RawInput::Member(&member)];
         bald_test_support_par::par(|par| {
             bald_lto_symbols::lld::preserve(par, &storage, &mut raw, &[3], None, &[], (false, &native))
@@ -220,21 +195,7 @@ fn late_weak_definition_survives_an_internalized_ir_winner() {
         let storage = LinkStorage::new();
         let mut bytes = object_bytes(&[(b"target", false)]);
         bytes[420] = 2 << 4;
-        let summary = bald_test_support_par::par(|par| {
-            bald_input_scan::scan_member_retained(par, &storage, "a.a(member.o)", &bytes)
-        })
-        .unwrap();
-        let member = bald_input_types::MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "a.a(member.o)",
-            archive_name_len: 3,
-            rank: 4,
-            read_until: u32::MAX.into(),
-            data: &bytes,
-            syms: summary.symbols,
-            meta: summary.metadata,
-        };
+        let member = archive_member(&storage, "a.a(member.o)", &bytes);
         let mut raw = [RawInput::Member(&member)];
         let prevailing = [(b"target".to_vec(), ir_kind)].into_iter().collect();
         bald_test_support_par::par(|par| {

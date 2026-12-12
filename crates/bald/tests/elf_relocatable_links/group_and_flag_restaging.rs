@@ -1,22 +1,8 @@
 //! Section groups and section flags carried through repeated `-r` links by
 //! GNU ld 2.44, LLD and both bald personalities.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, SHT_GROUP};
-use bald_test_support_host_tools::gnu_ld;
-
-fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    Some(AsmLinks::new())
-}
 
 fn assert_groups(image: &Image, comdat: bool) {
     let groups: Vec<_> = image.sections.iter().filter(|section| section.kind == SHT_GROUP).collect();
@@ -37,7 +23,7 @@ fn assert_groups(image: &Image, comdat: bool) {
 
 #[test]
 fn ordinary_and_comdat_groups_survive_two_partial_stages() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let start = t.obj("start", ".text\n.globl _start\n_start:call f0\nmov %eax,%edi\nmov $60,%eax\nsyscall\n");
     for comdat in [false, true] {
         let kind = if comdat { ",comdat" } else { "" };
@@ -63,7 +49,7 @@ fn ordinary_and_comdat_groups_survive_two_partial_stages() {
 
 #[test]
 fn partial_links_union_section_flags_in_either_order() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for merge in [false, true] {
         for (first, second, wanted) in [("a", "aw", 3), ("a", "ax", 6), ("aw", "awx", 7)] {
             let objects: Vec<String> = [first, second]

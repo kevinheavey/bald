@@ -1,7 +1,7 @@
 //! Process-local startup and threading state checks from glibc's elf suite.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
@@ -11,10 +11,11 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let output = t.path(name);
-    output_ok(
-        with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&output),
-        &format!("link glibc process state fixture {name}"),
-    );
+    with_bald("cc", t)
+        .args(inputs)
+        .args(flags)
+        .output_file(&output)
+        .checked_as(&format!("link glibc process state fixture {name}"));
     output
 }
 

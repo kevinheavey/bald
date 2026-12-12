@@ -1,8 +1,9 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::sym_addr;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -48,17 +49,18 @@ fn merged_end_labels_and_section_addends_keep_their_addresses() {
                         let mut command = if reference {
                             Command::new(reference_ld)
                         } else {
-                            let mut command = Command::new(bald_bfd_executable());
+                            let mut command = bald_ld();
                             command.args(["--no-fork", &format!("--threads={threads}")]);
                             command
                         };
                         if gc {
                             command.arg("--gc-sections");
                         }
-                        output_ok(
-                            command.env("BALD_CACHE", "0").arg("--emit-relocs").arg(&object).arg("-o").arg(&image),
-                            "link merge end label",
-                        );
+                        command
+                            .env("BALD_CACHE", "0")
+                            .arg("--emit-relocs")
+                            .input_output(&object, &image)
+                            .checked_as("link merge end label");
                         assert_eq!(
                             run(&image).status.code(),
                             Some(0),
@@ -91,7 +93,7 @@ fn relative_end_pointers_in_shared_libraries_are_relocated() {
          if (!check) return 2; return check(); }\n",
     );
     let consumer = t.path("load");
-    output_ok(Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&consumer), "compile merged pointer consumer");
+    Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&consumer).checked_as("compile merged pointer consumer");
     for target in ["endstr", ".rodata.str1.1+6"] {
         let object = t.object(
             "library.s",
@@ -110,15 +112,17 @@ fn relative_end_pointers_in_shared_libraries_are_relocated() {
             let mut command = if reference {
                 Command::new(reference_ld)
             } else {
-                let mut command = Command::new(bald_bfd_executable());
+                let mut command = bald_ld();
                 command.args(["--no-fork", &format!("--threads={threads}")]);
                 command
             };
-            output_ok(
-                command.env("BALD_CACHE", "0").arg("-shared").arg(&object).arg("-o").arg(&library),
-                "link relative merged pointer",
-            );
-            output_ok(Command::new(&consumer).arg(&library), "load relative merged pointer");
+            command
+                .env("BALD_CACHE", "0")
+                .arg("-shared")
+                .arg(&object)
+                .output_file(&library)
+                .checked_as("link relative merged pointer");
+            Command::new(&consumer).arg(&library).checked_as("load relative merged pointer");
         }
     }
 }

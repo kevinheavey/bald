@@ -3,7 +3,6 @@
 //! issue it comes from.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 /// Clang takes `--target=<triple>`, not `--target <triple>`.

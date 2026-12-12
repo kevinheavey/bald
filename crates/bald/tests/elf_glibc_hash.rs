@@ -1,8 +1,9 @@
 //! Symbol and version hash collision cases from glibc's elf tests.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -10,16 +11,13 @@ use std::process::Command;
 
 fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(file);
-    output_ok(
-        with_bald("cc", t)
-            .args(inputs)
-            .args(flags)
-            .arg("-Wl,-rpath,$ORIGIN")
-            .current_dir(t.dir.path())
-            .arg("-o")
-            .arg(&image),
-        &format!("link {file}"),
-    );
+    with_bald("cc", t)
+        .args(inputs)
+        .args(flags)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .current_dir(t.dir.path())
+        .output_file(&image)
+        .checked_as(&format!("link {file}"));
     image
 }
 
@@ -34,7 +32,7 @@ fn check(t: &mut TestDir, declarations: &str, calls: &str, libraries: &[PathBuf]
         if bind_now {
             command.env("LD_BIND_NOW", "1");
         }
-        let output = output_ok(&mut command, "resolve colliding symbols");
+        let output = command.checked_as("resolve colliding symbols");
         let actual = String::from_utf8(output.stdout).unwrap();
         let expected = (1..=count).map(|value| format!("{value}\n")).collect::<String>();
         assert_eq!(actual, expected, "LD_BIND_NOW={bind_now}");

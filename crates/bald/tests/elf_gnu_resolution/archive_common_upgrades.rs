@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr_opt};
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 #[test]
@@ -52,7 +53,7 @@ fn lld_forced_roots_are_read_before_libraries_and_late_entry_roots() {
         if explicit {
             cmd.args(["-u", "forced"]);
         }
-        output_ok(cmd.arg(&archive).arg(&shared).arg("-o").arg(&image), "forced link");
+        cmd.arg(&archive).arg(&shared).arg("-o").arg(&image).checked_as("forced link");
         // A late entry root uses the DSO; -u extracts the archive first.
         assert_eq!(sym_addr_opt(&image, "marker").is_some(), explicit);
     }
@@ -86,7 +87,7 @@ fn lld_fortran_common_only_consults_archives_read_after_the_common() {
             if grouped {
                 cmd.arg("--end-group");
             }
-            output_ok(cmd.arg("-o").arg(&image), "COMMON link");
+            cmd.arg("-o").arg(&image).checked_as("COMMON link");
             assert_eq!(sym_addr_opt(&image, "marker").is_some(), !early, "grouped={grouped} early={early}");
         }
     }
@@ -103,7 +104,7 @@ fn an_unneeded_dso_does_not_shadow_an_archive_definition() {
     Command::new("ld").arg("-shared").input_output(&provider, &shared).checked_output();
     for forced in [false, true] {
         let image = t.path("needed.out");
-        let mut cmd = Command::new(bald_bfd_executable());
+        let mut cmd = bald_ld();
         cmd.env("BALD_CACHE", "0").args(["--no-fork", "--as-needed"]);
         if forced {
             cmd.args(["-u", "value"]);
@@ -112,7 +113,7 @@ fn an_unneeded_dso_does_not_shadow_an_archive_definition() {
         if !forced {
             cmd.arg(&main);
         }
-        output_ok(cmd.arg("-o").arg(&image), "as-needed link");
+        cmd.arg("-o").arg(&image).checked_as("as-needed link");
         assert!(sym_addr_opt(&image, "marker").is_some());
     }
 }
@@ -141,7 +142,7 @@ fn common_group_upgrades_require_new_undefined_names_and_a_fresh_map_walk() {
             } else {
                 ar.arg(&weak).arg(&data);
             }
-            output_ok(&mut ar, "ar first");
+            ar.checked_as("ar first");
             Command::new("ar").arg("rcs").arg(&second).arg(&common).arg(&z).checked_as("ar second");
             let image = t.path("group.out");
             uncached(bald_bfd_executable())
@@ -151,8 +152,7 @@ fn common_group_upgrades_require_new_undefined_names_and_a_fresh_map_walk() {
                 .arg(&first)
                 .arg(&second)
                 .arg("--end-group")
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .checked_as("group link");
             assert_eq!(
                 sym_addr_opt(&image, "gd_m").is_some(),
@@ -193,7 +193,7 @@ fn gnu_common_binding_matches_provider_kind_and_input_order() {
                     let mut cmd = if reference {
                         Command::new("ld")
                     } else {
-                        let mut candidate = Command::new(bald_bfd_executable());
+                        let mut candidate = bald_ld();
                         candidate.arg("--no-fork");
                         candidate
                     };
@@ -206,7 +206,7 @@ fn gnu_common_binding_matches_provider_kind_and_input_order() {
                     } else {
                         cmd.arg(&main).arg(&shared);
                     }
-                    output_ok(cmd.arg("-o").arg(&image), "COMMON DSO link");
+                    cmd.arg("-o").arg(&image).checked_as("COMMON DSO link");
                     let actual = Command::new(&image).status().unwrap().code();
                     if reference {
                         expected = Some(actual.expect("GNU-linked fixture terminated by signal"));
@@ -448,14 +448,13 @@ fn large_dso_seed_probes_preserve_order_as_needed_and_hidden_references() {
                     .args(["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-rpath"])
                     .arg(t.dir.path())
                     .arg(if needed { "--as-needed" } else { "--no-as-needed" })
-                    .arg("-o")
-                    .arg(&image);
+                    .output_file(&image);
                 if first {
                     command.arg(&shared).arg(main).arg(&archive);
                 } else {
                     command.arg(main).arg(&archive).arg(&shared);
                 }
-                output_ok(&mut command, "link with large DSO");
+                command.checked_as("link with large DSO");
                 assert_eq!(
                     sym_addr_opt(&image, "extracted_marker").is_some(),
                     selected,
@@ -495,18 +494,15 @@ fn wrapped_references_grow_the_undefined_list_during_group_replay() {
             if binary == bald_bfd_executable() {
                 command.args(["--no-fork"]);
             }
-            output_ok(
-                command
-                    .env("BALD_CACHE", "0")
-                    .arg("--wrap=foo")
-                    .arg(&main)
-                    .arg("--start-group")
-                    .args(&archives)
-                    .arg("--end-group")
-                    .arg("-o")
-                    .arg(&output),
-                "wrapped group replay",
-            );
+            command
+                .env("BALD_CACHE", "0")
+                .arg("--wrap=foo")
+                .arg(&main)
+                .arg("--start-group")
+                .args(&archives)
+                .arg("--end-group")
+                .output_file(&output)
+                .checked_as("wrapped group replay");
             assert!(sym_addr_opt(&output, "__wrap_foo").is_some());
         }
     }

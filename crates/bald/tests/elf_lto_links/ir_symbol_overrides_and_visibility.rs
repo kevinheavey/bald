@@ -3,7 +3,6 @@
 //! personalities.
 
 use super::support::have_gcc_lto;
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use std::path::PathBuf;
@@ -11,11 +10,7 @@ use std::path::PathBuf;
 const MODES: [(&str, &str); 3] = [("gcc", "-flto"), ("clang", "-flto=full"), ("clang", "-flto=thin")];
 
 fn links() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], false)?;
     if !have_gcc_lto(&t.path("")) {
         return None;
     }

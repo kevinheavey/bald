@@ -1,5 +1,5 @@
 //! Input names and section types need not describe the output transformation.
-use bald_test_support_incremental::{checked, fixture, fresh_equal, link, x86_64_object};
+use bald_test_support_incremental::{checked, fixture, fresh_equal, link, linked_output, x86_64_object};
 use std::process::Command;
 
 #[test]
@@ -94,7 +94,7 @@ fn gnu_property_payload_edits_rebuild_metadata_even_with_progbits_type() {
             fresh_equal(dir, &args);
             assert!(link(dir, &args, false).contains("null-link"));
         }
-        let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let bytes = linked_output(dir);
         let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
         let section = (0..view.section_count())
             .filter_map(|i| view.section(i))
@@ -193,7 +193,7 @@ fn gdb_index_ranges_follow_mapped_debug_inputs() {
                 }
                 fresh_equal(dir, &args);
                 assert!(link(dir, &args, false).contains("null-link"));
-                let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+                let bytes = linked_output(dir);
                 let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
                 let section = (0..view.section_count())
                     .filter_map(|i| view.section(i))

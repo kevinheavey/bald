@@ -2,6 +2,7 @@
 //! r2,.TOC.@ha` in GNU ld's output, and GNU's `--emit-relocs` records
 //! follow it: `R_PPC64_ADDR16_HA`/`_LO .TOC.`.
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 const SOURCE: &str = ".abiversion 2\n.text\n.globl _start\n.type _start,@function\n_start:\n\
@@ -18,7 +19,7 @@ fn emitted_records_follow_the_absolute_toc_setup() {
         return;
     };
     assert!(status.success());
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["-flavor", "ld.bfd", "-m", "elf64lppc", "--emit-relocs", "-o"])
         .arg(path("out"))
         .arg(path("t.o"))

@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
@@ -85,7 +84,7 @@ fn thumb_long_branch_thunk_has_a_function_symbol() {
         if let Some(emulation) = emulation {
             command.args(["-m", emulation]);
         }
-        output_ok(command.arg("-T").arg(&script).arg(&obj).arg("-o").arg(&out), personality);
+        command.arg("-T").arg(&script).arg(&obj).arg("-o").arg(&out).checked_as(personality);
         if thunk_symbol(&out, "ram_copy").is_none() {
             missing.push(personality);
         }
@@ -136,8 +135,7 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
             .arg(&script)
             .arg(&obj)
             .args(&flags)
-            .arg("-o")
-            .arg(&out)
+            .output_file(&out)
             .checked_as("reference strip policy");
         assert_eq!(thunk_records(&out).is_empty(), flags.contains(&"-s"), "LLD policy: {flags:?}");
     }
@@ -175,8 +173,7 @@ fn arm_thunk_function_entries_and_synthetic_strip_policy() {
                     .arg(&script)
                     .arg(&obj)
                     .args(&flags)
-                    .arg("-o")
-                    .arg(&out)
+                    .output_file(&out)
                     .checked_as("link thunk entries");
                 let records = thunk_records(&out);
                 if flags.contains(&"-s") {

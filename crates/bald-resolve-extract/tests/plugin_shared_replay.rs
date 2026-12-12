@@ -1,3 +1,4 @@
+mod lto;
 use bald_binary_read::endian::{ByteOrder, Le};
 mod script_opening_fixture;
 use bald_dynamic::SharedObject;
@@ -29,18 +30,14 @@ fn relocated_ir_shared_history_still_obeys_archive_order_and_surviving_codegen_d
                     .enumerate()
                     .map(|(index, data)| {
                         let at = if index == 0 { generated } else { archive };
-                        LtoUnit {
-                            read_until: if index == 1 && archive > generated { u32::MAX } else { at as u32 * 2 + 2 },
-                            has_object_only: false,
-                            grouped: false.into(),
-                            name: if index == 0 { "generated.o" } else { "lib.a(member.o)" },
-                            archive_name_len: if index == 0 { 0 } else { 5 },
-                            archive_offset: None,
-                            rank: at as u32 * 2 + 2,
-                            data,
-                            syms: Some(if index == 0 { symbols } else { &definition }),
-                            meta: &[],
-                            lazy: index != 0,
+                        let rank = at as u32 * 2 + 2;
+                        if index == 0 {
+                            LtoUnit { read_until: rank, ..lto::unit("generated.o", data, symbols, &[], rank) }
+                        } else {
+                            LtoUnit {
+                                read_until: if archive > generated { u32::MAX } else { rank },
+                                ..lto::unit("lib.a(member.o)", data, &definition, &[], rank)
+                            }
                         }
                     })
                     .collect();

@@ -1,14 +1,43 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
-use bald_input_name::name_bytes_hash;
+use bald_input_name::{NameHashKeys, name_bytes_hash};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LtoUnit, RawInput};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, RawInput};
 use bald_resolve_extract::{select_raw, select_raw_with_options};
 use bald_resolve_extract_demand::{
     DemandScan, as_needed_libraries_demanded, as_needed_libraries_demanded_at_read, at_read_with_kept,
 };
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots};
 use bald_resolve_types::name_confirm;
+
+fn parse_dso<'link>(
+    storage: &'link LinkStorage,
+    name: &str,
+    image: &'link [u8],
+    as_needed: bool,
+) -> SharedObject<'link> {
+    bald_test_support_par::par(|par| SharedObject::parse(par, storage, name.into(), name, image, as_needed)).unwrap()
+}
+
+fn demanded<'link>(
+    keys: &NameHashKeys,
+    files: &[impl ExtractionInput<'link>],
+    libraries: &[usize],
+    live: &[bool],
+    cache: &mut Option<DemandScan>,
+) -> Vec<bool> {
+    bald_test_support_par::par(|par| as_needed_libraries_demanded(par, keys, files, libraries, live, cache))
+}
+
+fn demanded_at_read<'link>(
+    keys: &NameHashKeys,
+    files: &[impl ExtractionInput<'link>],
+    library: usize,
+    live: &[bool],
+    cache: &mut Option<DemandScan>,
+) -> bool {
+    bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(par, keys, files, library, live, cache))
+}
 
 struct Input<'a, 'link> {
     library: Option<&'a SharedObject<'link>>,
@@ -52,14 +81,8 @@ fn plugin_replay_reopens_only_libraries_after_the_first_claimed_ir() {
     let keys = storage.name_hash().keys();
     let definition = dso_image(&[LazySym::StrongDef(b"value")]);
     let reference = dso_image(&[LazySym::StrongUndef(b"value")]);
-    let provider = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &definition, true)
-    })
-    .unwrap();
-    let referrer = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "referrer.so".into(), "referrer.so", &reference, false)
-    })
-    .unwrap();
+    let provider = parse_dso(&storage, "provider.so", &definition, true);
+    let referrer = parse_dso(&storage, "referrer.so", &reference, false);
     for earlier_referrer in [false, true] {
         let input = |library| Input {
             library: Some(library),
@@ -75,29 +98,12 @@ fn plugin_replay_reopens_only_libraries_after_the_first_claimed_ir() {
         let live = [true; 2];
         let mut scan =
             bald_test_support_par::par(|par| DemandScan::for_group_libraries(par, keys, &inputs, &live, &mut None));
-        assert_eq!(
-            bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                par,
-                keys,
-                &inputs,
-                &[library],
-                &live,
-                &mut scan
-            )),
-            [earlier_referrer]
-        );
+        assert_eq!(demanded(keys, &inputs, &[library], &live, &mut scan), [earlier_referrer]);
         for first_ir in 0..=2 {
             let mut replay = scan.clone();
             replay.as_mut().as_mut().unwrap().plugin_rescan(keys, first_ir..first_ir, &[], 2);
             assert_eq!(
-                bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                    par,
-                    keys,
-                    &inputs,
-                    &[library],
-                    &live,
-                    &mut replay
-                )),
+                demanded(keys, &inputs, &[library], &live, &mut replay),
                 [earlier_referrer || library >= first_ir],
                 "first claimed IR={first_ir}, provider={library}"
             );
@@ -111,14 +117,8 @@ fn first_read_retention_proofs_match_fresh_reference_common_and_weak_queries() {
     let keys = storage.name_hash().keys();
     let strong_image = dso_image(&[LazySym::StrongDef(b"value")]);
     let weak_image = dso_image(&[LazySym::Def(b"value")]);
-    let strong = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "strong.so".into(), "strong.so", &strong_image, true)
-    })
-    .unwrap();
-    let weak = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "weak.so".into(), "weak.so", &weak_image, true)
-    })
-    .unwrap();
+    let strong = parse_dso(&storage, "strong.so", &strong_image, true);
+    let weak = parse_dso(&storage, "weak.so", &weak_image, true);
     let metadata = [GsymMeta { h: name_bytes_hash(b"value"), c: name_confirm(keys, b"value"), len: 5, flags: 0 }];
     for (case, symbol, first, expected) in [
         ("strong reference / strong provider", LazySym::StrongUndef(b"value"), &strong, (true, false)),
@@ -145,14 +145,10 @@ fn first_read_retention_proofs_match_fresh_reference_common_and_weak_queries() {
         let live = [true; 3];
         let mut prepared =
             bald_test_support_par::par(|par| DemandScan::for_group_libraries(par, keys, &inputs, &live, &mut None));
-        let retained = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded_at_read(par, keys, &inputs, 1, &live, &mut prepared)
-        });
+        let retained = demanded_at_read(keys, &inputs, 1, &live, &mut prepared);
         assert_eq!(retained, expected.0, "{case}: prior first-read decision");
         let proofs = if retained && !matches!(symbol, LazySym::Common(_)) { &[1][..] } else { &[] };
-        let fresh = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded_at_read(par, keys, &inputs, 2, &live, &mut None)
-        });
+        let fresh = demanded_at_read(keys, &inputs, 2, &live, &mut None);
         assert_eq!(fresh, expected.1, "{case}: original fresh decision");
         assert_eq!(
             bald_test_support_par::par(|par| at_read_with_kept(par, keys, &inputs, 2, &live, &mut prepared, proofs)),
@@ -172,14 +168,8 @@ fn first_read_proofs_preserve_common_and_reference_query_order() {
         (b"z_common".as_slice(), b"a_reference".as_slice()),
     ] {
         let image = dso_image(&[LazySym::StrongDef(common), LazySym::StrongDef(reference)]);
-        let first = bald_test_support_par::par(|par| {
-            SharedObject::parse(par, &storage, "first.so".into(), "first.so", &image, true)
-        })
-        .unwrap();
-        let later = bald_test_support_par::par(|par| {
-            SharedObject::parse(par, &storage, "later.so".into(), "later.so", &image, true)
-        })
-        .unwrap();
+        let first = parse_dso(&storage, "first.so", &image, true);
+        let later = parse_dso(&storage, "later.so", &image, true);
         for reverse in [false, true] {
             let mut symbols = [LazySym::Common(common), LazySym::StrongUndef(reference)];
             let mut names = [common, reference];
@@ -212,17 +202,8 @@ fn first_read_proofs_preserve_common_and_reference_query_order() {
             let live = [true; 3];
             let mut prepared =
                 bald_test_support_par::par(|par| DemandScan::for_group_libraries(par, keys, &inputs, &live, &mut None));
-            assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                par,
-                keys,
-                &inputs,
-                1,
-                &live,
-                &mut prepared
-            )));
-            let fresh = bald_test_support_par::par(|par| {
-                as_needed_libraries_demanded_at_read(par, keys, &inputs, 2, &live, &mut None)
-            });
+            assert!(demanded_at_read(keys, &inputs, 1, &live, &mut prepared));
+            let fresh = demanded_at_read(keys, &inputs, 2, &live, &mut None);
             assert_eq!(
                 bald_test_support_par::par(|par| at_read_with_kept(par, keys, &inputs, 2, &live, &mut prepared, &[])),
                 fresh,
@@ -247,10 +228,7 @@ fn common_first_reads_match_the_original_scan_with_a_singleton_dso_group() {
         .enumerate()
         .map(|(index, image)| {
             let name = format!("library-{index}.so");
-            let mut library = bald_test_support_par::par(|par| {
-                SharedObject::parse(par, &storage, name.clone(), &name, image, index != 0)
-            })
-            .unwrap();
+            let mut library = parse_dso(&storage, &name, image, index != 0);
             library.rank = index as u32 + 2;
             library
         })
@@ -293,33 +271,13 @@ fn common_first_reads_match_the_original_scan_with_a_singleton_dso_group() {
         }));
         for (input, expected) in [(2, true), (3, true), (4, false)] {
             assert_eq!(
-                bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                    par,
-                    keys,
-                    &first_reads,
-                    input,
-                    &[true; 5],
-                    &mut None
-                )),
+                demanded_at_read(keys, &first_reads, input, &[true; 5], &mut None),
                 expected,
                 "original DSO first read {input}, native reference={native_reference}"
             );
         }
-        let unit = |name, symbols, meta, lazy| LtoUnit {
-            read_until: 0,
-            has_object_only: false,
-            grouped: false.into(),
-            archive_offset: None,
-            name,
-            archive_name_len: if lazy { 8 } else { 0 },
-            rank: if lazy { 6 } else { 1 },
-            data: &[],
-            syms: Some(symbols),
-            meta,
-            lazy,
-        };
-        let regular = unit("common.o", &regular, &regular_meta, false);
-        let archive = unit("unused.a(member.o)", &archive, &archive_meta, true);
+        let regular = super::lto::unit("common.o", &[], &regular, &regular_meta, 1);
+        let archive = super::lto::unit("unused.a(member.o)", &[], &archive, &archive_meta, 6);
         let select = |grouped| {
             let mut files = vec![RawInput::Lto(&regular)];
             for (index, library) in libraries.iter().enumerate() {
@@ -344,22 +302,8 @@ fn common_first_reads_match_the_original_scan_with_a_singleton_dso_group() {
                 assert!(transferred.is_some(), "the actual extraction catalog must be imported");
                 let libraries = [2, 3, 4];
                 assert_eq!(
-                    bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                        par,
-                        keys,
-                        &files,
-                        &libraries,
-                        &selected.live,
-                        &mut transferred
-                    )),
-                    bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                        par,
-                        keys,
-                        &files,
-                        &libraries,
-                        &selected.live,
-                        &mut None
-                    )),
+                    demanded(keys, &files, &libraries, &selected.live, &mut transferred),
+                    demanded(keys, &files, &libraries, &selected.live, &mut None),
                     "the real extraction output supports a fresh COMMON query"
                 );
             }
@@ -380,16 +324,11 @@ fn first_read_proofs_cannot_seed_hidden_current_or_future_libraries() {
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = dso_image(&[LazySym::StrongDef(b"value")]);
-    let library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "value.so".into(), "value.so", &image, true)
-    })
-    .unwrap();
+    let library = parse_dso(&storage, "value.so", &image, true);
     let provider =
         |visible| Input { library: Some(&library), symbols: &[], metadata: &[], visible, grouped: false, rank: 0 };
     let empty = [provider(true), provider(true)];
-    assert!(!bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par, keys, &empty, 0, &[true; 2], &mut None
-    )));
+    assert!(!demanded_at_read(keys, &empty, 0, &[true; 2], &mut None));
     assert!(!bald_test_support_par::par(|par| at_read_with_kept(par, keys, &empty, 0, &[true; 2], &mut None, &[0, 1])));
     let symbols = [LazySym::StrongUndef(b"value")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"value"), c: name_confirm(keys, b"value"), len: 5, flags: 0 }];
@@ -398,9 +337,7 @@ fn first_read_proofs_cannot_seed_hidden_current_or_future_libraries() {
         Input { library: None, symbols: &symbols, metadata: &metadata, visible: true, grouped: false, rank: 0 },
         provider(true),
     ];
-    let fresh = bald_test_support_par::par(|par| {
-        as_needed_libraries_demanded_at_read(par, keys, &inputs, 2, &[true; 3], &mut None)
-    });
+    let fresh = demanded_at_read(keys, &inputs, 2, &[true; 3], &mut None);
     assert!(fresh, "the discarded predecessor must not suppress the later provider");
     assert_eq!(
         bald_test_support_par::par(|par| at_read_with_kept(par, keys, &inputs, 2, &[true; 3], &mut None, &[0, 1])),
@@ -414,14 +351,8 @@ fn first_read_proofs_preserve_dt_needed_referrer_exclusions() {
     let keys = storage.name_hash().keys();
     let first_image = dso_image(&[LazySym::StrongDef(b"value"), LazySym::StrongUndef(b"later")]);
     let later_image = dso_image(&[LazySym::StrongDef(b"later")]);
-    let mut first = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "first.so".into(), "first.so", &first_image, true)
-    })
-    .unwrap();
-    let mut later = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "later.so".into(), "later.so", &later_image, true)
-    })
-    .unwrap();
+    let mut first = parse_dso(&storage, "first.so", &first_image, true);
+    let mut later = parse_dso(&storage, "later.so", &later_image, true);
     later.soname = b"later.so".to_vec();
     let symbols = [LazySym::StrongUndef(b"value")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"value"), c: name_confirm(keys, b"value"), len: 5, flags: 0 }];
@@ -440,12 +371,8 @@ fn first_read_proofs_preserve_dt_needed_referrer_exclusions() {
             provider(&first),
             provider(&later),
         ];
-        assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-            par, keys, &inputs, 1, &[true; 3], &mut None
-        )));
-        let fresh = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded_at_read(par, keys, &inputs, 2, &[true; 3], &mut None)
-        });
+        assert!(demanded_at_read(keys, &inputs, 1, &[true; 3], &mut None));
+        let fresh = demanded_at_read(keys, &inputs, 2, &[true; 3], &mut None);
         assert_eq!(fresh, !needed);
         assert_eq!(
             bald_test_support_par::par(|par| at_read_with_kept(par, keys, &inputs, 2, &[true; 3], &mut None, &[1])),
@@ -460,17 +387,9 @@ fn prepared_group_demand_matches_fresh_queries_after_visibility_and_liveness_cha
     let keys = storage.name_hash().keys();
     let reference = [LazySym::StrongUndef(b"value")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"value"), c: name_confirm(keys, b"value"), len: 5, flags: 0 }];
-    let mut image = super::script_opening_fixture::image(&[LazySym::StrongDef(b"value")]);
-    Le::put_at(&mut image, 16, 3u16);
-    Le::put_at(&mut image, 64 + 3 * 64 + 4, 11u32);
-    let library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "first.so".into(), "first.so", &image, true)
-    })
-    .unwrap();
-    let second = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "second.so".into(), "second.so", &image, true)
-    })
-    .unwrap();
+    let image = dso_image(&[LazySym::StrongDef(b"value")]);
+    let library = parse_dso(&storage, "first.so", &image, true);
+    let second = parse_dso(&storage, "second.so", &image, true);
     let regular =
         || Input { library: None, symbols: &reference, metadata: &metadata, visible: true, grouped: false, rank: 0 };
     let provider =
@@ -483,12 +402,8 @@ fn prepared_group_demand_matches_fresh_queries_after_visibility_and_liveness_cha
     // definitions came from the same complete prehashed name table.
     for (index, expected) in [(1, true), (3, false)] {
         for round in 0..3 {
-            let reused = bald_test_support_par::par(|par| {
-                as_needed_libraries_demanded_at_read(par, keys, &inputs, index, &live, &mut prepared)
-            });
-            let fresh = bald_test_support_par::par(|par| {
-                as_needed_libraries_demanded_at_read(par, keys, &inputs, index, &live, &mut None)
-            });
+            let reused = demanded_at_read(keys, &inputs, index, &live, &mut prepared);
+            let fresh = demanded_at_read(keys, &inputs, index, &live, &mut None);
             assert_eq!(reused, fresh, "unchanged-live query {index}, round {round}");
             assert_eq!(reused, expected, "unchanged-live query {index}, round {round}");
         }
@@ -496,36 +411,19 @@ fn prepared_group_demand_matches_fresh_queries_after_visibility_and_liveness_cha
     // Initial group setup can hide a discarded DSO without invalidating any
     // regular-input facts or losing that DSO's prehashed identity.
     inputs[1].visible = false;
-    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &inputs,
-        3,
-        &live,
-        &mut prepared
-    )));
-    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par, keys, &inputs, 3, &live, &mut None
-    )));
+    assert!(demanded_at_read(keys, &inputs, 3, &live, &mut prepared));
+    assert!(demanded_at_read(keys, &inputs, 3, &live, &mut None));
     for (visible, live) in [(true, [false, true, false, true]), (false, [true; 4]), (true, [true; 4])] {
         inputs[0].visible = visible;
         inputs[2].visible = visible;
         let effective: Vec<_> = inputs.iter().zip(live).map(|(input, live)| input.visible && live).collect();
         prepared.as_mut().as_mut().unwrap().prepare_group_query(&effective);
-        let reused = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded(par, keys, &inputs, &[3], &effective, &mut prepared)
-        });
-        let fresh = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded(par, keys, &inputs, &[3], &effective, &mut None)
-        });
+        let reused = demanded(keys, &inputs, &[3], &effective, &mut prepared);
+        let fresh = demanded(keys, &inputs, &[3], &effective, &mut None);
         assert_eq!(reused, fresh);
         assert_eq!(reused, [visible && live[0]]);
-        let repeated = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded_at_read(par, keys, &inputs, 3, &effective, &mut prepared)
-        });
-        let fresh = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded_at_read(par, keys, &inputs, 3, &effective, &mut None)
-        });
+        let repeated = demanded_at_read(keys, &inputs, 3, &effective, &mut prepared);
+        let fresh = demanded_at_read(keys, &inputs, 3, &effective, &mut None);
         assert_eq!(repeated, fresh, "repeated first read after visibility={visible}, live={live:?}");
     }
     // A later reference in one group may activate a DSO on its rescan but
@@ -539,30 +437,10 @@ fn prepared_group_demand_matches_fresh_queries_after_visibility_and_liveness_cha
     }
     let mut prepared =
         bald_test_support_par::par(|par| DemandScan::for_group_libraries(par, keys, &group, &[true; 2], &mut None));
-    assert!(!bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &group,
-        0,
-        &[true; 2],
-        &mut prepared
-    )));
+    assert!(!demanded_at_read(keys, &group, 0, &[true; 2], &mut prepared));
     prepared.as_mut().as_mut().unwrap().prepare_group_query(&[true; 2]);
-    assert_eq!(
-        bald_test_support_par::par(|par| as_needed_libraries_demanded(
-            par,
-            keys,
-            &group,
-            &[0],
-            &[true; 2],
-            &mut prepared
-        )),
-        [true]
-    );
-    assert_eq!(
-        bald_test_support_par::par(|par| as_needed_libraries_demanded(par, keys, &group, &[0], &[true; 2], &mut None)),
-        [true]
-    );
+    assert_eq!(demanded(keys, &group, &[0], &[true; 2], &mut prepared), [true]);
+    assert_eq!(demanded(keys, &group, &[0], &[true; 2], &mut None), [true]);
 }
 
 #[test]
@@ -572,10 +450,7 @@ fn cloned_demand_snapshots_isolate_new_references_and_liveness_resets() {
     let symbols = [LazySym::StrongUndef(b"value")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"value"), c: name_confirm(keys, b"value"), len: 5, flags: 0 }];
     let image = dso_image(&[LazySym::StrongDef(b"value")]);
-    let library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-    })
-    .unwrap();
+    let library = parse_dso(&storage, "provider.so", &image, true);
     let inputs = [
         Input { library: None, symbols: &symbols, metadata: &metadata, visible: true, grouped: false, rank: 0 },
         Input { library: Some(&library), symbols: &[], metadata: &[], visible: true, grouped: false, rank: 0 },
@@ -583,59 +458,20 @@ fn cloned_demand_snapshots_isolate_new_references_and_liveness_resets() {
     let absent = [false, true];
     let present = [true; 2];
     let mut original = None;
-    assert!(!bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &inputs,
-        1,
-        &absent,
-        &mut original
-    )));
+    assert!(!demanded_at_read(keys, &inputs, 1, &absent, &mut original));
     let mut changed = original.clone();
-    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &inputs,
-        1,
-        &present,
-        &mut changed
-    )));
+    assert!(demanded_at_read(keys, &inputs, 1, &present, &mut changed));
     assert_eq!(
-        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-            par,
-            keys,
-            &inputs,
-            1,
-            &absent,
-            &mut original
-        )),
-        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-            par, keys, &inputs, 1, &absent, &mut None
-        )),
+        demanded_at_read(keys, &inputs, 1, &absent, &mut original),
+        demanded_at_read(keys, &inputs, 1, &absent, &mut None),
         "a new reference in a clone must not retain the original snapshot's library"
     );
     let mut retained = changed.clone();
     changed.as_mut().unwrap().prepare_group_query(&absent);
-    assert!(!bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &inputs,
-        1,
-        &absent,
-        &mut changed
-    )));
+    assert!(!demanded_at_read(keys, &inputs, 1, &absent, &mut changed));
     assert_eq!(
-        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-            par,
-            keys,
-            &inputs,
-            1,
-            &present,
-            &mut retained
-        )),
-        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-            par, keys, &inputs, 1, &present, &mut None
-        )),
+        demanded_at_read(keys, &inputs, 1, &present, &mut retained),
+        demanded_at_read(keys, &inputs, 1, &present, &mut None),
         "resetting a clone must not discard the original snapshot's reference"
     );
 }
@@ -652,14 +488,8 @@ fn appended_group_catalog_preserves_seed_slots_and_compiler_reference_positions(
     };
     let early_image = image(b"added");
     let late_image = image(b"value");
-    let early = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "early.so".into(), "early.so", &early_image, true)
-    })
-    .unwrap();
-    let late = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "late.so".into(), "late.so", &late_image, true)
-    })
-    .unwrap();
+    let early = parse_dso(&storage, "early.so", &early_image, true);
+    let late = parse_dso(&storage, "late.so", &late_image, true);
     let symbols = [LazySym::StrongUndef(b"value"), LazySym::StrongUndef(b"added")];
     let metadata: Vec<_> = [b"value".as_slice(), b"added".as_slice()]
         .into_iter()
@@ -685,9 +515,7 @@ fn appended_group_catalog_preserves_seed_slots_and_compiler_reference_positions(
     ];
     let live = [true; 3];
     let mut main = None;
-    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par, keys, &inputs, 2, &live, &mut main
-    )));
+    assert!(demanded_at_read(keys, &inputs, 2, &live, &mut main));
     let mut original = Vec::new();
     main.as_ref().unwrap().note_summary::<false>(keys, &symbols, &metadata, &mut original);
     assert_eq!(original.len(), 1);
@@ -704,44 +532,22 @@ fn appended_group_catalog_preserves_seed_slots_and_compiler_reference_positions(
     prior_snapshot.as_ref().unwrap().note_summary::<false>(keys, &symbols, &metadata, &mut prior_hits);
     assert_eq!(prior_hits.len(), 1, "extending a cloned catalog must not insert names into the original");
     assert_eq!(prior_hits[0].0, original[0].0);
-    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &inputs,
-        2,
-        &live,
-        &mut prior_snapshot
-    )));
+    assert!(demanded_at_read(keys, &inputs, 2, &live, &mut prior_snapshot));
     // Binding happens after extension: compiler-only calls cannot retain an
     // earlier provider, while the independent group query keeps native facts.
     main.as_mut().unwrap().plugin_rescan(keys, 0..1, &["value".into()], 2);
     bald_resolve_extract_types::demand::plugin_references(&mut original);
     main.as_mut().unwrap().absorb([original, Vec::new(), Vec::new()].into_iter(), &live, true);
-    assert!(!bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par, keys, &inputs, 1, &live, &mut main
-    )));
-    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par, keys, &inputs, 2, &live, &mut main
-    )));
+    assert!(!demanded_at_read(keys, &inputs, 1, &live, &mut main));
+    assert!(demanded_at_read(keys, &inputs, 2, &live, &mut main));
     // A backward-loaded original reference also arrives after the library;
     // compiler policy must preserve that arrival rather than restore file order.
     let mut arrived = Some(main.as_ref().unwrap().after_loads(&[(0, 2)]));
-    assert!(!bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-        par,
-        keys,
-        &inputs,
-        2,
-        &live,
-        &mut arrived
-    )));
+    assert!(!demanded_at_read(keys, &inputs, 2, &live, &mut arrived));
     for index in [1, 2] {
         assert_eq!(
-            bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                par, keys, &inputs, index, &live, &mut group
-            )),
-            bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                par, keys, &inputs, index, &live, &mut None
-            ))
+            demanded_at_read(keys, &inputs, index, &live, &mut group),
+            demanded_at_read(keys, &inputs, index, &live, &mut None)
         );
     }
 }
@@ -751,14 +557,8 @@ fn transferred_catalog_remaps_regular_holes_and_discards_query_state() {
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = dso_image(&[LazySym::StrongDef(b"value")]);
-    let first = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "first.so".into(), "first.so", &image, true)
-    })
-    .unwrap();
-    let second = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "second.so".into(), "second.so", &image, true)
-    })
-    .unwrap();
+    let first = parse_dso(&storage, "first.so", &image, true);
+    let second = parse_dso(&storage, "second.so", &image, true);
     let reference = [LazySym::StrongUndef(b"value")];
     let common = [LazySym::Common(b"value")];
     let weak = [LazySym::WeakUndef(b"value")];
@@ -772,17 +572,7 @@ fn transferred_catalog_remaps_regular_holes_and_discards_query_state() {
     let mut scan = bald_test_support_par::par(|par| {
         DemandScan::for_group_libraries(par, keys, &original, &original_live, &mut None)
     });
-    assert_eq!(
-        bald_test_support_par::par(|par| as_needed_libraries_demanded(
-            par,
-            keys,
-            &original,
-            &[2, 3],
-            &original_live,
-            &mut scan
-        )),
-        [true, false]
-    );
+    assert_eq!(demanded(keys, &original, &[2, 3], &original_live, &mut scan), [true, false]);
     let mut snapshot = scan.as_ref().as_ref().unwrap().clone();
     snapshot = snapshot.after_loads(&[(0, 3)]);
     snapshot.plugin_rescan(keys, 0..1, &["value".into()], 3);
@@ -799,21 +589,8 @@ fn transferred_catalog_remaps_regular_holes_and_discards_query_state() {
         let mut transferred =
             snapshot.catalog().remapped(&[Some(0), None, Some(1), Some(2)]).unwrap().fresh_scan(&inputs);
         assert!(transferred.is_some(), "{case}: the remapped catalog must be imported");
-        let fresh = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded(par, keys, &inputs, &[1, 2], &live, &mut None)
-        });
-        assert_eq!(
-            bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                par,
-                keys,
-                &inputs,
-                &[1, 2],
-                &live,
-                &mut transferred
-            )),
-            fresh,
-            "{case}"
-        );
+        let fresh = demanded(keys, &inputs, &[1, 2], &live, &mut None);
+        assert_eq!(demanded(keys, &inputs, &[1, 2], &live, &mut transferred), fresh, "{case}");
         assert_eq!(fresh[0], present && case != "weak", "{case}: reference oracle");
         let mut hits = Vec::new();
         transferred.as_ref().unwrap().note_summary::<false>(keys, &reference, &metadata, &mut hits);
@@ -824,14 +601,7 @@ fn transferred_catalog_remaps_regular_holes_and_discards_query_state() {
         );
     }
     assert_eq!(
-        bald_test_support_par::par(|par| as_needed_libraries_demanded(
-            par,
-            keys,
-            &original,
-            &[2, 3],
-            &original_live,
-            &mut scan
-        )),
+        demanded(keys, &original, &[2, 3], &original_live, &mut scan),
         [true, false],
         "queries on transferred catalogs leave the original snapshot intact"
     );
@@ -865,10 +635,7 @@ fn native_binding_query_keeps_ir_definitions_without_ir_reference_flags() {
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = dso_image(&[LazySym::StrongDef(b"f"), LazySym::StrongDef(b"g")]);
-    let dso = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-    })
-    .unwrap();
+    let dso = parse_dso(&storage, "provider.so", &image, true);
     let ir = [LazySym::StrongUndef(b"f"), LazySym::StrongDef(b"g")];
     let native = [LazySym::StrongUndef(b"g")];
     let metadata: Vec<_> = [b"f".as_slice(), b"g"]
@@ -881,43 +648,19 @@ fn native_binding_query_keeps_ir_definitions_without_ir_reference_flags() {
         })
         .collect();
     let files = [QueryInput::Ir(&ir, &metadata), QueryInput::Native(&native, &metadata[1..]), QueryInput::Dso(&dso)];
+    let first_read = |cache: &mut Option<DemandScan>| {
+        bald_test_support_par::par(|par| {
+            bald_resolve_extract_demand::first_read_libraries(par, keys, &files, &[2], &[true; 3], cache)
+        })
+    };
     let mut scan = None;
     assert_eq!(
-        bald_test_support_par::par(|par| bald_resolve_extract_demand::first_read_libraries(
-            par,
-            keys,
-            &files,
-            &[2],
-            &[true; 3],
-            &mut scan
-        )),
+        first_read(&mut scan),
         [true],
         "original IR f retains the library independently of native archive binding"
     );
     let mut native_scan = scan.clone();
     native_scan.as_mut().unwrap().omit_ir_reference(keys, b"f");
-    assert_eq!(
-        bald_test_support_par::par(|par| bald_resolve_extract_demand::first_read_libraries(
-            par,
-            keys,
-            &files,
-            &[2],
-            &[true; 3],
-            &mut native_scan
-        )),
-        [false],
-        "native g is already satisfied by the original IR definition"
-    );
-    assert_eq!(
-        bald_test_support_par::par(|par| bald_resolve_extract_demand::first_read_libraries(
-            par,
-            keys,
-            &files,
-            &[2],
-            &[true; 3],
-            &mut scan
-        )),
-        [true],
-        "the independent binding query must not mutate dependency retention"
-    );
+    assert_eq!(first_read(&mut native_scan), [false], "native g is already satisfied by the original IR definition");
+    assert_eq!(first_read(&mut scan), [true], "the independent binding query must not mutate dependency retention");
 }

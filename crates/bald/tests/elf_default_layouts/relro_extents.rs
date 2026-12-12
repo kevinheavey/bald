@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{bald_bin, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,13 +29,11 @@ fn a34_relroall_01_gnu_x86_norelro_now_noseparate_code_insert_at_got_plt_links()
     .unwrap();
     for mode in ["-pie", "-no-pie"] {
         let out = dir.join(format!("w{mode}"));
-        let link = uncached_in("gcc", &dir)
+        uncached_in("gcc", &dir)
             .arg(format!("-B{}", bin.display()))
             .args([mode, "w.c", "-Wl,-z,norelro,-z,now,-z,noseparate-code,-T,ins.ld", "-o"])
             .arg(&out)
-            .output()
-            .unwrap();
-        assert!(link.status.success(), "{mode}: {}", String::from_utf8_lossy(&link.stderr));
+            .checked_output();
         let run = Command::new(&out).output().unwrap();
         assert_eq!(
             (run.status.code(), String::from_utf8_lossy(&run.stdout).into_owned()),
@@ -110,8 +108,7 @@ fn a34_relroall_02_gnu_arm_script_got_plt_statement_keeps_lazy_slots_writable() 
     }
     let bald_ld = bald_bin(&dir, &["ld", "ld.lld"]).join("ld");
     let ld = |args: &[&str]| {
-        let out = uncached_in(&bald_ld, &dir).args(args).output().unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached_in(&bald_ld, &dir).args(args).checked_output();
     };
     ld(&["-shared", "lib.o", "-o", "libf.so", "-soname", "libf.so"]);
     let rpath = dir.display().to_string();

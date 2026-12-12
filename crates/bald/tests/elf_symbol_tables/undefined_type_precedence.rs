@@ -58,8 +58,7 @@ fn undefined_type_precedence_matches_each_native_frontend() {
             Command::new(&reference)
                 .arg("-shared")
                 .args(&inputs)
-                .arg("-o")
-                .arg(&expected)
+                .output_file(&expected)
                 .checked_as("reference declaration order");
             let expected = metadata(&expected);
             for workers in [1, 4] {
@@ -69,8 +68,7 @@ fn undefined_type_precedence_matches_each_native_frontend() {
                     .arg(format!("--threads={workers}"))
                     .arg("-shared")
                     .args(&inputs)
-                    .arg("-o")
-                    .arg(&image)
+                    .output_file(&image)
                     .checked_as("candidate declaration order");
                 let actual = metadata(&image);
                 eprintln!("lld={lld} case={case} workers={workers}: reference={expected:?}, candidate={actual:?}");

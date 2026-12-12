@@ -19,8 +19,7 @@ fn link(image: &Path, objects: &[&Path], flags: &[&str], threads: &str) -> Outpu
         .args(flags)
         .args(["--no-fork", "-e", "_start", threads])
         .args(objects)
-        .arg("-o")
-        .arg(image)
+        .output_file(image)
         .output()
         .unwrap()
 }

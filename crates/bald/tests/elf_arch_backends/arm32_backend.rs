@@ -1,17 +1,16 @@
 #![cfg(target_os = "linux")]
 use crate::support::{linked, tool};
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
+use bald_test_support_drivers::{llvm_mc_file, scratch_dir};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn assemble_for(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(
-        dir.join(format!("{name}.s")),
+    llvm_mc_file(
+        dir,
+        triple,
+        &[],
+        name,
         format!(" .syntax unified\n{source}\n .section .note.GNU-stack,\"\",%progbits\n"),
-    );
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
-    obj
+    )
 }
 
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {

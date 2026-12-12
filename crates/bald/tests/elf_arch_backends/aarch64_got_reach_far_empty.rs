@@ -2,7 +2,7 @@
 use crate::support::{run, symbol};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, command_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 
 /// GNU ld 2.44 (never relaxes) and LLD 23 (`tryRelaxAdrpLdr` checks the final
 /// distance) keep the `adrp`/`ldr` GOT load of a target more than ±4 GiB from
@@ -16,8 +16,7 @@ fn aarch64_got_load_of_label_in_far_empty_section_keeps_its_slot() {
             return;
         }
     }
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("start.s"),
         ".text\n.globl _start\n.type _start,%function\n_start:\n\
@@ -72,8 +71,7 @@ fn gnu_section_start_of_empty_orphan_keeps_its_symbol_address() {
             return;
         }
     }
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("a.s"), ".text\n.globl _start\n_start: ret\n.data\n.quad far\n").unwrap();
     run(command_in("as", dir).args(["a.s", "-o", "a.o"]), "as");
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();

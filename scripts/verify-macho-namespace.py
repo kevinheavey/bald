@@ -1,14 +1,11 @@
 """Compare Mach-O namespace and undefined-symbol policies through diagnostics, header flags and nlist ordinals."""
-import argparse
 from itertools import product
 import os
-from pathlib import Path
-import shutil
 import struct
 import subprocess
-import tempfile
 
 from reference_lld import reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 NAMESPACES = ("-flat_namespace", "-twolevel_namespace")
@@ -120,10 +117,7 @@ def configuration_conflicts(drivers, obj, work, failures):
 
 def survey(linker, work):
     alias = work / ("ld64.lld.exe" if os.name == "nt" else "ld64.lld")
-    if os.name == "nt":
-        shutil.copy2(linker, alias)
-    else:
-        alias.symlink_to(linker)
+    linker_alias(linker, alias)
     drivers = ([reference_lld("ld64.lld")], [alias, "--no-fork"], [linker, "--no-fork"])
     histories = [history for length in range(3) for history in product((*NAMESPACES, *TREATMENTS), repeat=length)]
     for first, last in product(TREATMENTS, repeat=2):
@@ -150,8 +144,5 @@ def survey(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        print(f"Verified {survey(args.linker.resolve(strict=True), Path(directory))} Mach-O namespace links.")
+    with linker_survey(__doc__) as (linker, work):
+        print(f"Verified {survey(linker, work)} Mach-O namespace links.")

@@ -1,7 +1,7 @@
 //! GNU loader auditing cases adapted from glibc's elf suite.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
@@ -10,17 +10,14 @@ use std::process::{Command, Output};
 
 fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(file);
-    output_ok(
-        with_bald("cc", t)
-            .current_dir(t.dir.path())
-            .arg("-Wl,--no-as-needed")
-            .args(inputs)
-            .args(flags)
-            .arg("-Wl,-rpath,$ORIGIN")
-            .arg("-o")
-            .arg(&image),
-        &format!("link audit fixture {file}"),
-    );
+    with_bald("cc", t)
+        .current_dir(t.dir.path())
+        .arg("-Wl,--no-as-needed")
+        .args(inputs)
+        .args(flags)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .output_file(&image)
+        .checked_as(&format!("link audit fixture {file}"));
     image
 }
 
@@ -68,7 +65,7 @@ fn run(t: &TestDir, exe: &Path, auditor: Option<&Path>, bind_now: bool) -> Outpu
     if bind_now {
         command.env("LD_BIND_NOW", "1");
     }
-    output_ok(&mut command, "run under the glibc audit interface")
+    command.checked_as("run under the glibc audit interface")
 }
 
 const PWD: &str = r#"

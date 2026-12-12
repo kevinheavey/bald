@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::cc;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -26,9 +26,7 @@ fn gnu_ld() -> PathBuf {
 }
 
 fn ok(command: &mut Command, what: &str) -> Output {
-    let output = command.env("BALD_CACHE", "0").output().unwrap();
-    assert!(output.status.success(), "{what} failed: {}", String::from_utf8_lossy(&output.stderr));
-    output
+    command.env("BALD_CACHE", "0").checked_as(what)
 }
 
 /// A scratch directory with `bald/ld` (bald's GNU personality) and `ref/ld`
@@ -82,13 +80,11 @@ fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition(
     );
     let mut outputs = Vec::new();
     for linker in ["ref", "bald"] {
-        let link = uncached_in("gcc", &dir)
+        uncached_in("gcc", &dir)
             .arg(format!("-B{}", dir.join(linker).display()))
             .args(["-O1", "-flto", "main.o", "-Wl,--as-needed", "libl.so", "-Wl,-rpath,$ORIGIN"])
             .args(["-o", &format!("{linker}.out")])
-            .output()
-            .unwrap();
-        assert!(link.status.success(), "{linker} link failed: {}", String::from_utf8_lossy(&link.stderr));
+            .checked_output();
         let run = ok(&mut Command::new(dir.join(format!("{linker}.out"))), "program");
         outputs.push(String::from_utf8_lossy(&run.stdout).into_owned());
     }

@@ -2,7 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
 use bald_elf_types::PT_LOAD;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
@@ -17,12 +17,12 @@ fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     if !flags.contains(&"-static-pie") {
         command.arg("-Wl,-rpath,$ORIGIN");
     }
-    output_ok(command.arg("-o").arg(&image), &format!("link {name}"));
+    command.arg("-o").arg(&image).checked_as(&format!("link {name}"));
     image
 }
 
 fn run(exe: &Path) -> Output {
-    output_ok(Command::new(exe).env_remove("LD_LIBRARY_PATH"), &format!("run {}", exe.display()))
+    Command::new(exe).env_remove("LD_LIBRARY_PATH").checked_as(&format!("run {}", exe.display()))
 }
 
 fn interpreter(exe: &Path) -> PathBuf {

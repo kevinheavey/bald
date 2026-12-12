@@ -1,5 +1,5 @@
 use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_incremental::linked_output;
 
 #[test]
 fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
@@ -15,12 +15,7 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
             );
         }
         let link = |cold: bool| {
-            let output = Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args(bald_test_support_incremental::SERIAL_STATS)
-                .args(["--build-id=none", "-e", "entry", "entry.o", "input.o", "-o", "out"])
-                .checked_output();
+            let output = crate::support::entry_command(dir, cold).args(["input.o", "-o", "out"]).checked_output();
             String::from_utf8(output.stderr).unwrap()
         };
         std::fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
@@ -36,8 +31,8 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
         std::fs::copy(dir.join("grown.o"), dir.join("input.o")).unwrap();
         let log = link(false);
         assert!(log.contains("fast relink declined"), "{log}");
-        let incremental = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let incremental = linked_output(dir);
         link(true);
-        assert_eq!(incremental, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(incremental, linked_output(dir));
     }
 }

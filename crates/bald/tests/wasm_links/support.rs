@@ -107,5 +107,10 @@ pub(crate) fn wasm_compile_o1(dir: &Path, name: &str, source: &str, flags: &[&st
 
 /// The import section as `module.field` strings, in order.
 pub(crate) fn imports(module: &[u8]) -> Vec<String> {
-    bald_test_support_wasm_reader::import_names(module, false)
+    bald_test_support_wasm_reader::imports(module)
+        .map(|(module, field, kind)| {
+            assert!(kind < 4, "unexpected import kind {kind}");
+            format!("{module}.{field}")
+        })
+        .collect()
 }

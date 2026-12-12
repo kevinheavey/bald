@@ -1,15 +1,11 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_dynamic::prerequisites::glibc_fixture_or_skip;
 
 #[test]
 fn lto_link_via_plugin_optimizes_and_runs() {
     // bald drives GCC's plugin over slim-LTO objects; the optimizer inlines
     // an internal-only static function away.
-    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
     let a = mk(
         "la.c",
@@ -126,7 +122,7 @@ fn relocatable_lto_with_the_llvm_plugin() {
     let b = mk("lr_b.c", "int helper(int x){ return x * 2; }\n");
 
     let partial = t.path("partial.o");
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["--no-fork", "-plugin"])
         .arg(&plugin)
         .args(["-r", "-o"])

@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{cache, checked};
+use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 fn compile(dir: &Path, triple: &str, dwarf: &str, name: &str, source: &str) {
@@ -56,11 +56,7 @@ fn run(triple: &str, dwarf: &str, edited_first: bool) {
             }
         }
         link(dir, true, edited_first);
-        assert!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-            "fresh image differs: {triple} {dwarf} {step}"
-        );
+        assert!(linked_output(dir) == scratch_output(dir), "fresh image differs: {triple} {dwarf} {step}");
     }
 }
 #[test]
@@ -129,10 +125,6 @@ fn cached_public_names_follow_current_cu_indices_after_insertion_and_removal() {
             assert!(count >= 2, "{log}");
         }
         link(dir, true, true);
-        assert!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-            "CU insertion changed the current index"
-        );
+        assert!(linked_output(dir) == scratch_output(dir), "CU insertion changed the current index");
     }
 }

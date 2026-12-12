@@ -4,9 +4,10 @@
 //! callbacks and i386. Each program brings its own `_tls_used` in place of
 //! the CRT's, so the links need nothing but kernel32.
 
+use crate::support::linkers;
 use crate::support::{cc_for, clang_tools, exit_code};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
+use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, PeCommand, readobj, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -115,9 +116,7 @@ impl Tls {
     /// (where the host runs PE images) and TLS directories.
     #[track_caller]
     fn same(&self, stem: &str, args: &[&str], inputs: &[&Path]) {
-        let mut bald = self.t.as_lld_link();
-        bald.env("BALD_CACHE", "0");
-        let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+        let images = linkers(&self.t).map(|(mut command, who)| {
             let image = self.t.path(&format!("{stem}.{who}.exe"));
             let output = command
                 .current_dir(self.t.dir.path())

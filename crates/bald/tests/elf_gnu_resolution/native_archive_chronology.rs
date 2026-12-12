@@ -38,8 +38,7 @@ impl Case {
         let result = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(args)
-            .arg("-o")
-            .arg(&out)
+            .output_file(&out)
             .output()
             .unwrap();
         if result.status.success() { Ok(out) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }

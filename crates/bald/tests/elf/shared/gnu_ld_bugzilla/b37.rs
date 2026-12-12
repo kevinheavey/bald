@@ -208,8 +208,8 @@ fn pr_30877_riscv_relro_covers_the_got() {
         let segments = readelf_stdout(&["-lW"], &exe);
         let line = segments.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).expect(&segments);
         let fields: Vec<&str> = line.split_whitespace().collect();
-        let start = u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).unwrap();
-        let end = start + u64::from_str_radix(fields[5].trim_start_matches("0x"), 16).unwrap();
+        let start = parse_hex(fields[2]);
+        let end = start + parse_hex(fields[5]);
         let sections = readelf_stdout(&["-SW"], &exe);
         for name in protected {
             let Some(line) = sections.lines().find(|line| line.contains(&format!(" {name} "))) else {

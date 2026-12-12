@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::scratch_dir;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -42,8 +43,7 @@ fn drivers(dir: &Path) {
 #[test]
 fn a_common_probe_and_a_later_extraction_claim_one_physical_member() {
     skip_unless!(tools());
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &scratch_dir();
     drivers(dir);
     compile(dir, "common", "int counter;", false);
     compile(dir, "main", "#include <stdio.h>\nint foo(void); int main(void){printf(\"%d\\n\",foo());}", false);
@@ -67,8 +67,7 @@ fn a_common_probe_and_a_later_extraction_claim_one_physical_member() {
 #[test]
 fn distinct_same_named_members_remain_distinct_and_explicit_repeats_still_fail() {
     skip_unless!(tools());
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &scratch_dir();
     drivers(dir);
     std::fs::create_dir(dir.join("first")).unwrap();
     std::fs::create_dir(dir.join("second")).unwrap();

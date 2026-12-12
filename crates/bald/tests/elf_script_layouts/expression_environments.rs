@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_elf::elf_script::{symbol_value, system_ld};
 use std::path::{Path, PathBuf};
 
@@ -66,8 +66,7 @@ fn early_division_checks_read_command_line_segment_starts() {
         .arg("-T")
         .arg(t.path("default.t"))
         .args(&t.objects)
-        .arg("-o")
-        .arg(t.path("default"))
+        .output_file(t.path("default"))
         .output()
         .unwrap();
     assert!(!output.status.success());

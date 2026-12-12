@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 #[test]
@@ -13,12 +14,7 @@ fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
         let tls = t.object("tls.s", &format!(".text\n.globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.{binding} value\n.type value,@tls_object\nvalue: .long 5\n"));
         for first in [false, true] {
             let inputs = if first { [&tls, &dso] } else { [&dso, &tls] };
-            let result = Command::new(bald_bfd_executable())
-                .args(["--no-fork", "-o"])
-                .arg(t.path("out"))
-                .args(inputs)
-                .output()
-                .unwrap();
+            let result = bald_ld().args(["--no-fork", "-o"]).arg(t.path("out")).args(inputs).output().unwrap();
             let error = String::from_utf8_lossy(&result.stderr);
             assert!(!result.status.success(), "{binding}, first={first}: {error}");
             assert!(error.contains("TLS definition") && error.contains("mismatches non-TLS"), "{error}");

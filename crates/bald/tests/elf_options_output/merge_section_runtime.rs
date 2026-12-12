@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, llvm_mc_relative, scratch_dir, uncached_in};
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -20,18 +20,11 @@ impl Case {
     }
 
     fn asm(&self, name: &str, source: &str) -> String {
-        std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
-        let obj = format!("{name}.o");
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", "x86_64-linux-gnu", &format!("{name}.s"), "-o", &obj])
-            .checked_output();
-        obj
+        llvm_mc_relative(&self.dir, "x86_64-linux-gnu", &[], name, source)
     }
 
     fn link(&self, args: &[&str]) -> Output {
-        let out = uncached_in(self.path("ld.lld"), &self.dir).args(args).output().unwrap();
-        assert!(out.status.success(), "ld.lld {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        out
+        uncached_in(self.path("ld.lld"), &self.dir).args(args).checked_output()
     }
 }
 

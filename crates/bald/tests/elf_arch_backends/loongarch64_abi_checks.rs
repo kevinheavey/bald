@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, bald, command_in};
+use bald_test_support_drivers::{CheckedCommand, bald, command_in, scratch_dir};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -57,8 +57,7 @@ lib_fn:
 #[test]
 fn lld_object_abi_check_skips_dsos_and_objects_without_code() {
     bald_test_support_host_tools::skip_unless!(tools_available(&["llvm-mc", "llvm-objcopy"]));
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let blob_user = assemble(dir, "blob_user.s", BLOB_USER);
     let library_user = assemble(dir, "library_user.s", LIBRARY_USER);
     let lib = assemble(dir, "lib.s", OLD_LIBRARY);

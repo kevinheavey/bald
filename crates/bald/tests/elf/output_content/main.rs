@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -297,7 +298,7 @@ fn no_apply_dynamic_relocs_clears_only_the_relocated_field() {
     let obj = t.path("a.o");
     Command::new("as").arg("-o").arg(&obj).arg(&src).checked_output();
     let exe = t.path("out");
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["-pie", "-z", "noreloc-overflow", "--no-apply-dynamic-relocs", "-o"])
         .arg(&exe)
         .arg(&obj)
@@ -314,12 +315,8 @@ fn no_apply_dynamic_relocs_is_refused_on_rel_targets() {
     let obj = t.path("a.o");
     let assembled = Command::new("as").args(["--32", "-o"]).arg(&obj).arg(&src).output();
     skip_unless!(assembled.is_ok_and(|out| out.status.success()), "skipping: no 32-bit x86 assembler");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["--no-apply-dynamic-relocs", "-pie", "-o"])
-        .arg(t.path("out"))
-        .arg(&obj)
-        .output()
-        .unwrap();
+    let out =
+        bald_ld().args(["--no-apply-dynamic-relocs", "-pie", "-o"]).arg(t.path("out")).arg(&obj).output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && stderr.contains("--no-apply-dynamic-relocs may not be used"), "{stderr}");
 }
@@ -335,7 +332,7 @@ fn no_apply_dynamic_relocs_zeroes_places_on_32_bit_rela_targets() {
     skip_unless!(assembled.is_ok_and(|out| out.status.success()), "skipping: no powerpc-linux-gnu assembler");
     for (apply, words) in [(false, "11111111 00000000 00000000"), (true, "11111111 ")] {
         let lib = t.path(if apply { "apply.so" } else { "zero.so" });
-        let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+        let mut command = bald_ld();
         if !apply {
             command.arg("--no-apply-dynamic-relocs");
         }
@@ -474,7 +471,7 @@ fn a_relinked_shared_library_in_use_gets_a_new_file() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.compile("lib.c", "int f(void) { return 42; }\n", &["-fPIC"]);
     let link = || {
-        let status = Command::new(bald_test_support_base::bald_bfd_executable())
+        let status = bald_ld()
             .env("BALD_CACHE", "0")
             .args(["-shared", "-o"])
             .arg(t.path("lib.so"))

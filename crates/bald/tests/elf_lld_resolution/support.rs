@@ -4,9 +4,8 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, clang_lld, command_in, write_fixture};
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use std::path::Path;
@@ -24,10 +23,11 @@ pub(crate) fn archive(dir: &Path, name: &str, members: &[&str]) {
 pub(crate) fn compile(dir: &Path, stem: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir).args(["-c", "-O1", "-fPIE"]).args(flags).input_output(&file, format!("{stem}.o")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-c", "-O1", "-fPIE"])
+        .args(flags)
+        .input_output(&file, format!("{stem}.o"))
+        .checked_as(&file);
 }
 
 /// Build `lib<stem>.so` (soname `lib<stem>.so`) from `source` with the
@@ -35,14 +35,12 @@ pub(crate) fn compile(dir: &Path, stem: &str, source: &str, flags: &[&str]) {
 pub(crate) fn shared(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir)
-            .args(["-O1", "-fPIC", "-shared", "-fuse-ld=lld"])
-            .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
-            .arg(format!("-Wl,-soname,lib{stem}.so"))
-            .input_output(&file, format!("lib{stem}.so")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-O1", "-fPIC", "-shared", "-fuse-ld=lld"])
+        .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
+        .arg(format!("-Wl,-soname,lib{stem}.so"))
+        .input_output(&file, format!("lib{stem}.so"))
+        .checked_as(&file);
 }
 
 pub(crate) struct Case {
@@ -76,14 +74,12 @@ impl Case {
     /// `clang -c -O1 <case flags> <flags> name.c -o name.o`.
     pub(crate) fn cc(&self, name: &str, source: &str, flags: &[&str]) {
         let c = write_fixture(self.dir.join(format!("{name}.c")), source);
-        let out = Command::new("clang")
+        Command::new("clang")
             .args(["-c", "-O1"])
             .args(self.cflags)
             .args(flags)
             .input_output(&c, self.dir.join(format!("{name}.o")))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     pub(crate) fn ar(&self, name: &str, members: &[&str]) {
@@ -96,14 +92,7 @@ impl Case {
     }
 
     pub(crate) fn link(&self, bald: bool, out: &str, args: &[&str]) -> Output {
-        uncached_in("clang", &self.dir)
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", self.linker(bald).display()))
-            .arg("-o")
-            .arg(out)
-            .args(args)
-            .output()
-            .unwrap()
+        clang_lld(&self.dir, &self.linker(bald)).arg("-o").arg(out).args(args).output().unwrap()
     }
 
     pub(crate) fn run(&self, exe: &str) -> String {
@@ -112,9 +101,7 @@ impl Case {
     }
 
     pub(crate) fn run_ok(&self, exe: &str) -> String {
-        let out = command_in(self.dir.join(exe), &self.dir).output().unwrap();
-        assert!(out.status.success(), "{exe} failed: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        command_in(self.dir.join(exe), &self.dir).checked_stdout()
     }
 
     pub(crate) fn both(&self, args: &[&str]) -> (String, String) {

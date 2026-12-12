@@ -3,6 +3,20 @@ use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
 use bald_input_types::{GsymMeta, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::build_lazy_table;
 
+fn x_member(metadata: &[GsymMeta], rank: u32) -> MemberUnit<'_> {
+    MemberUnit {
+        name: "lib.a(x)",
+        archive_name_len: 5,
+        rank,
+        read_until: Default::default(),
+        data: &[],
+        syms: bald_input_types::LazyRows::Ready(&[LazySym::StrongDef(b"x")]),
+        meta: metadata,
+        grouped: false.into(),
+        has_deplibs: false,
+    }
+}
+
 fn tracker(key: Key, at: Visit, external: bool) -> State {
     let mut facts = FactTable::default();
     facts.ensure(key);
@@ -53,19 +67,8 @@ fn accepted_opening_survives_a_later_rhs_without_suppressing_archive_demand() {
 fn deferred_opening_keeps_actual_reads_and_late_extern_cause_suppression() {
     let context = NameHashContext::default();
     let keys = context.keys();
-    let symbols = [LazySym::StrongDef(b"x")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"x"), c: name_confirm(keys, b"x"), len: 1, flags: 0 }];
-    let member = MemberUnit {
-        has_deplibs: false,
-        grouped: Default::default(),
-        name: "lib.a(x)",
-        archive_name_len: 5,
-        rank: 2,
-        read_until: Default::default(),
-        data: &[],
-        syms: bald_input_types::LazyRows::Ready(&symbols),
-        meta: &metadata,
-    };
+    let member = x_member(&metadata, 2);
     let files = [LoadedFile::Lazy(&member)];
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(metadata.as_slice(), 1)]));
     let entry = lazy.entry_by_name(keys, b"x").unwrap();
@@ -135,19 +138,8 @@ fn tracked_expression_seeds_observe_already_applied_regular_definitions() {
     use bald_resolve_lazy_table::{Definition, raise_definition_state};
     let context = NameHashContext::default();
     let keys = context.keys();
-    let symbols = [LazySym::StrongDef(b"x")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"x"), c: name_confirm(keys, b"x"), len: 1, flags: 0 }];
-    let member = MemberUnit {
-        name: "lib.a(x)",
-        archive_name_len: 5,
-        rank: 2,
-        read_until: Default::default(),
-        data: &[],
-        syms: bald_input_types::LazyRows::Ready(&symbols),
-        meta: &metadata,
-        grouped: false.into(),
-        has_deplibs: false,
-    };
+    let member = x_member(&metadata, 2);
     let files = [LoadedFile::Lazy(&member)];
     let lazy_metadata = [(&metadata[..], 1)];
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
@@ -200,29 +192,13 @@ fn grouped_default_becomes_visible_after_its_first_pass_members() {
 fn retained_definition_after_script_settles_only_a_later_archive_fallback() {
     let context = NameHashContext::default();
     let keys = context.keys();
-    let symbols = [LazySym::StrongDef(b"x")];
     let metadata = [GsymMeta { h: name_bytes_hash(b"x"), c: name_confirm(keys, b"x"), len: 1, flags: 0 }];
-    let member = MemberUnit {
-        name: "lib.a(x)",
-        archive_name_len: 5,
-        rank: 3,
-        read_until: Default::default(),
-        data: &[],
-        syms: bald_input_types::LazyRows::Ready(&symbols),
-        meta: &metadata,
-        grouped: false.into(),
-        has_deplibs: false,
-    };
+    let member = x_member(&metadata, 3);
     let empty = MemberUnit {
         name: "empty.a()",
         archive_name_len: 7,
-        rank: 1,
-        read_until: Default::default(),
-        data: &[],
         syms: bald_input_types::LazyRows::EMPTY,
-        meta: &[],
-        grouped: false.into(),
-        has_deplibs: false,
+        ..x_member(&[], 1)
     };
     let files = [LoadedFile::Lazy(&empty), LoadedFile::Lazy(&empty), LoadedFile::Lazy(&member)];
     let lazy = bald_test_support_par::par(|par| {

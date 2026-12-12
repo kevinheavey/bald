@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
@@ -16,7 +15,7 @@ fn compile(dir: &Path, gcc: (&str, &[&str]), name: &str, source: &str, flags: &[
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(Command::new(gcc.0).args(gcc.1).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj), gcc.0);
+    Command::new(gcc.0).args(gcc.1).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_as(gcc.0);
     obj
 }
 
@@ -82,7 +81,7 @@ fn ppc32_plt_call_stubs_are_labelled_with_their_own_imports() {
     };
     if let Some(mut gnu) = gnu_ppc32_ld() {
         let reference = dir.path().join("gnu.so");
-        output_ok(gnu.current_dir(dir.path()).args(["-shared", user, "liblib.so", "-o"]).arg(&reference), "GNU ld");
+        gnu.current_dir(dir.path()).args(["-shared", user, "liblib.so", "-o"]).arg(&reference).checked_as("GNU ld");
         expect_named("GNU ld", &call_labels(objdump, &reference));
     }
     let reference = dir.path().join("lld.so");
@@ -102,7 +101,7 @@ fn ppc32_plt_call_stubs_are_labelled_with_their_own_imports() {
 /// `(address, size)` of the first section called `name`, from `readelf -SW`.
 fn section(file: &Path, name: &str) -> Option<(u64, u64)> {
     let readelf = bald_test_support_base::elf_tools::readelf();
-    let out = output_ok(Command::new(readelf).arg("-SW").arg(file), readelf);
+    let out = Command::new(readelf).arg("-SW").arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
         let line = line.split_once(']')?.1;
         let parts: Vec<&str> = line.split_whitespace().collect();
@@ -116,7 +115,7 @@ fn section(file: &Path, name: &str) -> Option<(u64, u64)> {
 /// Address of `symbol` in `file`'s `.symtab`.
 fn symbol(file: &Path, name: &str) -> Option<u64> {
     let readelf = bald_test_support_base::elf_tools::readelf();
-    let out = output_ok(Command::new(readelf).arg("-sW").arg(file), readelf);
+    let out = Command::new(readelf).arg("-sW").arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
         let parts: Vec<&str> = line.split_whitespace().collect();
         (parts.len() == 8 && parts[7] == name).then(|| u64::from_str_radix(parts[1], 16).ok()).flatten()
@@ -152,7 +151,7 @@ fn ppc32_glink_has_an_unwind_fde() {
     };
     if let Some(mut gnu) = gnu_ppc32_ld() {
         let reference = dir.path().join("reference.so");
-        output_ok(gnu.args(["-shared", obj, "-o"]).arg(&reference), "GNU ld");
+        gnu.args(["-shared", obj, "-o"]).arg(&reference).checked_as("GNU ld");
         if let Some(resolver) = symbol(&reference, "__glink_PLTresolve") {
             assert!(covered(&reference, resolver), "GNU ld gives __glink_PLTresolve an FDE");
         }
@@ -183,7 +182,7 @@ fn ppc32_rel16_distance_wraps_across_the_address_space_as_gnu_ld() {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("a.s"), ".globl _start\n.text\n_start:\n.short target-.\n").unwrap();
     let assembler = format!("{prefix}as");
-    output_ok(Command::new(&assembler).current_dir(dir.path()).args(["-a32", "-mbig", "a.s", "-o", "a.o"]), &assembler);
+    Command::new(&assembler).current_dir(dir.path()).args(["-a32", "-mbig", "a.s", "-o", "a.o"]).checked_as(&assembler);
     let args = ["-m", "elf32ppc", "a.o", "--defsym", "target=0xfffff800", "-Ttext=0x1000"];
     let text = |image: &str| {
         let dump =
@@ -201,7 +200,7 @@ fn ppc32_rel16_distance_wraps_across_the_address_space_as_gnu_ld() {
     assert_eq!(text("bald.out"), "1000 e800");
     let gnu = format!("{prefix}ld");
     if available(&gnu) {
-        output_ok(Command::new(&gnu).current_dir(dir.path()).args(args).args(["-o", "gnu.out"]), &gnu);
+        Command::new(&gnu).current_dir(dir.path()).args(args).args(["-o", "gnu.out"]).checked_as(&gnu);
         assert_eq!(text("gnu.out"), "1000 e800");
     }
 }

@@ -1,7 +1,7 @@
 use bald_input_cache_format::CacheHeader;
 use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_fingerprint::probe_hash;
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -75,7 +75,7 @@ fn exercise_data_digests(bytes: usize) {
             if note.content_hash != 0 {
                 assert_eq!(note.content_hash, probe_hash(&std::fs::read(dir.join(&input)).unwrap()));
             }
-            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let expected = linked_output(dir);
             stage("grown");
             let log = link(false);
             if note.content_hash != 0 {
@@ -83,7 +83,7 @@ fn exercise_data_digests(bytes: usize) {
             }
             assert!(link(false).contains("null-link"));
             link(true);
-            assert_eq!(expected, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+            assert_eq!(expected, linked_output(dir));
         }
     }
 }
@@ -113,25 +113,20 @@ fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
         std::fs::copy(dir.join(format!("{name}.o")), dir.join(input)).unwrap();
     };
     let link = |cold| {
-        checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--build-id=none",
-                    "--stats",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "input0.o",
-                    "input1.o",
-                    "input2.o",
-                    "-o",
-                    "out",
-                ]),
-        )
+        checked(crate::support::relink_command(dir, cold).args([
+            "--no-fork",
+            "--threads=1",
+            "--build-id=none",
+            "--stats",
+            "-e",
+            "entry",
+            "entry.o",
+            "input0.o",
+            "input1.o",
+            "input2.o",
+            "-o",
+            "out",
+        ]))
     };
     stage("base", "input0.o");
     stage("second", "input1.o");
@@ -141,9 +136,9 @@ fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
     for (name, input) in [("grown", "input0.o"), ("body", "input1.o"), ("size", "input2.o")] {
         stage(name, input);
         link(false);
-        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let expected = linked_output(dir);
         assert!(link(false).contains("null-link"));
         link(true);
-        assert_eq!(expected, bald_test_support_incremental::read_output(dir.join("out")).unwrap(), "{name}");
+        assert_eq!(expected, linked_output(dir), "{name}");
     }
 }

@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, llvm_mc_relative, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -22,17 +22,11 @@ impl Case {
 
     /// Assemble `source` for `triple` with LLVM MC into `name`.o.
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
-        let obj = format!("{name}.o");
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .checked_output();
-        obj
+        llvm_mc_relative(&self.dir, triple, &[], name, source)
     }
 
     fn link(&self, args: &[&str]) {
-        let out = uncached_in(bald_bfd_executable(), &self.dir).args(args).output().unwrap();
-        assert!(out.status.success(), "bald {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached_in(bald_bfd_executable(), &self.dir).args(args).checked_output();
     }
 
     /// Exit status of `image`, run directly or under `qemu`.

@@ -1,7 +1,7 @@
 //! Packing and loader store forms follow placed addresses, including script replay.
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, read_at_va, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_debug::relr_places;
@@ -66,7 +66,7 @@ fn relr_split_settles_after_odd_output_bases_and_input_alignment() {
                 if deferred {
                     command.arg("--no-apply-dynamic-relocs");
                 }
-                output_ok(command.arg(&object).arg("-o").arg(&image), "link address-sensitive word");
+                command.arg(&object).arg("-o").arg(&image).checked_as("link address-sensitive word");
                 let pointer = sym_addr(&image, "pointer");
                 assert_eq!(pointer, reference_pointer, "{alignment}/{prefix}/{flavor}");
                 assert_eq!(relr_places(&image).contains(&pointer), reference_packed, "{alignment}/{prefix}/{flavor}");

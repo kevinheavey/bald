@@ -2,7 +2,7 @@
 use crate::support::{run, symbol};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use std::path::Path;
 
 const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
@@ -50,8 +50,7 @@ fn gnu_insert_before_data_of_an_empty_aligned_label_section_does_not_move_data()
             return;
         }
     }
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     compile(
         dir,
         "__attribute__((section(\".hooks\"), used)) const char hooks_start[0];\n\
@@ -96,8 +95,7 @@ fn gnu_insert_of_an_empty_writable_section_does_not_make_code_writable() {
             return;
         }
     }
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     compile(
         dir,
         "__attribute__((section(\".hooks\"), used)) int hooks_start[0];\n\

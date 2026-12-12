@@ -5,7 +5,7 @@
 //! fixed.
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -28,9 +28,7 @@ fn assemble(dir: &Path, name: &str, source: &str, flags: &[&str]) {
 }
 
 fn link(dir: &Path, flavor: &str, args: &[&str]) -> Output {
-    let out = Command::new(bald_as(dir, flavor)).current_dir(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "{flavor} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    out
+    Command::new(bald_as(dir, flavor)).current_dir(dir).args(args).checked_output()
 }
 
 /// Standard output and standard error of `out`, without Bald's `bald: `
@@ -62,8 +60,7 @@ fn cref_rows(table: &str, symbol: &str) -> Vec<String> {
 #[test]
 fn cref_names_the_winning_definition_first() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "q1", ".globl _start\n_start: call foo\n ret\n.weak foo\nfoo: ret\n", &[]);
     assemble(dir, "q2", ".globl foo\nfoo: ret\n", &[]);
     let out = link(dir, "ld.bfd", &["q1.o", "q2.o", "--cref", "-o", "out"]);
@@ -83,8 +80,7 @@ fn cref_names_the_winning_definition_first() {
 #[test]
 fn gnu_cref_and_trace_follow_wrap() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "m", ".globl _start\n_start: call foo\n call __real_foo\n ret\n", &[]);
     assemble(dir, "d", ".globl foo, __wrap_foo\nfoo: ret\n__wrap_foo: ret\n", &[]);
     let out = link(dir, "ld.bfd", &["m.o", "d.o", "--wrap=foo", "--cref", "-o", "out"]);
@@ -108,8 +104,7 @@ fn gnu_cref_and_trace_follow_wrap() {
 #[test]
 fn lld_trace_names_the_common_used() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "k1", ".globl _start\n_start: ret\n.comm cv,8,8\n", &[]);
     assemble(dir, "k2", ".comm cv,16,8\n", &[]);
     let out = link(dir, "ld.lld", &["k1.o", "k2.o", "-y", "cv", "-o", "out"]);
@@ -122,8 +117,7 @@ fn lld_trace_names_the_common_used() {
 #[test]
 fn gnu_raw_output_is_not_garbage_collected() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "g",
@@ -143,8 +137,7 @@ fn gnu_raw_output_is_not_garbage_collected() {
 #[test]
 fn lld_relocatable_discard_none_keeps_merge_section_labels() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "l",
@@ -165,8 +158,7 @@ fn lld_relocatable_discard_none_keeps_merge_section_labels() {
 #[test]
 fn lld_wrap_satisfies_a_shared_library_real_reference() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "lib", ".globl foo, __wrap_foo\nfoo: ret\n__wrap_foo: jmp __real_foo\n", &[]);
     assemble(dir, "main", ".globl _start\n_start: call foo\n ret\n", &[]);
     link(dir, "ld.lld", &["-shared", "lib.o", "-o", "libw.so"]);
@@ -180,8 +172,7 @@ fn lld_wrap_satisfies_a_shared_library_real_reference() {
 #[test]
 fn gnu_map_lists_symbols_under_their_input_section() {
     skip_unless!(have_llvm_mc());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "g1", ".globl _start, s1\n_start: ret\ns1: ret\n", &[]);
     assemble(dir, "g2", ".globl s2, s3\ns2: ret\ns3: ret\n", &[]);
     link(dir, "ld.bfd", &["g1.o", "g2.o", "-Map=map", "-o", "out"]);

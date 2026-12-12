@@ -1,7 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::{ScratchDir, scratch_dir};
-use bald_test_support_drivers::{command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use std::process::{Command, Output};
 
 struct Case {

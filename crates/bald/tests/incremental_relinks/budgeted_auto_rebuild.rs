@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -24,11 +24,8 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
         };
         let link = |cold| {
             checked(
-                Command::new(env!("CARGO_BIN_EXE_bald"))
-                    .current_dir(dir)
-                    .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                    .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
-                    .args([
+                crate::support::relink_command(dir, cold).args(bald_test_support_incremental::SERIAL_INCREMENTAL).args(
+                    [
                         "--compress-debug-sections=zlib",
                         "--build-id=none",
                         "-e",
@@ -37,7 +34,8 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
                         "@inputs.rsp",
                         "-o",
                         "out",
-                    ]),
+                    ],
+                ),
             )
         };
         stage("base.o");
@@ -57,20 +55,20 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
         } else {
             assert!(rebuild.contains("incremental compression: reused 1 groups, rebuilt 0 groups"), "{rebuild}");
         }
-        let rebuilt = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let rebuilt = linked_output(dir);
         assert!(link(false).contains("null-link"));
         // Exercise the newly published cache before any cold verification
         // can replace the output and force another recording generation.
         std::fs::copy(dir.join("next.o"), dir.join(&inputs[0])).unwrap();
         let patch = link(false);
         assert!(patch.contains("patch-link"), "{patch}");
-        let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let patched = linked_output(dir);
         assert!(link(false).contains("null-link"));
         link(true);
-        assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(patched, linked_output(dir));
         stage("body.o");
         link(true);
-        assert_eq!(rebuilt, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(rebuilt, linked_output(dir));
         assert_ne!(patched, rebuilt);
     }
 }

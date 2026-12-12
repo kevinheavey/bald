@@ -1,14 +1,12 @@
 """Check where ELF section-collection reports and the linked image are written."""
 
-import argparse
 import itertools
 import os
-from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 def observe(command, work, flags, destination, *, image_stdout=False, collect=True):
@@ -47,10 +45,7 @@ def survey(linker, work):
         if not reference:
             raise RuntimeError("GNU ld.bfd is required")
         alias = work / (name + EXE)
-        if os.name == "nt":
-            shutil.copy2(linker, alias)
-        else:
-            alias.symlink_to(linker)
+        linker_alias(linker, alias)
         llvm = name == "ld.lld"
         default = "stdout" if llvm else "stderr"
         options = [("--no-print-gc-sections", None), ("--print-gc-sections", default)]
@@ -72,8 +67,5 @@ def survey(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, required=True)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as temp:
-        print(f"{survey(args.linker.resolve(strict=True), Path(temp))} ELF report links passed")
+    with linker_survey(__doc__) as (linker, work):
+        print(f"{survey(linker, work)} ELF report links passed")

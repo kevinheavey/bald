@@ -17,8 +17,7 @@ fn link(t: &TestDir, name: &str, inputs: &[&Path], options: &[&str]) -> (PathBuf
         .current_dir(t.dir.path())
         .args(inputs)
         .args(options)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .checked_as("link mold fixture");
     (image, output)
 }

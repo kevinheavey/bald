@@ -7,6 +7,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::clang_object;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 const CALLER: &str = ".arch armv7-a\n.syntax unified\n.thumb\n.text\n\
@@ -57,10 +58,6 @@ fn gnu_absolute_notype_targets_use_arm_state() {
     let source = ".arch armv7-a\n.syntax unified\n.thumb\n.text\n.globl _start\n.thumb_func\n_start: bl rom\n bx lr\n.globl rom\n.set rom, 0x11000\n";
     let object = clang_object(&t.path("rom.s"), source, &["--target=armv7a-linux-gnueabihf"]);
     let image = t.path("rom");
-    Command::new(bald_bfd_executable())
-        .args(["--no-fork", "--section-start=.text=0x10000", "-o"])
-        .arg(&image)
-        .arg(object)
-        .checked_as("GNU link");
+    bald_ld().args(["--no-fork", "--section-start=.text=0x10000", "-o"]).arg(&image).arg(object).checked_as("GNU link");
     assert_eq!(start_calls(&image).first().map(String::as_str), Some("blx"));
 }

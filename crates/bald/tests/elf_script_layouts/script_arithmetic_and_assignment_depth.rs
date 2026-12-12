@@ -2,7 +2,6 @@
 //! assignment graphs and many script sections, in both personalities against
 //! GNU ld 2.44 and LLD.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, SHF_ALLOC, SHT_NOBITS};
 use bald_test_support_host_tools::gnu_ld;
@@ -14,18 +13,6 @@ use std::time::Duration;
 const SHT_PROGBITS: u32 = 1;
 const SHF_WRITE: u64 = 1;
 const SECTIONS: &str = " SECTIONS { .text 0x10000 : { *(.text) } .data : { *(.data) } }";
-
-fn links() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    Some(AsmLinks::new())
-}
 
 /// Each reference linker with the bald personality that follows it.
 fn pairs(t: &AsmLinks) -> [(PathBuf, PathBuf); 2] {
@@ -95,7 +82,7 @@ impl Graph {
 
 #[test]
 fn data_segment_align_with_any_page_sizes_matches_the_references() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for (maxpage, common) in [(3, 3), (24, 12), (6000, 4096), (4096, 4096)] {
         for dot in [0x10003, 0x10013] {
             for relro in [false, true] {
@@ -122,7 +109,7 @@ fn data_segment_align_with_any_page_sizes_matches_the_references() {
 
 #[test]
 fn location_counter_moved_backwards_inside_a_section_follows_the_references() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for body in ["*(.text) . = . - 2;", "BYTE(1); . = 0;"] {
         t.write("script.ld", &format!("SECTIONS {{ .text 0x10000 : {{ {body} }} .data : {{ *(.data) }} }}"));
         for (reference, candidate) in pairs(&t) {
@@ -141,7 +128,7 @@ fn location_counter_moved_backwards_inside_a_section_follows_the_references() {
 
 #[test]
 fn noload_section_at_the_top_of_the_address_space_gets_a_load() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     t.write(
         "script.ld",
         "SECTIONS { .text 0x400000 : { *(.text) } .bss 0xfffffffffffffff0 (NOLOAD) : { . += 8; } /DISCARD/ : { *(.data) } }",
@@ -157,7 +144,7 @@ fn noload_section_at_the_top_of_the_address_space_gets_a_load() {
 
 #[test]
 fn phdrs_load_at_the_top_of_the_address_space() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for address in [0xffff_ffff_ffff_fff0_u64, 0xffff_ffff_ffff_e000] {
         t.write(
             "script.ld",
@@ -172,7 +159,7 @@ fn phdrs_load_at_the_top_of_the_address_space() {
 
 #[test]
 fn lld_rejects_an_output_section_alignment_that_is_not_a_power_of_two() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for alignment in [3, 24, u64::MAX] {
         t.write(
             "script.ld",
@@ -191,7 +178,7 @@ fn lld_rejects_an_output_section_alignment_that_is_not_a_power_of_two() {
 
 #[test]
 fn long_forward_assignment_chains_settle_like_the_references() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     t.obj("ptr", ".data\n.globl ptr\nptr: .quad a0\n");
     let count = 2000;
     let chain = |seed: &str, plus: &str, reversed: bool| {
@@ -231,7 +218,7 @@ fn long_forward_assignment_chains_settle_like_the_references() {
 /// absolute and section-relative seeds have the same value.
 #[test]
 fn shared_assignment_operands_stay_linear_and_keep_movability() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     t.obj("ptr", ".data\n.globl ptr\nptr: .quad a0\n");
     for count in [32, 256, 2048] {
         for seed in ["0x10000", "_start"] {
@@ -262,7 +249,7 @@ fn shared_assignment_operands_stay_linear_and_keep_movability() {
 
 #[test]
 fn partial_link_seed_changes_provenance_without_changing_value() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     t.obj("ptr", ".data\n.globl ptr\nptr: .quad a0\n");
     let mut assignments: Vec<(usize, String)> =
         (0..64).map(|n| (n, format!("a{m} + (a{m} - a{m})", m = n + 1))).collect();
@@ -292,7 +279,7 @@ fn partial_link_seed_changes_provenance_without_changing_value() {
 
 #[test]
 fn discarded_dynamic_section_keeps_symbolic_relocations() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     t.obj("pointer", ".data\n.globl foo,ptr\nfoo: .quad 42\nptr: .quad foo\n");
     t.write("script.ld", "SECTIONS { .data : { *(.data) } /DISCARD/ : { *(.dynamic) } }");
     for linker in [t.bald("ld.bfd"), t.bald("ld.lld")] {
@@ -311,7 +298,7 @@ fn discarded_dynamic_section_keeps_symbolic_relocations() {
 
 #[test]
 fn a_thousand_script_data_sections_keep_their_flags() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let sections: String = (0..1000).map(|n| format!(".s{n} : {{ QUAD({n}); }} ")).collect();
     t.write(
         "script.ld",

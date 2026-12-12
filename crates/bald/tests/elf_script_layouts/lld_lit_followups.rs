@@ -10,8 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(linker: &Path, image: &Path, objects: &[&Path], flags: &[&str]) {
-    let output = uncached(linker).args(flags).args(objects).arg("-o").arg(image).output().unwrap();
-    assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
+    uncached(linker).args(flags).args(objects).arg("-o").arg(image).checked_output();
 }
 
 /// bald run as ld.lld, then the reference LLD.

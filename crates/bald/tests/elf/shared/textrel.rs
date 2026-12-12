@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 fn link_textrel_library(t: &mut TestDir, extra: &[&str]) -> (PathBuf, Output) {
     // The large code model without -fPIC puts an absolute address in .text.
@@ -9,13 +8,7 @@ fn link_textrel_library(t: &mut TestDir, extra: &[&str]) -> (PathBuf, Output) {
         &["-fno-pic", "-mcmodel=large"],
     );
     let library = t.path("libtextrel.so");
-    let output = Command::new(bald_bfd_executable())
-        .args(["-shared", "-o"])
-        .arg(&library)
-        .arg(object)
-        .args(extra)
-        .output()
-        .unwrap();
+    let output = bald_ld().args(["-shared", "-o"]).arg(&library).arg(object).args(extra).output().unwrap();
     (library, output)
 }
 

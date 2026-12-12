@@ -32,3 +32,43 @@ mod tbd_stub_cache;
 mod unloaded_input_selection;
 mod unplaced_input_safety;
 mod unwind_info_patches;
+
+fn dylib_command(arm: bool, install: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bald"));
+    command.args([
+        "--no-fork",
+        "--threads=1",
+        "--incremental",
+        "--stats",
+        "-arch",
+        if arm { "arm64" } else { "x86_64" },
+        "-dylib",
+        "-platform_version",
+        "macos",
+        "11",
+        "11",
+        "-install_name",
+        install,
+    ]);
+    command
+}
+
+fn link_dylib(
+    t: &bald_test_support_macho::macho::Md,
+    arm: bool,
+    install: &str,
+    inputs: &[&str],
+    fresh: bool,
+    context: &str,
+) -> (std::path::PathBuf, String) {
+    let output = t.path(if fresh { "fresh.dylib" } else { "out.dylib" });
+    let result = dylib_command(arm, install)
+        .args(inputs.iter().map(|name| t.path(name)))
+        .arg("-o")
+        .arg(&output)
+        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+        .output()
+        .unwrap();
+    bald_test_support_macho::macho::assert_success(&result, context);
+    (output, String::from_utf8_lossy(&result.stderr).into_owned())
+}

@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, bald, uncached};
 use bald_test_support_host_tools::skip_unless;
@@ -13,7 +12,7 @@ use bald_test_support_cross_tools::{compile, fde_ranges};
 /// `(low_pc, length)` of every DIE with a non-zero `DW_AT_low_pc` followed by
 /// a length-form `DW_AT_high_pc`, from `objdump --dwarf=info`.
 fn die_ranges(objdump: &str, file: &Path) -> Vec<(u64, u64)> {
-    let out = output_ok(Command::new(objdump).arg("--dwarf=info").arg(file), objdump);
+    let out = Command::new(objdump).arg("--dwarf=info").arg(file).checked_as(objdump);
     let text = String::from_utf8_lossy(&out.stdout);
     let value = |line: &str| -> Option<u64> {
         let field = line.rsplit(':').next()?.trim();
@@ -40,7 +39,7 @@ fn die_ranges(objdump: &str, file: &Path) -> Vec<(u64, u64)> {
 
 /// `(value, size, name)` of every sized function symbol, from `nm -S`.
 fn functions(nm: &str, file: &Path) -> Vec<(u64, u64, String)> {
-    let out = output_ok(Command::new(nm).args(["-S", "--defined-only"]).arg(file), nm);
+    let out = Command::new(nm).args(["-S", "--defined-only"]).arg(file).checked_as(nm);
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -152,7 +151,7 @@ fn available_qemu(qemu: &str) -> bool {
 /// `.dynsym` names defined (not `UND`) in `file`.
 fn exported(file: &Path) -> Vec<String> {
     let readelf = bald_test_support_base::elf_tools::readelf();
-    let out = output_ok(Command::new(readelf).args(["--dyn-syms", "-W"]).arg(file), readelf);
+    let out = Command::new(readelf).args(["--dyn-syms", "-W"]).arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -190,7 +189,7 @@ fn s390x_initial_exec_tls_definition_is_not_exported_from_an_executable() {
         if let Some(prefix) = prefix {
             command.arg(format!("-B{}/", prefix.display()));
         }
-        output_ok(command.arg("-pie").arg(&user).arg(&defs).arg("-o").arg(program), "s390x link");
+        command.arg("-pie").arg(&user).arg(&defs).arg("-o").arg(program).checked_as("s390x link");
     };
     if available("s390x-linux-gnu-ld") {
         let reference = dir.path().join("reference");
@@ -210,7 +209,7 @@ fn s390x_initial_exec_tls_definition_is_not_exported_from_an_executable() {
 
 /// Address of the first section called `name`, from `readelf -SW`.
 fn section_address(readelf: &str, file: &Path, name: &str) -> Option<u64> {
-    let out = output_ok(Command::new(readelf).arg("-SW").arg(file), readelf);
+    let out = Command::new(readelf).arg("-SW").arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
         let line = line.split_once(']')?.1;
         let parts: Vec<&str> = line.split_whitespace().collect();

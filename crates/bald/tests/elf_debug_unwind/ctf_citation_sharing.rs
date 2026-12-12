@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{bald_relocatable, child_part, compile, parent_part};
+use bald_test_support_drivers::scratch_dir;
 
 /// The "Function objects"/"Data objects" binding line for `symbol` in `part`.
 fn binding<'a>(part: &'a str, symbol: &str) -> &'a str {
@@ -13,8 +14,7 @@ fn binding<'a>(part: &'a str, symbol: &str) -> &'a str {
 /// s0 e; }` with `e` -> b.c's complete `struct s0` (size 4, member `x`).
 #[test]
 fn private_struct_member_keeps_its_units_concrete_tag() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O1",
@@ -43,8 +43,7 @@ fn private_struct_member_keeps_its_units_concrete_tag() {
 /// b.c's `t` (int) with `gv`/`gw` into b.c's child.
 #[test]
 fn symbol_bindings_do_not_vote_for_the_shared_typedef() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(d, "-O1", &[("a", "typedef long t;\nt *pa;\n"), ("b", "typedef int t;\nt gv;\nt gw;\n")]) {
         return;
     }
@@ -66,8 +65,7 @@ fn symbol_bindings_do_not_vote_for_the_shared_typedef() {
 /// `ctf_lookup_by_symbol_name(parent, "f")` returns the minority prototype.
 #[test]
 fn shared_function_binding_follows_the_most_popular_prototype() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O1",

@@ -85,3 +85,41 @@ pub fn rela_to_crel(path: &Path) {
     }
     std::fs::write(path, data).unwrap();
 }
+
+/// Append compact tables for fixtures with one zero-addend relocation per
+/// section. The old RELA bytes remain in place for fingerprint comparisons.
+#[track_caller]
+pub fn compact_single_relocations(bytes: &mut Vec<u8>, explicit_addend: bool) {
+    let view = bald_elf64_view::Elf64View::parse(bytes).unwrap();
+    let headers = view.section_table_bytes().as_ptr() as usize - bytes.as_ptr() as usize;
+    let mut edits = Vec::new();
+    for i in 0..view.section_count() {
+        let section = view.section(i).unwrap();
+        if section.section_type() != SHT_RELA {
+            continue;
+        }
+        let record = &bytes[section.file_range(bytes.len()).unwrap()];
+        assert_eq!(record.len(), 24);
+        assert_eq!(&record[16..], &[0; 8]);
+        let offset = Le::get_at::<u64>(record, 0);
+        let info = Le::get_at::<u64>(record, 8);
+        let (header, shift) = if explicit_addend {
+            (12, 3) // one record, explicit zero addend
+        } else {
+            (8, 2) // one relocation, no explicit addends
+        };
+        let mut encoded = vec![header];
+        uleb((offset << shift) | 3, &mut encoded);
+        sleb((info >> 32) as i64, &mut encoded);
+        sleb((info & 0xffff_ffff) as i64, &mut encoded);
+        edits.push((headers + i * 64, encoded));
+    }
+    for (header, encoded) in edits {
+        let offset = bytes.len();
+        bytes.extend_from_slice(&encoded);
+        Le::put_at(bytes, header + 4, SHT_CREL);
+        Le::put_at(bytes, header + 24, offset as u64);
+        Le::put_at(bytes, header + 32, encoded.len() as u64);
+        Le::put_at(bytes, header + 56, 1u64);
+    }
+}

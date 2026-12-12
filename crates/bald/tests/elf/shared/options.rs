@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn nm(image: &Path) -> String {

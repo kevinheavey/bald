@@ -20,8 +20,7 @@ fn cold_link_as(image: &Path, objects: &[&Path], options: &[&str], personality: 
         .args(["--no-fork", "-e", "get"])
         .args(options)
         .args(objects)
-        .arg("-o")
-        .arg(image)
+        .output_file(image)
         .checked_as("cold cross-target link")
 }
 

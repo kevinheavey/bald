@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -75,20 +75,17 @@ int main(void) {
         for pie in ["-pie", "-no-pie"] {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("executable");
-                output_ok(
-                    uncached("cc")
-                        .arg(format!("-B{}", driver.display()))
-                        .args([pie, "-Wl,--no-fork", "-Wl,-z,dynamic-undefined-weak", &format!("-Wl,{threads}")])
-                        .arg(&main)
-                        .arg(&getter)
-                        .args(["-pthread", "-ldl", "-o"])
-                        .arg(&image),
-                    &format!("link {name}/{pie}/{threads}"),
-                );
-                output_ok(
-                    Command::new(&image).env("LD_PRELOAD", &library),
-                    &format!("run {name}/{pie}/{threads} with runtime TLS provider"),
-                );
+                uncached("cc")
+                    .arg(format!("-B{}", driver.display()))
+                    .args([pie, "-Wl,--no-fork", "-Wl,-z,dynamic-undefined-weak", &format!("-Wl,{threads}")])
+                    .arg(&main)
+                    .arg(&getter)
+                    .args(["-pthread", "-ldl", "-o"])
+                    .arg(&image)
+                    .checked_as(&format!("link {name}/{pie}/{threads}"));
+                Command::new(&image)
+                    .env("LD_PRELOAD", &library)
+                    .checked_as(&format!("run {name}/{pie}/{threads} with runtime TLS provider"));
                 check_hook_record(&image, "TPOFF64");
             }
         }
@@ -136,14 +133,15 @@ int main(int argc, char **argv) {
                     command.arg("--unresolved-symbols=report-all");
                 }
                 // The real resolver satisfies the GD call under report-all.
-                output_ok(
-                    command.arg(&object).arg("/lib64/ld-linux-x86-64.so.2").arg("-o").arg(&consumer),
-                    &format!("link {linker:?}/{name}/report-all={report_all}"),
-                );
-                output_ok(
-                    Command::new(&loader).arg(&consumer).env("LD_PRELOAD", &library),
-                    &format!("load {linker:?}/{name}/report-all={report_all}"),
-                );
+                command
+                    .arg(&object)
+                    .arg("/lib64/ld-linux-x86-64.so.2")
+                    .output_file(&consumer)
+                    .checked_as(&format!("link {linker:?}/{name}/report-all={report_all}"));
+                Command::new(&loader)
+                    .arg(&consumer)
+                    .env("LD_PRELOAD", &library)
+                    .checked_as(&format!("load {linker:?}/{name}/report-all={report_all}"));
                 check_hook_record(&consumer, record);
             }
         }
@@ -176,22 +174,20 @@ fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
             // This standalone ARMv7 fixture has no compiler runtime helper.
             compile.arg("-mtp=cp15");
         }
-        output_ok(&mut compile, &format!("compile {target}/{model}"));
+        compile.checked_as(&format!("compile {target}/{model}"));
         let image = t.path("image");
-        output_ok(
-            uncached(bald_bfd_executable())
-                .args([
-                    "--no-fork",
-                    "-pie",
-                    "--dynamic-linker=/runtime/loader",
-                    "-z",
-                    "dynamic-undefined-weak",
-                    "-e",
-                    "get",
-                ])
-                .input_output(&object, &image),
-            &format!("link {target}/{model}"),
-        );
+        uncached(bald_bfd_executable())
+            .args([
+                "--no-fork",
+                "-pie",
+                "--dynamic-linker=/runtime/loader",
+                "-z",
+                "dynamic-undefined-weak",
+                "-e",
+                "get",
+            ])
+            .input_output(&object, &image)
+            .checked_as(&format!("link {target}/{model}"));
         check_hook_record(&image, record);
     }
 }
@@ -211,7 +207,7 @@ fn locally_resolved_weak_tls_does_not_gain_dynamic_records() {
                 if loader {
                     command.args(["--dynamic-linker=/runtime/loader", "-z", "nodynamic-undefined-weak"]);
                 }
-                output_ok(command.arg(&object).arg("-o").arg(&image), "link local weak TLS");
+                command.arg(&object).arg("-o").arg(&image).checked_as("link local weak TLS");
                 let records = readelf_stdout(&["-rW"], &image);
                 assert!(!records.contains("hook"), "{records}");
             }
@@ -249,7 +245,7 @@ fn imported_tls_index_without_interpreter_keeps_both_records_and_the_plt() {
                 command.arg("--no-fork");
             }
             command.arg(if interpreter { "--dynamic-linker=/runtime/loader" } else { "--no-dynamic-linker" });
-            output_ok(command.arg(&objects[1]).arg(&provider).arg("-o").arg(&image), "link RISC-V imported tls_index");
+            command.arg(&objects[1]).arg(&provider).arg("-o").arg(&image).checked_as("link RISC-V imported tls_index");
             let records = readelf_stdout(&["-rW"], &image);
             let (dynamic, plt) = records.split_once("Relocation section '.rela.plt'").unwrap();
             assert!(dynamic.contains("R_RISCV_TLS_DTPMOD64"), "{records}");

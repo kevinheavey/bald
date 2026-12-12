@@ -1,14 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{command_in, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn ok(command: &mut Command, what: &str) -> Output {
-    let out = command.output().unwrap_or_else(|error| panic!("{what}: {error}"));
-    assert!(out.status.success(), "{what} failed:\n{}", String::from_utf8_lossy(&out.stderr));
-    out
+    command.checked_as(what)
 }
 
 /// The defined symbols of `image` whose names contain `_fn`, and the

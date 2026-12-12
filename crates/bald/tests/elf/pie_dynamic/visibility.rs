@@ -5,15 +5,14 @@ use bald_test_support_base::elf_libc::link_via_gcc;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{readelf_ok, with_bald};
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::glibc_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::{path::PathBuf, process::Command};
 
 #[test]
 fn symbol_versioning_binds_correct_versions() {
     // Imports from versioned glibc get .gnu.version/.gnu.version_r entries.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let exe = link_via_gcc(
         &t,
         "v.c",
@@ -45,8 +44,7 @@ int main(void) {
 
 #[test]
 fn ttext_segment_sets_custom_load_address() {
-    skip_unless!(glibc_host());
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture() else { return };
     t.compile(
         "ts.c",
         "void _start(void){ __asm__ volatile(\"mov $60,%rax; xor %rdi,%rdi; syscall\"); }",
@@ -63,8 +61,7 @@ fn ttext_segment_sets_custom_load_address() {
 fn unreferenced_undefined_global_is_not_an_error() {
     // Like GNU ld, ignore a global UND symbol no relocation references (as
     // in gcrt1.o).
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let s = t.write("u.s", ".globl spurious_undef\n.text\n.globl helper\nhelper:\n\tmovl $7, %eax\n\tret\n");
     let o = t.path("u.o");
     Command::new("gcc").arg("-c").arg(&s).arg("-o").arg(&o).checked_output();
@@ -82,8 +79,7 @@ fn unreferenced_undefined_global_is_not_an_error() {
 #[test]
 fn profiling_build_links_and_runs() {
     // gcrt1.o needs the linker-defined `etext`; the program writes gmon.out.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write("pg.c", "#include <stdio.h>\nint work(int n){int s=0;for(int i=0;i<n;i++)s+=i;return s;}\nint main(void){printf(\"%d\\n\", work(100));return work(100)-4950;}\n");
     let probe = Command::new("gcc").args(["-pg", "-c"]).arg(&src).arg("-o").arg(t.path("pg.o")).output().unwrap();
     skip_unless!(probe.status.success(), "skipping: -pg not supported");
@@ -98,8 +94,7 @@ fn profiling_build_links_and_runs() {
 #[test]
 fn large_code_model_relocations_resolve() {
     // -mcmodel=large uses GOTPC64, GOTOFF64, PLTOFF64 and GOT64.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "lg.c",
         r#"
@@ -144,8 +139,7 @@ const GOT_WORDS: &str = ".globl _start\n_start:\n  lea w1(%rip), %rcx\n  mov w1(
 #[test]
 fn protected_visibility_symbols_are_exported() {
     // STV_PROTECTED symbols are exported, keep their visibility, and bind.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     t.write(
         "p.c",
         r#"

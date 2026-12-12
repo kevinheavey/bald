@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::read_at_va;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_script::system_ld;
@@ -74,7 +74,7 @@ fn link(t: &TestDir, linker: &Path, object: &Path, script: Option<&str>, policy:
     if !policy.is_empty() {
         command.arg("-z").arg(format!("start-stop-visibility={policy}"));
     }
-    output_ok(command.arg("-o").arg(&image), "link marker fixture");
+    command.arg("-o").arg(&image).checked_as("link marker fixture");
     image
 }
 

@@ -1,7 +1,6 @@
 //! INCLUDE contexts, FILL patterns and INSERT groups in scripts, compared
 //! with GNU ld 2.44 and LLD.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
@@ -19,15 +18,7 @@ struct Pair {
 }
 
 fn setup() -> Option<(AsmLinks, [Pair; 2])> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], true)?;
     t.obj("start", START);
     let pairs = [
         Pair { lld: false, reference: gnu_ld(), bald: t.bald("ld.bfd") },

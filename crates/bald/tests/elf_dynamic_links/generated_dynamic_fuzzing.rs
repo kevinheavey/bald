@@ -3,6 +3,7 @@
 use crate::support::{bald_dir, ok, output};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_script::system_ld_path;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -74,8 +75,7 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
                     .arg(&obj)
                     .arg(mode)
                     .args(["-lgcc_s", "-lgcc", "-lc"])
-                    .arg("-o")
-                    .arg(&exe),
+                    .output_file(&exe),
                 "kept-library link",
             );
             let dynsym = ok(Command::new("readelf").args(["-W", "--dyn-syms"]).arg(&exe), "readelf");

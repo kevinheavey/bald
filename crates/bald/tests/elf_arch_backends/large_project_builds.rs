@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,10 +12,13 @@ fn compile(dir: &Path, compiler: &[&str], name: &str, source: &str, flags: &[&st
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(
-        Command::new(compiler[0]).args(&compiler[1..]).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj),
-        compiler[0],
-    );
+    Command::new(compiler[0])
+        .args(&compiler[1..])
+        .args(flags)
+        .arg("-c")
+        .arg(&src)
+        .output_file(&obj)
+        .checked_as(compiler[0]);
     obj
 }
 
@@ -41,8 +43,7 @@ fn readelf(args: &[&str], file: &Path) -> String {
 #[test]
 fn arm_exidx_personality_import_survives_gc_sections() {
     skip_unless!(tools_available(&["clang", "readelf"]));
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let clang = ["clang", "--target=armv7-linux-gnueabihf", "-O2"];
     let main = compile(
         dir,

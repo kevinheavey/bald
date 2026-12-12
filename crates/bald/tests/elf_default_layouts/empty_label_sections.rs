@@ -1,14 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn run(command: &mut Command, context: &str) -> Output {
-    let output = command.env("BALD_CACHE", "0").output().expect("spawn tool");
-    assert!(output.status.success(), "{context}: {}", String::from_utf8_lossy(&output.stderr));
-    output
+    command.env("BALD_CACHE", "0").checked_as(context)
 }
 
 fn symbol(dir: &Path, image: &str, name: &str) -> u64 {
@@ -38,8 +36,7 @@ fn gnu_insert_of_an_empty_aligned_label_section_does_not_move_bss() {
             return;
         }
     }
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("f.c"),
         "__attribute__((section(\".hooks\"), used)) const char hooks_start[0];\n\

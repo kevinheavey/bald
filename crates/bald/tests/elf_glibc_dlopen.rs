@@ -1,7 +1,7 @@
 //! DSO lookup scopes, filters, and lifetime rules from glibc's elf tests.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
@@ -11,17 +11,14 @@ use std::process::Command;
 
 fn link(t: &TestDir, file: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(file);
-    output_ok(
-        with_bald("cc", t)
-            .arg("-Wl,--no-as-needed")
-            .args(objects)
-            .args(flags)
-            .args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"])
-            .current_dir(t.dir.path())
-            .arg("-o")
-            .arg(&image),
-        &format!("link {file}"),
-    );
+    with_bald("cc", t)
+        .arg("-Wl,--no-as-needed")
+        .args(objects)
+        .args(flags)
+        .args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"])
+        .current_dir(t.dir.path())
+        .output_file(&image)
+        .checked_as(&format!("link {file}"));
     image
 }
 
@@ -49,10 +46,10 @@ fn check(image: &Path, expected: &str) {
 }
 
 fn run(image: &Path) -> String {
-    let out = output_ok(
-        Command::new(image).env_remove("LD_LIBRARY_PATH").env_remove("LD_BIND_NOW"),
-        &format!("run {}", image.display()),
-    );
+    let out = Command::new(image)
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_BIND_NOW")
+        .checked_as(&format!("run {}", image.display()));
     String::from_utf8(out.stdout).unwrap()
 }
 

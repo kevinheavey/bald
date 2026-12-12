@@ -5,6 +5,7 @@ use bald_test_support_base::{
     elf_tools::{read_at_va, readelf_stdout},
 };
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::Path;
 use std::process::Command;
 
@@ -117,9 +118,5 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
         "ENTRY(_start) MEMORY { rom (rx) : ORIGIN = 0x10000, LENGTH = 0x10 } SECTIONS { .text : { *(.text*) } > rom }",
     )
     .unwrap();
-    Command::new(bald_bfd_executable())
-        .args(["--gc-sections", "-T"])
-        .arg(&script)
-        .input_output(&object, t.path("firmware"))
-        .checked_output();
+    bald_ld().args(["--gc-sections", "-T"]).arg(&script).input_output(&object, t.path("firmware")).checked_output();
 }

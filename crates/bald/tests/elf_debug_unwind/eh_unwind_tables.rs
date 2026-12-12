@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -75,14 +74,12 @@ fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
     let mut results = Vec::new();
     for (name, bin) in [("ref", &reference_dir), ("bald", &bald_dir)] {
         let exe = dir.join(format!("{name}.exe"));
-        output_ok(
-            uncached_in("g++", &dir)
-                .arg("-m32")
-                .arg(format!("-B{}", bin.display()))
-                .args(["-pie", "a.o", "b.o", "-o"])
-                .arg(&exe),
-            &format!("{name} link"),
-        );
+        uncached_in("g++", &dir)
+            .arg("-m32")
+            .arg(format!("-B{}", bin.display()))
+            .args(["-pie", "a.o", "b.o", "-o"])
+            .arg(&exe)
+            .checked_as(&format!("{name} link"));
         let relocs = Command::new("readelf").args(["-rW"]).arg(&exe).checked_output();
         let relocs = String::from_utf8_lossy(&relocs.stdout).into_owned();
         let plt = relocs.split("'.rel.plt'").nth(1).unwrap_or("").to_owned();
@@ -95,5 +92,4 @@ fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
         "((exit, stdout), non-JUMP_SLOT records in .rel.plt): bald vs GNU ld 2.44 — the .eh_frame dynamic \
          relocations of a second non-PIC object must not spill into DT_JMPREL"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -43,13 +43,7 @@ fn gnu_x86_64_exported_local_dynamic_tls_in_executable_links() {
     for (mode, export) in [("-pie", "-rdynamic"), ("-no-pie", "-Wl,--export-dynamic")] {
         let exe = t.path("prog");
         let link = output(
-            Command::new("gcc")
-                .arg(format!("-B{}/", dir.display()))
-                .arg(mode)
-                .arg(&obj)
-                .arg(export)
-                .arg("-o")
-                .arg(&exe),
+            Command::new("gcc").arg(format!("-B{}/", dir.display())).arg(mode).arg(&obj).arg(export).output_file(&exe),
         );
         if !link.status.success() {
             bad.push(format!("{mode} {export}: link refused: {}", String::from_utf8_lossy(&link.stderr)));

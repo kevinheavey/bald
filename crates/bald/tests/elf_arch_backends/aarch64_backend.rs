@@ -1,13 +1,12 @@
 #![cfg(target_os = "linux")]
 use crate::support::{link, tool};
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn setup() -> Option<TestDir> {
-    (available("llvm-mc") && available("llvm-readelf") && available("llvm-objdump")).then(TestDir::new)
+fn setup() -> Option<ScratchDir> {
+    (available("llvm-mc") && available("llvm-readelf") && available("llvm-objdump")).then(scratch_dir)
 }
 
 fn assemble(dir: &Path, name: &str, source: &str) -> String {
@@ -66,8 +65,7 @@ fn is_adr(word: u32) -> bool {
 /// `--no-relax` turns it off.
 #[test]
 fn a34_aarch64_01_lld_relaxes_adrp_add_to_nop_adr() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "a",
@@ -92,8 +90,7 @@ fn a34_aarch64_01_lld_relaxes_adrp_add_to_nop_adr() {
 /// (it refuses only in a PIE or shared library, where the address would move).
 #[test]
 fn a34_aarch64_02_lld_relaxes_got_loads_of_absolute_symbols_outside_pic() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let main = assemble(
         dir,
         "main",
@@ -122,8 +119,7 @@ const TLS_LIB: &str = ".globl ev, ev2, __tls_get_addr\n.section .tbss,\"awT\",%n
 /// `R_AARCH64_TLS_TPREL64` records.
 #[test]
 fn a34_aarch64_03_gnu_shared_gd_and_desc_relax_to_ie_when_ie_is_used() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let lib = assemble(dir, "lib", TLS_LIB);
     linked(dir, "ld", &["-shared", &lib, "-o", "lib.so"]);
     let main = assemble(
@@ -144,8 +140,7 @@ fn a34_aarch64_03_gnu_shared_gd_and_desc_relax_to_ie_when_ie_is_used() {
 /// (function).
 #[test]
 fn a34_aarch64_04_gnu_pie_refuses_pc_relative_references_to_library_symbols() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let lib = assemble(
         dir,
         "lib",
@@ -172,8 +167,7 @@ fn a34_aarch64_04_gnu_pie_refuses_pc_relative_references_to_library_symbols() {
 /// (ld.lld mode is right).
 #[test]
 fn a34_aarch64_05_gnu_local_canonical_ifunc_keeps_its_resolver_in_symtab() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "a",
@@ -193,8 +187,7 @@ fn a34_aarch64_05_gnu_local_canonical_ifunc_keeps_its_resolver_in_symtab() {
 /// those). LLD 23 sets it, so ld.lld mode is right.
 #[test]
 fn a34_aarch64_06_gnu_shared_initial_exec_sets_no_static_tls_flag() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "ie",
@@ -213,8 +206,7 @@ fn a34_aarch64_06_gnu_shared_initial_exec_sets_no_static_tls_flag() {
 /// `TLS_TPREL64 hw`, `R_AARCH64_ABS64 pd`).
 #[test]
 fn a34_aarch64_07_gnu_shared_protected_tls_and_untyped_data_bind_locally() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "p",
@@ -243,8 +235,7 @@ fn a34_aarch64_07_gnu_shared_protected_tls_and_untyped_data_bind_locally() {
 /// right) do.
 #[test]
 fn a34_aarch64_08_gnu_no_relax_still_relaxes_initial_exec() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "ie",
@@ -266,8 +257,7 @@ fn a34_aarch64_08_gnu_no_relax_still_relaxes_initial_exec() {
 /// ends, GNU's AArch64 back end does not retype relaxed records.
 #[test]
 fn a34_aarch64_09_gnu_emit_relocs_keeps_relaxed_initial_exec_types() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "ie",
@@ -294,8 +284,7 @@ fn a34_aarch64_09_gnu_emit_relocs_keeps_relaxed_initial_exec_types() {
 /// 2.44 writes its own absolute `__<target>_veneer` forms.
 #[test]
 fn a34_aarch64_10_lld_position_dependent_thunks_are_absolute() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(
         dir,
         "t",
@@ -321,8 +310,7 @@ fn a34_aarch64_10_lld_position_dependent_thunks_are_absolute() {
 /// `-Ttext` placement.
 #[test]
 fn a34_aarch64_11_gnu_ttext_at_the_image_base_with_a_build_id_links() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let obj = assemble(dir, "s", ".text\n.globl _start\n_start:\n ret\n");
     let out = link(dir, "ld", &["-Ttext=0x400000", "--build-id", &obj, "-o", "a"]);
     assert!(
@@ -342,8 +330,7 @@ fn a34_aarch64_11_gnu_ttext_at_the_image_base_with_a_build_id_links() {
 /// GNU mode writes the same value.)
 #[test]
 fn a34_aarch64_12_lld_debug_dtprel_of_an_imported_thread_local_is_zero() {
-    let Some(scratch) = setup() else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = setup() else { return };
     let lib = assemble(dir, "lib", TLS_LIB);
     linked(dir, "ld.lld", &["-shared", &lib, "-o", "lib.so"]);
     let obj = assemble(

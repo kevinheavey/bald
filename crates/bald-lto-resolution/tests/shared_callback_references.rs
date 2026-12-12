@@ -1,4 +1,5 @@
 mod support;
+use support::{claimed_file, symbol};
 
 use bald_lto_abi::{LDPK_DEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, PluginSym};
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions};
@@ -12,19 +13,13 @@ fn explicit_shared_references_preserve_only_exportable_ir() {
                     for local in [false, true] {
                         for root in [0, 1, 2] {
                             let claimed = [ClaimedFile {
-                                handle: 0,
-                                probed: false,
-                                plugin: 0,
-                                name: "m.o",
-                                position: bald_lto_comdat::Place::at(1),
-                                symbols: vec![PluginSym {
-                                    name: b"cb".to_vec(),
-                                    kind: LDPK_DEF,
-                                    visibility,
-                                    size: 0,
-                                    has_comdat: false,
-                                }],
                                 excluded,
+                                ..claimed_file(
+                                    0,
+                                    "m.o",
+                                    bald_lto_comdat::Place::at(1),
+                                    vec![PluginSym { visibility, ..symbol("cb", LDPK_DEF) }],
+                                )
                             }];
                             let mut native = NativeSymbols::default();
                             if root == 1 {

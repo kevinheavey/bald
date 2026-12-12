@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, readelf_stdout, sym_addr};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
@@ -14,10 +14,7 @@ fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &
     let script_path = t.write("script.ld", script);
     let image = t.path("image");
     let _ = std::fs::remove_file(&image);
-    output_ok(
-        uncached(&linker).args(args).arg("-T").arg(&script_path).args(objects).arg("-o").arg(&image),
-        personality,
-    );
+    uncached(&linker).args(args).arg("-T").arg(&script_path).args(objects).output_file(&image).checked_as(personality);
     image
 }
 

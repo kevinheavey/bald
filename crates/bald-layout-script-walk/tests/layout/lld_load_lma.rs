@@ -1,5 +1,5 @@
+use crate::support::{self, WalkOptions};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_script_sections::Command;
 use std::num::NonZeroU32;
 
@@ -114,48 +114,13 @@ fn declared_loads_keep_member_lmas_independently_of_phdr_at() {
                 }
             })
             .collect();
-        let (result, _) = bald_layout_script_walk::one_pass(
+        let result = support::walk(
             &mut outputs,
-            &mut [],
-            &PassInputs {
-                reserved_loads: 0,
-                empty_retention: Default::default(),
-                reuse: None,
-                layout: ScriptLayoutInputs {
-                    by_command: &[],
-                    early_defined: None,
-                    sections: &sections,
-                    order: &[OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)],
-                    script_dots: &[],
-                    object_symbols: &Default::default(),
-                    provided_symbols: &Default::default(),
-                    base: 0x400000,
-                    page: 4096,
-                    segments: bald_layout_placement::SegmentRules {
-                        separate_code: false,
-                        lld: bald_layout_placement::LldSegments::when(true, true, None),
-                        paging: bald_layout_placement::Paging::Demand,
-                    },
-                    headerless: false,
-                    load_headers: false,
-                    always_made: &[],
-                },
-                plans: &[],
-                anchors: &[0, 0, 0],
-                dots: &Default::default(),
-                previous_sections: &Default::default(),
-                previous_relro_len: None,
-                previous_symbols: None,
-                headers_size: 64,
-                assign_addresses: true,
-                relocatable: false,
-                lld,
-                injected_tails: &[],
-                linker_made: &[],
-            },
-            bald_elf_types::Arch::X86_64,
-        )
-        .unwrap();
+            &sections,
+            &[OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)],
+            &[0, 0, 0],
+            WalkOptions { lld, base: 0x400000, headerless: false, ..WalkOptions::demand_paged_lld() },
+        );
         assert_eq!(outputs.iter().map(|output| output.lma.get()).collect::<Vec<_>>(), expected, "{source}, lld={lld}");
         assert_eq!(result.symbols.get(b"check".as_slice()), Some(&expected[1]));
     }

@@ -2,6 +2,7 @@
 //! `ld.lld` follows ld.lld, which rejects a nested `--start-lib`,
 //! a stray `--end-lib`, and `--start-lib` inside `--start-group`.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_elf::elf_harness::bald_ld;
 
 #[test]
 fn unbalanced_lib_brackets_fail() {
@@ -17,7 +18,7 @@ fn unbalanced_lib_brackets_fail() {
             "may not nest --start-lib in --start-group",
         ),
     ] {
-        let output = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+        let output = bald_ld()
             .args(["-flavor", "ld.lld", "-o", t.path("out").to_str().unwrap(), main])
             .args(args)
             .output()

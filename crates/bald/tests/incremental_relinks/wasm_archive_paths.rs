@@ -1,6 +1,6 @@
 //! Moving a thin archive changes the base of its relative member paths.
 use bald_test_support_base::bald_executable;
-use bald_test_support_incremental::checked;
+use bald_test_support_incremental::{checked, linked_output};
 use std::process::Command;
 
 #[test]
@@ -44,9 +44,6 @@ fn moved_thin_archives_use_the_current_directory() {
                     .env("BALD_CACHE", if fresh { "0".into() } else { dir.join("cache").into_os_string() }),
             );
         }
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("fresh/out")).unwrap()
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh/out")).unwrap());
     }
 }

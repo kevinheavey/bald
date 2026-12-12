@@ -22,14 +22,21 @@ fn b06_section(image: &Path, name: &str) -> (String, u64, u64) {
 /// `(offset, vaddr, filesz, memsz, flags, align)`, from `readelf -lW`.
 fn b06_segments(image: &Path, kind: &str) -> Vec<(u64, u64, u64, u64, String, u64)> {
     let headers = readelf_stdout(&["-lW"], image);
-    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+
     headers
         .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .filter(|fields| fields.len() >= 8 && fields[0] == kind)
         .map(|fields| {
             let flags = fields[6..fields.len() - 1].concat();
-            (hex(fields[1]), hex(fields[2]), hex(fields[4]), hex(fields[5]), flags, hex(fields[fields.len() - 1]))
+            (
+                parse_hex(fields[1]),
+                parse_hex(fields[2]),
+                parse_hex(fields[4]),
+                parse_hex(fields[5]),
+                flags,
+                parse_hex(fields[fields.len() - 1]),
+            )
         })
         .collect()
 }
@@ -213,7 +220,7 @@ fn pr_4918_tls_gd_call_without_plt_relocation() {
         let exe = t.path(name);
         let mut command = driver(&t, "gcc");
         command.arg(if name == "pie" { "-pie" } else { "-no-pie" }).args([&main, &gd, provider]).arg("-o").arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         let out = run(&exe);
         assert_eq!(String::from_utf8_lossy(&out.stdout), "foo: 100\n", "{name}: {out:?}");
     }
@@ -375,7 +382,7 @@ fn pr_5149_sparc64_gnu_relro_is_not_executable() {
     let lib = t.path("libr.so");
     let mut command = driver(&t, "sparc64-linux-gnu-gcc");
     command.args(["-shared", "-Wl,-z,relro"]).arg(&object).arg("-o").arg(&lib);
-    assert_success(&command.output().unwrap());
+    command.checked_output();
     let (kind, plt, _) = b06_section(&lib, ".plt");
     assert_eq!(kind, "PROGBITS");
     let relro = b06_segments(&lib, "GNU_RELRO");
@@ -491,7 +498,7 @@ fn pr_5604_ppc64_gc_sections_with_exceptions() {
     let exe = t.path("ex");
     let mut command = driver(&t, "powerpc64-linux-gnu-g++");
     command.args(["-static", "-Wl,--gc-sections"]).arg(&object).arg("-o").arg(&exe);
-    assert_success(&command.output().unwrap());
+    command.checked_output();
     assert!(!nm(&[], &exe).contains("unused_thrower"));
     let out = qemu_run("qemu-ppc64-static", "/usr/powerpc64-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "caught 42\n", "{out:?}");

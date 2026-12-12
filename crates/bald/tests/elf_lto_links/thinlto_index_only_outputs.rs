@@ -2,7 +2,7 @@
 //! `--thinlto-prefix-replace` directories and per-module index and import
 //! files, against LLD.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -71,7 +71,7 @@ fn drivers(t: &AsmLinks) -> [(PathBuf, &'static [&'static str]); 2] {
 fn run(t: &AsmLinks, program: &Path, args: &[&str]) -> String {
     let mut command = Command::new(program);
     command.current_dir(t.path("")).env("BALD_CACHE", "0").args(args);
-    String::from_utf8_lossy(&output_ok(&mut command, &format!("{} {args:?}", program.display())).stdout).into_owned()
+    String::from_utf8_lossy(&command.checked_as(&format!("{} {args:?}", program.display())).stdout).into_owned()
 }
 
 fn assert_summary(t: &AsmLinks, index: &str) {

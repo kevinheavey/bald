@@ -15,6 +15,26 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::Output;
 
+pub(crate) fn relink_command(dir: &Path, cold: bool) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+    command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
+    command
+}
+
+pub(crate) fn relink_mode(dir: &Path, cold: bool, incremental: bool) -> Command {
+    let mut command = relink_command(dir, cold);
+    if incremental {
+        command.arg("--incremental");
+    }
+    command
+}
+
+pub(crate) fn entry_command(dir: &Path, cold: bool) -> Command {
+    let mut command = relink_command(dir, cold);
+    command.args(bald_test_support_incremental::SERIAL_STATS).args(["--build-id=none", "-e", "entry", "entry.o"]);
+    command
+}
+
 pub(crate) fn bald_bin(dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();

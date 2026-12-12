@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_drivers::command_in;
-use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -30,9 +29,7 @@ impl Case {
     }
 
     fn compile(&self, compiler: &[&str], flags: &[&str], source: &str) {
-        let out =
-            command_in(compiler[0], &self.dir).args(&compiler[1..]).args(flags).args(["-c", source]).output().unwrap();
-        assert!(out.status.success(), "{compiler:?} {source}: {}", String::from_utf8_lossy(&out.stderr));
+        command_in(compiler[0], &self.dir).args(&compiler[1..]).args(flags).args(["-c", source]).checked_output();
     }
 
     /// Links with `driver` and the linker in `<linker>/`, runs the result

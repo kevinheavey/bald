@@ -77,8 +77,7 @@ fn compare(t: &TestDir, lld: bool, script: &str, args: &[&str]) -> Option<(Strin
         let _ = std::fs::remove_file(&image);
         let output = command(t, lld, reference)?
             .current_dir(t.path(""))
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .arg("-T")
             .arg(&path)
             .args(args)

@@ -7,7 +7,7 @@ fn b26_dynamic_tag(image: &Path, tag: &str) -> u64 {
     let dynamic = readelf_stdout(&["-dW"], image);
     let needle = format!("({tag})");
     let line = dynamic.lines().find(|line| line.contains(&needle)).unwrap_or_else(|| panic!("no {tag}:\n{dynamic}"));
-    parse_hex_field(line.split_whitespace().last().unwrap())
+    parse_hex(line.split_whitespace().last().unwrap())
 }
 
 /// PR ld/22832: a SPARC general-dynamic TLS call (R_SPARC_TLS_GD_CALL) in an
@@ -60,8 +60,8 @@ fn pr_22845_i386_static_separate_code_maps_program_headers() {
     let mapped = headers.lines().any(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         fields.first() == Some(&"LOAD")
-            && parse_hex_field(fields[1]) <= phoff
-            && phoff < parse_hex_field(fields[1]) + parse_hex_field(fields[4])
+            && parse_hex(fields[1]) <= phoff
+            && phoff < parse_hex(fields[1]) + parse_hex(fields[4])
     });
     assert!(mapped, "program headers are not in a PT_LOAD:\n{headers}");
     let result = run(&exe);
@@ -108,12 +108,12 @@ fn pr_22903_aarch64_long_branch_veneer_literal_is_aligned() {
         let mut targets = Vec::new();
         for (&address, (_, mnemonic, operands)) in &words {
             let Some(literal) = operands.strip_prefix("x16, ").filter(|_| *mnemonic == "ldr") else { continue };
-            let literal = parse_hex_field(literal.split_whitespace().next().unwrap());
+            let literal = parse_hex(literal.split_whitespace().next().unwrap());
             assert_eq!(literal % 8, 0, "pad {pad}: veneer literal at {literal:#x} is misaligned:\n{disassembly}");
             let value = u64::from(words[&literal].0) | (u64::from(words[&(literal + 4)].0) << 32);
             let target = match words.get(&(address + 4)) {
                 Some((_, "adr", adr)) if adr.starts_with("x17, ") => {
-                    parse_hex_field(adr["x17, ".len()..].split_whitespace().next().unwrap()).wrapping_add(value)
+                    parse_hex(adr["x17, ".len()..].split_whitespace().next().unwrap()).wrapping_add(value)
                 }
                 _ => value,
             };
@@ -295,7 +295,7 @@ fn pr_22983_lto_dynamic_list_exports_listed_symbols() {
     let exe = t.path("pr22983");
     let mut command = driver(&t, "gcc");
     command.args(["-O2", "-flto", "-Wl,--dynamic-list,list.t", "a.c", "b.c", "-o"]).arg(&exe);
-    assert_success(&command.output().unwrap());
+    command.checked_output();
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     let names =
         ["var_attr_used_enabled", "var_attr_used_disabled", "func_attr_used_enabled", "func_attr_used_disabled"];

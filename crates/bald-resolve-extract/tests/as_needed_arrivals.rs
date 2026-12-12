@@ -1,3 +1,4 @@
+mod lto;
 use bald_dynamic::SharedObject;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym, LtoUnit, RawInput};
@@ -32,18 +33,9 @@ fn needed_dso_answers_later_reference_without_backward_archive_member() {
         })
         .collect();
     let units: Vec<LtoUnit<'_>> = (0..5)
-        .map(|i| LtoUnit {
-            read_until: 0,
-            has_object_only: false,
-            grouped: false.into(),
-            name: ["a.o", "early.a(m0.o)", "early.a(m1.o)", "main.o", "late.o"][i],
-            archive_name_len: if i == 1 || i == 2 { 7 } else { 0 },
-            archive_offset: None,
-            rank: [0, 1, 1, 2, 4][i],
-            data: &[],
-            syms: Some(&symbols[i]),
-            meta: &meta[i],
-            lazy: i == 1 || i == 2,
+        .map(|i| {
+            let name = ["a.o", "early.a(m0.o)", "early.a(m1.o)", "main.o", "late.o"][i];
+            lto::unit(name, &[], &symbols[i], &meta[i], [0, 1, 1, 2, 4][i])
         })
         .collect();
     let image = shared_image(0x12);

@@ -157,7 +157,7 @@ fn pr_24806_insert_script_inside_unclosed_group() {
         let exe = t.path(name);
         let mut command = driver(&t, "gcc");
         command.arg(&object).arg("-Wl,--start-group").arg(&script).args(close).arg("-o").arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         let out = run(&exe);
         assert_eq!(String::from_utf8_lossy(&out.stdout), "3\n", "{name}");
         let data = b29_section(&exe, ".data").expect(".data");
@@ -281,7 +281,7 @@ fn pr_24912_lto_relocatable_link_then_final_link() {
             let partial = t.path(&format!("r-{name}{opt}.o"));
             let mut command = driver(&t, "gcc");
             command.args([opt, "-flto", "-r", "-nostdlib"]).args(extra).arg(&helper).arg(&main).arg("-o").arg(&partial);
-            assert_success(&command.output().unwrap());
+            command.checked_output();
             let exe = t.path(&format!("r-{name}{opt}"));
             driver(&t, "gcc").args([opt, "-flto"]).arg(&partial).arg("-o").arg(&exe).checked_output();
             assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n", "{name} {opt}");
@@ -289,7 +289,7 @@ fn pr_24912_lto_relocatable_link_then_final_link() {
         let exe = t.path(&format!("none{opt}"));
         let mut command = driver(&t, "gcc");
         command.args([opt, "-flto", "-flto-partition=none"]).arg(&helper).arg(&main).arg("-o").arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n", "partition=none {opt}");
     }
 }
@@ -532,7 +532,7 @@ fn pr_25205_riscv_weak_undefined_call_export_dynamic() {
         let exe = t.path(name);
         let mut command = driver(&t, "riscv64-linux-gnu-gcc");
         command.args(["-no-pie", "-Wl,--export-dynamic"]).args(extra).arg(&object).arg("-o").arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         let out = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&out.stdout), "absent\n", "{name}");
     }
@@ -560,7 +560,7 @@ fn pr_25210_aarch64_both_cortex_a53_fixes() {
     let exe = t.path("em");
     let mut command = driver(&t, "aarch64-linux-gnu-gcc");
     command.args(["-Wl,--fix-cortex-a53-835769", "-Wl,--fix-cortex-a53-843419=full", "m.c"]);
-    assert_success(&command.arg(&erratum).arg("-o").arg(&exe).output().unwrap());
+    command.arg(&erratum).arg("-o").arg(&exe).checked_output();
     let disassembly = tool_stdout("aarch64-linux-gnu-objdump", &["-d"], &exe);
     let body = b29_function_lines(&disassembly, "a1ldr");
     assert!(body.len() >= 4 && !body[3].contains("madd"), "erratum 835769 sequence not patched:\n{body:#?}");
@@ -667,7 +667,7 @@ fn pr_24769_riscv_got_inside_relro() {
         let exe = t.path(name);
         let mut command = driver(&t, "riscv64-linux-gnu-gcc");
         command.args(["-pie", "-Wl,-z,relro", binding]).arg(&object).arg("-o").arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         let segments = readelf_stdout(&["-lW"], &exe);
         let relro = segments
             .lines()
@@ -755,7 +755,7 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
     let lib = t.path("libv.so");
     let mut command = driver(&t, "gcc");
     command.args(["-O2", "-flto", "-shared", "-Wl,--version-script=v.map"]).arg(&object).arg("-o").arg(&lib);
-    assert_success(&command.output().unwrap());
+    command.checked_output();
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     for name in ["foo@VERS_1", "foo@@VERS_2"] {
         assert!(symbols.lines().any(|l| l.contains(" FUNC ") && l.ends_with(name)), "{name}:\n{symbols}");

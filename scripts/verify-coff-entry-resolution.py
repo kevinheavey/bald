@@ -1,15 +1,11 @@
 """Check named entry roots, header addresses and winning diagnostics on real COFF links."""
 
-import argparse
 import itertools
-import os
-from pathlib import Path
-import shutil
 import subprocess
-import tempfile
 
 from pe_verify import Checker, Image
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 OPTIONS = ("/entry:first", "/EnTrY:second", "/entry:absent", "/ENTRY:", "/NOENTRY")
@@ -79,10 +75,7 @@ def observe(command, flags, work, expected_result, *, coff=True):
 def survey(linker, work):
     def alias(name):
         path = work / (name + EXE)
-        if os.name == "nt":
-            shutil.copy2(linker, path)
-        else:
-            path.symlink_to(linker)
+        linker_alias(linker, path)
         return [path, "--no-fork"]
 
     commands = [([reference_lld("lld-link")], False), (alias("lld-link"), False),
@@ -131,8 +124,5 @@ def survey(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, required=True)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as temp:
-        print(f"{survey(args.linker.resolve(strict=True), Path(temp))} COFF and MinGW entry links passed")
+    with linker_survey(__doc__) as (linker, work):
+        print(f"{survey(linker, work)} COFF and MinGW entry links passed")

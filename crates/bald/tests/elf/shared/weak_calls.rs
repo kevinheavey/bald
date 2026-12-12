@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 
 /// A PIE that calls an undefined weak function reaches it through a PLT

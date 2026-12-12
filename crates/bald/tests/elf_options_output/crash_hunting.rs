@@ -1,17 +1,11 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
+use bald_test_support_drivers::{llvm_mc_file, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn assemble(dir: &Path, triple: &str, attrs: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(dir.join(format!("{name}.s")), source);
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple, &format!("-mattr={attrs}")])
-        .input_output(&src, &obj)
-        .checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[&format!("-mattr={attrs}")], name, source)
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {

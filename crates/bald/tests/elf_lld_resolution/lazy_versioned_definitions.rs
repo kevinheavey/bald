@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
@@ -14,7 +14,7 @@ fn object(t: &TestDir, name: &str, source: &str) -> PathBuf {
     let src = t.write(name, source);
     let obj = src.with_extension("o");
     let compiler = if name.ends_with(".cc") { "g++" } else { "gcc" };
-    output_ok(Command::new(compiler).args(["-fPIC", "-c", "-o"]).arg(&obj).arg(&src), compiler);
+    Command::new(compiler).args(["-fPIC", "-c", "-o"]).arg(&obj).arg(&src).checked_as(compiler);
     obj
 }
 

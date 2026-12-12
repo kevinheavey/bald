@@ -4,9 +4,8 @@
 //! each fails until its bug is fixed.
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, command_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use std::path::Path;
 use std::process::Command;
 
@@ -22,19 +21,16 @@ fn bitcode(mode: &str) -> Option<tempfile::TempDir> {
     let dir = tempfile::tempdir().unwrap();
     for (stem, source) in [("a", A), ("b", B)] {
         std::fs::write(dir.path().join(format!("{stem}.c")), source).unwrap();
-        output_ok(
-            command_in("clang", dir.path())
-                .args(["--target=x86_64-linux-gnu", "-fPIC", "-O2", &format!("-flto={mode}"), "-c"])
-                .input_output(format!("{stem}.c"), format!("{stem}-{mode}.o")),
-            stem,
-        );
+        command_in("clang", dir.path())
+            .args(["--target=x86_64-linux-gnu", "-fPIC", "-O2", &format!("-flto={mode}"), "-c"])
+            .input_output(format!("{stem}.c"), format!("{stem}-{mode}.o"))
+            .checked_as(stem);
     }
     Some(dir)
 }
 
 fn link(dir: &Path, args: &[&str]) {
-    let out = command_in(bald_as(dir, "ld.lld"), dir).args(args).output().unwrap();
-    assert!(out.status.success(), "ld.lld {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    command_in(bald_as(dir, "ld.lld"), dir).args(args).checked_output();
 }
 
 /// `--lto-obj-path=op` names the native objects `op`, `op1`, `op2`, ...
@@ -91,8 +87,7 @@ fn save_temps_combines_with_emit_llvm_and_emit_asm() {
 #[test]
 fn shared_whole_program_visibility_devirtualizes() {
     bald_test_support_host_tools::skip_unless!(tools_available(&["clang++", "llvm-objdump"]));
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("v.cc"),
         "struct A{virtual int f();};\nstruct B:A{int f() override;};\nint A::f(){return 1;}\n\

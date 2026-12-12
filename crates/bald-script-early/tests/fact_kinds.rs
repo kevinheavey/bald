@@ -1,25 +1,16 @@
 use bald_script_early::{Defined, FactKind, input_provided, name_provided, with_dso_definitions};
 use bald_script_expr::AssignId;
 
+fn assignment_facts(provided: &[u8], active: bool) -> (AssignId, Vec<Defined>) {
+    let id = AssignId::from_u32(7);
+    let fact =
+        |kind, name: &[u8], value| Defined { kind, boundary: 4, assignment: Some(id), name: name.to_vec(), value };
+    (id, vec![fact(FactKind::Defined, b"chosen", false), fact(FactKind::Provide, provided, active)])
+}
+
 #[test]
 fn dso_definition_completion_does_not_activate_a_provide_observation() {
-    let assignment = AssignId::from_u32(7);
-    let facts = vec![
-        Defined {
-            kind: FactKind::Defined,
-            boundary: 4,
-            assignment: Some(assignment),
-            name: b"chosen".to_vec(),
-            value: false,
-        },
-        Defined {
-            kind: FactKind::Provide,
-            boundary: 4,
-            assignment: Some(assignment),
-            name: b"other".to_vec(),
-            value: false,
-        },
-    ];
+    let (assignment, facts) = assignment_facts(b"other", false);
     let completed = with_dso_definitions(Some(&facts), &[(b"chosen".to_vec(), 1)]).unwrap();
     assert!(completed[0].value);
     assert!(!completed[1].value);
@@ -38,23 +29,7 @@ fn dso_definition_completion_does_not_activate_a_provide_observation() {
 #[test]
 fn displaced_dso_definition_does_not_complete_a_self_default() {
     for active in [false, true] {
-        let assignment = AssignId::from_u32(7);
-        let facts = vec![
-            Defined {
-                kind: FactKind::Defined,
-                boundary: 4,
-                assignment: Some(assignment),
-                name: b"chosen".to_vec(),
-                value: false,
-            },
-            Defined {
-                kind: FactKind::Provide,
-                boundary: 4,
-                assignment: Some(assignment),
-                name: b"chosen".to_vec(),
-                value: active,
-            },
-        ];
+        let (assignment, facts) = assignment_facts(b"chosen", active);
         assert!(with_dso_definitions(Some(&facts), &[(b"chosen".to_vec(), 1)]).is_none());
         assert_eq!(input_provided(Some(&facts), assignment), active);
     }

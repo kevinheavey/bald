@@ -1,7 +1,7 @@
 use crate::support::{link, names, setup_with};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_wasm_reader::{read_imports, section};
+use bald_test_support_wasm_reader::section;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -43,17 +43,19 @@ fn link_both(dir: &Path, args: &[&str], inputs: &[PathBuf]) -> (Vec<u8>, Vec<u8>
 
 /// The import section as `module.field:kind` strings, in order.
 fn imports(module: &[u8]) -> Vec<String> {
-    read_imports(module, |module, field, kind| {
-        let kind = match kind {
-            0 => "func",
-            1 => "table",
-            2 => "memory",
-            3 => "global",
-            4 => "tag",
-            _ => panic!("unknown import kind {kind}"),
-        };
-        format!("{module}.{field}:{kind}")
-    })
+    bald_test_support_wasm_reader::imports(module)
+        .map(|(module, field, kind)| {
+            let kind = match kind {
+                0 => "func",
+                1 => "table",
+                2 => "memory",
+                3 => "global",
+                4 => "tag",
+                _ => panic!("unknown import kind {kind}"),
+            };
+            format!("{module}.{field}:{kind}")
+        })
+        .collect()
 }
 
 /// wasm-ld 23 writes a PIC module's imports (after the memory and table) in

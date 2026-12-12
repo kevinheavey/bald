@@ -49,6 +49,8 @@ def verdict(stderr):
 class Target:
     """One linked artifact plus its regeneration rules."""
     oracle = "byte-preserving routes identical; re-place loader/execution equivalent"
+    COMPILER = ["cc"]
+
     def __init__(self, name, cycles):
         self.name, self.cycles = name, cycles
         self.dir = os.path.join(ROOT, name)
@@ -57,27 +59,36 @@ class Target:
         self.tally = {"null": 0, "patch": 0, "replace": 0, "full": 0}
         self.replaced = False
 
-    def cc(self, fname, src, flags):
-        with open(os.path.join(self.dir, fname), "w") as f:
-            f.write(src)
-        r = run(["cc", "-c"] + flags + [fname], self.dir)
+    def cc(self, fname, src, flags=None):
+        Path(self.dir, fname).write_text(src)
+        if flags is None:
+            flags = self.FLAGS
+        r = run([*self.COMPILER, "-c", *flags, fname, *self.compile_output(fname)], self.dir)
         assert r.returncode == 0, r.stderr
 
-    def edit_and_link(self):
-        picks = random.sample(range(3), 2 if random.random() < 0.34 else 1)
-        for i in picks:
+    def compile_output(self, fname):
+        return []
+
+    def start_link(self, link_args, scratch_cmd):
+        self.link_args, self.scratch_cmd = link_args, scratch_cmd
+        r = run(link_args, self.dir)
+        assert r.returncode == 0, r.stderr
+
+    def cycle(self):
+        for i in self.edits():
             self.nops[i] = max(2, self.nops[i] + random.randrange(-2, 3))
             self.regen(i)
-        self.relink(self.link_args)
+        self.relink()
+        self.check_output()
 
     def mismatch(self, message):
         print(f"MISMATCH in {self.name} — repro preserved in {self.dir}")
         print(message)
         sys.exit(1)
 
-    def relink(self, arguments):
+    def relink(self):
         previous = Path(self.dir, "out").read_bytes()
-        result = run(arguments, self.dir)
+        result = run(self.link_args, self.dir)
         assert result.returncode == 0, result.stderr
         route = verdict(result.stderr)
         self.tally[route] += 1
@@ -86,31 +97,34 @@ class Target:
         # An in-place patch can keep a preceding re-place's layout; a full
         # link restores the scratch-layout byte oracle.
         self.replaced = route == "replace" or route in ("null", "patch") and self.replaced
-        return result
 
     def execution_args(self, output):
         return ["./" + output]
 
-    def compare(self, out, scratch_cmd, *, byte_identity):
-        result = run(scratch_cmd, self.dir, env={"BALD_CACHE": "0"})
+    def compare(self, *, byte_identity):
+        result = run(self.scratch_cmd, self.dir, env={"BALD_CACHE": "0"})
         assert result.returncode == 0, result.stderr
         try:
-            compare_images(Path(self.dir, out), Path(self.dir, "scratch.bin"),
+            compare_images(Path(self.dir, "out"), Path(self.dir, "scratch.bin"),
                            byte_identity=byte_identity)
-            actual = self.execution_args(out)
+            actual = self.execution_args("out")
             expected = self.execution_args("scratch.bin")
             if actual is not None:
                 compare_execution(run(actual, self.dir), run(expected, self.dir))
         except Mismatch as error:
             self.mismatch(str(error))
 
-    def check_identity(self, out, scratch_cmd):
-        self.compare(out, scratch_cmd, byte_identity=not self.replaced)
+class DirectLink(Target):
+    def link(self, inputs, flags=(), output_flags=()):
+        command = [BALD, "--no-fork", "--incremental", *flags]
+        self.start_link([*command, "--stats", *output_flags, "-o", "out", *inputs],
+                        [*command, *output_flags, "-o", "scratch.bin", *inputs])
 
-    def check_execution(self, out, scratch_cmd):
-        self.compare(out, scratch_cmd, byte_identity=False)
+    def check_output(self):
+        self.compare(byte_identity=not self.replaced)
 
-class StaticExe(Target):
+
+class StaticExe(DirectLink):
     """bald-direct, no libc, default unwind tables ON (eh body-copy path)."""
     FLAGS = ["-O1", "-ffunction-sections", "-fno-pic"]
     MAIN = ('int f0(int); int f1(int); int f2(int);\n'
@@ -118,31 +132,31 @@ class StaticExe(Target):
             '__asm__ volatile("mov $60, %%eax; mov %0, %%edi; syscall"'
             ' :: "r"(r) : "eax", "edi"); }\n')
 
+    MAIN_FILE = "main.c"
+    MAIN_FLAGS = FLAGS
+    LINK_FLAGS = ()
+
     def prep(self):
         # f0 leaf, f1 calls extern helper (non-leaf CFI), f2 leaf.
         self.nops = [6, 6, 6]
-        self.cc("h.c", "int helper(int x) { return x + 1; }\n", self.FLAGS)
+        self.cc("h.c", "int helper(int x) { return x + 1; }\n")
         for i in range(3):
             self.regen(i)
-        self.cc("main.c", self.MAIN, self.FLAGS)
-        self.link_args = [BALD, "--no-fork", "--incremental", "--stats",
-                          "-o", "out", "h.o", "f0.o", "f1.o", "f2.o", "main.o"]
-        r = run(self.link_args, self.dir)
-        assert r.returncode == 0, r.stderr
+        self.cc(self.MAIN_FILE, self.MAIN, self.MAIN_FLAGS)
+        self.link(["h.o", "f0.o", "f1.o", "f2.o", "main.o"], self.LINK_FLAGS)
+
+    def source(self, i):
+        call = "helper" if i == 1 else None
+        return ("int helper(int);\n" if call else "") + func(f"f{i}", call, self.nops[i])
 
     def regen(self, i):
-        call = "helper" if i == 1 else None
-        self.cc(f"f{i}.c",
-                ("int helper(int);\n" if call else "") + func(f"f{i}", call, self.nops[i]),
-                self.FLAGS)
+        self.cc(f"f{i}.c", self.source(i))
 
-    def cycle(self):
+    def edits(self):
         # A third of cycles edit TWO files at once — the multi-file patch
         # regime (each drifted file must independently pass its shape check,
         # and the combined plan must obey the selected patch's contract).
-        self.edit_and_link()
-        self.check_identity("out", [BALD, "--no-fork", "--incremental", "-o",
-                                    "scratch.bin", "h.o", "f0.o", "f1.o", "f2.o", "main.o"])
+        return random.sample(range(3), 2 if random.random() < 0.34 else 1)
 
 
 class Aarch64StaticExe(StaticExe):
@@ -153,60 +167,35 @@ class Aarch64StaticExe(StaticExe):
     MAIN = ('.globl _start\n_start:\n bl f0\n mov w19, w0\n bl f1\n eor w19, w19, w0\n'
             ' bl f2\n eor w0, w19, w0\n mov w8, #93\n svc #0\n')
 
-    def cc(self, fname, src, flags):
-        with open(os.path.join(self.dir, fname), "w") as f:
-            f.write(src)
-        r = run(["clang", "-target", "aarch64-linux-gnu", "-c"] + flags +
-                [fname, "-o", os.path.splitext(fname)[0] + ".o"], self.dir)
-        assert r.returncode == 0, r.stderr
+    COMPILER = ["clang", "-target", "aarch64-linux-gnu"]
+    MAIN_FILE = "main.s"
+    MAIN_FLAGS = []
 
-    def prep(self):
-        self.nops = [6, 6, 6]
-        self.cc("h.c", "int helper(int x) { return x + 1; }\n", self.FLAGS)
-        for i in range(3):
-            self.regen(i)
-        self.cc("main.s", self.MAIN, [])
-        self.link_args = [BALD, "--no-fork", "--incremental", "--stats",
-                          "-o", "out", "h.o", "f0.o", "f1.o", "f2.o", "main.o"]
-        r = run(self.link_args, self.dir)
-        assert r.returncode == 0, r.stderr
-
-    def cycle(self):
-        self.edit_and_link()
-        self.check_identity("out", [BALD, "--no-fork", "--incremental", "-o",
-                                    "scratch.bin", "h.o", "f0.o", "f1.o", "f2.o", "main.o"])
+    def compile_output(self, fname):
+        return ["-o", os.path.splitext(fname)[0] + ".o"]
 
     def execution_args(self, output):
         qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
         return [qemu, "./" + output] if qemu else None
 
-class SharedLib(Target):
+class SharedLib(DirectLink):
     """bald-direct -shared: exported symbols, dynsym st_size repair path."""
     FLAGS = ["-O1", "-ffunction-sections", "-fPIC"]
 
     def prep(self):
         self.nops = [6, 6]
-        self.cc("h.c", "int helper(int x) { return x * 2 + 1; }\n", self.FLAGS)
+        self.cc("h.c", "int helper(int x) { return x * 2 + 1; }\n")
         for i in range(2):
             self.regen(i)
-        self.link_args = [BALD, "--no-fork", "--incremental", "--stats",
-                          "-shared", "-o", "out", "h.o", "g0.o", "g1.o"]
-        r = run(self.link_args, self.dir)
-        assert r.returncode == 0, r.stderr
+        self.link(["h.o", "g0.o", "g1.o"], output_flags=["-shared"])
 
     def regen(self, i):
         call = "helper" if i == 0 else None
         self.cc(f"g{i}.c",
-                ("int helper(int);\n" if call else "") + func(f"g{i}", call, self.nops[i]),
-                self.FLAGS)
+                ("int helper(int);\n" if call else "") + func(f"g{i}", call, self.nops[i]))
 
-    def cycle(self):
-        i = random.randrange(2)
-        self.nops[i] = max(2, self.nops[i] + random.randrange(-2, 3))
-        self.regen(i)
-        self.relink(self.link_args)
-        self.check_identity("out", [BALD, "--no-fork", "--incremental", "-shared",
-                                    "-o", "scratch.bin", "h.o", "g0.o", "g1.o"])
+    def edits(self):
+        return [random.randrange(2)]
 
     def execution_args(self, output):
         # A separate process prevents dlopen from reusing an older handle after
@@ -216,105 +205,78 @@ class SharedLib(Target):
                   "for name in ('helper','g0','g1')]))")
         return [sys.executable, "-c", script, str(Path(self.dir, output))]
 
-class DriverPie(Target):
+class DriverLink(Target):
+    oracle = "execution-equivalent"
+    FLAGS = ["-O1", "-ffunction-sections"]
+
+    def prep(self):
+        os.makedirs(os.path.join(self.dir, "ld"))
+        os.symlink(BALD, os.path.join(self.dir, "ld", "ld"))
+        self.nops = [self.INITIAL_OPS]
+        self.regen(0)
+        self.cc(self.MAIN_FILE, self.MAIN)
+        inputs = [self.OBJECT, "main.o", "-o"]
+        self.start_link([*self.DRIVER, "-Wl,--incremental,--stats", *inputs, "out"],
+                        [*self.DRIVER, "-Wl,--incremental", *inputs, "scratch.bin"])
+
+    def edits(self):
+        return [0]
+
+    def check_output(self):
+        self.check_exit()
+        self.compare(byte_identity=False)
+
+
+class DriverPie(DriverLink):
     """gcc-driver dynamic PIE: crt files, libc, un-exported globals."""
-    oracle = "execution-equivalent"
-    FLAGS = ["-O1", "-ffunction-sections"]
+    DRIVER = ["gcc", "-B./ld"]
+    OBJECT = "f0.o"
+    MAIN_FILE = "main.c"
+    MAIN = ('#include <stdio.h>\nint f0(int);\n'
+            'int main() { printf("%d\\n", f0(7)); return 0; }\n')
+    INITIAL_OPS = 6
 
-    def prep(self):
-        os.makedirs(os.path.join(self.dir, "ld"))
-        os.symlink(BALD, os.path.join(self.dir, "ld", "ld"))
-        self.nops = [6]
-        self.regen(0)
-        self.cc("main.c", '#include <stdio.h>\nint f0(int);\n'
-                'int main() { printf("%d\\n", f0(7)); return 0; }\n', self.FLAGS)
-        self.link = ["gcc", "-B./ld", "-Wl,--incremental,--stats",
-                     "f0.o", "main.o", "-o", "out"]
-        r = run(self.link, self.dir)
-        assert r.returncode == 0, r.stderr
-
-    def regen(self, i):
-        self.cc("f0.c", func("f0", None, self.nops[0]), self.FLAGS)
-
-    def cycle(self):
-        self.nops[0] = max(2, self.nops[0] + random.randrange(-2, 3))
-        self.regen(0)
-        self.relink(self.link)
+    def check_exit(self):
         assert run(["./out"], self.dir).returncode == 0
-        scr = ["gcc", "-B./ld", "-Wl,--incremental", "f0.o", "main.o",
-               "-o", "scratch.bin"]
-        self.check_execution("out", scr)
-
-class CppThrow(Target):
-    """g++ static with exceptions: throw through edited middle frames."""
-    oracle = "execution-equivalent"
-    FLAGS = ["-O1", "-ffunction-sections"]
-
-    def prep(self):
-        os.makedirs(os.path.join(self.dir, "ld"))
-        os.symlink(BALD, os.path.join(self.dir, "ld", "ld"))
-        self.nops = [5]
-        self.regen(0)
-        self.cxx("main.cpp", '#include <cstdio>\nint pad(int);\n'
-                 'int main() { try { pad(4); } catch (int e)'
-                 ' { std::printf("caught %d\\n", e); return 42; } return 1; }\n')
-        self.link = ["g++", "-B./ld", "-static", "-Wl,--incremental,--stats",
-                     "t.o", "main.o", "-o", "out"]
-        r = run(self.link, self.dir)
-        assert r.returncode == 0, r.stderr
-
-    def cxx(self, fname, src):
-        with open(os.path.join(self.dir, fname), "w") as f:
-            f.write(src)
-        r = run(["g++", "-c"] + self.FLAGS + [fname], self.dir)
-        assert r.returncode == 0, r.stderr
 
     def regen(self, i):
-        inner = body(self.nops[0])
-        self.cxx("t.cpp",
-                 "int flag;\n"
-                 "int depth(int x) { if (x != flag) throw x; return x; }\n"
-                 f"int pad(int x) {{ int a = x * 3 + 1; {inner} return depth(a) + 2; }}\n")
+        self.cc("f0.c", func("f0", None, self.nops[i]))
 
-    def cycle(self):
-        self.nops[0] = max(2, self.nops[0] + random.randrange(-2, 3))
-        self.regen(0)
-        self.relink(self.link)
+
+class CppThrow(DriverLink):
+    """g++ static with exceptions: throw through edited middle frames."""
+    COMPILER = ["g++"]
+    DRIVER = ["g++", "-B./ld", "-static"]
+    OBJECT = "t.o"
+    MAIN_FILE = "main.cpp"
+    MAIN = ('#include <cstdio>\nint pad(int);\n'
+            'int main() { try { pad(4); } catch (int e)'
+            ' { std::printf("caught %d\\n", e); return 42; } return 1; }\n')
+    INITIAL_OPS = 5
+
+    def check_exit(self):
         rr = run(["./out"], self.dir)
         assert rr.returncode == 42, f"exception not caught: {rr.returncode}"
-        scr = ["g++", "-B./ld", "-static", "-Wl,--incremental", "t.o", "main.o",
-               "-o", "scratch.bin"]
-        self.check_execution("out", scr)
+
+    def regen(self, i):
+        inner = body(self.nops[i])
+        self.cc("t.cpp",
+                "int flag;\n"
+                "int depth(int x) { if (x != flag) throw x; return x; }\n"
+                f"int pad(int x) {{ int a = x * 3 + 1; {inner} return depth(a) + 2; }}\n")
 
 
 class GcStaticExe(StaticExe):
     """StaticExe under --gc-sections: every file carries an UNUSED function
     for gc to drop, and the patch machinery must keep its verdicts sound
     when jobs are a subset of sections."""
-    def prep(self):
-        self.nops = [6, 6, 6]
-        self.cc("h.c", "int helper(int x) { return x + 1; }\n", self.FLAGS)
-        for i in range(3):
-            self.regen(i)
-        self.cc("main.c", self.MAIN, self.FLAGS)
-        self.link_args = [BALD, "--no-fork", "--incremental", "--gc-sections",
-                          "--stats", "-o", "out", "h.o", "f0.o", "f1.o", "f2.o", "main.o"]
-        r = run(self.link_args, self.dir)
-        assert r.returncode == 0, r.stderr
+    LINK_FLAGS = ["--gc-sections"]
 
-    def regen(self, i):
-        call = "helper" if i == 1 else None
-        body = ("int helper(int);\n" if call else "") + func(f"f{i}", call, self.nops[i])
-        body += func(f"unused{i}", None, 4)  # gc fodder
-        self.cc(f"f{i}.c", body, self.FLAGS)
+    def source(self, i):
+        return super().source(i) + func(f"unused{i}", None, 4)  # gc fodder
 
 
-    def check_identity(self, out, scratch_cmd):
-        scratch_cmd = scratch_cmd[:3] + ["--gc-sections"] + scratch_cmd[3:]
-        super().check_identity(out, scratch_cmd)
-
-
-class ArchiveExe(Target):
+class ArchiveExe(DirectLink):
     """One edited object lives inside an archive: member edits re-pack the
     .a, whose note-level invalidation must force sound full links (members
     carry no patch state)."""
@@ -326,28 +288,20 @@ class ArchiveExe(Target):
 
     def prep(self):
         self.nops = [6, 6]
-        self.cc("f0.c", func("f0", None, self.nops[0]), self.FLAGS)
-        self.regen_member()
-        self.cc("main.c", self.MAIN, self.FLAGS)
-        self.link_args = [BALD, "--no-fork", "--incremental", "--stats",
-                          "-o", "out", "f0.o", "libt.a", "main.o"]
-        r = run(self.link_args, self.dir)
-        assert r.returncode == 0, r.stderr
+        self.regen(0)
+        self.regen(1)
+        self.cc("main.c", self.MAIN)
+        self.link(["f0.o", "libt.a", "main.o"])
 
-    def regen_member(self):
-        self.cc("g0.c", func("g0", None, self.nops[1]), self.FLAGS)
-        assert run(["ar", "rcs", "libt.a", "g0.o"], self.dir).returncode == 0
+    def regen(self, i):
+        name = "f0" if i == 0 else "g0"
+        self.cc(f"{name}.c", func(name, None, self.nops[i]))
+        if i == 1:
+            assert run(["ar", "rcs", "libt.a", "g0.o"], self.dir).returncode == 0
 
-    def cycle(self):
-        if random.random() < 0.5:
-            self.nops[0] = max(2, self.nops[0] + random.randrange(-2, 3))
-            self.cc("f0.c", func("f0", None, self.nops[0]), self.FLAGS)
-        else:
-            self.nops[1] = max(2, self.nops[1] + random.randrange(-2, 3))
-            self.regen_member()
-        self.relink(self.link_args)
-        self.check_identity("out", [BALD, "--no-fork", "--incremental", "-o",
-                                    "scratch.bin", "f0.o", "libt.a", "main.o"])
+    def edits(self):
+        return [0 if random.random() < 0.5 else 1]
+
 
 def elf_x86_64_host():
     """The ladder is x86-64 Linux ELF by construction — `_start` exits through

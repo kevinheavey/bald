@@ -74,6 +74,14 @@ impl T {
     fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
+    /// Compile a standalone input without adding it to the default link.
+    fn object(&self, name: &str, source: impl AsRef<[u8]>, flags: &[&str]) -> PathBuf {
+        let src = self.path(name);
+        std::fs::write(&src, source).expect("write");
+        let obj = src.with_extension("o");
+        object32(&src, &obj, flags);
+        obj
+    }
     /// Compile one 32-bit object. `pic` picks the addressing model, which is
     /// the difference between a link with no GOT and one that has to build
     /// one.
@@ -409,16 +417,13 @@ fn glibc32() -> Option<(String, String)> {
 #[test]
 fn i386_dynamic_executable_runs_against_glibc() {
     let Some((t, glibc)) = T::with_glibc_paths() else { return };
-    let src = t.path("hello.c");
-    std::fs::write(
-        &src,
+    let obj = t.object(
+        "hello.c",
         "#include <stdio.h>\n#include <string.h>\n\
          int main(void){ const char *s = \"i386 dynamic\";\n\
          printf(\"%s\\n\", s); return strlen(s) == 12 ? 0 : 1; }\n",
-    )
-    .expect("write");
-    let obj = t.path("hello.o");
-    object32(&src, &obj, &[]);
+        &[],
+    );
 
     for pie in [true, false] {
         let exe = t.path(if pie { "hello-pie" } else { "hello" });
@@ -442,14 +447,8 @@ fn i386_dynamic_executable_runs_against_glibc() {
 #[test]
 fn i386_text_relocations_need_z_notext() {
     let Some((t, glibc)) = T::with_glibc_paths() else { return };
-    let get_src = t.path("get.c");
-    std::fs::write(&get_src, "int value = 5; int *get(void) { return &value; }\n").expect("write");
-    let get = t.path("get.o");
-    object32(&get_src, &get, &["-fno-pic"]);
-    let main_src = t.path("main.c");
-    std::fs::write(&main_src, "int *get(void); int main(void) { return *get(); }\n").expect("write");
-    let main = t.path("main.o");
-    object32(&main_src, &main, &["-fPIE"]);
+    let get = t.object("get.c", "int value = 5; int *get(void) { return &value; }\n", &["-fno-pic"]);
+    let main = t.object("main.c", "int *get(void); int main(void) { return *get(); }\n", &["-fPIE"]);
 
     let exe = t.path("textrel");
     for options in [&["-z", "text"][..], &["-z", "notext", "-z", "text"]] {
@@ -475,16 +474,13 @@ fn i386_text_relocations_need_z_notext() {
 fn i386_shared_library_is_usable_by_both_linkers() {
     let Some((t, glibc)) = T::with_glibc_paths() else { return };
     let lib32 = &glibc.1;
-    let libsrc = t.path("lib.c");
-    std::fs::write(
-        &libsrc,
+    let libobj = t.object(
+        "lib.c",
         "int counter = 5;\n__thread int per_thread = 3;\n\
          int add(int x){ return x + counter; }\n\
          int bump(void){ per_thread += 1; return per_thread; }\n",
-    )
-    .expect("write");
-    let libobj = t.path("lib.o");
-    object32(&libsrc, &libobj, &["-fPIC"]);
+        &["-fPIC"],
+    );
     let lib = t.path("libbald32.so");
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-m", "elf_i386", "-shared", "-soname", "libbald32.so", "-o"])
@@ -559,18 +555,15 @@ fn i386_symbolic_words_in_a_shared_library_hold_only_their_addends() {
 #[test]
 fn i386_unwinder_walks_the_stack() {
     let Some((t, glibc)) = T::with_glibc_paths() else { return };
-    let src = t.path("bt.c");
-    std::fs::write(
-        &src,
+    let obj = t.object(
+        "bt.c",
         "#include <execinfo.h>\n#include <stdio.h>\n\
          static int level3(void){ void *b[16]; int n = backtrace(b, 16);\n\
          printf(\"frames %d\\n\", n); return n >= 3 ? 0 : 1; }\n\
          static int level2(void){ return level3(); }\n\
          int main(void){ return level2(); }\n",
-    )
-    .expect("write");
-    let obj = t.path("bt.o");
-    object32(&src, &obj, &["-O0"]);
+        &["-O0"],
+    );
     let exe = t.path("bt");
     link_glibc32(&glibc, &exe, true, &["-z", "now"], &[&obj]);
     let ran = run(&exe);
@@ -996,13 +989,7 @@ fn i386_pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libr
 #[test]
 fn i386_size32_and_got32_without_a_base_register_run_like_ld() {
     let Some((t, glibc)) = T::with_glibc_paths() else { return };
-    let write = |name: &str, source: &str| {
-        let path = t.path(name);
-        std::fs::write(&path, source).expect("write");
-        let obj = path.with_extension("o");
-        object32(&path, &obj, &["-Wa,-mrelax-relocations=no"]);
-        obj
-    };
+    let write = |name: &str, source: &str| t.object(name, source, &["-Wa,-mrelax-relocations=no"]);
     // The library sizes its own preemptible `libobj`, which the program
     // interposes with a bigger definition.
     let libobj = write(
@@ -1262,17 +1249,14 @@ int main() {
 #[test]
 fn i386_debug_sections_take_pc_relative_words_in_pic_output() {
     let Some(t) = T::with_tools() else { return };
-    let src = t.path("debug.s");
-    std::fs::write(
-        &src,
+    let obj = t.object(
+        "debug.s",
         ".text\n.globl f\n.type f,@function\nf: ret\n.data\n.globl gdat\ngdat: .long 0\n\
          .section .debug_info,\"\",@progbits\n\
          .long gdat - .\n.long absym - .\n.long f - .\n.long wundef - .\n\
          .weak wundef\n.globl absym\n.set absym, 0x1234\n",
-    )
-    .expect("write");
-    let obj = t.path("debug.o");
-    object32(&src, &obj, &[]);
+        &[],
+    );
     for kind in ["-pie", "-shared"] {
         let bald = t.path(&format!("bald{kind}"));
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
@@ -1298,10 +1282,11 @@ fn i386_debug_sections_take_pc_relative_words_in_pic_output() {
 #[cfg(unix)]
 fn i386_calls_to_preemptible_exports_go_through_the_plt() {
     let Some(t) = T::with_glibc() else { return };
-    let src = t.path("interp.c");
-    std::fs::write(&src, "int interp(void) { return 1; }\nint callinterp(void) { return interp(); }\n").expect("write");
-    let obj = t.path("interp.o");
-    object32(&src, &obj, &["-O1", "-fPIC"]);
+    let obj = t.object(
+        "interp.c",
+        "int interp(void) { return 1; }\nint callinterp(void) { return interp(); }\n",
+        &["-O1", "-fPIC"],
+    );
     for (options, expected) in [(&[][..], 2), (&["-Bsymbolic"][..], 1)] {
         let lib = t.path("libinterp.so");
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
@@ -1374,10 +1359,7 @@ fn i386_tls_offsets_take_the_sign_the_code_expects() {
         ),
         ("ie.s", TLS_INDNTPOFF, "R_386_TLS_IE against `tz` cannot be used in a position-independent output"),
     ] {
-        let src = t.path(name);
-        std::fs::write(&src, source).expect("write");
-        let obj = src.with_extension("o");
-        object32(&src, &obj, &[]);
+        let obj = t.object(name, source, &[]);
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["-flavor", "ld.lld", "--no-fork", "-m", "elf_i386", "-shared", "-o"])
             .arg(t.path("refused.so"))
@@ -1389,10 +1371,7 @@ fn i386_tls_offsets_take_the_sign_the_code_expects() {
     }
     // GNU permits this absolute initial-exec slot address with a text
     // relocation, while -z text must still reject the same input.
-    let src = t.path("gnu-ie.s");
-    std::fs::write(&src, TLS_INDNTPOFF.replace("main", "getie")).expect("write");
-    let obj = src.with_extension("o");
-    object32(&src, &obj, &[]);
+    let obj = t.object("gnu-ie.s", TLS_INDNTPOFF.replace("main", "getie"), &[]);
     let lib = t.path("libgnu-ie.so");
     for options in [&[][..], &["-z", "notext"], &["-z", "text"]] {
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
@@ -1561,16 +1540,13 @@ getx:
 #[test]
 fn i386_pc_relative_calls_wrap_around_the_address_space() {
     let Some(t) = T::with_tools() else { return };
-    let src = t.path("far.s");
-    std::fs::write(
-        &src,
+    let obj = t.object(
+        "far.s",
         ".text\n.globl _start\n_start: call farfn\nmovl $1, %eax\nxorl %ebx, %ebx\nint $0x80\n\
          .section .far,\"ax\",@progbits\n.globl farfn\nfarfn: ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-    )
-    .expect("write");
-    let obj = t.path("far.o");
-    object32(&src, &obj, &[]);
+        &[],
+    );
     for layout in [&["--section-start=.far=0xf0000000"][..], &["-Ttext=0xf0000000", "--section-start=.far=0x08049000"]]
     {
         let bald = t.path("far-bald");
@@ -1612,10 +1588,7 @@ fn i386_pc_relative_calls_wrap_around_the_address_space() {
 #[test]
 fn i386_negative_defsym_wraps_to_32_bits() {
     let Some(t) = T::with_tools() else { return };
-    let src = t.path("defsym.s");
-    std::fs::write(&src, ".globl _start\n_start: ret\n.data\n.globl word\nword: .long x\n").expect("write");
-    let obj = t.path("defsym.o");
-    object32(&src, &obj, &[]);
+    let obj = t.object("defsym.s", ".globl _start\n_start: ret\n.data\n.globl word\nword: .long x\n", &[]);
     let exe = t.path("defsym");
     let out = Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-m", "elf_i386", "--defsym", "x=-4", "-o"])
@@ -1670,10 +1643,7 @@ fn i386_pointers_to_ifuncs_in_pic_output_hold_the_resolved_function() {
 
     // The same pointers out of a bald-built library.
     let lib = t.path("libifunc.so");
-    let src = t.path("libifunc.c");
-    std::fs::write(&src, ifunc.replace("int ifn", "static int ifn")).expect("write");
-    let obj = t.path("libifunc.o");
-    object32(&src, &obj, &["-O1", "-fPIC"]);
+    let obj = t.object("libifunc.c", ifunc.replace("int ifn", "static int ifn"), &["-O1", "-fPIC"]);
     shared32(&lib, &obj);
     let records = readelf_clean(&["-r", "-W"], &lib);
     assert!(records.contains("R_386_IRELATIVE"), "{records}");

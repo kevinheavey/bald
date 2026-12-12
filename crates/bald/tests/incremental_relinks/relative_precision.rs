@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{compile, fixture, fresh_equal, link, relocated, wasm_c};
+use bald_test_support_incremental::{compile, fixture, fresh_equal, link, linked_output, relocated, wasm_c};
 
 fn pe_translation(triple: &str, arm: bool) {
     let temp = fixture();
@@ -314,7 +314,7 @@ fn macho_x86_section_relative_fields_keep_the_input_pc() {
     let linker = bald_test_support_incremental::macho_static(dir, "x86_64");
     let args = ["entry.o"];
     linker.link(&args);
-    let before = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let before = linked_output(dir);
     // Move only the source section coordinate and its symbols. Keep the input
     // displacement and target coordinate fixed, so the input PC changes the
     // relocated instruction even though its source bytes are identical.
@@ -357,5 +357,5 @@ fn macho_x86_section_relative_fields_keep_the_input_pc() {
     let log = linker.link(&args);
     assert_eq!(relocated(&log), 0, "{log}");
     linker.fresh_equal(&args);
-    assert_ne!(before, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_ne!(before, linked_output(dir));
 }

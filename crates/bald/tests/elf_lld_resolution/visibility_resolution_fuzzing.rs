@@ -1,12 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, link_with_origin};
 use std::path::Path;
-use std::process::Command;
 
 use crate::support::archive;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Write `source` to `<stem>.c` and compile it with `clang -c -O1` plus
@@ -14,41 +11,28 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 fn compile(dir: &Path, stem: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir).args(["-c", "-O1", "-fcommon"]).args(flags).input_output(&file, format!("{stem}.o")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-c", "-O1", "-fcommon"])
+        .args(flags)
+        .input_output(&file, format!("{stem}.o"))
+        .checked_as(&file);
 }
 
 /// Build `lib<stem>.so` from `source` with the reference LLD.
 fn shared(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir)
-            .args(["-O1", "-fPIC", "-shared", "-fuse-ld=lld"])
-            .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
-            .input_output(&file, format!("lib{stem}.so")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-O1", "-fPIC", "-shared", "-fuse-ld=lld"])
+        .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
+        .input_output(&file, format!("lib{stem}.so"))
+        .checked_as(&file);
 }
 
 /// Link with clang through `linker` and run the result: `Ok(stdout)` or
 /// `Err(link diagnostics)`.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
-    let linked = uncached_in("clang", dir)
-        .arg("-fuse-ld=lld")
-        .arg(format!("--ld-path={}", linker.display()))
-        .args(args)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .arg("-o")
-        .arg(out)
-        .output()
-        .expect("spawn clang");
-    if !linked.status.success() {
-        return Err(String::from_utf8_lossy(&linked.stderr).into_owned());
-    }
-    let ran = output_ok(&mut Command::new(dir.join(out)), out);
+    let ran = link_with_origin(dir, linker, &[], args, out)?.checked_as(out);
     Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
 }
 
@@ -67,8 +51,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// program object.
 #[test]
 fn lld_shared_definition_forgets_a_lazy_member_a_later_hidden_reference_cannot_extract() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     compile(&dir, "a", "int var1 = 7;\nint from_archive(void) { return 1; }\n", &["-fPIE"]);
     compile(
         &dir,
@@ -102,7 +85,6 @@ fn lld_shared_definition_forgets_a_lazy_member_a_later_hidden_reference_cannot_e
              displaced its lazy symbol ({order:?})"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// LLD 23's `excludeLibs` clears `isExported` for every definition of an
@@ -113,8 +95,7 @@ fn lld_shared_definition_forgets_a_lazy_member_a_later_hidden_reference_cannot_e
 /// which has its own weak `helper = 3`).
 #[test]
 fn lld_exclude_libs_keeps_a_bitcode_member_unexported_under_a_named_version_node() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     compile(&dir, "bar", "int helper = 5;\nint helper_fn(void) { return 1; }\n", &["-fPIE", "-flto"]);
     compile(
         &dir,
@@ -159,7 +140,6 @@ fn lld_exclude_libs_keeps_a_bitcode_member_unexported_under_a_named_version_node
             "bald exports the excluded bitcode member's helper under a named version node ({lib})"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A hidden or protected undefined reference cannot bind to a shared
@@ -168,8 +148,7 @@ fn lld_exclude_libs_keeps_a_bitcode_member_unexported_under_a_named_version_node
 /// archive member that defines it.
 #[test]
 fn lld_bitcode_hidden_reference_after_a_shared_definition_extracts_an_archive_member() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     shared(&dir, "p", "int var1 = 170;\n");
     compile(
         &dir,
@@ -195,5 +174,4 @@ fn lld_bitcode_hidden_reference_after_a_shared_definition_extracts_an_archive_me
         Ok(expected),
         "bald does not extract libs.a(s.o) for a hidden reference from bitcode after a shared definition"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

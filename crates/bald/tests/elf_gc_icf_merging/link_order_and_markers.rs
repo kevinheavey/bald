@@ -4,7 +4,7 @@
 // These fixtures execute Linux x86-64 syscalls.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::{CheckedCommand, uncached};
@@ -108,7 +108,7 @@ fn markers_only_a_shared_library_names_are_defined_and_exported() {
                 assert!(diagnostic.contains("__start_mysec") && diagnostic.contains("__stop_mysec"), "{diagnostic}");
                 continue;
             }
-            output_ok(&mut command, "link against the marker-naming library");
+            command.checked_as("link against the marker-naming library");
             let symbols = readelf_stdout(&["--dyn-syms", "-W"], &output);
             for marker in ["__start_mysec", "__stop_mysec"] {
                 let line = symbols
@@ -178,7 +178,7 @@ fn lld_wrap_redirects_references_to_a_files_own_definition() {
             if gc {
                 command.arg("--gc-sections");
             }
-            output_ok(&mut command, "link --wrap of a local definition");
+            command.checked_as("link --wrap of a local definition");
             assert_eq!(run(&output).status.code(), Some(status), "{flavor} gc={gc}");
         }
     }
@@ -222,9 +222,7 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
 /// image, which counts `meta`'s non-null records, or the failure.
 fn meta_records(t: &TestDir, flavor: &str, args: &[&str], objects: &[&Path]) -> Option<i32> {
     let output = t.path(&format!("meta-{flavor}"));
-    let result =
-        uncached(bald_as(t.dir.path(), flavor)).args(args).arg("-o").arg(&output).args(objects).output().unwrap();
-    assert!(result.status.success(), "{flavor} {args:?}: {}", String::from_utf8_lossy(&result.stderr));
+    uncached(bald_as(t.dir.path(), flavor)).args(args).arg("-o").arg(&output).args(objects).checked_output();
     run(&output).status.code()
 }
 

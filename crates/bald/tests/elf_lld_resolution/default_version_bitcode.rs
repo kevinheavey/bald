@@ -1,11 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Write `source` to `<stem>.c` and compile it to `<object>` with
@@ -13,7 +11,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 fn compile(dir: &Path, stem: &str, object: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(command_in("clang", dir).args(["-c", "-O1", "-fPIC"]).args(flags).input_output(&file, object), &file);
+    command_in("clang", dir).args(["-c", "-O1", "-fPIC"]).args(flags).input_output(&file, object).checked_as(&file);
 }
 
 /// Sorted `<binding> <name>` pairs of the `.dynsym` entries of `path` whose
@@ -45,8 +43,7 @@ fn dynsym_versions(path: &Path, name: &str) -> Vec<String> {
 /// joined.
 #[test]
 fn lld_bitcode_definition_joining_a_native_default_version_keeps_the_versioned_name() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-readelf"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-readelf"]) else { return };
     compile(
         &dir,
         "compat",
@@ -102,5 +99,4 @@ fn lld_bitcode_definition_joining_a_native_default_version_keeps_the_versioned_n
             assert_eq!(results[1], results[0], "bald {inputs:?}: the bitcode foo must be exported as foo@@V2");
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

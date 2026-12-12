@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -52,7 +52,7 @@ fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() 
             )
         };
         let fresh_equal = |exit| {
-            let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let output = linked_output(dir);
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
             link(true);
             assert_eq!(output, std::fs::read(dir.join("fresh")).unwrap());

@@ -28,9 +28,7 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
                     .env("BALD_CACHE", "0")
                     .args(["--orphan-handling=warn", "--no-dynamic-linker", "-T"])
                     .arg(&script)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(t.path("out"));
+                    .input_output(&object, t.path("out"));
                 if !mode.is_empty() {
                     command.arg(mode);
                 }

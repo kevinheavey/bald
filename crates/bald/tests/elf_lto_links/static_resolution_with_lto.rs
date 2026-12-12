@@ -113,9 +113,7 @@ fn gnu_gcc_ir_member_with_weak_definition_of_a_common_is_not_loaded() {
 }
 
 fn run_ok(command: &mut Command, what: &str) -> Output {
-    let out = command.env("BALD_CACHE", "0").output().expect("spawn tool");
-    assert!(out.status.success(), "{what} failed: {}", String::from_utf8_lossy(&out.stderr));
-    out
+    command.env("BALD_CACHE", "0").checked_as(what)
 }
 
 /// Compile C `source` to `<stem>.o` (or, with `-shared` in `flags`, to the

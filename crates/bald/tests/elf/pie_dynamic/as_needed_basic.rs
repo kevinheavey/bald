@@ -5,14 +5,12 @@ use bald_test_support_base::elf_libc::{gnu_stack_flags, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
-use bald_test_support_dynamic::prerequisites::glibc_host;
-use bald_test_support_host_tools::skip_unless;
+use bald_test_support_dynamic::prerequisites::glibc_fixture;
 use std::process::Command;
 
 #[test]
 fn stack_non_executable_by_default() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let exe = link_via_gcc(&t, "s.c", "int main(void){return 0;}", &[]);
     assert_eq!(gnu_stack_flags(&exe), "RW", "default stack should be non-exec");
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -24,8 +22,7 @@ fn stack_non_executable_by_default() {
 
 #[test]
 fn as_needed_drops_unused_dso() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write("u.c", "int unused_export(void){return 7;}\n");
     let so = t.path("libunused.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
@@ -63,8 +60,7 @@ fn as_needed_drops_unused_dso() {
 
 #[test]
 fn as_needed_tracks_strong_dso_dependencies_but_not_weak_references() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let build_dso = |name: &str, source: &str| {
         let src = t.path(&format!("{name}.c"));
         let so = t.path(&format!("lib{name}.so"));

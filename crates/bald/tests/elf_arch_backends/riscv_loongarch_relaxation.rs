@@ -1,19 +1,13 @@
 #![cfg(target_os = "linux")]
 use crate::support::linked;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout};
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, scratch_dir};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn assemble(dir: &Path, triple: &str, attrs: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(dir.join(format!("{name}.s")), source);
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple, &format!("-mattr={attrs}")])
-        .input_output(&src, &obj)
-        .checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[&format!("-mattr={attrs}")], name, source)
 }
 
 /// `name`'s value in `image`'s symbol table.

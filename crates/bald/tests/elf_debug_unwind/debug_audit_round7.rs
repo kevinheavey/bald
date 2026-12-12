@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::scratch_dir;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -33,8 +34,7 @@ fn stdout(dir: &Path, program: &str, args: &[&str]) -> String {
 #[test]
 fn relocatable_link_renames_decompressed_zdebug_strings() {
     skip_unless!(have(&["gcc", "objcopy", "llvm-dwarfdump", "readelf"]));
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("a.c"), "int g = 5;\nint main(void) { return g; }\n").unwrap();
     run(dir, "gcc", &["-g", "-O1", "-c", "a.c", "-o", "a.o"]);
     run(dir, "objcopy", &["--compress-debug-sections=zlib-gnu", "a.o", "az.o"]);
@@ -54,8 +54,7 @@ fn relocatable_link_renames_decompressed_zdebug_strings() {
 #[test]
 fn gnu_gc_drops_debug_of_objects_whose_unwind_the_script_drops() {
     skip_unless!(have(&["gcc", "llvm-dwarfdump"]));
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("a.c"),
         "static int helper(int x) { return x + 1; }\nint g = 5;\nint main(void) { return helper(g); }\n",

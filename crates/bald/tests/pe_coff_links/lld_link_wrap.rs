@@ -3,9 +3,10 @@
 //! imports, alternate names, exports, and the errors for a missing
 //! `__real_` symbol.
 
+use crate::support::linkers;
 use crate::support::{cc_for, clang_tools, exit_code};
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
+use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, PeCommand, readobj};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -34,9 +35,7 @@ fn compile(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 
 /// Link with lld-link and bald; each image and the linker's output.
 fn link_both(t: &P, stem: &str, args: &[&str], inputs: &[&Path]) -> [(PathBuf, Output); 2] {
-    let mut bald = t.as_lld_link();
-    bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+    linkers(t).map(|(mut command, who)| {
         let image = t.path(&format!("{stem}.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())

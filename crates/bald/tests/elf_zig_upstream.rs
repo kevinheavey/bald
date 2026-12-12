@@ -16,8 +16,7 @@ fn link(t: &TestDir, output: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf 
         .current_dir(t.dir.path())
         .args(flags)
         .args(inputs)
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .checked_as("link Zig ELF fixture");
     output
 }

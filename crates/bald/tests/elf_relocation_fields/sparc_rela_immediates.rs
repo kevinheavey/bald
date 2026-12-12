@@ -46,8 +46,7 @@ impl Fixture {
             .args(["--no-fork", "--threads=1"])
             .args(flags)
             .args(inputs)
-            .arg("-o")
-            .arg(self.path(name))
+            .output_file(self.path(name))
             .checked_output();
     }
 

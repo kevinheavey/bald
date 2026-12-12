@@ -17,13 +17,7 @@ fn inserted_cursor_replays_each_following_default_assignment() {
                 let image = t.path("bald");
                 let reference = t.path("gnu");
                 for (linker, path) in [(bald_bfd_executable(), &image), ("ld".into(), &reference)] {
-                    uncached(linker)
-                        .arg(&object)
-                        .arg("-T")
-                        .arg(&script)
-                        .arg("-o")
-                        .arg(path)
-                        .checked_as("insert bounds");
+                    uncached(linker).arg(&object).arg("-T").arg(&script).output_file(path).checked_as("insert bounds");
                 }
                 // Compare relative distances: builtin segment page offsets can differ.
                 for name in ["_edata", "__bss_start", "_end"] {
@@ -64,8 +58,7 @@ fn plt_payload_in_same_name_insert_host_has_file_storage() {
                     .arg(&shared)
                     .arg("-T")
                     .arg(&script)
-                    .arg("-o")
-                    .arg(&image)
+                    .output_file(&image)
                     .checked_as("PLT INSERT");
                 if mode != "-shared" {
                     assert!(Command::new(&image).status().unwrap().success(), "{side} {anchor} {mode}");

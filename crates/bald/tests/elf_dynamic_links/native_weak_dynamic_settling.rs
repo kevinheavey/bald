@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -20,8 +19,7 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("main.c"),
         "#include <stdio.h>\nextern int hook(void) __attribute__((weak));\n\
@@ -41,16 +39,10 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
     bald_as(&bald_dir, "ld");
     let mut results = Vec::new();
     for (linker_dir, output) in [(ref_dir, "ref.out"), (bald_dir, "bald.out")] {
-        output_ok(
-            uncached_in("gcc", dir).arg(format!("-B{}/", linker_dir.display())).args([
-                "-pie",
-                "main.o",
-                "-Wl,-z,dynamic-undefined-weak",
-                "-o",
-                output,
-            ]),
-            output,
-        );
+        uncached_in("gcc", dir)
+            .arg(format!("-B{}/", linker_dir.display()))
+            .args(["-pie", "main.o", "-Wl,-z,dynamic-undefined-weak", "-o", output])
+            .checked_as(output);
         let symbols =
             Command::new("readelf").args(["--dyn-syms", "-W"]).arg(dir.join(output)).checked_as("readelf dynsym");
         let symbols = String::from_utf8_lossy(&symbols.stdout);

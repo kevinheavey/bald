@@ -1,10 +1,11 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_debug::relr_places;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -67,7 +68,7 @@ fn check_legacy_slots(count: u64) {
                         if packed {
                             command.args(["-z", "pack-relative-relocs"]);
                         }
-                        output_ok(command.arg(&object).arg(&library).arg("-o").arg(&image), "link legacy pointer list");
+                        command.arg(&object).arg(&library).arg("-o").arg(&image).checked_as("link legacy pointer list");
                         assert_eq!(run(&image).status.code(), Some(0), "{legacy}/{local_first}/{packed}/{linker:?}");
                         if packed {
                             let start = sym_addr(&image, &format!("__{array}_array_start"));
@@ -113,7 +114,7 @@ fn check_subalign(count: u64) {
         for deferred in [false, true] {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("subalign");
-                let mut command = Command::new(bald_bfd_executable());
+                let mut command = bald_ld();
                 command
                     .env("BALD_CACHE", "0")
                     .args([
@@ -130,7 +131,7 @@ fn check_subalign(count: u64) {
                 if deferred {
                     command.arg("--no-apply-dynamic-relocs");
                 }
-                output_ok(command.arg(&object).arg("-o").arg(&image), "link SUBALIGN pointers");
+                command.arg(&object).arg("-o").arg(&image).checked_as("link SUBALIGN pointers");
                 let pointer = sym_addr(&image, "pointer");
                 let stable = sym_addr(&image, "stable");
                 let target = sym_addr(&image, "target");
@@ -195,7 +196,7 @@ fn check_deferred(count: usize) {
                         }
                         for threads in ["--threads=1", "--threads=4"] {
                             let image = t.path("relaxed");
-                            let mut command = Command::new(bald_bfd_executable());
+                            let mut command = bald_ld();
                             command.env("BALD_CACHE", "0").args([
                                 "--no-fork",
                                 threads,
@@ -211,10 +212,10 @@ fn check_deferred(count: usize) {
                             if !relaxed {
                                 command.arg("--no-relax");
                             }
-                            output_ok(
-                                command.arg(&object).arg(&library).arg("-o").arg(&image),
-                                "link deferred relaxed records",
-                            );
+                            command
+                                .arg(&object)
+                                .input_output(&library, &image)
+                                .checked_as("link deferred relaxed records");
                             let pointer = sym_addr(&image, "pointer");
                             let target = sym_addr(&image, "target");
                             let packed_sites = relr_places(&image);

@@ -1,13 +1,11 @@
 """Check fixed Mach-O operand groups on the named and automatic drivers and pinned ld64.lld."""
-import argparse
 import os
-from pathlib import Path
 import struct
 import subprocess
-import tempfile
 
 from macho_verify import MachO
 from reference_lld import reference_lld
+from linker_survey import linker_survey
 
 
 GROUPS = [
@@ -89,11 +87,7 @@ def survey(work, command, *, reads_obsolete_order):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    linker = parser.parse_args().linker.resolve(strict=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        work = Path(tmp)
+    with linker_survey(__doc__) as (linker, work):
         subprocess.run(["clang", "--target=arm64-apple-macos11", "-x", "assembler", "-c", "-", "-o", work / "input.o"],
                        input=b".section __DATA,__payload\n.globl _first\n_first: .long 0x12345678\n"
                              b".globl _second\n_second: .long 0x654321ff\n.subsections_via_symbols\n", check=True)

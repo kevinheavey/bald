@@ -1112,7 +1112,7 @@ fn i386_pdbs_carry_old_fpo_records() {
     };
     let objects =
         [("a.s", "_entry", ".long 2, 1\n.short 2, 0x0101"), ("b.s", "_helper", ".long 2, 4\n.short 8, 0x4103")]
-            .map(|(name, symbol, fields)| t.cc_flags("i686-pc-windows-msvc", name, &fpo(name, symbol, fields), &[]));
+            .map(|(name, symbol, fields)| t.cc_target("i686-pc-windows-msvc", name, &fpo(name, symbol, fields)));
     let bald = fpo_dump(&t, &mut t.as_lld_link(), "bald", &objects);
     assert!(bald.contains("00001000 |    2 |      1 |      2 |"), "{bald}");
     assert!(bald.contains("|   false |      Trap"), "{bald}");
@@ -1163,7 +1163,7 @@ fn pdbs_keep_separated_code_and_skip_unknown_symbols() {
 #[test]
 fn unnamed_pdbs_follow_each_linker() {
     let Some(t) = P::with_tools() else { return };
-    let object = t.cc_flags("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n", &[]);
+    let object = t.cc_target("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n");
     fs::create_dir(t.path("sub")).unwrap();
     let record = |image: &Path| -> String {
         let debug = readobj(&["--coff-debug-directory"], image);
@@ -1211,7 +1211,7 @@ fn unnamed_pdbs_follow_each_linker() {
 #[test]
 fn insert_timestamp_reads_source_date_epoch_as_gnu_ld() {
     let Some(t) = P::with_tools() else { return };
-    let object = t.cc_flags("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n", &[]);
+    let object = t.cc_target("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n");
     for (epoch, stamp) in [("abc", "(0x0)"), ("42abc", "(0x2A)")] {
         let image = t.path("t.exe");
         run(bald("start", &image)
@@ -1241,7 +1241,7 @@ fn has_fixed_build_id(text: &str) -> bool {
 #[test]
 fn gnu_build_id_writes_a_codeview_record() {
     let Some(t) = P::with_tools() else { return };
-    let object = t.cc_flags("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n", &[]);
+    let object = t.cc_target("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n");
     let image = t.path("b.exe");
     let debug = |flag: &str| {
         run(bald("start", &image).args(["-m", "i386pep", flag]).arg(&object));
@@ -1290,37 +1290,40 @@ fn gnu_build_id_guid_survives_incremental_pdb_relinks() {
     }
 }
 
+fn build_id_guid(image: &Path) -> String {
+    let text = readobj(&["--coff-debug-directory"], image);
+    let line = text.lines().find(|line| line.contains("PDBGUID"));
+    line.expect("a CodeView record").trim().to_owned()
+}
+
+fn gnu_build_id_link(t: &P, style: &str, out: &str, incremental: bool, inputs: &[&Path]) -> String {
+    let mut command = bald("start", &t.path(out));
+    command.args(["-m", "i386pep", style, "--stats"]).args(inputs);
+    if incremental {
+        command.arg("--incremental").env_remove("BALD_CACHE");
+    }
+    link_log(&mut command)
+}
+
 /// Without a PDB, a re-placing patch gives the image the build-ID GUID a
 /// fresh link of its inputs hashes, and keeps one `--build-id=0x<hex>` fixes.
 #[test]
 fn gnu_build_id_guid_after_replacing_patches_matches_a_fresh_link() {
     let Some(t) = P::with_tools() else { return };
-    let a = t.cc_flags("x86_64-w64-mingw32", "a.c", "int a(void){ return 1; }\n", &[]);
-    let guid = |image: &Path| {
-        let text = readobj(&["--coff-debug-directory"], image);
-        let line = text.lines().find(|line| line.contains("PDBGUID"));
-        line.expect("a CodeView record").trim().to_owned()
-    };
+    let a = t.cc_target("x86_64-w64-mingw32", "a.c", "int a(void){ return 1; }\n");
     for style in ["--build-id", "--build-id=0x1234"] {
         let _ = fs::remove_file(t.path(".q.exe.bald-cache.d/q.exe.bald-cache"));
         for n in 1..=3 {
             // Each edit adds a function, so the patch re-places the object.
             let pads: String = (0..n).map(|i| format!("int p{i}(void){{ return {i}; }}\n")).collect();
             let src = format!("int a(void);\n{pads}int start(void){{ return a() + {n}; }}\n");
-            let q = t.cc_flags("x86_64-w64-mingw32", "q.c", &src, &[]);
-            let link = |out: &str, incremental: bool| {
-                let mut command = bald("start", &t.path(out));
-                command.args(["-m", "i386pep", style, "--stats"]).args([&a, &q]);
-                if incremental {
-                    command.arg("--incremental").env_remove("BALD_CACHE");
-                }
-                link_log(&mut command)
-            };
-            let log = link("q.exe", true);
+            let q = t.cc_target("x86_64-w64-mingw32", "q.c", &src);
+            let inputs = [a.as_path(), q.as_path()];
+            let log = gnu_build_id_link(&t, style, "q.exe", true, &inputs);
             assert!(n == 1 || log.contains("patch-link"), "{style} {n}: {log}");
-            link("fresh.exe", false);
-            let patched = guid(&t.path("q.exe"));
-            assert_eq!(patched, guid(&t.path("fresh.exe")), "{style} {n}");
+            gnu_build_id_link(&t, style, "fresh.exe", false, &inputs);
+            let patched = build_id_guid(&t.path("q.exe"));
+            assert_eq!(patched, build_id_guid(&t.path("fresh.exe")), "{style} {n}");
             if style != "--build-id" {
                 assert!(has_fixed_build_id(&patched), "{patched}");
             }
@@ -1338,34 +1341,24 @@ fn gnu_build_id_guid_after_a_new_import_matches_a_fresh_link() {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
     };
-    let guid = |image: &Path| {
-        let text = readobj(&["--coff-debug-directory"], image);
-        let line = text.lines().find(|line| line.contains("PDBGUID"));
-        line.expect("a CodeView record").trim().to_owned()
-    };
-    let main = t.cc_flags("x86_64-w64-mingw32", "m.c", "int util(int); int start(void){ return util(1); }", &[]);
+    let main = t.cc_target("x86_64-w64-mingw32", "m.c", "int util(int); int start(void){ return util(1); }");
     let util = |imports: &[&str]| {
         let decls: String = (imports.iter()).map(|i| format!("__declspec(dllimport) int {i}(int);")).collect();
         let calls: String = imports.iter().map(|i| format!("*{i}(v)")).collect();
         let src = format!("{decls}int util(int v){{ return 3{calls}; }}");
-        t.cc_flags("x86_64-w64-mingw32", "u.c", &src, &[])
+        t.cc_target("x86_64-w64-mingw32", "u.c", &src)
     };
     let link = |out: &str, incremental: bool, util: &Path| {
-        let mut command = bald("start", &t.path(out));
-        command.args(["-m", "i386pep", "--build-id", "--stats"]).args([&main, util, &lib]);
-        if incremental {
-            command.arg("--incremental").env_remove("BALD_CACHE");
-        }
-        link_log(&mut command)
+        gnu_build_id_link(&t, "--build-id", out, incremental, &[&main, util, &lib])
     };
     link("q.exe", true, &util(&["ext_a"]));
-    let old_guid = guid(&t.path("q.exe"));
+    let old_guid = build_id_guid(&t.path("q.exe"));
     let u = util(&["ext_a", "ext_b"]);
     let log = link("q.exe", true, &u);
     assert!(!log.contains("null-link"), "{log}");
-    assert_ne!(old_guid, guid(&t.path("q.exe")));
+    assert_ne!(old_guid, build_id_guid(&t.path("q.exe")));
     link("fresh.exe", false, &u);
-    assert_eq!(guid(&t.path("q.exe")), guid(&t.path("fresh.exe")));
+    assert_eq!(build_id_guid(&t.path("q.exe")), build_id_guid(&t.path("fresh.exe")));
 }
 
 /// A patch that pulls in archive members for an image whose build-ID GUID
@@ -1377,23 +1370,16 @@ fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
     let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
-    let guid = |image: &Path| {
-        let text = readobj(&["--coff-debug-directory"], image);
-        let line = text.lines().find(|line| line.contains("PDBGUID"));
-        line.expect("a CodeView record").trim().to_owned()
-    };
-    let cc = |name: &str, src: &str| t.cc_flags("x86_64-pc-windows-msvc", name, src, &[]);
-    let main = cc("m.c", "int f(int);int g(int);int start(void){return f(1)+g(2);}");
-    let caller = cc("c.c", "int mb(int);int g(int x){return mb(x)+1;}");
+    let main = t.cc("m.c", "int f(int);int g(int);int start(void){return f(1)+g(2);}");
+    let caller = t.cc("c.c", "int mb(int);int g(int x){return mb(x)+1;}");
     let members = [
-        cc("mc.c", "int mc(int x){return x*9;}"),
-        cc("ma.c", "int ma(int x){return x*5;}"),
-        cc("mb.c", "int mb(int x){return x*7;}"),
+        t.cc("mc.c", "int mc(int x){return x*9;}"),
+        t.cc("ma.c", "int ma(int x){return x*5;}"),
+        t.cc("mb.c", "int mb(int x){return x*7;}"),
     ];
     // llvm-lib's index lists names sorted, so a patch meets ma before mc.
-    let lib = t.path("lib.lib");
-    output_ok(Command::new("llvm-lib").path_arg("/out", &lib).args(&members), "llvm-lib");
-    let a = |src: &str| cc("a.c", src);
+    let lib = t.llvm_lib("lib.lib", &members.each_ref().map(std::path::PathBuf::as_path));
+    let a = |src: &str| t.cc("a.c", src);
     let link = |out: &str, incremental: bool, a: &Path| {
         let mut command = Command::new(bald_test_support_base::bald_executable());
         command
@@ -1410,7 +1396,7 @@ fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
     let a = a("int ma(int);int mc(int);int f(int x){return ma(x)+mc(x)+3;}");
     let log = link("q.exe", true, &a);
     link("fresh.exe", false, &a);
-    assert_eq!(guid(&t.path("q.exe")), guid(&t.path("fresh.exe")), "{log}");
+    assert_eq!(build_id_guid(&t.path("q.exe")), build_id_guid(&t.path("fresh.exe")), "{log}");
 }
 
 /// GNU ld's `-x` leaves the inputs' local symbols out of the COFF symbol
@@ -1464,14 +1450,14 @@ fn gnu_discard_retain_and_omagic_apply_to_pe() {
 #[test]
 fn insert_timestamp_follows_source_date_epoch_across_relinks() {
     let Some(t) = P::with_tools() else { return };
-    let a = t.cc_flags("x86_64-w64-mingw32", "a.c", "int f(void);\nint start(void){ return f(); }\n", &[]);
+    let a = t.cc_target("x86_64-w64-mingw32", "a.c", "int f(void);\nint start(void){ return f(); }\n");
     let image = t.path("t.exe");
     for (epoch, stamp, b) in [
         ("100", "(0x64)", "int f(void){ return 4; }\n"),
         ("300", "(0x12C)", "int f(void){ return 4; }\n"),
         ("500", "(0x1F4)", "int f(void){ return 5; }\n"),
     ] {
-        let b = t.cc_flags("x86_64-w64-mingw32", "b.c", b, &[]);
+        let b = t.cc_target("x86_64-w64-mingw32", "b.c", b);
         run(bald("start", &image)
             .args(["-m", "i386pep", "--incremental", "--insert-timestamp"])
             .args([&a, &b])

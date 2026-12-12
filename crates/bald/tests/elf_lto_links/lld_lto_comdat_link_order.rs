@@ -103,8 +103,7 @@ fn lld_lto_comdat_link_order_metadata_follows_winners_and_archive_extraction() {
                     for linker in [&reference, &bald_as(dir.path(), "ld.lld")] {
                         let out = uncached_in(linker, dir.path())
                             .args(inputs)
-                            .arg("-o")
-                            .arg("output")
+                            .output_file("output")
                             .output()
                             .expect("link mixed LTO/native COMDATs");
                         assert!(

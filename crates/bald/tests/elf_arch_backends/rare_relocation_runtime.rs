@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -37,8 +36,7 @@ fn assert_linked(out: &Output, what: &str) {
 /// weak reference resolves to 0. LLD 23 likewise.
 #[test]
 fn gnu_strip_all_with_an_undefined_weak_symbol_links_and_runs() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let obj = assemble(
         dir,
         "x86_64-linux-gnu",
@@ -136,8 +134,7 @@ fn gnu_ppc64_rel16dx_ha_and_d34_link_and_run() {
 #[test]
 fn lld_loongarch_got_load_of_a_far_symbol_stays_a_got_load() {
     let Some(tool) = qemu("loongarch64") else { return };
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let obj = assemble(
         dir,
         "loongarch64-linux-gnu",

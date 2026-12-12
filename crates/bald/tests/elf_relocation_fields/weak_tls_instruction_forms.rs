@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -137,23 +137,21 @@ fn check(target: &str) {
             for mode in ["-pie", "-no-pie", "-shared"] {
                 for threads in ["--threads=1", "--threads=4"] {
                     let image = t.path("image");
-                    output_ok(
-                        uncached(bald_bfd_executable())
-                            .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
-                            .args([
-                                "--no-fork",
-                                "--no-relax",
-                                "-e",
-                                "get",
-                                mode,
-                                threads,
-                                "--unresolved-symbols=report-all",
-                                "--dynamic-linker=/runtime/loader",
-                            ])
-                            .arg(&object)
-                            .input_output(&library, &image),
-                        &format!("cold {target}/{model}/{mode}/{threads}"),
-                    );
+                    uncached(bald_bfd_executable())
+                        .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
+                        .args([
+                            "--no-fork",
+                            "--no-relax",
+                            "-e",
+                            "get",
+                            mode,
+                            threads,
+                            "--unresolved-symbols=report-all",
+                            "--dynamic-linker=/runtime/loader",
+                        ])
+                        .arg(&object)
+                        .input_output(&library, &image)
+                        .checked_as(&format!("cold {target}/{model}/{mode}/{threads}"));
                     let records = readelf_stdout(&["-rW"], &image);
                     let pair = gd && (target != "sparc64" || mode == "-shared");
                     let slot = loader_slot(&records, pair);
@@ -189,7 +187,7 @@ fn check(target: &str) {
                 }
                 // No DSOs for the static control; its resolver is a regular definition.
                 command.arg(&object).arg(if policy == "-z" { &library } else { &helper });
-                let linked = output_ok(command.arg("-o").arg(&image), "weak TLS binding policy");
+                let linked = command.arg("-o").arg(&image).checked_as("weak TLS binding policy");
                 let records = readelf_stdout(&["-rW"], &image);
                 if personality == "gnu" && policy == "-z" && target != "powerpc" {
                     // GNU implements this switch only for x86 and PowerPC.

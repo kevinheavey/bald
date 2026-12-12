@@ -361,7 +361,7 @@ fn parallel_code_patching_matches_serial() {
     let Some(t) = W::new() else { return };
     let padding = "__asm__ volatile(\".rept 131072\\n nop\\n .endr\");";
     for wide in [false, true] {
-        let target: &[&str] = if wide { &["--target=wasm64"] } else { &[] };
+        let target = crate::harness::wide_target(wide);
         let a = t.obj("code_a", &format!("int value=21; int a(void){{{padding}return value;}}"), target);
         let b = t.obj(
             "code_b",

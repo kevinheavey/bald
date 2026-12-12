@@ -3,14 +3,13 @@
 use crate::support::mc;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn bald(t: &TestDir, out: &str, args: &[&str], inputs: &[&Path]) -> PathBuf {
     let image = t.path(out);
-    let o = uncached(bald_bfd_executable()).args(args).args(inputs).arg("-o").arg(&image).output().expect("run bald");
-    assert!(o.status.success(), "bald {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    uncached(bald_bfd_executable()).args(args).args(inputs).arg("-o").arg(&image).checked_output();
     image
 }
 

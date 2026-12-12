@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,8 +37,7 @@ fn gnu_and_bald(target: &Target, files: &[(&str, &str)], args: &[&str]) -> Optio
         eprintln!("skipping: {} toolchain, GNU ld 2.44 or emulator missing", target.gcc);
         return None;
     }
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     Some(link_both(target, &reference, dir, files, args).map(|linked| match linked {
         Ok(exe) => {
             let mut run = match target.run.split_first() {
@@ -80,8 +79,7 @@ fn link_both(
             .arg(format!("-B{}/", ld_dir.display()))
             .arg("-no-pie")
             .args(args)
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .output()
             .expect("spawn gcc");
         if link.status.success() {
@@ -182,8 +180,7 @@ fn gnu_clang_lto_hidden_common_does_not_keep_an_as_needed_library() {
         available("clang") && available("gcc") && reference.exists(),
         "skipping: clang, gcc or GNU ld 2.44 missing"
     );
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let files = [
         ("d.c", "long x[4] = { 7 };\nint d_fn(void) { return 42; }\n"),
         (
@@ -209,8 +206,7 @@ fn gnu_clang_lto_hidden_common_does_not_keep_an_as_needed_library() {
             .arg(format!("-B{}/", ld_dir.display()))
             .args(["-O2", "-flto", "h_ir.o", "-Wl,--as-needed", "libd.so", "m.o"])
             .arg(format!("-Wl,-rpath,{}", dir.display()))
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .output()
             .expect("spawn clang");
         if !link.status.success() {
@@ -243,8 +239,7 @@ fn gnu_lto_hidden_weak_definition_after_a_common_and_a_library_definition_wins()
             eprintln!("skipping: {} toolchain, GNU ld 2.44 or emulator missing", target.gcc);
             continue;
         }
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path();
+        let dir = &scratch_dir();
         for (name, text) in files {
             std::fs::write(dir.join(name), text).expect("write input");
         }
@@ -266,8 +261,7 @@ fn gnu_lto_hidden_weak_definition_after_a_common_and_a_library_definition_wins()
                 .arg(format!("-B{}/", ld_dir.display()))
                 .args(["-O1", "-pie", "-flto", "m.o", "libd.so", "c.o", "w_ir.o"])
                 .arg(format!("-Wl,-rpath,{}", dir.display()))
-                .arg("-o")
-                .arg(&exe)
+                .output_file(&exe)
                 .output()
                 .expect("spawn gcc");
             if !link.status.success() {

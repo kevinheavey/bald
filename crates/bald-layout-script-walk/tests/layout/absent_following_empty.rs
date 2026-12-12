@@ -1,5 +1,4 @@
-use bald_elf_types::Arch;
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
+use crate::support::{self, WalkOptions};
 use bald_layout_script_types::OutSecs;
 
 #[test]
@@ -27,44 +26,13 @@ fn absent_descriptions_preserve_a_removed_sections_two_cursors() {
             outputs.secs[bss].size = 4;
             outputs.secs[bss].align = 8;
             let order = [text, bss];
-            let (pass, _) = bald_layout_script_walk::one_pass(
+            let pass = support::walk(
                 &mut outputs.secs,
-                &mut [],
-                &PassInputs {
-                    reserved_loads: 0,
-                    empty_retention: Default::default(),
-                    reuse: None,
-                    layout: ScriptLayoutInputs {
-                        by_command: &[],
-                        sections: &script,
-                        early_defined: None,
-                        order: &order,
-                        script_dots: &[],
-                        object_symbols: &Default::default(),
-                        provided_symbols: &Default::default(),
-                        base: 0,
-                        page: 4096,
-                        segments: bald_layout_placement::SegmentRules::gnu(false),
-                        headerless: false,
-                        load_headers: false,
-                        always_made: &[],
-                    },
-                    plans: &[],
-                    anchors: &[],
-                    dots: &Default::default(),
-                    previous_sections: &Default::default(),
-                    previous_relro_len: None,
-                    previous_symbols: None,
-                    headers_size: 64,
-                    assign_addresses: true,
-                    relocatable: false,
-                    lld: false,
-                    injected_tails: &[],
-                    linker_made: &[],
-                },
-                Arch::X86_64,
-            )
-            .unwrap();
+                &script,
+                &order,
+                &[],
+                WalkOptions { headerless: false, ..WalkOptions::default() },
+            );
             assert_eq!(outputs.secs[bss].addr, expected, "{between} {separator}");
             if let Some(marker) = marker {
                 assert_eq!(pass.symbols[b"marker".as_slice()], marker, "{between} {separator}");

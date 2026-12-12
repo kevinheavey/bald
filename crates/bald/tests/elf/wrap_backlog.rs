@@ -1,12 +1,12 @@
 #![cfg(not(windows))]
 use bald_test_support_base::{
-    bald_bfd_executable,
     elf_core::{TestDir, output_ok},
     elf_tools::readelf_stdout,
 };
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 fn link(t: &TestDir, name: &str, args: &[&str], lld: bool) {
-    let mut cmd = Command::new(bald_bfd_executable());
+    let mut cmd = bald_ld();
     // Select the driver by argv[0].
     #[cfg(unix)]
     {

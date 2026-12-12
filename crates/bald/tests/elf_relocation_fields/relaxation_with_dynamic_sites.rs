@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_debug::relr_places;
@@ -56,7 +56,7 @@ fn weak_large_model_calls_use_the_plt_without_acquiring_a_canonical_address() {
                         if linked_provider {
                             command.arg(&library);
                         }
-                        output_ok(command.arg("-o").arg(&image), "link weak PLTOFF call");
+                        command.arg("-o").arg(&image).checked_as("link weak PLTOFF call");
                         let output = Command::new(&image).env("LD_PRELOAD", &library).output().unwrap();
                         assert_eq!(
                             output.status.code(),
@@ -154,7 +154,7 @@ fn link_riscv(t: &TestDir, source: &str, check: impl Fn(&Path, bool, bool)) {
                             command.arg("--no-relax");
                         }
                         let output =
-                            output_ok(command.arg(&object).arg("-o").arg(&image), "link relaxed dynamic relocations");
+                            command.arg(&object).arg("-o").arg(&image).checked_as("link relaxed dynamic relocations");
                         if !packed || !lld {
                             assert!(relr_places(&image).is_empty());
                         }
@@ -198,7 +198,7 @@ fn symbolic_relocations_in_relaxed_code_follow_their_sites() {
             if linker == bald_bfd_executable() {
                 command.args(["--no-fork", threads]);
             }
-            output_ok(command.arg(&object).arg(&library).arg("-o").arg(&image), "link relaxed symbolic site");
+            command.arg(&object).arg(&library).arg("-o").arg(&image).checked_as("link relaxed symbolic site");
             assert_eq!(sym_addr(&image, "pointer") - sym_addr(&image, "_start"), 8);
             let relocs = readelf_stdout(&["-rW"], &image);
             let record: Vec<_> =

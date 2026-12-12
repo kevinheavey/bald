@@ -1,8 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::bald_as;
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 #[test]
@@ -14,7 +15,7 @@ fn merge_and_common_gc_follow_personality() {
         let driver = bald_as(t.dir.path(), if lld { "ld.lld" } else { "ld" });
         let mut command = Command::new(driver);
         command.args(["--no-fork", "--gc-sections"]);
-        output_ok(command.arg(&object).arg("-o").arg(&image), "GC personality");
+        command.arg(&object).arg("-o").arg(&image).checked_as("GC personality");
         let symbols = readelf_stdout(&["-Ws"], &image);
         assert!(symbols.contains("common_used"));
         assert_eq!(symbols.contains("common_dead"), !lld);
@@ -44,10 +45,10 @@ fn copied_weak_definition_has_consistent_binding() {
     let mut t = TestDir::new();
     let libobj = t.object("lib.s", ".data\n.weak w\n.type w,@object\n.size w,8\nw: .quad 7\n");
     let lib = t.path("lib.so");
-    Command::new(bald_bfd_executable()).arg("-shared").input_output(&libobj, &lib).checked_as("shared definition");
+    bald_ld().arg("-shared").input_output(&libobj, &lib).checked_as("shared definition");
     let object = t.object("copy.s", ".globl _start\n_start: mov w(%rip),%eax; ret\n");
     let image = t.path("copy");
-    Command::new(bald_bfd_executable()).arg(&object).input_output(&lib, &image).checked_as("copy binding");
+    bald_ld().arg(&object).input_output(&lib, &image).checked_as("copy binding");
     let symbols = readelf_stdout(&["-Ws"], &image);
     let entries: Vec<_> = symbols.lines().filter(|line| line.ends_with(" w")).collect();
     assert_eq!(entries.len(), 2, "{symbols}");
@@ -60,25 +61,23 @@ fn unmatched_script_name_still_interposes_versioned_library() {
     let libobj = t.object("version.s", ".text\n.globl f\n.type f,@function\nf: ret\n");
     let script = t.write("lib.ver", "V2 { global: *; };");
     let lib = t.path("version.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .arg("-shared")
         .arg(&libobj)
         .arg("--version-script")
         .arg(&script)
-        .arg("-o")
-        .arg(&lib)
+        .output_file(&lib)
         .checked_as("versioned library");
     let object = t.object("interpose.s", ".text\n.globl _start,f\n.type f,@function\n_start: ret\nf: ret\n");
     for text in ["{ local: zzz; };", "{ global: _start; };", "VX { global: _start; };"] {
         std::fs::write(&script, text).unwrap();
         let image = t.path("interpose");
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .arg(&object)
             .arg(&lib)
             .arg("--version-script")
             .arg(&script)
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .checked_as("unmatched version");
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &image);
         assert!(symbols.lines().any(|line| line.ends_with(" f")), "{text}: {symbols}");
@@ -152,7 +151,7 @@ fn security_metadata_alone_does_not_create_live_import_thunk() {
         .checked_as("import library");
     for gc in [false, true] {
         let image = t.path("security.exe");
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", "lld-link", "/entry:mainCRTStartup", "/subsystem:console", "/guard:cf"])
             .arg(if gc { "/opt:ref" } else { "/opt:noref" })
             .arg(&object)

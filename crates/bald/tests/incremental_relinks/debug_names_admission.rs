@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -37,11 +37,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
             "struct SupportMarker { int lane; }; int other(void) { struct SupportMarker m = {2}; return m.lane; }\n",
         );
         let link = |cold| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-            if incremental {
-                command.arg("--incremental");
-            }
+            let mut command = crate::support::relink_mode(dir, cold, incremental);
             checked(command.arg(format!("--threads={threads}")).args([
                 "--no-fork",
                 "--stats",
@@ -87,7 +83,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
             if let Some(old) = old {
                 assert!(!lookup(old).contains("DW_TAG_"));
             }
-            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let expected = linked_output(dir);
             link(true);
             assert_eq!(expected, std::fs::read(dir.join("fresh")).unwrap());
             assert!(link(false).contains("null-link"));
@@ -97,7 +93,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
                 std::fs::write(path, bytes).unwrap();
             }
             assert!(link(false).contains("null-link"));
-            assert_eq!(expected, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+            assert_eq!(expected, linked_output(dir));
         }
     }
 }

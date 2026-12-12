@@ -1,8 +1,9 @@
 //! Constructor and destructor traces from glibc's DSO ordering tests.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -146,7 +147,7 @@ impl<'a> GraphLinker<'a> {
         if !soname.is_empty() {
             command.arg(format!("-Wl,-soname,{}", module_file(soname)));
         }
-        output_ok(command.arg("-o").arg(&image), &format!("link {} for {}", file, self.scenario.name));
+        command.arg("-o").arg(&image).checked_as(&format!("link {} for {}", file, self.scenario.name));
         image
     }
 
@@ -201,14 +202,12 @@ impl<'a> GraphLinker<'a> {
             if large && algorithm == 1 {
                 continue;
             }
-            let output = output_ok(
-                Command::new("timeout")
-                    .arg("30s")
-                    .arg(&exe)
-                    .env("GLIBC_TUNABLES", format!("glibc.rtld.dynamic_sort={algorithm}"))
-                    .env("LD_LIBRARY_PATH", self.dir.dir.path()),
-                &format!("run {} with dynamic_sort={algorithm}", self.scenario.name),
-            );
+            let output = Command::new("timeout")
+                .arg("30s")
+                .arg(&exe)
+                .env("GLIBC_TUNABLES", format!("glibc.rtld.dynamic_sort={algorithm}"))
+                .env("LD_LIBRARY_PATH", self.dir.dir.path())
+                .checked_as(&format!("run {} with dynamic_sort={algorithm}", self.scenario.name));
             let trace = String::from_utf8(output.stdout).unwrap();
             if self.scenario.name == "tst-dso-ordering10" && algorithm == 2 {
                 // When the executable's SONAME satisfies the last edge,

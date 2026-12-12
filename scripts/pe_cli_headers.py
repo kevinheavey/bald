@@ -1,12 +1,11 @@
 """Reference and Bald link fixtures for checking PE optional-header fields."""
 
-import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias
 
 
 def entry_object(work, bits, *, function_sections=False):
@@ -24,10 +23,7 @@ def drivers(bald, gnu, work):
                                      ("gnu-pe", "x86_64-w64-mingw32-ld.bfd", gnu)):
         alias = work / (name + EXE)
         if not alias.exists():
-            if os.name == "nt":
-                shutil.copy2(bald, alias)
-            else:
-                alias.symlink_to(bald)
+            linker_alias(bald, alias)
         alternate = [bald, "-flavor", "ld.lld"] if grammar == "mingw" else [bald]
         yield grammar, [reference], ([alias, "--no-fork"], [*alternate, "--no-fork"])
 

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::run;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, command_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -13,8 +13,7 @@ fn aarch64_far_script_got_targets_are_not_local_to_large_constant_files() {
             return;
         }
     }
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("start.s"),
         ".text\n.globl _start\n.type _start,%function\n_start:\n\

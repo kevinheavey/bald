@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, compile_asm, linked_output};
 use std::process::Command;
 
 #[test]
@@ -27,24 +27,16 @@ fn shifted_large_member_views_preserve_native_and_converted_patches() {
             std::fs::write(dir.join("metadata.bin"), vec![0; len]).unwrap();
             checked(Command::new("llvm-ar").current_dir(dir).args(["rcs", "input.a", "metadata.bin", "selected.o"]));
         };
-        let link = |cold: bool| {
-            checked(
-                Command::new(env!("CARGO_BIN_EXE_bald"))
-                    .current_dir(dir)
-                    .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                    .args(bald_test_support_incremental::SERIAL_STATS)
-                    .args(["--build-id=none", "-e", "entry", "entry.o", "input.a", "-o", "out"]),
-            )
-        };
+        let link = |cold: bool| checked(crate::support::entry_command(dir, cold).args(["input.a", "-o", "out"]));
         stage(2 << 20);
         link(false);
         stage(3 << 20);
         let log = link(false);
         assert!(log.contains("patch-link"), "{triple}: {log}");
-        let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let patched = linked_output(dir);
         assert!(link(false).contains("null-link"));
         link(true);
-        assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(patched, linked_output(dir));
         link(false);
         // Raw member growth without section growth must also remain patchable.
         let mut padded = std::fs::read(dir.join("selected.o")).unwrap();
@@ -53,8 +45,8 @@ fn shifted_large_member_views_preserve_native_and_converted_patches() {
         stage(3 << 20);
         let log = link(false);
         assert!(log.contains("patch-link"), "{triple}: {log}");
-        let padded_output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let padded_output = linked_output(dir);
         link(true);
-        assert_eq!(padded_output, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(padded_output, linked_output(dir));
     }
 }

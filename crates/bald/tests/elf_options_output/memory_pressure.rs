@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::uncached;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::process::Command;
 
 /// GNU ld (and ld.lld) link a trivial static program under any address-space
@@ -39,8 +38,7 @@ fn address_space_limit_does_not_crash_a_trivial_link() {
             .arg(format!("ulimit -v {} && exec \"$0\" \"$@\"", mib * 1024))
             .arg(&bald)
             .arg("--threads=4")
-            .arg("-o")
-            .arg(&output)
+            .output_file(&output)
             .arg(&object)
             .output()
             .unwrap();

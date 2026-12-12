@@ -6,22 +6,20 @@
 use bald_test_support_base::cross::sysroot_path;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::elf_x86_64_host;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
+use bald_test_support_drivers::{
+    CheckedCommand, command_in, llvm_mc_file, llvm_mc_relative, uncached_in, write_fixture,
+};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
 
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(dir.join(format!("{name}.s")), source);
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[], name, source)
 }
 
 /// A directory holding bald symlinks named `ld` and `ld.lld`, for `gcc -B`.
@@ -129,9 +127,7 @@ impl Case {
     }
 
     pub(crate) fn tool(&self, tool: &str, args: &[&str]) -> String {
-        let out = Command::new(tool).args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        Command::new(tool).args(args).current_dir(&self.dir).checked_stdout()
     }
 
     pub(crate) fn asm(&self, triple: &str, name: &str, source: &str) -> String {
@@ -139,14 +135,7 @@ impl Case {
     }
 
     pub(crate) fn asm_with(&self, triple: &str, attrs: &[&str], name: &str, source: &str) -> String {
-        self.write(&format!("{name}.s"), source);
-        let obj = format!("{name}.o");
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple])
-            .args(attrs)
-            .args([&format!("{name}.s"), "-o", &obj])
-            .checked_output();
-        obj
+        llvm_mc_relative(&self.dir, triple, attrs, name, source)
     }
 
     /// Assemble x86-64 `source` with GNU as into `name`.
@@ -264,9 +253,7 @@ impl ClangDir {
     }
 
     pub(crate) fn tool(&self, tool: &str, args: &[&str], file: &str) -> String {
-        let out = Command::new(tool).current_dir(self.dir.path()).args(args).arg(self.path(file)).output().unwrap();
-        assert!(out.status.success(), "{tool}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
+        Command::new(tool).current_dir(self.dir.path()).args(args).arg(self.path(file)).checked_stdout()
     }
 }
 
@@ -333,15 +320,18 @@ impl Target {
 
     pub(crate) fn run(&self, dir: &Path, exe: &str) -> String {
         let out = match self.qemu {
-            Some((qemu, sysroot)) => output_ok(
-                Command::new(qemu).current_dir(dir).arg("-L").arg(sysroot_path(sysroot)).arg(format!("./{exe}")),
-                qemu,
-            ),
-            None if self.cflags.contains(&"-m32") && std::env::var_os("BALD_TEST_I386_RUNNER").is_some() => output_ok(
-                command_in(std::env::var_os("BALD_TEST_I386_RUNNER").unwrap(), dir).arg(format!("./{exe}")),
-                exe,
-            ),
-            None => output_ok(Command::new(format!("./{exe}")).current_dir(dir), exe),
+            Some((qemu, sysroot)) => Command::new(qemu)
+                .current_dir(dir)
+                .arg("-L")
+                .arg(sysroot_path(sysroot))
+                .arg(format!("./{exe}"))
+                .checked_as(qemu),
+            None if self.cflags.contains(&"-m32") && std::env::var_os("BALD_TEST_I386_RUNNER").is_some() => {
+                command_in(std::env::var_os("BALD_TEST_I386_RUNNER").unwrap(), dir)
+                    .arg(format!("./{exe}"))
+                    .checked_as(exe)
+            }
+            None => Command::new(format!("./{exe}")).current_dir(dir).checked_as(exe),
         };
         String::from_utf8_lossy(&out.stdout).into_owned()
     }

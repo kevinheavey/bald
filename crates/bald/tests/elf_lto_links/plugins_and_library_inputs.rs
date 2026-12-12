@@ -3,22 +3,13 @@
 //! references.
 
 use super::support::have_gcc_lto;
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_host_tools::skip_unless;
 
-fn links() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    Some(AsmLinks::new())
-}
-
 fn gcc_links() -> Option<AsmLinks> {
-    let t = links()?;
+    let t = AsmLinks::ready(&[], false)?;
     have_gcc_lto(&t.path("")).then_some(t)
 }
 
@@ -87,7 +78,7 @@ fn a_weak_definition_in_one_plugin_yields_to_the_other_plugins_strong_one() {
 
 #[test]
 fn llvm_plugin_override_only_applies_to_automatic_bitcode_links() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], false) else { return };
     let lld = t.bald("ld.lld");
     t.set_env("BALD_LLVM_PLUGIN", "relative");
     t.link_ok(&lld, &["entry.o"]);
@@ -118,7 +109,7 @@ fn llvm_plugin_override_only_applies_to_automatic_bitcode_links() {
 
 #[test]
 fn ld_lld_ignores_a_collect2_plugin_and_its_options() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], false) else { return };
     let plugin = gcc_plugin(&t);
     let entry = t.compile("clang", "entry.c", &["-flto"], "void _start(void){}\n");
     let options = ["-plugin-opt=/not/a/lto-wrapper", "-plugin-opt=-fresolution=/not/a/resolution"];
@@ -171,7 +162,7 @@ fn gnu_keeps_an_as_needed_library_needed_before_optimization_and_lld_does_not() 
 /// Only an extracted member's metadata may add a library.
 #[test]
 fn dependent_library_metadata_of_native_and_ir_inputs() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], false) else { return };
     let library = t.compile("clang", "lib.c", &[], "int value(void){return 0;}\n");
     t.archive("libvalue", &[&library]);
     let dead = t.compile(
@@ -195,7 +186,7 @@ fn dependent_library_metadata_of_native_and_ir_inputs() {
 
 #[test]
 fn dependent_library_metadata_of_an_elf32_archive_member() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], false) else { return };
     let flags = ["--target=i386-linux-gnu", "-fms-extensions"];
     let library = t.compile("clang", "value.c", &flags, "int value(void){return 0;}\n");
     t.archive("libvalue32", &[&library]);
@@ -213,7 +204,7 @@ fn dependent_library_metadata_of_an_elf32_archive_member() {
 
 #[test]
 fn plugin_added_libraries_and_paths_link_like_gnu() {
-    let Some(t) = links() else { return };
+    let Some(t) = AsmLinks::ready(&[], false) else { return };
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     t.write("plugin.c", include_str!("../fixtures/lto-libraries.c"));
     t.tool("cc", &["-shared", "-fPIC", "plugin.c", "-o", "plugin.so"]);

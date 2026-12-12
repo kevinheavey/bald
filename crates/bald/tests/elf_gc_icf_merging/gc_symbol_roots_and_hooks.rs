@@ -12,8 +12,7 @@ use std::process::Command;
 fn cold_link(t: &TestDir, output: &Path, options: &[&str]) {
     uncached(bald_bfd_executable())
         .arg("--no-fork")
-        .arg("-o")
-        .arg(output)
+        .output_file(output)
         .args(options)
         .args(&t.objects)
         .checked_as("cold link");

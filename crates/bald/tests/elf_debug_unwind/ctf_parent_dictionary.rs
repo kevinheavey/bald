@@ -1,13 +1,13 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{bald_relocatable, compile, parent_part};
+use bald_test_support_drivers::scratch_dir;
 
 /// GNU ld 2.44 therefore keeps `s_t`, `const struct s`, `struct s [4]`, an identical
 /// embedding `struct box` and the `g1`/`g2`/`c1`/`c2`/`a1`/`a2` bindings shared.
 #[test]
 fn non_pointer_citers_of_conflicted_struct_stay_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     let unit = |n: u32, member: &str| {
         format!(
             "struct s {{ {member}; }};\ntypedef struct s s_t;\ns_t g{n};\nconst struct s c{n};\n\
@@ -57,8 +57,7 @@ fn non_pointer_citers_of_conflicted_struct_stay_shared() {
 /// moves only the later, differing bindings into their units' children.
 #[test]
 fn differing_symbol_bindings_keep_first_in_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O1",

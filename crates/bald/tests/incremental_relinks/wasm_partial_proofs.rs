@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{cache, checked};
+use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 
@@ -197,11 +197,7 @@ fn partial_patches_retain_resolved_fields_when_input_bytes_change() {
                 assert!(log.contains("patch-link:"), "{log}");
             }
             link(dir, true);
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-                "wide={wide}, code={code}: {log}"
-            );
+            assert_eq!(linked_output(dir), scratch_output(dir), "wide={wide}, code={code}: {log}");
         }
     }
 }

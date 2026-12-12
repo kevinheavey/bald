@@ -2,7 +2,7 @@
 use crate::support::llvm_mc;
 use crate::support::{assemble, exit_code, w_in_relro_pages};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::{bald_bin, uncached_in};
+use bald_test_support_drivers::{ScratchDir, bald_bin, uncached_in};
 use std::path::{Path, PathBuf};
 
 /// Links with bald run under the personality `name` (`ld` or `ld.lld`).
@@ -61,8 +61,7 @@ fn a34_insertrun2_01_lld_insert_header_align_below_input_alignment_keeps_symbols
 /// both programs exit 42 (12 from `.data` + 30 from `.rodata`).
 #[test]
 fn a34_insertrun2_02_lld_overwrite_sections_header_align_moves_following_sections() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["as"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["as"]) else { return };
     let obj = assemble(
         &dir,
         "ow",
@@ -96,8 +95,7 @@ fn a34_insertrun2_02_lld_overwrite_sections_header_align_moves_following_section
 /// (PIE, static) on x86-64, AArch64 and i386 run too.
 #[test]
 fn a34_insertrun2_03_lld_overwrite_sections_with_insert_fragment_links() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["as"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["as"]) else { return };
     let obj = assemble(
         &dir,
         "q",
@@ -149,8 +147,7 @@ fn a34_insertrun2_03_lld_overwrite_sections_with_insert_fragment_links() {
 /// store into `.w` print `5 13` under qemu-sparc64.
 #[test]
 fn a34_insertrun2_04_gnu_sparc64_insert_after_got_stays_writable() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
     let obj = llvm_mc(
         &dir,
         "sparc64-linux-gnu",

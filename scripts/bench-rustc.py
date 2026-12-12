@@ -20,6 +20,8 @@ import bench_env
 import bench_exec
 import bench_manifest
 import bench_stats
+from bench_capture import absolute_path, record_link, wild_save, write_shims
+from script_support import expand_response_files
 
 
 RUST_VERSION = "1.100.0"
@@ -133,27 +135,10 @@ llvm-has-rust-patches = true
 def prepare(work_dir: Path, cc: Path, reference: Path) -> Path:
     bin_dir = work_dir / "bin"
     bin_dir.mkdir(parents=True)
-    linker = bin_dir / "ld.lld"
-    invoke = shlex.join([
+    _, driver = write_shims(bin_dir, cc, [
         sys.executable, str(Path(__file__).resolve()), "capture", str(work_dir), str(reference),
     ])
-    linker.write_text(f'#!/bin/sh\nexec {invoke} "$@"\n')
-    driver = bin_dir / "cc"
-    driver.write_text(
-        f'#!/bin/sh\nexec {shlex.quote(str(cc))} "$@" '
-        f'{shlex.quote(f"--ld-path={linker}")}\n'
-    )
-    for shim in (linker, driver):
-        shim.chmod(0o755)
     return driver
-
-
-def expand_response_files(args):
-    for arg in args:
-        if arg.startswith("@"):
-            yield from expand_response_files(shlex.split(Path(arg[1:]).read_text()))
-        else:
-            yield arg
 
 
 def capture(work_dir: Path, reference: Path, argv: list[str]) -> None:
@@ -162,37 +147,9 @@ def capture(work_dir: Path, reference: Path, argv: list[str]) -> None:
         output_index = args.index("-o") + 1
         output = Path(args[output_index])
         if output.name.startswith("librustc_driver-") and output.suffix == ".so":
-            link_dir = Path(tempfile.mkdtemp(prefix="link-", dir=work_dir))
-            (link_dir / "inputs").mkdir()
-            replay = args.copy()
-            captured = {}
             # rustc removes the version script, symbols object and codegen units
             # after linking. Keep explicit inputs alive under the capture directory.
-            for index, arg in enumerate(args):
-                if index == output_index:
-                    continue
-                prefix, separator, value = "", "", arg
-                if arg.startswith("-"):
-                    prefix, separator, value = arg.partition("=")
-                path = Path(value if separator else arg)
-                if not path.is_file():
-                    continue
-                original = path.resolve()
-                if original not in captured:
-                    saved = link_dir / "inputs" / f"{index:04d}-{path.name}"
-                    try:
-                        os.link(original, saved)
-                    except OSError:
-                        shutil.copy2(original, saved)
-                    captured[original] = saved
-                replay[index] = prefix + separator + str(captured[original])
-            (link_dir / "link.json").write_text(json.dumps({
-                "cwd": os.getcwd(),
-                "output_index": output_index,
-                "original_argv": args,
-                "replay_argv": replay,
-                "reference_linker": str(reference),
-            }, indent=2) + "\n")
+            record_link(work_dir, args, output_index, digits=4, indent=2, reference_linker=str(reference))
     os.execv(reference, [str(reference), *argv])
 
 
@@ -367,30 +324,15 @@ def save(args: argparse.Namespace) -> None:
     `run-with` tree for `bench-scorecard.py`, with one function export its
     output check resolves."""
     record = json.loads(args.capture.read_text())
-    if args.output_dir.exists():
-        raise SystemExit(f"{args.output_dir} already exists")
-    argv = record["replay_argv"].copy()
-    with tempfile.TemporaryDirectory(dir=args.output_dir.parent) as scratch:
-        output = Path(scratch) / "librustc_driver.so"
-        argv[record["output_index"]] = str(output)
-        env = dict(bench_env.cold_link_environment(), WILD_SAVE_BASE=f"{scratch}/save")
-        subprocess.run([str(args.wild), *argv], cwd=record["cwd"], env=env, check=True)
-        saves = sorted(Path(scratch, "save").iterdir())
-        if len(saves) != 1 or not (saves[0] / "run-with").is_file():
-            raise SystemExit(f"{args.wild} saved {len(saves)} links, expected one run-with")
+    with wild_save(args, record, "librustc_driver.so") as output:
         exports = sorted(
             fields[7] for fields in map(str.split, checked("readelf", "--dyn-syms", "--wide", output).splitlines())
             if len(fields) >= 8 and fields[3] == "FUNC" and fields[4] == "GLOBAL" and fields[6] != "UND"
         )
         if not exports:
             raise SystemExit(f"{output} exports no functions")
-        saves[0].rename(args.output_dir)
     (args.output_dir / "export").write_text(exports[0] + "\n")
     print(args.output_dir / "run-with")
-
-
-def absolute_path(value: str) -> Path:
-    return Path(value).expanduser().absolute()
 
 
 def main() -> None:

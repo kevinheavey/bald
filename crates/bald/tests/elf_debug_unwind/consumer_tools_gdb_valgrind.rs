@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
 
 use bald_test_support_base::bald_as;

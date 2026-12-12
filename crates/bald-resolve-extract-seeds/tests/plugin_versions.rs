@@ -1,14 +1,35 @@
 mod summary_input;
 mod support;
 
-use bald_dynamic::SharedObject;
+use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_extract_demand::as_needed_libraries_demanded;
+use bald_resolve_extract_demand::{DemandScan, as_needed_libraries_demanded_at_read};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_types::{name_confirm, name_hash};
 use summary_input::{Input, Seeded};
-use support::library_image;
+use support::{library_image, parse_dso};
+
+fn demanded<'link>(
+    keys: &NameHashKeys,
+    files: &[impl ExtractionInput<'link>],
+    libraries: &[usize],
+    live: &[bool],
+    cache: &mut Option<DemandScan>,
+) -> Vec<bool> {
+    bald_test_support_par::par(|par| as_needed_libraries_demanded(par, keys, files, libraries, live, cache))
+}
+
+fn demanded_at_read<'link>(
+    keys: &NameHashKeys,
+    files: &[impl ExtractionInput<'link>],
+    library: usize,
+    live: &[bool],
+    cache: &mut Option<DemandScan>,
+) -> bool {
+    bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(par, keys, files, library, live, cache))
+}
 
 #[test]
 fn fresh_retention_reuses_first_read_only_outside_groups() {
@@ -21,10 +42,7 @@ fn fresh_retention_reuses_first_read_only_outside_groups() {
                         let storage = LinkStorage::new();
                         let keys = storage.name_hash().keys();
                         let image = library_image(None);
-                        let mut library = bald_test_support_par::par(|par| {
-                            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-                        })
-                        .unwrap();
+                        let mut library = parse_dso(&storage, "provider.so", &image, true);
                         library.grouped = grouped;
                         let mut definition = *library.defs[b"hook".as_slice()];
                         definition.version = versioned.then_some(b"V".as_slice());
@@ -44,9 +62,7 @@ fn fresh_retention_reuses_first_read_only_outside_groups() {
                         let first = bald_test_support_par::par(|par| {
                             first_read_libraries(par, keys, &files, &[1], &[true; 3], &mut None)
                         });
-                        let initial = bald_test_support_par::par(|par| {
-                            as_needed_libraries_demanded(par, keys, &files, &[1], &[true; 3], &mut None)
-                        });
+                        let initial = demanded(keys, &files, &[1], &[true; 3], &mut None);
                         let demanded = !weak; // IR and native references alike (GNU ld PR 32854).
                         assert_eq!(first, [early && demanded]);
                         assert_eq!(initial, [(early || grouped) && demanded]);
@@ -90,18 +106,12 @@ fn definitions_only_groups_reuse_actual_first_read_answers() {
                             let storage = LinkStorage::new();
                             let keys = storage.name_hash().keys();
                             let image = library_image(None);
-                            let mut provider = bald_test_support_par::par(|par| {
-                                SharedObject::parse(par, &storage, "p.so".into(), "p.so", &image, true)
-                            })
-                            .unwrap();
+                            let mut provider = parse_dso(&storage, "p.so", &image, true);
                             provider.grouped = grouped;
                             let mut definition = *provider.defs[b"hook".as_slice()];
                             definition.version = versioned.then_some(b"V".as_slice());
                             provider.defs.map_mut().insert(b"hook", &definition);
-                            let mut later = bald_test_support_par::par(|par| {
-                                SharedObject::parse(par, &storage, "later.so".into(), "later.so", &image, false)
-                            })
-                            .unwrap();
+                            let mut later = parse_dso(&storage, "later.so", &image, false);
                             if suffix == 1 || suffix == 2 {
                                 later.refs.push(bald_dynamic::DsoRef {
                                     variant_cc: false,
@@ -162,9 +172,7 @@ fn definitions_only_groups_reuse_actual_first_read_answers() {
                             let first = bald_test_support_par::par(|par| {
                                 first_read_libraries(par, keys, &files, &[1], &mask, &mut None)
                             });
-                            let initial = bald_test_support_par::par(|par| {
-                                as_needed_libraries_demanded(par, keys, &files, &[1], &mask, &mut None)
-                            });
+                            let initial = demanded(keys, &files, &[1], &mask, &mut None);
                             if !needs_first {
                                 assert_eq!(
                                     initial, first,
@@ -190,10 +198,7 @@ fn default_version_alias_distinguishes_native_ir_and_explicit_version_references
             for explicit in [false, true] {
                 let storage = LinkStorage::new();
                 let image = library_image(None);
-                let mut library = bald_test_support_par::par(|par| {
-                    SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-                })
-                .unwrap();
+                let mut library = parse_dso(&storage, "provider.so", &image, true);
                 let mut symbol = *library.defs[b"hook".as_slice()];
                 symbol.version = versioned.then_some(b"V".as_slice());
                 let versioned_symbol = symbol;
@@ -211,9 +216,7 @@ fn default_version_alias_distinguishes_native_ir_and_explicit_version_references
                     Input { library: None, symbols: &symbols, metadata: &metadata, plugin, lazy: false },
                     Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
                 ];
-                let actual = bald_test_support_par::par(|par| {
-                    as_needed_libraries_demanded(par, storage.name_hash().keys(), &files, &[1], &[true; 2], &mut None)
-                });
+                let actual = demanded(storage.name_hash().keys(), &files, &[1], &[true; 2], &mut None);
                 assert_eq!(actual, [true], "{versioned}/{plugin}/{explicit}");
             }
         }
@@ -231,10 +234,7 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
             let storage = LinkStorage::new();
             let keys = storage.name_hash().keys();
             let image = library_image(None);
-            let mut library = bald_test_support_par::par(|par| {
-                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-            })
-            .unwrap();
+            let mut library = parse_dso(&storage, "provider.so", &image, true);
             let mut symbol = *library.defs[b"hook".as_slice()];
             symbol.version = versioned.then_some(b"V".as_slice());
             let versioned_symbol = symbol;
@@ -272,10 +272,7 @@ fn default_alias_policy_preserves_every_native_plugin_position_order() {
     use bald_resolve_demand_state::FirstSeen;
     let storage = LinkStorage::new();
     let image = library_image(None);
-    let library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-    })
-    .unwrap();
+    let library = parse_dso(&storage, "provider.so", &image, true);
     for versioned in [false, true] {
         let mut symbol = *library.defs[b"hook".as_slice()];
         symbol.version = versioned.then_some(b"V".as_slice());
@@ -303,10 +300,7 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
                     }
                     let storage = LinkStorage::new();
                     let image = library_image(None);
-                    let mut library = bald_test_support_par::par(|par| {
-                        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-                    })
-                    .unwrap();
+                    let mut library = parse_dso(&storage, "provider.so", &image, true);
                     let mut symbol = *library.defs[b"hook".as_slice()];
                     symbol.version = versioned.then_some(b"V".as_slice());
                     library.defs.map_mut().insert(name, &symbol);
@@ -329,16 +323,7 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
                             }
                         })
                         .collect();
-                    let actual = bald_test_support_par::par(|par| {
-                        as_needed_libraries_demanded(
-                            par,
-                            storage.name_hash().keys(),
-                            &files,
-                            &[3],
-                            &[true; 6],
-                            &mut None,
-                        )
-                    });
+                    let actual = demanded(storage.name_hash().keys(), &files, &[3], &[true; 6], &mut None);
                     let expected = native.is_some_and(|at| at < 3) || plugin.is_some_and(|at| at < 3);
                     assert_eq!(actual, [expected], "{versioned}/{name:?}/{native:?}/{plugin:?}");
                 }
@@ -352,10 +337,7 @@ fn dependency_history_respects_each_library_first_read_and_default_alias_flags()
     use bald_resolve_demand_state::FirstSeen;
     let storage = LinkStorage::new();
     let image = library_image(None);
-    let library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-    })
-    .unwrap();
+    let library = parse_dso(&storage, "provider.so", &image, true);
     let mut symbol = *library.defs[b"hook".as_slice()];
     let original = FirstSeen {
         reference: vec![usize::MAX],
@@ -380,10 +362,7 @@ fn weak_arrival_ordering_deduplicates_and_preserves_a_library_already_kept() {
     use bald_resolve_demand_state::FirstSeen;
     let storage = LinkStorage::new();
     let image = library_image(None);
-    let library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-    })
-    .unwrap();
+    let library = parse_dso(&storage, "provider.so", &image, true);
     let symbol = library.defs[b"hook".as_slice()];
     let mut seen = FirstSeen {
         reference: vec![usize::MAX],
@@ -406,7 +385,6 @@ fn weak_arrival_ordering_deduplicates_and_preserves_a_library_already_kept() {
 
 #[test]
 fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() {
-    use bald_resolve_extract_demand::as_needed_libraries_demanded_at_read;
     for grouped in [false, true] {
         for weak_at in [0, 2, 4] {
             for strong_at in [None, Some(0), Some(2), Some(4)] {
@@ -417,10 +395,7 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
                     let storage = LinkStorage::new();
                     let keys = storage.name_hash().keys();
                     let image = library_image(None);
-                    let mut library = bald_test_support_par::par(|par| {
-                        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-                    })
-                    .unwrap();
+                    let mut library = parse_dso(&storage, "provider.so", &image, true);
                     library.grouped = grouped;
                     let strong = [LazySym::StrongUndef(b"hook")];
                     let weak = [LazySym::WeakUndef(b"hook")];
@@ -447,48 +422,25 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
                     let mut cache = None;
                     let expected = weak_at != 2 || weak_is_ir || strong_at.is_some_and(|at| at < 3);
                     assert_eq!(
-                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                            par, keys, &files, 3, &[true; 5], &mut cache
-                        )),
+                        demanded_at_read(keys, &files, 3, &[true; 5], &mut cache),
                         expected,
                         "{weak_at}/{strong_at:?}/{weak_is_ir}"
                     );
                     assert_eq!(
-                        bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                            par,
-                            keys,
-                            &files,
-                            &[3],
-                            &[true; 5],
-                            &mut None
-                        )),
+                        demanded(keys, &files, &[3], &[true; 5], &mut None),
                         [expected || grouped && strong_at == Some(4)],
                         "group rescan {grouped}/{weak_at}/{strong_at:?}/{weak_is_ir}"
                     );
                     let mut dependencies = cache.clone();
                     dependencies.as_mut().unwrap().retain_ir_dependencies();
-                    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                        par,
-                        keys,
-                        &files,
-                        3,
-                        &[true; 5],
-                        &mut dependencies
-                    )));
+                    assert!(demanded_at_read(keys, &files, 3, &[true; 5], &mut dependencies));
                     assert_eq!(
-                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                            par, keys, &files, 3, &[true; 5], &mut cache
-                        )),
+                        demanded_at_read(keys, &files, 3, &[true; 5], &mut cache),
                         expected,
                         "dependency retention must not change archive binding facts"
                     );
                     cache.as_mut().unwrap().plugin_rescan(keys, 0..0, &[], 5);
-                    assert_eq!(
-                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                            par, keys, &files, 3, &[true; 5], &mut cache
-                        )),
-                        expected
-                    );
+                    assert_eq!(demanded_at_read(keys, &files, 3, &[true; 5], &mut cache), expected);
                     let scan = cache.as_mut().unwrap();
                     scan.plugin_rescan(keys, 1..2, &["hook".into()], 5);
                     let mut generated = Vec::new();
@@ -498,15 +450,11 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
                         &[true; 5],
                         true,
                     );
-                    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                        par, keys, &files, 3, &[true; 5], &mut cache
-                    )));
+                    assert!(demanded_at_read(keys, &files, 3, &[true; 5], &mut cache));
                     let mut live = [true; 5];
                     live[weak_at] = false;
                     cache.as_mut().unwrap().prepare_group_query(&live);
-                    assert!(bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                        par, keys, &files, 3, &live, &mut cache
-                    )));
+                    assert!(demanded_at_read(keys, &files, 3, &live, &mut cache));
                 }
             }
         }
@@ -515,7 +463,6 @@ fn native_weak_referrers_replace_only_prior_ir_demand_before_the_library_read() 
 
 #[test]
 fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
-    use bald_resolve_extract_demand::as_needed_libraries_demanded_at_read;
     for original in [false, true] {
         for plugin in [false, true] {
             for (generated, library_at) in [(0, 1), (0, 4), (2, 1), (2, 4)] {
@@ -528,10 +475,7 @@ fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
                     let storage = LinkStorage::new();
                     let keys = storage.name_hash().keys();
                     let image = library_image(None);
-                    let library = bald_test_support_par::par(|par| {
-                        SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-                    })
-                    .unwrap();
+                    let library = parse_dso(&storage, "provider.so", &image, true);
                     let symbols = [kind];
                     let reference = [LazySym::StrongUndef(b"hook")];
                     let metadata =
@@ -556,17 +500,7 @@ fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
                         })
                         .collect();
                     let mut cache = None;
-                    assert_eq!(
-                        bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                            par,
-                            keys,
-                            &files,
-                            &[library_at],
-                            &[false; 5],
-                            &mut cache
-                        )),
-                        [false]
-                    );
+                    assert_eq!(demanded(keys, &files, &[library_at], &[false; 5], &mut cache), [false]);
                     let names = if original { vec!["hook".to_owned()] } else { Vec::new() };
                     cache.as_mut().unwrap().plugin_rescan(
                         keys,
@@ -577,17 +511,13 @@ fn rescan_displaces_only_compiler_added_references_inside_generated_inputs() {
                     // Compiler-added references occur at the rescan boundary,
                     // so they cannot retain the DSO at its original first read.
                     assert_eq!(
-                        bald_test_support_par::par(|par| as_needed_libraries_demanded_at_read(
-                            par, keys, &files, library_at, &[true; 5], &mut cache
-                        )),
+                        demanded_at_read(keys, &files, library_at, &[true; 5], &mut cache),
                         !defining && generated < library_at && (!plugin || original),
                         "first read {original}/{plugin}/{generated}/{library_at}/defining={defining}"
                     );
                     // The full plugin rescan revisits DSOs after its insertion
                     // point, including compiler-added demand, but not prior DSOs.
-                    let actual = bald_test_support_par::par(|par| {
-                        as_needed_libraries_demanded(par, keys, &files, &[library_at], &[true; 5], &mut cache)
-                    });
+                    let actual = demanded(keys, &files, &[library_at], &[true; 5], &mut cache);
                     assert_eq!(
                         actual,
                         [!defining && generated < library_at],
@@ -611,21 +541,8 @@ fn shared_referrer_intersection_preserves_sparse_dense_aliases_and_rescans() {
                             let keys = storage.name_hash().keys();
                             let image = library_image(None);
                             let ref_image = library_image(Some(false));
-                            let mut provider = bald_test_support_par::par(|par| {
-                                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-                            })
-                            .unwrap();
-                            let mut referrer = bald_test_support_par::par(|par| {
-                                SharedObject::parse(
-                                    par,
-                                    &storage,
-                                    "referrer.so".into(),
-                                    "referrer.so",
-                                    &ref_image,
-                                    false,
-                                )
-                            })
-                            .unwrap();
+                            let mut provider = parse_dso(&storage, "provider.so", &image, true);
+                            let mut referrer = parse_dso(&storage, "referrer.so", &ref_image, false);
                             let mut symbol = *provider.defs[b"hook".as_slice()];
                             symbol.version = Some(b"V");
                             provider.defs.map_mut().clear();
@@ -687,14 +604,7 @@ fn shared_referrer_intersection_preserves_sparse_dense_aliases_and_rescans() {
                                         cache = cache.as_ref().map(bald_resolve_extract_demand::DemandScan::restarted);
                                     }
                                     assert_eq!(
-                                        bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                                            par,
-                                            keys,
-                                            &files,
-                                            &[3],
-                                            &[true; 6],
-                                            &mut cache
-                                        )),
+                                        demanded(keys, &files, &[3], &[true; 6], &mut cache),
                                         [expected],
                                         "sparse={sparse}/group={grouped}/{name:?}/native={native_definition}/ref={referrer_position:?}/self={self_reference}/removed={remove_plain}/restart={restart}"
                                     );
@@ -714,10 +624,7 @@ fn ir_provider_settles_dependency_only_demand_after_native_weak_replacement() {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let image = library_image(None);
-        let library = bald_test_support_par::par(|par| {
-            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-        })
-        .unwrap();
+        let library = parse_dso(&storage, "provider.so", &image, true);
         let strong = [LazySym::StrongUndef(b"hook")];
         let weak = [LazySym::WeakUndef(b"hook")];
         let definition = [LazySym::StrongDef(b"hook")];
@@ -740,41 +647,11 @@ fn ir_provider_settles_dependency_only_demand_after_native_weak_replacement() {
             })
             .collect();
         let mut scan = None;
-        assert_eq!(
-            bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                par,
-                keys,
-                &files,
-                &[2],
-                &[true; 5],
-                &mut scan
-            )),
-            [false]
-        );
+        assert_eq!(demanded(keys, &files, &[2], &[true; 5], &mut scan), [false]);
         scan.as_mut().unwrap().plugin_rescan(keys, 0..0, &[], files.len());
-        assert_eq!(
-            bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                par,
-                keys,
-                &files,
-                &[2],
-                &[true; 5],
-                &mut scan
-            )),
-            [false]
-        );
+        assert_eq!(demanded(keys, &files, &[2], &[true; 5], &mut scan), [false]);
         assert!(scan.as_mut().unwrap().retain_ir_dependencies());
-        assert_eq!(
-            bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                par,
-                keys,
-                &files,
-                &[2],
-                &[true; 5],
-                &mut scan
-            )),
-            [!ir_provider]
-        );
+        assert_eq!(demanded(keys, &files, &[2], &[true; 5], &mut scan), [!ir_provider]);
     }
 }
 
@@ -785,10 +662,7 @@ fn ir_default_version_definitions_answer_plain_demand_before_a_library() {
             let storage = LinkStorage::new();
             let keys = storage.name_hash().keys();
             let image = library_image(None);
-            let library = bald_test_support_par::par(|par| {
-                SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-            })
-            .unwrap();
+            let library = parse_dso(&storage, "provider.so", &image, true);
             let name = if default { b"hook@@V".as_slice() } else { b"hook@V".as_slice() };
             let reference = [LazySym::StrongUndef(b"hook")];
             let definition = [if weak { LazySym::Def(name) } else { LazySym::StrongDef(name) }];
@@ -805,17 +679,7 @@ fn ir_default_version_definitions_answer_plain_demand_before_a_library() {
                 Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
             ];
             let mut cache = None;
-            assert_eq!(
-                bald_test_support_par::par(|par| as_needed_libraries_demanded(
-                    par,
-                    keys,
-                    &files,
-                    &[2],
-                    &[true; 3],
-                    &mut cache
-                )),
-                [!default]
-            );
+            assert_eq!(demanded(keys, &files, &[2], &[true; 3], &mut cache), [!default]);
             let mut hits = Vec::new();
             cache.as_ref().unwrap().note_summary::<true>(keys, &definition, &definition_meta, &mut hits);
             assert_eq!(hits.len(), usize::from(default), "the cached seed scan uses the same alias facts");
@@ -833,10 +697,7 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let image = library_image(None);
-        let mut library = bald_test_support_par::par(|par| {
-            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, true)
-        })
-        .unwrap();
+        let mut library = parse_dso(&storage, "provider.so", &image, true);
         let mut symbol = *library.defs[b"hook".as_slice()];
         symbol.version = Some(b"V");
         library.defs.map_mut().insert(b"hook", &symbol);
@@ -858,9 +719,7 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
             Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false },
             Input { library: None, symbols: &definitions, metadata: &defined, plugin: false, lazy: true },
         ];
-        let actual = bald_test_support_par::par(|par| {
-            as_needed_libraries_demanded(par, keys, &files, &[1], &[true; 3], &mut None)
-        });
+        let actual = demanded(keys, &files, &[1], &[true; 3], &mut None);
         assert_eq!(actual, [true]);
         let table =
             bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&[], 0), (&defined, 1)]));

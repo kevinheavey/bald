@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
@@ -11,7 +10,7 @@ use crate::support::write;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn link(linker: &Path, args: &[&str], what: &str) {
-    output_ok(Command::new(linker).env("BALD_CACHE", "0").args(args), what);
+    Command::new(linker).env("BALD_CACHE", "0").args(args).checked_as(what);
 }
 
 /// `(value, size, type, name)` of every `.symtab` entry, from `readelf -sW`.

@@ -1,24 +1,17 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::glibc_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// `bald -r -o <output> <inputs>`, asserting success.
 fn bald_relocatable(output: &Path, inputs: &[PathBuf]) {
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .arg("-r")
-        .arg("-o")
-        .arg(output)
-        .args(inputs)
-        .checked_output();
+    bald_ld().arg("-r").arg("-o").arg(output).args(inputs).checked_output();
 }
 
 #[test]
 fn relocatable_link_merges_objects() {
     // A bald -r merge keeps relocations and undefined symbols for the system
     // linker's final link.
-    skip_unless!(glibc_host());
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture() else { return };
     t.compile(
         "a.c",
         r#"
@@ -81,11 +74,7 @@ void _start(void) { exit(two() + 20); }
     bald_relocatable(&merged, &t.objects);
 
     let exe = t.path("out");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .arg("-o")
-        .arg(&exe)
-        .arg(&merged)
-        .checked_as("final bald link");
+    bald_ld().arg("-o").arg(&exe).arg(&merged).checked_as("final bald link");
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -123,8 +112,7 @@ int main(void) { printf("static pie %d\n", answer()); return answer(); }
 fn relocatable_link_preserves_comdat_groups() {
     // bald -r deduplicates an inline function and keeps the survivor in a
     // SHT_GROUP, so a later link with another copy still deduplicates.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let header = r"
 inline int shared_inline(int x) { return x * 2 + 1; }
 ";

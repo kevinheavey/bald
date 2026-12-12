@@ -1,12 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, link_with_origin};
 use std::path::Path;
-use std::process::Command;
 
 use crate::support::archive;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Write `source` to `<stem>.c` and compile it with `clang -c -O2 -fPIE`
@@ -14,23 +11,22 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 fn compile(dir: &Path, stem: &str, source: &str, flags: &[&str]) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir).args(["-c", "-O2", "-fPIE"]).args(flags).input_output(&file, format!("{stem}.o")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-c", "-O2", "-fPIE"])
+        .args(flags)
+        .input_output(&file, format!("{stem}.o"))
+        .checked_as(&file);
 }
 
 /// Build `lib<stem>.so` from `source` with the reference LLD.
 fn shared(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir)
-            .args(["-O2", "-fPIC", "-shared", "-fuse-ld=lld"])
-            .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
-            .input_output(&file, format!("lib{stem}.so")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-O2", "-fPIC", "-shared", "-fuse-ld=lld"])
+        .arg(format!("--ld-path={}", reference_lld_path(Flavor::LdLld).display()))
+        .input_output(&file, format!("lib{stem}.so"))
+        .checked_as(&file);
 }
 
 /// Link with clang through `linker` and run the result: `Ok(stdout)` (with
@@ -38,19 +34,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 /// diagnostics)`.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(dir.join(out));
-    let linked = uncached_in("clang", dir)
-        .arg("-fuse-ld=lld")
-        .arg(format!("--ld-path={}", linker.display()))
-        .args(args)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .arg("-o")
-        .arg(out)
-        .output()
-        .expect("spawn clang");
-    if !linked.status.success() {
-        return Err(String::from_utf8_lossy(&linked.stderr).into_owned());
-    }
-    let ran = Command::new(dir.join(out)).output().expect("spawn program");
+    let ran = link_with_origin(dir, linker, &[], args, out)?.output().expect("spawn program");
     let mut stdout = String::from_utf8_lossy(&ran.stdout).into_owned();
     if !ran.status.success() {
         stdout.push_str(&format!("[{}]", ran.status));
@@ -76,8 +60,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// one's COMMON is hidden and stays local, as in GNU ld.
 #[test]
 fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     shared(&dir, "d", "long s0[4] = {7000};\nlong dget(void) { return s0[0]; }\n");
     compile(
         &dir,
@@ -104,7 +87,6 @@ fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Build `libA.a(a.o)` with a `long s0[N]` COMMON, `i.o` with another, link
@@ -158,8 +140,7 @@ fn exclude_libs_common_case(
 /// definition instead, as GNU ld does (LLD #73693): `7000 7000 7000`.
 #[test]
 fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_commons() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     shared(&dir, "d", "long s0[1] = {7000};\nlong dget(void) { return s0[0]; }\n");
     compile(
         &dir,
@@ -184,7 +165,6 @@ fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_common
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// LLD 23 never lets a shared definition satisfy a symbol that has non-default
@@ -197,8 +177,7 @@ fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_common
 /// Here the hidden reference is weak and the strong one is default.
 #[test]
 fn lld_weak_hidden_reference_lets_a_later_strong_reference_extract_past_a_shared_definition() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     shared(&dir, "d", "long s0[4] = {7000};\nlong dget(void) { return s0[0]; }\n");
     compile(&dir, "an", "extern long s0[];\nlong anget(void) { return s0[0] + 2; }\n", &[]);
     compile(&dir, "ai", "long s0[4] = {55};\n", &["-flto"]);
@@ -235,7 +214,6 @@ fn lld_weak_hidden_reference_lets_a_later_strong_reference_extract_past_a_shared
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An inline-asm reference inside a function is not in the IR symbol table,
@@ -248,8 +226,7 @@ fn lld_weak_hidden_reference_lets_a_later_strong_reference_extract_past_a_shared
 /// the IR copy global and both print `2020 2020`).
 #[test]
 fn lld_member_extracted_after_lto_keeps_its_weak_definition_of_an_internalized_ir_name() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     compile(
         &dir,
         "m",
@@ -293,7 +270,6 @@ fn lld_member_extracted_after_lto_keeps_its_weak_definition_of_an_internalized_i
             "anget must read the extracted member's own s2 ({what})"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `i1.o` (bitcode) defines `__wrap_s0`, which calls `__real_s0`; nothing calls
@@ -304,8 +280,7 @@ fn lld_member_extracted_after_lto_keeps_its_weak_definition_of_an_internalized_i
 /// only `main` (LLD 18 agrees, full and thin LTO).
 #[test]
 fn lld_unused_bitcode_real_reference_does_not_keep_an_as_needed_library() {
-    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang"]) else { return };
     shared(
         &dir,
         "d",
@@ -326,5 +301,4 @@ fn lld_unused_bitcode_real_reference_does_not_keep_an_as_needed_library() {
             "libd.so must stay out for the dropped bitcode __real_s0 reference ({lto})"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,21 +1,11 @@
+mod fixture;
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_input::{archive::scan_archive_symbols, parse_bytes};
-use bald_macho_types::{
-    CPU_TYPE_ARM64, LC_LINKER_OPTION, LC_SYMTAB, MH_MAGIC_64, MH_OBJECT, MachHeader64, N_ABS, N_EXT, N_UNDF,
-    N_WEAK_REF, Nlist64, SymtabCommand,
-};
+use bald_macho_types::{LC_LINKER_OPTION, MH_OBJECT, N_ABS, N_EXT, N_UNDF, N_WEAK_REF, Nlist64};
 
 fn object() -> Vec<u8> {
-    let header = MachHeader64 {
-        magic: MH_MAGIC_64,
-        cputype: CPU_TYPE_ARM64,
-        cpusubtype: 0,
-        filetype: MH_OBJECT,
-        ncmds: 1,
-        sizeofcmds: 24,
-        flags: 0,
-        reserved: 0,
-    };
+    let header = fixture::arm64_header(MH_OBJECT, 1, 24);
     let strings = b"\0_common\0_undefined\0_weak\0_local\0_absolute\0";
     let symbols = [
         Nlist64 { n_strx: 1, n_type: N_UNDF | N_EXT, n_sect: 0, n_desc: 0, n_value: 8 },
@@ -24,14 +14,7 @@ fn object() -> Vec<u8> {
         Nlist64 { n_strx: 26, n_type: N_UNDF, n_sect: 0, n_desc: 0, n_value: 0 },
         Nlist64 { n_strx: 33, n_type: N_ABS | N_EXT, n_sect: 0, n_desc: 0, n_value: 42 },
     ];
-    let table = SymtabCommand {
-        cmd: LC_SYMTAB,
-        cmdsize: 24,
-        symoff: 56,
-        nsyms: symbols.len() as u32,
-        stroff: 56 + 16 * symbols.len() as u32,
-        strsize: strings.len() as u32,
-    };
+    let table = fixture::symtab(56, symbols.len() as u32, strings.len() as u32);
     let mut data = bytemuck::bytes_of(&header).to_vec();
     data.extend_from_slice(bytemuck::bytes_of(&table));
     data.extend_from_slice(bytemuck::cast_slice(&symbols));

@@ -10,10 +10,14 @@ use bald_test_support_base::fs::make_file_link;
 /// The target triple these tests compile for unless they say otherwise.
 pub const ARM64: &str = "arm64-apple-macos11";
 
+pub(crate) fn macos_version(version: &str) -> [&str; 4] {
+    ["-platform_version", "macos", version, version]
+}
+
 /// An ordinary macOS link declares its platform explicitly, as ld64 requires.
 pub fn link_command() -> Command {
     let mut command = Command::new(bald_executable());
-    command.args(["-arch", "arm64", "-platform_version", "macos", "11", "11"]);
+    command.args(["-arch", "arm64"]).args(macos_version("11"));
     command
 }
 
@@ -86,8 +90,11 @@ impl Default for Md {
 
 impl Md {
     pub fn with_native_sdk() -> Option<(Self, Sdk)> {
-        let sdk = native_sdk()?;
-        Some((Self::new(), sdk))
+        native_sdk().map(|sdk| (Self::new(), sdk))
+    }
+
+    pub fn with_native_cxx_sdk() -> Option<(Self, Sdk)> {
+        native_sdk_for(true).map(|sdk| (Self::new(), sdk))
     }
 
     pub fn with_tools() -> Option<Self> {
@@ -132,8 +139,7 @@ impl Md {
         let o = s.with_extension("o");
         let mut command = Command::new(compiler[0]);
         command.args(&compiler[1..]).args(flags);
-        let out = command.arg("-c").arg(&s).arg("-o").arg(&o).output().unwrap();
-        assert_success(&out, compiler[0]);
+        let out = output_ok(command.arg("-c").arg(&s).arg("-o").arg(&o), compiler[0]);
         assert!(
             o.exists(),
             "{} exited 0 but wrote no {}: {}",
@@ -152,8 +158,7 @@ impl Md {
         if cfg!(target_os = "macos") {
             compiler.arg("clang");
         }
-        let out = compiler.args(flags).arg(&s).arg("-o").arg(&exe).output().unwrap();
-        assert_success(&out, "clang");
+        output_ok(compiler.args(flags).arg(&s).arg("-o").arg(&exe), "clang");
         exe
     }
     /// `ar rcs name members...`.
@@ -180,7 +185,7 @@ impl Md {
             command.args(["-arch", if x86 { "x86_64" } else { "arm64" }]);
         }
         if !extra.iter().any(|arg| *arg == "-platform_version" || arg.ends_with("_version_min")) {
-            command.args(["-platform_version", "macos", "11", "11"]);
+            command.args(macos_version("11"));
         }
         let out = command.arg("-o").arg(&out_path).args(extra).args(objs).output().unwrap();
         (out_path, out)
@@ -320,8 +325,15 @@ impl Sdk {
 
 /// The SDK when this host can also run the result; a skip notice otherwise.
 pub fn native_sdk() -> Option<Sdk> {
+    native_sdk_for(false)
+}
+
+fn native_sdk_for(cxx: bool) -> Option<Sdk> {
     if !can_execute_macho() {
         return bald_test_support_base::skip("not a macOS arm64 host");
+    }
+    if cxx && !have_clangxx() {
+        return bald_test_support_base::skip("clang++ unavailable");
     }
     Sdk::find()
 }
@@ -412,19 +424,8 @@ pub fn make_archive(t: &Md, archive: &str, members: &[(&str, &str)]) -> PathBuf 
 pub fn incremental_import_command(chained: bool, install: &str) -> Command {
     let version = if chained { "13" } else { "11" };
     let mut command = Command::new(bald_executable());
-    command.args([
-        "--incremental",
-        "--no-fork",
-        "--stats",
-        "-arch",
-        "arm64",
-        "-dylib",
-        "-install_name",
-        install,
-        "-platform_version",
-        "macos",
-        version,
-        version,
-    ]);
+    command
+        .args(["--incremental", "--no-fork", "--stats", "-arch", "arm64", "-dylib", "-install_name", install])
+        .args(macos_version(version));
     command
 }

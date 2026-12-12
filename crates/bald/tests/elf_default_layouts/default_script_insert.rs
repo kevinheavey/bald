@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
@@ -161,7 +160,7 @@ fn gnu_ppc64_plt_binding_policy_matches_both_abis_with_and_without_insert() {
                     if insert {
                         command.arg("-T").arg(&script);
                     }
-                    output_ok(command.arg(&objects[1]).arg(&library).arg("-o").arg(&image), &tag);
+                    command.arg(&objects[1]).arg(&library).arg("-o").arg(&image).checked_as(&tag);
                     let phdrs = segments(&readelf(&["-l"], &image));
                     let (start, end) = phdrs
                         .iter()

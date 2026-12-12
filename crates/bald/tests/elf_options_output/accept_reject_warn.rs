@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -11,11 +11,7 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
 }
 
 fn assemble_for(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src =
-        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[], name, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"))
 }
 
 fn link(dir: &Path, flavor: &str, args: &[&str]) -> Output {

@@ -250,7 +250,7 @@ fn pr_16548_arm_plt_reaches_distant_got() {
         let lib_flag = format!("-l{name}");
         let mut command = driver(&t, "arm-linux-gnueabihf-gcc");
         command.args(["main.c", "-L.", lib_flag.as_str(), rpath.as_str(), "-o"]).arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         assert_eq!(qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe), "42\n", "{name}");
     }
 }
@@ -384,11 +384,11 @@ fn pr_16715_arm_bsymbolic_function_pointer_equality_in_pie() {
     for symbolic in ["-Wl,-Bsymbolic", "-Wl,-Bsymbolic-functions"] {
         let mut command = driver(&t, "arm-linux-gnueabihf-gcc");
         command.args(["-fPIC", "-shared", symbolic, "shared.c", "-o"]).arg(t.path("libshared.so"));
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         let exe = t.path("main");
         let mut command = driver(&t, "arm-linux-gnueabihf-gcc");
         command.args(["-fPIE", "-pie", "main.c", "-L.", "-lshared", rpath.as_str(), "-o"]).arg(&exe);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
         let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &exe);
         let import = dynsym.lines().find(|l| l.ends_with(" testFunction")).unwrap_or_else(|| panic!("{dynsym}"));
         assert_eq!(import.split_whitespace().nth(1), Some("00000000"), "{import}");

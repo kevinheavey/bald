@@ -9,9 +9,10 @@ use bald_test_support_drivers::{command_in, uncached};
 use bald_test_support_dynamic::driver::{
     dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
 };
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::{glibc_fixture, glibc_fixture_or_skip};
 use bald_test_support_elf::elf_debug::readelf_dynamic;
 use bald_test_support_elf::elf_fixtures::START_EXIT_STATIC_VALUE;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::{
@@ -22,11 +23,7 @@ use std::{
 
 #[test]
 fn defsym_injects_absolute_symbol() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let src = t.write("ds.c", "#include <stdio.h>\nextern char cfg[];\nint main(void){unsigned long v=(unsigned long)cfg;printf(\"v=0x%lx\\n\",v);return v==0x40000?66:1;}\n");
     let obj = t.path("ds.o");
     Command::new("cc").args(["-O2", "-fno-pic", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
@@ -46,8 +43,7 @@ fn defsym_injects_absolute_symbol() {
 #[test]
 fn defsym_aliases_one_symbol_to_another() {
     // --defsym alias=target makes `alias` reach `target`'s definition.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     t.write("da.c", "int real_func(void){ return 77; }\nint real_data = 42;\n");
     t.write("dm.c", "extern int alias_func(void);\nextern int alias_data;\nint main(void){ return alias_func() + alias_data - 119; }\n");
     let obj = |n: &str| -> PathBuf {
@@ -149,11 +145,7 @@ fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
 #[test]
 fn wrap_redirects_undefined_references() {
     // --wrap=foo sends references to foo to __wrap_foo, and __real_foo to foo.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     t.obj("wt.c", "int real_target(int x){return x*2;}\n", &["-O2"]);
     t.obj(
         "ww.c",
@@ -181,11 +173,7 @@ fn wrap_redirects_undefined_references() {
 
 #[test]
 fn wrap_real_reference_extracts_archive_member() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let real = t.obj("wra-real.c", "int wrapped_archive_target(int x){return x*2;}\n", &["-O2"]);
     t.obj(
         "wra-wrap.c",
@@ -217,11 +205,7 @@ fn wrap_real_reference_extracts_archive_member() {
 /// defines itself still extracts nothing.
 #[test]
 fn default_version_archive_definition_answers_plain_and_versioned_references() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let member =
         t.obj("dv-def.c", "int foo_impl(void) { return 42; }\n__asm__(\".symver foo_impl, foo@@V1\");\n", &["-O2"]);
     let archive = t.archive("libdv.a", &[&member], "rcs");
@@ -245,11 +229,7 @@ fn default_version_archive_definition_answers_plain_and_versioned_references() {
 
 #[test]
 fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     t.write(
         "compat.c",
         "int compat_impl(int x){return x*9;}\n__asm__(\".symver compat_impl,versioned_choice@COMPAT_1\");\n",
@@ -290,11 +270,7 @@ fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
 fn version_script_filters_and_versions_exports() {
     // `local:` symbols leave .dynsym, exports are versioned, and a consumer
     // records the version it bound to.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let libsrc = t.write("vl.c", "int public_api(int x){return x+1;}\nint internal_helper(int x){return x*2;}\n");
     let libobj = t.path("vl.o");
     Command::new("cc").args(["-O2", "-fpic", "-c", "-o"]).arg(&libobj).arg(&libsrc).checked_output();
@@ -347,11 +323,7 @@ fn version_script_extern_cpp_matches_demangled_exports() {
 #[test]
 fn whole_archive_forces_unreferenced_members() {
     // An unreferenced --whole-archive member is linked, so its constructor runs.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/gcc not available",
-    ));
-    let mut t = TestDir::new();
+    let Some(mut t) = glibc_fixture_or_skip("skipping: glibc/gcc not available") else { return };
     let unused = t.obj(
         "wu.c",
         "#include <stdio.h>\n__attribute__((constructor)) static void c(void){puts(\"ctor\");}\nint unused_fn(void){return 7;}\n",
@@ -382,11 +354,7 @@ fn whole_archive_forces_unreferenced_members() {
 fn rpath_and_cross_dso_exceptions() {
     // -rpath emits a DT_RUNPATH the loader can use on its own, and an
     // exception thrown in a bald-built library unwinds into the executable.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/g++ not available",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc/g++ not available") else { return };
     let libsrc = t.write(
         "libx.cpp",
         r#"
@@ -439,11 +407,7 @@ int main() {
 fn merge_section_with_relocations_not_merged() {
     // GCC puts std::function thunk pointers in a relocated `.rodata.cst8`; a
     // mergeable section with relocations must not be content-merged.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc/g++ not available",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc/g++ not available") else { return };
     let src = t.write(
         "fn.cpp",
         r#"
@@ -469,8 +433,7 @@ int main() {
 #[test]
 fn dynamic_link_against_own_shared_library() {
     // DT_NEEDED for a -l library, with COPY and GLOB_DAT data imports.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write("impl.c", "int lib_data = 40;\nint lib_fn(int x) { return x + lib_data; }\n");
     let so = t.path("libown.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
@@ -633,7 +596,7 @@ fn copy_assignment_at_bulk_boundary() {
             let exe = t.path("copy.out");
             let links = if flags.contains(&"--incremental") { 2 } else { 1 };
             for _ in 0..links {
-                let linked = Command::new(bald_bfd_executable())
+                let linked = bald_ld()
                     .args(["--no-fork", "-dynamic-linker"])
                     .arg(interpreter)
                     .args(flags)
@@ -760,8 +723,7 @@ fn dynamic_list_and_export_dynamic_symbol_are_different_options() {
     // Only --dynamic-list* binds unlisted symbols locally, and an explicit
     // list of either kind replaces -Bsymbolic-functions' data exemption.
     // The expected codes match GNU ld.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     t.write("funclist.txt", "{ func_sym; };\n");
     let list = format!("--dynamic-list={}", t.path("funclist.txt").display());
 
@@ -809,8 +771,7 @@ fn dynamic_list_and_export_dynamic_symbol_are_different_options() {
 fn lto_keeps_defsym_targets_and_excluded_archive_symbols() {
     // A --defsym target must stay an LTO root, and --exclude-libs must still
     // apply to members the plugin regenerates.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write("dsx.c", "int aliased(void) { return 7; }\nint main(void) { return 0; }\n");
     let object = t.path("dsx.o");
     Command::new("gcc")
@@ -2123,7 +2084,7 @@ fn common_after_an_archive_in_the_same_group_takes_the_member_definition() {
     );
     let link = |args: &[&OsStr]| {
         let exe = t.path("out");
-        Command::new(bald_bfd_executable()).arg("-static").arg("-o").arg(&exe).args(args).checked_output();
+        bald_ld().arg("-static").arg("-o").arg(&exe).args(args).checked_output();
         run(&exe).status.code()
     };
     let (archive, late) = (archive.as_os_str(), late.as_os_str());
@@ -3214,10 +3175,10 @@ fn as_needed_libraries_answer_a_common_only_with_strong_data() {
     ] {
         let object = t.object(&format!("{name}.s"), source);
         let library = t.path(name);
-        output_ok(Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&library).arg(&object), name);
+        output_ok(bald_ld().args(["-shared", "-o"]).arg(&library).arg(&object), name);
         let exe = t.path("out");
         output_ok(
-            Command::new(bald_bfd_executable()).arg("-o").arg(&exe).arg(&start).arg("--as-needed").arg(&library),
+            bald_ld().arg("-o").arg(&exe).arg(&start).arg("--as-needed").arg(&library),
             &format!("link with {name}"),
         );
         let dynamic = readelf_stdout(&["-dW"], &exe);

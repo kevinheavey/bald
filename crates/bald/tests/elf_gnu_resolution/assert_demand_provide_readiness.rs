@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -107,8 +107,7 @@ fn gnu_lto_rescan_does_not_revisit_an_as_needed_library_for_a_later_shared_libra
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let files = [
         ("first.c", "int first_helper(void) { return 1; }\nint first_fn(void) { return 7; }\n"),
         ("plug.c", "int first_helper(void);\nint plugin_fn(void) { return first_helper() + 1; }\n"),

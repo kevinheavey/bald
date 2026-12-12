@@ -13,9 +13,7 @@ fn gas(dir: &Path, name: &str, source: &str) -> PathBuf {
 }
 
 fn linked(dir: &Path, personality: &str, args: &[&str]) {
-    let out =
-        Command::new(bald_as(dir, personality)).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap();
-    assert!(out.status.success(), "bald as {personality} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new(bald_as(dir, personality)).current_dir(dir).env("BALD_CACHE", "0").args(args).checked_output();
 }
 
 fn readelf(args: &[&str], image: &Path) -> String {

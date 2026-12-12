@@ -2,7 +2,7 @@
 
 use crate::support::host;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached};
@@ -33,17 +33,20 @@ fn loader(t: &TestDir, definitions: &str) -> PathBuf {
 }
 
 fn check_runtime(loader: &Path, library: &Path, name: &str, expected: i32) {
-    output_ok(
-        Command::new(loader).arg(library).arg(name).arg(expected.to_string()),
-        &format!("{name} should return {expected}"),
-    );
+    Command::new(loader)
+        .arg(library)
+        .arg(name)
+        .arg(expected.to_string())
+        .checked_as(&format!("{name} should return {expected}"));
 }
 
 fn cold_link(t: &TestDir, linker: &Path, library: &Path, flags: &[&str]) {
-    output_ok(
-        uncached(linker).args(["--no-fork", "-shared"]).args(flags).arg("-o").arg(library).args(&t.objects),
-        &format!("cold shared link {flags:?}"),
-    );
+    uncached(linker)
+        .args(["--no-fork", "-shared"])
+        .args(flags)
+        .output_file(library)
+        .args(&t.objects)
+        .checked_as(&format!("cold shared link {flags:?}"));
 }
 
 #[test]
@@ -89,10 +92,11 @@ fn protected_common_cross_references_bind_locally() {
             format!(".text\n.globl get\n.type get,%function\nget:\n {body}\n.protected target\n.comm target,4,4\n"),
         );
         let object = t.path("cross.o");
-        output_ok(
-            Command::new("clang").arg(format!("--target={target}")).arg("-c").input_output(&source, &object),
-            &format!("assemble {target}"),
-        );
+        Command::new("clang")
+            .arg(format!("--target={target}"))
+            .arg("-c")
+            .input_output(&source, &object)
+            .checked_as(&format!("assemble {target}"));
         t.objects.push(object);
         let library = t.path("cross.so");
         cold_link(&t, &bald_bfd_executable(), &library, &["--gc-sections"]);

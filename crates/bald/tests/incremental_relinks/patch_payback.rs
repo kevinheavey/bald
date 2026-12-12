@@ -3,9 +3,8 @@
 #![cfg(unix)]
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
-use std::process::Command;
 
 fn link(dir: &Path, cold: bool) -> String {
     link_mode(dir, cold, false)
@@ -13,26 +12,23 @@ fn link(dir: &Path, cold: bool) -> String {
 
 fn link_mode(dir: &Path, cold: bool, fork: bool) -> String {
     checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
-            .env("BALD_CACHE", if cold { "0" } else { "cache" })
-            .args(
-                [
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
-                    "--incremental",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "@inputs.rsp",
-                    "-o",
-                    if cold { "fresh" } else { "out" },
-                ]
-                .into_iter()
-                .filter(|arg| !fork || *arg != "--no-fork"),
-            ),
+        crate::support::relink_command(dir, cold).args(
+            [
+                "--no-fork",
+                "--threads=1",
+                "--stats",
+                "--incremental",
+                "--build-id=none",
+                "-e",
+                "entry",
+                "entry.o",
+                "@inputs.rsp",
+                "-o",
+                if cold { "fresh" } else { "out" },
+            ]
+            .into_iter()
+            .filter(|arg| !fork || *arg != "--no-fork"),
+        ),
     )
 }
 
@@ -61,10 +57,7 @@ fn fixture() -> tempfile::TempDir {
 
 fn fresh_equal(dir: &Path) {
     link(dir, true);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("fresh")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh")).unwrap());
 }
 
 #[test]

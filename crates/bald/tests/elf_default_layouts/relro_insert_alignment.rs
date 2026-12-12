@@ -61,7 +61,6 @@ int main(void) { for (hook *p = __hooks_start; *p; p++) (*p)(); return 0; }
                 }
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
     if ran == 0 {
         eprintln!("skipping: no toolchain");
@@ -116,7 +115,6 @@ int main(void) {
                 }
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
     if ran == 0 {
         eprintln!("skipping: no toolchain");
@@ -126,8 +124,7 @@ int main(void) {
 }
 
 fn compile(dir: &Path, args: &[&str]) {
-    let out = Command::new("gcc").current_dir(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "gcc {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").current_dir(dir).args(args).checked_output();
 }
 
 /// GNU ld 2.44 (x86-64, AArch64) unloads an `--as-needed` shared library that

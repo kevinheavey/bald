@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,8 +41,7 @@ impl Graphs<'_> {
             Command::new(&self.snapshot)
                 .args(["--no-fork", "--threads=1", "-r"])
                 .args(&stage.native)
-                .arg("-o")
-                .arg(native)
+                .output_file(native)
                 .env("BALD_CACHE", "0")
                 .env("LD_PRELOAD", &self.shim),
         )?;

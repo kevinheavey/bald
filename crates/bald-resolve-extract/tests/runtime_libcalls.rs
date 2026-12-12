@@ -1,5 +1,6 @@
+mod lto;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym, LtoUnit, RawInput};
+use bald_input_types::{GsymMeta, LazySym, RawInput};
 use bald_resolve_extract::select_raw;
 use bald_resolve_extract_types::{LtoObjects, Roots, Selection};
 use bald_resolve_types::{name_confirm, name_hash};
@@ -24,18 +25,9 @@ fn select(symbols: &[&[LazySym<'_>]], libcalls: &[&str]) -> Selection {
         .iter()
         .zip(&metadata)
         .enumerate()
-        .map(|(index, (&syms, meta))| LtoUnit {
-            read_until: 0,
-            has_object_only: false,
-            grouped: false.into(),
-            name: ["main.o", "a.a(first.o)", "b.a(second.o)", "c.a(third.o)"][index],
-            archive_name_len: if index == 0 { 0 } else { 3 },
-            archive_offset: None,
-            rank: index as u32 * 2,
-            data: &[],
-            syms: Some(syms),
-            meta,
-            lazy: index != 0,
+        .map(|(index, (&syms, meta))| {
+            let name = ["main.o", "a.a(first.o)", "b.a(second.o)", "c.a(third.o)"][index];
+            lto::unit(name, &[], syms, meta, index as u32 * 2)
         })
         .collect();
     let raw: Vec<_> = inputs.iter().map(RawInput::Lto).collect();

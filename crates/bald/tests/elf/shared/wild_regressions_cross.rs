@@ -4,7 +4,6 @@
 //! them, and Bald must link them or reject them cleanly.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 fn clang_targets(target: &str) -> bool {
@@ -25,7 +24,7 @@ fn assemble(t: &TestDir, target: &str, name: &str, source: &str) -> PathBuf {
 
 fn link_object(object: &Path, emulation: &str, args: &[&str]) -> Output {
     let out = object.with_extension("out");
-    Command::new(bald_bfd_executable()).args(["-m", emulation]).args(args).input_output(object, out).output().unwrap()
+    bald_ld().args(["-m", emulation]).args(args).input_output(object, out).output().unwrap()
 }
 
 /// The link either succeeds or fails with an ordinary diagnostic.
@@ -293,7 +292,7 @@ fn wild_3016_riscv_section_symbol_relocation_into_merged_strings() {
                  .reloc .Lhi + 4, R_RISCV_PCREL_LO12_I, .Lhi\n.reloc .Lhi + 4, R_RISCV_RELAX\n"
             ),
         );
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .args(["-m", "elf64lriscv", "-static", "--gc-sections", "-e", "_start"])
             .arg(&entry)
             .input_output(&relay, t.path("out"))

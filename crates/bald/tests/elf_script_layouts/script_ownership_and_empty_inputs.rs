@@ -1,12 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::{command_in, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use std::path::Path;
 use std::process::{Command, Output};
 fn run(command: &mut Command) -> Output {
-    let result = command.output().expect("run tool");
-    assert!(result.status.success(), "{command:?}: {}", String::from_utf8_lossy(&result.stderr));
-    result
+    command.checked_output()
 }
 fn ld(dir: &TestDir) -> std::path::PathBuf {
     let path = dir.path("ld");

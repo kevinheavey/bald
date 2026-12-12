@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, clang_lld, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -52,12 +52,7 @@ fn command_line_alias_symbolization_names_a_defining_alias_deterministically() {
     let names = ["impl", "alias_m", "alias_z", "alias_a"];
     let mut previous: Option<Vec<u8>> = None;
     for threads in ["--threads=1", "--threads=4", "--threads=8"] {
-        uncached_in("clang", dir)
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", bald.display()))
-            .arg(format!("-Wl,{threads}"))
-            .args(["al.o", "-o", "bald"])
-            .checked_output();
+        clang_lld(dir, &bald).arg(format!("-Wl,{threads}")).args(["al.o", "-o", "bald"]).checked_output();
         let file = dir.join("bald");
         let mut order = symtab_order(&file, &names);
         order.sort();

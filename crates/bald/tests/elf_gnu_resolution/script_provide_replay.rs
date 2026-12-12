@@ -39,8 +39,7 @@ impl Case {
             .args(["15s", "gcc"])
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(args)
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .output()
             .unwrap();
         if !result.status.success() {

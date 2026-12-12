@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, llvm_mc_relative, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -20,12 +20,7 @@ impl Case {
 
     /// Assemble `source` for `triple` with LLVM MC into `name`.o.
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        self.dir.write(&format!("{name}.s"), source);
-        let obj = format!("{name}.o");
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .checked_output();
-        obj
+        llvm_mc_relative(&self.dir, triple, &[], name, source)
     }
 
     fn link(&self, linker: Option<&Path>, args: &[&str]) {
@@ -275,13 +270,11 @@ fn a34_script_04_defined_is_true_for_a_shared_library_definition() {
             &["main.o", "-Wl,--defsym=have_puts=DEFINED(puts)?1:2"],
             &["main.o", "-Wl,--no-as-needed", "-lc", "-Wl,--defsym=have_puts=DEFINED(puts)?1:2"],
         ] {
-            let out = uncached_in("gcc", &case.dir)
+            uncached_in("gcc", &case.dir)
                 .arg(format!("-B{}", dir.display()))
                 .args(inputs)
                 .args(["-o", "a.out"])
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "gcc {inputs:?}: {}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             let program = Command::new(case.dir.join("a.out")).output().unwrap();
             assert!(program.status.success(), "{who} {inputs:?}: {}", String::from_utf8_lossy(&program.stderr));
             assert_eq!(program.stdout, b"hi\n", "{who} {inputs:?}");

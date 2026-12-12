@@ -238,12 +238,10 @@ fn gnu_got_definitions_export_only_on_s390() {
         ("x86_64-linux-gnu", false),
     ] {
         t.write("got.c", "int gv=5; int *get(void){return &gv;}");
-        let status = Command::new("clang")
+        Command::new("clang")
             .args(["-target", target, "-fPIC", "-O1", "-c"])
             .input_output(t.path("got.c"), t.path("got.o"))
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
+            .checked_output();
         for lld in [false, true] {
             success(&link(&t, lld, "got", &["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so"], &[&t.path("got.o")]));
             let syms = dynsym(&t, "got");
@@ -268,12 +266,10 @@ fn gnu_symbolic_tls_binding_follows_backend() {
         ("s390x-linux-gnu", false),
     ] {
         t.write("tls.c", "__thread int tlsvar=4; int get(void){return tlsvar;}");
-        let status = Command::new("clang")
+        Command::new("clang")
             .args(["-target", target, "-fPIC", "-O1", "-c"])
             .input_output(t.path("tls.c"), t.path("tls.o"))
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
+            .checked_output();
         let list = t.write("list", "{ get; };");
         for flag in [
             "-Bsymbolic-functions".to_owned(),

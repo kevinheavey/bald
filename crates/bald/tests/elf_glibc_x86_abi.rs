@@ -1,7 +1,7 @@
 //! glibc x86-64 relocations and vector argument preservation across the PLT.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
@@ -10,10 +10,7 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let path = t.path(name);
-    output_ok(
-        with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&path),
-        &format!("link x86 ABI fixture {name}"),
-    );
+    with_bald("cc", t).args(inputs).args(flags).output_file(&path).checked_as(&format!("link x86 ABI fixture {name}"));
     path
 }
 
@@ -131,7 +128,7 @@ int main(void) {{
     if !modules.is_empty() {
         command.env("LD_AUDIT", std::env::join_paths(modules).unwrap());
     }
-    let output = output_ok(&mut command, "run lazy vector PLT call");
+    let output = command.checked_as("run lazy vector PLT call");
     let trace = String::from_utf8(output.stderr).unwrap();
     for index in 0..auditors {
         assert_eq!(trace.matches(&format!("enter {index}\n")).count(), 1, "{trace}");

@@ -38,6 +38,10 @@ const PROGRAM: &str = "__declspec(dllimport) void __stdcall ExitProcess(unsigned
      static const char *msg = \"hello\";\nint counter = 40;\n\
      void __cdecl entry(void) { ExitProcess(counter + lstrlenA(msg) - 3); }\n";
 
+fn exports(image: &Path) -> Vec<String> {
+    readobj(&["--coff-exports"], image).lines().filter(|line| line.contains("Name:")).map(str::to_owned).collect()
+}
+
 #[test]
 fn a_freestanding_program_runs_and_its_pdb_names_real_addresses() {
     let Some(t) = tools().then(P::new) else { return };
@@ -270,13 +274,6 @@ fn msvc_export_directives_export_lld_link_names() {
         .path_arg("/out", &theirs)
         .path_arg("/implib", &t.path("theirs.lib"))
         .arg(&library));
-    let exports = |image: &Path| {
-        readobj(&["--coff-exports"], image)
-            .lines()
-            .filter(|line| line.contains("Name:"))
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
     assert_eq!(exports(&dll), exports(&theirs));
     let client = t.cc_flags(
         TARGET,
@@ -406,13 +403,6 @@ fn command_line_exports_and_entries_find_decorated_definitions() {
         .path_arg("/out", &theirs)
         .path_arg("/implib", &t.path("theirs.lib"))
         .args([&c, &cpp]));
-    let exports = |image: &Path| {
-        readobj(&["--coff-exports"], image)
-            .lines()
-            .filter(|line| line.contains("Name:"))
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
     assert_eq!(exports(&ours), exports(&theirs));
     let imports = |library: &Path| {
         readobj(&[], library)

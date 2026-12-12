@@ -3,7 +3,6 @@ use crate::harness::{
     uleb, width,
 };
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_wasm_objects::node_runs_wasm64;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -113,10 +112,7 @@ fn data_symbol_size_may_pass_its_segment() {
 #[test]
 fn imported_memory_bss_fill() {
     let Some(w) = W::new() else { return };
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let (link64, target64) = width(wide);
         for bulk in [false, true] {
             let obj = w.obj(
@@ -168,10 +164,7 @@ fn repeated_indirect_type_relocations_drop_dead_signatures() {
     }
     let calls: Vec<String> = (0..32).map(|i| format!("fn{i}()")).collect();
     source += &format!("int result(void){{return {};}}", calls.join("+"));
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let (link64, target64) = width(wide);
         let mut producers = vec![("clang".to_owned(), differential_linkers(wide))];
         if wide && clang_major() < 19 {
@@ -206,10 +199,7 @@ fn repeated_indirect_type_relocations_drop_dead_signatures() {
 #[test]
 fn local_relative_64_bit_data_relocation() {
     let Some(w) = W::new() else { return };
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let (link64, _) = width(wide);
         let target = format!("--target=wasm{}-unknown-unknown", if wide { 64 } else { 32 });
         let source = write_fixture(
@@ -247,10 +237,7 @@ fn local_relative_64_bit_data_relocation() {
 #[test]
 fn mergeable_strings_and_suffixes() {
     let Some(w) = W::new() else { return };
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let (link64, target64) = width(wide);
         let a = w.obj("string_a", "const char *a(void){return \"prefixsuffix\";}", target64);
         let b = w.obj("string_b", "const char *b(void){return \"prefixsuffix\";}", target64);

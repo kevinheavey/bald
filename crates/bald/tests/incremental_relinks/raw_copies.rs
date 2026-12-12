@@ -1,5 +1,5 @@
 use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_incremental::linked_output;
 
 #[test]
 fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
@@ -20,13 +20,7 @@ fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
         }
     };
     let link = |cold: bool| {
-        let output = Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
-            .env("BALD_CACHE", if cold { "0" } else { "cache" })
-            .args(["--no-fork", "--threads=1", "--stats", "--build-id=none", "-e", "entry", "entry.o"])
-            .args(&inputs)
-            .args(["-o", "out"])
-            .checked_output();
+        let output = crate::support::entry_command(dir, cold).args(&inputs).args(["-o", "out"]).checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     stage("base");
@@ -41,7 +35,7 @@ fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
     std::fs::copy(dir.join("resized.o"), dir.join(&inputs[8])).unwrap();
     let declined = link(false);
     assert!(declined.contains("fast relink declined"), "{declined}");
-    let incremental = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let incremental = linked_output(dir);
     link(true);
-    assert_eq!(incremental, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(incremental, linked_output(dir));
 }

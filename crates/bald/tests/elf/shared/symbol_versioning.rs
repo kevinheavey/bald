@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// Compile `source` (C, or C++ when `name` ends in `.cc`), link it into a
 /// shared library with bald and `script` (none when empty) plus `flags`, and
@@ -274,7 +273,7 @@ fn relocatable_links_keep_unprovided_versioned_references() {
         int main(void) { char b[3]; return cp(b, \"ok\", 3) == b ? 0 : 1; }\n";
     let object = compile_with(&t, "cc", &["-fPIC"], "pin.c", source);
     let relocated = t.path("pin-r.o");
-    Command::new(bald_bfd_executable()).arg("-r").arg(&object).arg("-o").arg(&relocated).checked_output();
+    bald_ld().arg("-r").arg(&object).arg("-o").arg(&relocated).checked_output();
     let symbols = readelf_stdout(&["-sW"], &relocated);
     assert!(symbols.lines().any(|line| line.contains(" UND ") && line.ends_with(" memcpy@GLIBC_2.2.5")), "{symbols}");
     let exe = t.path("pin");
@@ -390,7 +389,7 @@ fn relocatable_link_keeps_a_reference_beside_its_default_version() {
     );
     let user = compile_with(&t, "cc", &["-fPIC"], "user.c", "int foo(void);\nint c2(void) { return foo(); }\n");
     let partial = t.path("partial.o");
-    checked(Command::new(bald_bfd_executable()).args(["-r", "-o"]).arg(&partial).args([&v2, &user]));
+    checked(bald_ld().args(["-r", "-o"]).arg(&partial).args([&v2, &user]));
     let symbols = readelf_stdout(&["-sW"], &partial);
     let foo: Vec<String> = symbols
         .lines()

@@ -5,6 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 #[test]
@@ -12,7 +13,7 @@ fn a_tail_jump_to_an_import_is_followed_through_its_plt() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib = t.obj("lib.s", ".text\n.globl g\n.type g,@function\ng:\n  lea 41(%rdi), %eax\n  ret\n", &["-fPIC"]);
     let library = t.path("libg.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["-flavor", "ld.lld", "-shared", "-soname", "libg.so", "-o"])
         .arg(&library)
         .arg(&lib)

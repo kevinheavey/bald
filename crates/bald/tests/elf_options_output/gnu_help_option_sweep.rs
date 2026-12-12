@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -42,8 +42,7 @@ fn addresses(exe: &Path, names: &[&str]) -> Vec<u64> {
 #[test]
 fn gnu_section_ordering_file_is_a_script_fragment() {
     skip_unless!(runs("gcc", "--version") && runs("nm", "--version"), "skipping: gcc/nm not available");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     std::fs::write(
         d.join("fo.c"),
         "int a_fn(int x){return x+1;}\nint b_fn(int x){return x*3;}\nint c_fn(int x){return x-7;}\n\
@@ -76,8 +75,7 @@ fn gnu_section_ordering_file_is_a_script_fragment() {
 #[test]
 fn ctf_sections_are_merged_into_one_dictionary() {
     skip_unless!(runs("gcc", "--version") && runs("objdump", "--version"), "skipping: gcc/objdump not available");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     std::fs::write(d.join("c1.c"), "struct s { int a; };\nstruct s g1;\nint f(void) { return g1.a; }\n").unwrap();
     std::fs::write(
         d.join("c2.c"),

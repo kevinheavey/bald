@@ -74,10 +74,17 @@ pub fn export_names(module: &[u8]) -> Vec<String> {
     exports(module).map(|(name, _)| name).collect()
 }
 
+pub fn export_names_in(module: &std::path::Path) -> Vec<String> {
+    export_names(&std::fs::read(module).unwrap())
+}
+
 pub fn exports(module: &[u8]) -> impl Iterator<Item = (String, u8)> + '_ {
-    let payload = find_section(module, 7, "").unwrap_or_default();
+    find_section(module, 7, "").filter(|p| !p.is_empty()).into_iter().flat_map(export_rows)
+}
+
+fn export_rows(payload: &[u8]) -> impl Iterator<Item = (String, u8)> + '_ {
     let mut at = 0;
-    let count = if payload.is_empty() { 0 } else { leb(payload, &mut at) };
+    let count = leb(payload, &mut at);
     (0..count).map(move |_| {
         let export = name(payload, &mut at);
         let kind = payload[at];
@@ -97,41 +104,60 @@ fn limits(bytes: &[u8], at: &mut usize) {
     }
 }
 
-/// Import names in file order, including tag imports in exception-aware tests.
-pub fn import_names(module: &[u8], tags: bool) -> Vec<String> {
-    read_imports(module, |module, field, kind| {
-        assert!(tags || kind < 4, "unexpected import kind {kind}");
-        format!("{module}.{field}")
+fn import_rows(bytes: &[u8]) -> impl Iterator<Item = (String, String, u8)> + '_ {
+    let mut at = 0;
+    let count = leb(bytes, &mut at);
+    (0..count).map(move |_| {
+        let module = name(bytes, &mut at);
+        let field = name(bytes, &mut at);
+        let kind = bytes[at];
+        at += 1;
+        match kind {
+            0 => {
+                leb(bytes, &mut at);
+            }
+            1 | 2 => {
+                if kind == 1 {
+                    at += 1;
+                }
+                limits(bytes, &mut at);
+            }
+            3 => at += 2,
+            _ => {
+                at += 1;
+                leb(bytes, &mut at);
+            }
+        }
+        (module, field, kind)
     })
 }
 
-pub fn read_imports(module: &[u8], describe: impl Fn(&str, &str, u8) -> String) -> Vec<String> {
-    let mut names = Vec::new();
-    for (_, bytes) in payloads(module.get(8..).unwrap_or_default()).filter(|&(kind, _)| kind == 2) {
-        let mut at = 0;
-        for _ in 0..leb(bytes, &mut at) {
-            let module = name(bytes, &mut at);
-            let field = name(bytes, &mut at);
-            let kind = bytes[at];
-            names.push(describe(&module, &field, kind));
-            at += 1;
-            match kind {
-                0 => {
-                    leb(bytes, &mut at);
-                }
-                1 | 2 => {
-                    if kind == 1 {
-                        at += 1;
-                    }
-                    limits(bytes, &mut at);
-                }
-                3 => at += 2,
-                _ => {
-                    at += 1;
-                    leb(bytes, &mut at);
-                }
-            }
+/// Entries in the first import section in encoded order.
+pub fn imports(module: &[u8]) -> impl Iterator<Item = (String, String, u8)> + '_ {
+    find_section(module, 2, "").filter(|p| !p.is_empty()).into_iter().flat_map(import_rows)
+}
+
+fn import_fields(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    import_rows(bytes).map(|(module, field, _)| format!("{module}.{field}"))
+}
+
+pub fn import_names(module: &[u8]) -> Vec<String> {
+    payloads(module.get(8..).unwrap_or_default())
+        .filter(|&(kind, _)| kind == 2)
+        .flat_map(|(_, bytes)| import_fields(bytes))
+        .collect()
+}
+
+/// Read both lists in one pass, preserving the order in the file.
+pub fn imports_exports(module: &std::path::Path) -> (Vec<String>, Vec<String>) {
+    let bytes = std::fs::read(module).unwrap();
+    let (mut imports, mut exports) = (Vec::new(), Vec::new());
+    for (kind, payload) in payloads(bytes.get(8..).unwrap_or_default()) {
+        match kind {
+            2 => imports.extend(import_fields(payload)),
+            7 => exports.extend(export_rows(payload).map(|(name, _)| name)),
+            _ => {}
         }
     }
-    names
+    (imports, exports)
 }

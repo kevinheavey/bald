@@ -8,7 +8,8 @@ use bald_test_support_drivers::uncached;
 use bald_test_support_dynamic::driver::{
     compile_with, dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
 };
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::{glibc_fixture, glibc_fixture_or_skip, glibc_host};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
@@ -233,7 +234,7 @@ fn final_link_past_65k_sections_uses_extended_symbol_indices() {
     Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).checked_output();
     for lld in [false, true] {
         for (out, args) in [("exe", &["-static"][..]), ("lib.so", &["-shared", "-Bsymbolic"][..])] {
-            let linked = Command::new(bald_test_support_base::bald_bfd_executable())
+            let linked = bald_ld()
                 .args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }])
                 .args(args)
                 .arg("-o")
@@ -365,8 +366,7 @@ fn no_eh_frame_hdr_drops_the_index_and_its_segment() {
 fn section_start_places_a_section_without_padding_the_file() {
     // Like GNU ld, an explicitly placed section gets a LOAD segment of its
     // own instead of the gap being written to the file.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "placed.c",
         "__attribute__((section(\".mysec\"))) int placed_var = 42;\n\
@@ -408,8 +408,7 @@ fn section_start_places_a_section_without_padding_the_file() {
 
 #[test]
 fn spare_dynamic_tags_reserves_room_past_the_terminator() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write("spare.c", "int main(void) { return 0; }\n");
     let size_with = |spare: u32| -> u64 {
         let exe = t.path("spare.out");
@@ -438,8 +437,7 @@ fn spare_dynamic_tags_reserves_room_past_the_terminator() {
 fn unresolved_symbols_modes_match_gnu() {
     // As in GNU ld, report-all and ignore-in-shared-libs both reject an
     // object's undefined reference even when linking a shared library.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write("undef.c", "extern int nowhere(void);\nint main(void) { return nowhere(); }\n");
     let obj = t.path("undef.o");
     Command::new("gcc").args(["-O1", "-fpic", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
@@ -474,8 +472,7 @@ fn unresolved_symbols_modes_match_gnu() {
 fn gc_sections_keeps_the_personality_reference_alive() {
     // The `DW.ref.*` personality pointer is referenced only from a CIE, and
     // --gc-sections must still treat that as an edge.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "unwind.cc",
         "struct E { int v; };\n\
@@ -501,8 +498,7 @@ fn gc_sections_keeps_the_personality_reference_alive() {
 fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
     // GCC's gnu2 dialect may load the descriptor into any register before
     // moving it to %rax, and local-dynamic code names `_TLS_MODULE_BASE_`.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "tlsdesc.c",
         "#include <pthread.h>\n\
@@ -534,8 +530,7 @@ fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
 fn driver_run_relocatable_lto_link_survives_pass_through_libraries() {
     // GCC's `-flto -r` passes -plugin-opt=-pass-through=-lgcc_s, which a
     // relocatable link must not materialize as a shared-object input.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let a = lto_object(&t, "rel_a", "int part_a(void) { return 4; }\n");
     let b = lto_object(&t, "rel_b", "int part_a(void);\nint part_b(void) { return part_a() + 3; }\n");
     let partial = t.path("partial.o");
@@ -557,8 +552,7 @@ fn driver_run_relocatable_lto_link_survives_pass_through_libraries() {
 fn wrap_reaches_definitions_the_plugin_owns() {
     // --wrap renames after LTO resolution: `__wrap_X` and the real `X` must
     // stay plugin roots, and an archive member defining `X` must be extracted.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let wrapper = lto_object(
         &t,
         "wrapper",
@@ -590,8 +584,7 @@ fn wrap_reaches_definitions_the_plugin_owns() {
 fn lto_keeps_definitions_that_shadow_a_library_export() {
     // An executable definition shadowing a library export is referenced only
     // by the library, so it must be an LTO root and stay exported.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write(
         "shadowlib.c",
         "int shadowed(void) { return 3; }\n\
@@ -628,11 +621,7 @@ fn lto_keeps_definitions_that_shadow_a_library_export() {
 fn dynamic_list_symbols_survive_lto_internalization() {
     // Symbols a dynamic list names must be LTO roots even when nothing in the
     // link references them.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write(
         "ltolist.c",
         "int ps_published(void) { return 7; }\n\
@@ -662,8 +651,7 @@ fn dynamic_list_symbols_survive_lto_internalization() {
 fn dynamic_list_selectively_exports_from_an_executable() {
     // On an executable the list is a selective --export-dynamic: exactly the
     // named symbols join .dynsym, and --dynamic-list-data names all data.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "exports.c",
         "int listed_fn(void) { return 1; }\n\
@@ -800,12 +788,7 @@ fn relocatable_output_compresses_every_debug_section() {
     let object = compile_with(&t, "cc", &["-g", "-O1"], "big.c", &source);
     let relocatable = |name: &str, extra: &[&str]| {
         let output = t.path(name);
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-r", "-o"])
-            .arg(&output)
-            .arg(&object)
-            .args(extra)
-            .checked_output();
+        bald_ld().args(["-r", "-o"]).arg(&output).arg(&object).args(extra).checked_output();
         output
     };
     let raw = relocatable("raw.o", &[]);
@@ -848,11 +831,7 @@ fn relocatable_links_decompress_compressed_debug_inputs() {
     Command::new("objcopy").arg("--decompress-debug-sections").arg(&packed).arg(&plain).checked_output();
     let relocatable = |input: &Path, name: &str| {
         let output = t.path(name);
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-r", "-o"])
-            .arg(&output)
-            .arg(input)
-            .checked_output();
+        bald_ld().args(["-r", "-o"]).arg(&output).arg(input).checked_output();
         output
     };
     let from_packed = relocatable(&packed, "from-gz.o");

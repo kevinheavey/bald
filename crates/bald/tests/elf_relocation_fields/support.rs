@@ -7,7 +7,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use std::path::Path;
@@ -21,9 +21,7 @@ pub(crate) fn link(input: &Path, output: &Path, flags: &[&str]) -> Output {
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "--threads=1"])
         .args(flags)
-        .arg(input)
-        .arg("-o")
-        .arg(output)
+        .input_output(input, output)
         .output()
         .unwrap()
 }
@@ -67,8 +65,7 @@ pub(crate) fn link_as(t: &TestDir, lld: bool, image: &Path, inputs: &[&Path], fl
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(inputs)
-        .arg("-o")
-        .arg(image)
+        .output_file(image)
         .output()
         .unwrap()
 }

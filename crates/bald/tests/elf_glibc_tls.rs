@@ -14,7 +14,7 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&image), &format!("link TLS fixture {name}"));
+    with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&image).checked_as(&format!("link TLS fixture {name}"));
     image
 }
 
@@ -35,7 +35,7 @@ fn build_driver(static_driver: bool) -> TestDir {
     if static_driver {
         command.args(["-Ctarget-feature=+crt-static", "-Crelocation-model=static"]);
     }
-    output_ok(command.arg(source).arg("-o").arg(t.path("driver")), "link Rust TLS driver with Bald");
+    command.arg(source).arg("-o").arg(t.path("driver")).checked_as("link Rust TLS driver with Bald");
     t
 }
 
@@ -48,10 +48,11 @@ fn drive_tunable(t: &TestDir, case: &str, static_driver: bool, tunable: &str) {
     static STATIC: Once<TestDir> = Once::new();
     let cache = if static_driver { &STATIC } else { &DYNAMIC };
     let driver = cache.get_or_init(|| build_driver(static_driver)).path("driver");
-    output_ok(
-        command_in(driver, t.dir.path()).env_remove("LD_LIBRARY_PATH").env("GLIBC_TUNABLES", tunable).arg(case),
-        &format!("run glibc tst-tls{case} fixture"),
-    );
+    command_in(driver, t.dir.path())
+        .env_remove("LD_LIBRARY_PATH")
+        .env("GLIBC_TUNABLES", tunable)
+        .arg(case)
+        .checked_as(&format!("run glibc tst-tls{case} fixture"));
 }
 
 fn tls_models(mode: &str) {
@@ -831,7 +832,7 @@ unsigned int la_objopen(struct link_map *map, Lmid_t id, uintptr_t *cookie) {
         );
         cmd.env("LD_AUDIT", module);
     }
-    let output = output_ok(&mut cmd, "preserve existing TLS state across a nested dlopen");
+    let output = cmd.checked_as("preserve existing TLS state across a nested dlopen");
     assert_eq!(output.stderr, if audit { &b"state opened\n"[..] } else { b"" });
 }
 

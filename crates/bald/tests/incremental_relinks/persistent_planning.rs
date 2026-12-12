@@ -1,6 +1,7 @@
 use crate::support::success;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_incremental::{INCREMENTAL_STATS, linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 // Cached links apply relocations directly: they retain no relocated
@@ -81,25 +82,12 @@ fn elf_branch_route_changes_keep_unrelated_relocations_and_update_current_calls(
                 String::new()
             };
             assemble("entry", &format!(".text\n.globl _start\n_start: {call} {entry_target}\n{exit}\n{bridge}"));
-            let link = |scratch| {
-                cached_link(
-                    dir,
-                    &[
-                        "--no-fork",
-                        "--stats",
-                        "--incremental",
-                        "--branch-to-branch",
-                        "--no-relax",
-                        "--build-id=sha1",
-                        "targets.o",
-                        "fixed.o",
-                        "entry.o",
-                        "edit.o",
-                    ],
-                    if scratch { "scratch/out" } else { "out" },
-                    scratch,
-                )
-            };
+            let link = cached_links(
+                dir,
+                &INCREMENTAL_STATS,
+                &["--branch-to-branch", "--no-relax", "--build-id=sha1", "targets.o", "fixed.o", "entry.o", "edit.o"],
+                ("out", "scratch/out"),
+            );
             for target in [None, Some("target_b"), Some("target_a"), None, Some("target_b")] {
                 let body = match target {
                     Some(target) => format!("{jump} {target}"),
@@ -115,11 +103,7 @@ fn elf_branch_route_changes_keep_unrelated_relocations_and_update_current_calls(
                 let log = link(false);
                 assert_eq!(relocated_hits(&log), 0, "{triple}: {log}");
                 link(true);
-                assert!(
-                    bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                        == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-                    "{triple}: {log}"
-                );
+                assert!(linked_output(dir) == scratch_output(dir), "{triple}: {log}");
                 if !arm && cfg!(all(target_os = "linux", target_arch = "x86_64")) {
                     let expected = match target {
                         Some("target_a") => 11,
@@ -195,11 +179,7 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
                 assert!(!report.is_empty());
                 assert_eq!(report, fresh_report);
             }
-            assert!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                    == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-                "partial={partial}, lto={lto}: {log}"
-            );
+            assert!(linked_output(dir) == scratch_output(dir), "partial={partial}, lto={lto}: {log}");
         }
     }
 }
@@ -216,25 +196,23 @@ fn elf_merge_proofs_follow_referenced_fragments_instead_of_whole_maps() {
             ".section .rodata.str1.1,\"aMS\",@progbits,1\n.Lkeep: .asciz \"KEEP\"\n.asciz \"tail\"\n.data\n.quad .Lkeep\n.quad .Lkeep-.\n.text\n.globl _start\n_start: ret\n",
         );
         std::fs::write(dir.join("script"), "SECTIONS { .text 0x400000 : { *(.text) } .rodata 0x410000 : { *(.rodata*) } .data 0x420000 : { *(.data) } }").unwrap();
-        let link = |scratch| {
-            cached_link(
-                dir,
-                &[
-                    "-flavor",
-                    "ld.bfd",
-                    "--no-fork",
-                    "--stats",
-                    "--incremental",
-                    "--no-relax",
-                    "-T",
-                    "script",
-                    "fixed.o",
-                    "edit.o",
-                ],
-                if scratch { "scratch/out" } else { "out" },
-                scratch,
-            )
-        };
+        let link = cached_links(
+            dir,
+            &[],
+            &[
+                "-flavor",
+                "ld.bfd",
+                "--no-fork",
+                "--stats",
+                "--incremental",
+                "--no-relax",
+                "-T",
+                "script",
+                "fixed.o",
+                "edit.o",
+            ],
+            ("out", "scratch/out"),
+        );
         let mut old_pointer = None;
         for (index, text) in ["Xtail", "XFAIL", "XXKEEP", "Xtail"].into_iter().enumerate() {
             asm("edit", &format!(".section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"{text}\"\n"));
@@ -243,11 +221,7 @@ fn elf_merge_proofs_follow_referenced_fragments_instead_of_whole_maps() {
                 assert_eq!(relocated_hits(&log), 0, "{triple}: {log}");
             }
             link(true);
-            assert!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                    == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-                "{triple}: {log}"
-            );
+            assert!(linked_output(dir) == scratch_output(dir), "{triple}: {log}");
             success(
                 Command::new("llvm-objcopy")
                     .current_dir(dir)
@@ -286,11 +260,7 @@ fn shared_got_and_tls_relocations_match_scratch_across_unrelated_body_edits() {
             let log = link(dir, true, false);
             assert!(!log.contains("incremental replan:"), "{triple}: {log}");
             link(dir, true, true);
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                std::fs::read(dir.join("scratch")).unwrap(),
-                "{triple}"
-            );
+            assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{triple}");
         }
     }
 }
@@ -312,10 +282,7 @@ fn binding_metadata_changes_match_scratch() {
         compile(dir, "x86_64-linux-gnu", "edit", source);
         link(dir, false, false);
         link(dir, false, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap()
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap());
     }
 }
 
@@ -374,10 +341,7 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
         assert_eq!(relocated_hits(&log), 0, "{log}");
         assert!(log.contains("incremental layout: reused 1 groups, rebuilt 0 groups"), "{log}");
         link(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap()
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap());
     }
 }
 
@@ -394,28 +358,7 @@ fn archive_gc_icf_and_script_plans_survive_body_edits_and_reject_graph_edits() {
     compile(dir, "x86_64-linux-gnu", "member", "int member(void){return 9;}");
     success(Command::new("ar").current_dir(dir).args(["crs", "lib.a", "member.o"]).output().unwrap());
     std::fs::write(dir.join("script"), "SECTIONS { . = 0x400000; .text : { KEEP(*(.text.one)) KEEP(*(.text.two)) *(.text*) } . = ALIGN(0x1000); anchor = ADDR(.text) + SIZEOF(.text); .data : { *(.data*) } .bss : { *(.bss*) } /DISCARD/ : { *(.eh_frame*) } }").unwrap();
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "--no-fork",
-                "--stats",
-                "--incremental",
-                "--gc-sections",
-                "--icf=all",
-                "--build-id=none",
-                "-e",
-                "edit",
-                "-T",
-                "script",
-                "fixed.o",
-                "edit.o",
-                "lib.a",
-            ],
-            if scratch { "scratch" } else { "out" },
-            scratch,
-        )
-    };
+    let run = cached_links(dir, &ELF_GC, &["-T", "script", "fixed.o", "edit.o", "lib.a"], ("out", "scratch"));
     for (index, source) in [
         "extern int member(void); int edit(void){return member()+2;}",
         "extern int member(void); int edit(void){return member()+3;}",
@@ -432,11 +375,7 @@ fn archive_gc_icf_and_script_plans_survive_body_edits_and_reject_graph_edits() {
             assert!(log.contains("incremental script-expressions: reused"), "{log}");
         }
         run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap(),
-            "{log}"
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
     }
 }
 
@@ -448,26 +387,10 @@ fn wasm_archive_gc_and_metadata_reuse_while_compressed_code_changes() {
     compile(dir, "wasm32", "member", "int member(void){return 9;}");
     success(Command::new("llvm-ar").current_dir(dir).args(["crs", "lib.a", "member.o"]).output().unwrap());
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let link = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "-flavor",
-                "wasm",
-                "--stats",
-                "--incremental",
-                "--no-entry",
-                "--export=edit",
-                "--compress-relocations",
-                "--strip-debug",
-                "fixed.o",
-                "edit.o",
-                "lib.a",
-            ],
-            if scratch { "scratch/out.wasm" } else { "out.wasm" },
-            scratch,
-        )
-    };
+    let link = wasm_links(
+        dir,
+        &["--no-entry", "--export=edit", "--compress-relocations", "--strip-debug", "fixed.o", "edit.o", "lib.a"],
+    );
     for value in [2, 3, 4, 2] {
         compile(
             dir,
@@ -608,11 +531,7 @@ fn pe_and_macho_gc_and_folding_plans_match_fresh_links_after_body_edits() {
                 assert!(!log.contains("pe-archive-reuse"), "{triple}: {log}");
             }
             link(true);
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-                "{triple}: {log}"
-            );
+            assert_eq!(linked_output(dir), scratch_output(dir), "{triple}: {log}");
         }
     }
 }
@@ -627,24 +546,7 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
     let dir = temp.path();
     compile(dir, "wasm32", "fixed", "volatile int fixed_value=7; int fixed(void){return fixed_value;}");
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let link = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "-flavor",
-                "wasm",
-                "--stats",
-                "--incremental",
-                "--no-entry",
-                "--export=edit",
-                "fixed.o",
-                "edit.o",
-                "lib.a",
-            ],
-            if scratch { "scratch/out.wasm" } else { "out.wasm" },
-            scratch,
-        )
-    };
+    let link = wasm_links(dir, &["--no-entry", "--export=edit", "fixed.o", "edit.o", "lib.a"]);
     for (edit, member) in [(2, 9), (3, 9), (3, 11), (2, 9)] {
         compile(
             dir,
@@ -680,24 +582,22 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
 fn just_symbols_gc_relinks_body_edits_and_observes_external_value_changes() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "--no-fork",
-                "--incremental",
-                "--stats",
-                "--gc-sections",
-                "--build-id=none",
-                "-e",
-                "edit",
-                "--just-symbols=defs.o",
-                "edit.o",
-            ],
-            if scratch { "scratch" } else { "out" },
-            scratch,
-        )
-    };
+    let run = cached_links(
+        dir,
+        &[],
+        &[
+            "--no-fork",
+            "--incremental",
+            "--stats",
+            "--gc-sections",
+            "--build-id=none",
+            "-e",
+            "edit",
+            "--just-symbols=defs.o",
+            "edit.o",
+        ],
+        ("out", "scratch"),
+    );
     for (body, value) in [(2, 0x1234), (3, 0x1234), (3, 0x4321), (2, 0x1234)] {
         compile(
             dir,
@@ -715,11 +615,7 @@ fn just_symbols_gc_relinks_body_edits_and_observes_external_value_changes() {
         );
         let log = run(false);
         run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap(),
-            "{log}"
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
     }
 }
 
@@ -741,29 +637,7 @@ fn graph_edits_keep_independent_gc_nodes_and_icf_components() {
         "fixed",
         ".section .text.x,\"ax\"\n.globl x\nx: mov $42,%eax; ret\n.section .text.y,\"ax\"\n.globl y\ny: mov $42,%eax; ret\n",
     );
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "--no-fork",
-                "--stats",
-                "--incremental",
-                "--gc-sections",
-                "--icf=all",
-                "--build-id=none",
-                "-e",
-                "edit",
-                "-u",
-                "y",
-                "-u",
-                "b",
-                "fixed.o",
-                "edit.o",
-            ],
-            if scratch { "scratch" } else { "out" },
-            scratch,
-        )
-    };
+    let run = cached_links(dir, &ELF_GC, &["-u", "y", "-u", "b", "fixed.o", "edit.o"], ("out", "scratch"));
     for value in [7, 9, 7] {
         asm(
             "edit",
@@ -775,11 +649,7 @@ fn graph_edits_keep_independent_gc_nodes_and_icf_components() {
         // ELF marks and folds afresh on every full link.
         let log = run(false);
         run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap(),
-            "{log}"
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
     }
 }
 
@@ -789,27 +659,19 @@ fn wasm_pic_graph_edits_preserve_current_discovery_order() {
     let dir = temp.path();
     compile(dir, "wasm32", "fixed", "int one=7,two=11; int fixed(void){return one;}");
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "-flavor",
-                "wasm",
-                "--stats",
-                "--incremental",
-                "--experimental-pic",
-                "--shared",
-                "--no-entry",
-                "--export=edit",
-                "--compress-relocations",
-                "--strip-debug",
-                "fixed.o",
-                "edit.o",
-            ],
-            if scratch { "scratch/out.wasm" } else { "out.wasm" },
-            scratch,
-        )
-    };
+    let run = wasm_links(
+        dir,
+        &[
+            "--experimental-pic",
+            "--shared",
+            "--no-entry",
+            "--export=edit",
+            "--compress-relocations",
+            "--strip-debug",
+            "fixed.o",
+            "edit.o",
+        ],
+    );
     for target in ["one", "two", "one"] {
         compile(
             dir,
@@ -832,27 +694,25 @@ fn elf_v1_descriptor_changes_and_unrelated_bodies_match_fresh_links() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     compile(dir, "powerpc64-linux-gnu", "edit", "int target(void); int edit(void){return target()+2;}");
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "-flavor",
-                "ld.bfd",
-                "--no-fork",
-                "--incremental",
-                "--stats",
-                "--no-relax",
-                "--icf=all",
-                "--build-id=none",
-                "-e",
-                "edit",
-                "fixed.o",
-                "edit.o",
-            ],
-            if scratch { "scratch" } else { "out" },
-            scratch,
-        )
-    };
+    let run = cached_links(
+        dir,
+        &[],
+        &[
+            "-flavor",
+            "ld.bfd",
+            "--no-fork",
+            "--incremental",
+            "--stats",
+            "--no-relax",
+            "--icf=all",
+            "--build-id=none",
+            "-e",
+            "edit",
+            "fixed.o",
+            "edit.o",
+        ],
+        ("out", "scratch"),
+    );
     for target in [".one", ".two", ".one"] {
         std::fs::write(dir.join("fixed.s"),format!(".section .opd,\"aw\",@progbits\n.p2align 3\n.globl target\n.type target,@function\ntarget: .quad {target},.TOC.@tocbase,0\n.section .text.one,\"ax\",@progbits\n.one: li 3,7; blr\n.section .text.two,\"ax\",@progbits\n.two: li 3,11; blr\n")).unwrap();
         success(
@@ -864,11 +724,7 @@ fn elf_v1_descriptor_changes_and_unrelated_bodies_match_fresh_links() {
         );
         let log = run(false);
         run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap(),
-            "{log}"
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
     }
 }
 
@@ -879,25 +735,10 @@ fn large_wasm_graph_edits_reuse_dense_membership() {
     let source: String = (0..17000).map(|i| format!("int g{i}={};\n", i + 1)).collect();
     compile(dir, "wasm32", "fixed", &source);
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "-flavor",
-                "wasm",
-                "--stats",
-                "--incremental",
-                "--no-entry",
-                "--export=edit",
-                "--compress-relocations",
-                "--strip-debug",
-                "fixed.o",
-                "edit.o",
-            ],
-            if scratch { "scratch/out.wasm" } else { "out.wasm" },
-            scratch,
-        )
-    };
+    let run = wasm_links(
+        dir,
+        &["--no-entry", "--export=edit", "--compress-relocations", "--strip-debug", "fixed.o", "edit.o"],
+    );
     for n in [0, 1, 0] {
         compile(dir, "wasm32", "edit", &format!("extern int g{n}; int edit(void){{return g{n};}}"));
         let log = run(false);
@@ -928,35 +769,17 @@ fn nonallocated_comdat_twins_match_scratch_across_unrelated_symbol_edits() {
                 .unwrap(),
         );
     }
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "--no-fork",
-                "--stats",
-                "--incremental",
-                "--print-map",
-                "--icf=all",
-                "--build-id=none",
-                "-e",
-                "edit",
-                "first.o",
-                "second.o",
-                "edit.o",
-            ],
-            if scratch { "scratch" } else { "out" },
-            scratch,
-        )
-    };
+    let run = cached_links(
+        dir,
+        &INCREMENTAL_STATS,
+        &["--print-map", "--icf=all", "--build-id=none", "-e", "edit", "first.o", "second.o", "edit.o"],
+        ("out", "scratch"),
+    );
     for n in [7, 9, 7] {
         compile(dir, "aarch64-linux-gnu", "edit", &format!("int unrelated{n}; int edit(void){{return {n};}}"));
         let log = run(false);
         run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("scratch")).unwrap(),
-            "{log}"
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
     }
 }
 
@@ -964,29 +787,27 @@ fn nonallocated_comdat_twins_match_scratch_across_unrelated_symbol_edits() {
 fn macho_live_support_rebuilds_current_why_live_parents() {
     let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    let run = |scratch| {
-        cached_link(
-            dir,
-            &[
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-arch",
-                "arm64",
-                "-static",
-                "-e",
-                "_main",
-                "-dead_strip",
-                "-why_live",
-                "_support",
-                "--stats",
-                "main.o",
-            ],
-            if scratch { "scratch/out" } else { "out" },
-            scratch,
-        )
-    };
+    let run = cached_links(
+        dir,
+        &[],
+        &[
+            "-platform_version",
+            "macos",
+            "11",
+            "11",
+            "-arch",
+            "arm64",
+            "-static",
+            "-e",
+            "_main",
+            "-dead_strip",
+            "-why_live",
+            "_support",
+            "--stats",
+            "main.o",
+        ],
+        ("out", "scratch/out"),
+    );
     for value in [7, 9, 7] {
         std::fs::write(dir.join("main.s"),format!(".text\n.globl _main\n_main: mov w0,#{value}; ret\n.section __DATA,__ls,regular,live_support\n.globl _support\n_support: .quad _main\n.subsections_via_symbols\n")).unwrap();
         success(
@@ -1001,22 +822,33 @@ fn macho_live_support_rebuilds_current_why_live_parents() {
         let report = |s: &str| s.lines().filter(|s| s.contains(" from ")).map(str::to_owned).collect::<Vec<_>>();
         assert!(!report(&cached).is_empty(), "{cached}");
         assert_eq!(report(&cached), report(&fresh));
-        assert!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-            "cached image differs from fresh image"
-        );
+        assert!(linked_output(dir) == scratch_output(dir), "cached image differs from fresh image");
     }
 }
 
-fn cached_link(dir: &Path, arguments: &[&str], output: &str, fresh: bool) -> String {
-    success(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
-            .args(arguments)
-            .args(["-o", output])
-            .env("BALD_CACHE", bald_test_support_incremental::cache(dir, fresh))
-            .output()
-            .unwrap(),
-    )
+const ELF_GC: [&str; 8] =
+    ["--no-fork", "--stats", "--incremental", "--gc-sections", "--icf=all", "--build-id=none", "-e", "edit"];
+
+fn wasm_links(dir: &Path, args: &[&str]) -> impl Fn(bool) -> String {
+    cached_links(dir, &["-flavor", "wasm", "--stats", "--incremental"], args, ("out.wasm", "scratch/out.wasm"))
+}
+
+fn cached_links(
+    dir: &Path,
+    flags: &[&str],
+    arguments: &[&str],
+    (output, scratch): (&str, &str),
+) -> impl Fn(bool) -> String {
+    move |fresh| {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_bald"))
+                .current_dir(dir)
+                .args(flags)
+                .args(arguments)
+                .args(["-o", if fresh { scratch } else { output }])
+                .env("BALD_CACHE", bald_test_support_incremental::cache(dir, fresh))
+                .output()
+                .unwrap(),
+        )
+    }
 }

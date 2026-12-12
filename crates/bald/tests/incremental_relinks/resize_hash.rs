@@ -1,9 +1,8 @@
 use bald_input_cache_format::CacheHeader;
 use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_fingerprint::probe_hash;
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
-use std::process::Command;
 
 fn assert_digests(dir: &Path, variant: &str, changed: usize) {
     let bytes = std::fs::read(dir.join("cache")).unwrap();
@@ -52,11 +51,7 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
                 }
             };
             let link = |cold: bool| {
-                let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-                command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-                if incremental {
-                    command.arg("--incremental");
-                }
+                let mut command = crate::support::relink_mode(dir, cold, incremental);
                 if discarded {
                     command.arg("--gc-sections");
                 }
@@ -91,9 +86,9 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
                     let log = link(false);
                     assert!(log.contains("null-link"), "{log}");
                 }
-                let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+                let patched = linked_output(dir);
                 link(true);
-                assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+                assert_eq!(patched, linked_output(dir));
                 // Restore a cache generation for the output the next edit will patch.
                 link(false);
             }
@@ -107,9 +102,9 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
             assert_digests(dir, "padded", changed);
             stage("padded", changed);
             assert!(link(false).contains("null-link"));
-            let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let patched = linked_output(dir);
             link(true);
-            assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+            assert_eq!(patched, linked_output(dir));
         }
     }
 }

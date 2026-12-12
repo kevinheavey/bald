@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::uncached;
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

@@ -4,7 +4,7 @@
 //! a discarded section discarded.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn symbol_ordering_names_are_read_once_and_classified() {
@@ -21,8 +21,7 @@ fn symbol_ordering_names_are_read_once_and_classified() {
             .arg(&object)
             .arg(format!("--symbol-ordering-file={}", order.display()))
             .args(extra)
-            .arg("-o")
-            .arg(t.path("out"))
+            .output_file(t.path("out"))
             .output()
             .unwrap();
         (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())

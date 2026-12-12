@@ -1,7 +1,7 @@
 // These fixtures execute through the Linux x86-64 ELF loader.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
@@ -39,7 +39,7 @@ fn check(t: &TestDir, source: &str, libraries: &[&str], expected: &str, other_co
                     if !reference {
                         cc.arg(format!("-Wl,--threads={threads},--no-fork"));
                     }
-                    output_ok(&mut cc, "link copy-alias consumer");
+                    cc.checked_as("link copy-alias consumer");
                     let out = run_with_library_path(&t.path("out"), t.dir.path());
                     assert!(out.status.success(), "{pie} {style} {threads}: {out:?}");
                     assert_eq!(String::from_utf8_lossy(&out.stdout), expected);

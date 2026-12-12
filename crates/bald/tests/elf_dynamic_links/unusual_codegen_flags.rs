@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,8 +16,7 @@ fn driver_dir(dir: &Path) -> PathBuf {
 }
 
 fn gcc(dir: &Path, args: &[&str]) {
-    let out = Command::new("gcc").current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap();
-    assert!(out.status.success(), "gcc {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").current_dir(dir).env("BALD_CACHE", "0").args(args).checked_output();
 }
 
 /// Links `objects` into `out` with bald through gcc, as `ld` (GNU) or as
@@ -44,8 +43,7 @@ fn link_and_run(dir: &Path, lld: bool, extra: &[&str], objects: &[&str], out: &s
 /// `201`.
 #[test]
 fn a34_ccflags_01_no_plt_dynamic_exe_keeps_local_ifunc_irelative() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(
         dir.join("a.c"),
         "static int impl_b(int x){ return x + 200; }\n\

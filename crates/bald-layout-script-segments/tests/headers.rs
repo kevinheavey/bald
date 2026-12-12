@@ -7,6 +7,23 @@ fn output(name: &[u8], addr: u64, flags: u64) -> OutputSection {
     bald_test_support_output_section::section(name, flags, 1, 4, 1, addr)
 }
 
+fn policy(script: &bald_script_sections::Sections, rules: SegmentRules) -> SegmentPolicy<'_> {
+    SegmentPolicy {
+        anchors: &[],
+        header_reserve: (0, 0),
+        physical: &[],
+        headerless: false,
+        page: 4096,
+        rules,
+        load_headers: false,
+        script,
+        regions: &[],
+        assigned_regions: &[],
+        relro_padding: None,
+        kept_empty: None,
+    }
+}
+
 #[test]
 fn lld_headers_use_lowest_allocated_vma_instead_of_first_script_output() {
     for lld in [false, true] {
@@ -31,22 +48,16 @@ fn lld_headers_use_lowest_allocated_vma_instead_of_first_script_output() {
                             120,
                             0x400000,
                             SegmentPolicy {
-                                anchors: &[],
-                                header_reserve: (0, 0),
-                                physical: &[],
-                                headerless,
-                                page: 4096,
-                                rules: SegmentRules {
-                                    separate_code: separate,
-                                    lld: LldSegments::when(lld, separate, None),
-                                    paging: Paging::Demand,
-                                },
                                 load_headers: required,
-                                script: &script,
-                                regions: &[],
-                                assigned_regions: &[],
-                                relro_padding: None,
-                                kept_empty: None,
+                                headerless,
+                                ..policy(
+                                    &script,
+                                    SegmentRules {
+                                        separate_code: separate,
+                                        lld: LldSegments::when(lld, separate, None),
+                                        paging: Paging::Demand,
+                                    },
+                                )
                             },
                         )
                         .unwrap();
@@ -107,22 +118,15 @@ fn lld_removed_header_load_keeps_initial_file_table_reservation() {
                     headers,
                     0x400000,
                     SegmentPolicy {
-                        anchors: &[],
                         header_reserve: (2, phdr),
-                        physical: &[],
-                        headerless: false,
-                        page: 4096,
-                        rules: SegmentRules {
-                            separate_code: false,
-                            lld: LldSegments::when(true, rosegment, None),
-                            paging: Paging::Demand,
-                        },
-                        load_headers: false,
-                        script: &script,
-                        regions: &[],
-                        assigned_regions: &[],
-                        relro_padding: None,
-                        kept_empty: None,
+                        ..policy(
+                            &script,
+                            SegmentRules {
+                                separate_code: false,
+                                lld: LldSegments::when(true, rosegment, None),
+                                paging: Paging::Demand,
+                            },
+                        )
                     },
                 )
                 .unwrap();
@@ -155,22 +159,15 @@ fn declared_lld_offsets_follow_sections_and_shared_first_members() {
             176,
             0x10000,
             SegmentPolicy {
-                anchors: &[],
-                header_reserve: (0, 0),
-                physical: &[],
-                headerless: false,
-                page: 4096,
-                rules: SegmentRules {
-                    separate_code: false,
-                    lld: LldSegments::when(true, true, None),
-                    paging: Paging::Demand,
-                },
                 load_headers: true,
-                script: &script,
-                regions: &[],
-                assigned_regions: &[],
-                relro_padding: None,
-                kept_empty: None,
+                ..policy(
+                    &script,
+                    SegmentRules {
+                        separate_code: false,
+                        lld: LldSegments::when(true, true, None),
+                        paging: Paging::Demand,
+                    },
+                )
             },
         )
         .unwrap();
@@ -204,22 +201,15 @@ fn later_lld_nobits_offsets_ignore_virtual_alignment_padding() {
             120,
             0x1000,
             SegmentPolicy {
-                anchors: &[],
-                header_reserve: (0, 0),
-                physical: &[],
                 headerless: true,
-                page: 4096,
-                rules: SegmentRules {
-                    separate_code: false,
-                    lld: LldSegments::when(true, false, None),
-                    paging: Paging::Demand,
-                },
-                load_headers: false,
-                script: &script,
-                regions: &[],
-                assigned_regions: &[],
-                relro_padding: None,
-                kept_empty: None,
+                ..policy(
+                    &script,
+                    SegmentRules {
+                        separate_code: false,
+                        lld: LldSegments::when(true, false, None),
+                        paging: Paging::Demand,
+                    },
+                )
             },
         )
         .unwrap();
@@ -250,20 +240,7 @@ fn gnu_explicit_load_base_adjusts_initialized_sections_before_file_placement() {
             &order,
             120,
             0x400000,
-            SegmentPolicy {
-                anchors: &[],
-                header_reserve: (0, 0),
-                physical: &[Some(physical)],
-                headerless: false,
-                page: 4096,
-                rules: SegmentRules::gnu(false),
-                load_headers: false,
-                script: &script,
-                regions: &[],
-                assigned_regions: &[],
-                relro_padding: None,
-                kept_empty: None,
-            },
+            SegmentPolicy { physical: &[Some(physical)], ..policy(&script, SegmentRules::gnu(false)) },
         )
         .unwrap();
         assert_eq!(laid.segments[0].paddr, physical);
@@ -305,27 +282,9 @@ fn lld_absent_selectors_do_not_split_loads_but_empty_inputs_and_symbols_do() {
             bald_layout_script_segments::lld::header_loads(&outputs, &order, rules, &script),
             if retained { 4 } else { 2 }
         );
-        let laid = layout(
-            &mut outputs,
-            &order,
-            0,
-            0x10000,
-            SegmentPolicy {
-                anchors: &[],
-                header_reserve: (0, 0),
-                physical: &[],
-                headerless: true,
-                page: 4096,
-                rules,
-                load_headers: false,
-                script: &script,
-                regions: &[],
-                assigned_regions: &[],
-                relro_padding: None,
-                kept_empty: None,
-            },
-        )
-        .unwrap();
+        let laid =
+            layout(&mut outputs, &order, 0, 0x10000, SegmentPolicy { headerless: true, ..policy(&script, rules) })
+                .unwrap();
         assert_eq!(laid.segments.len(), if retained { 2 } else { 1 });
     }
 }
@@ -344,27 +303,9 @@ fn lld_nobits_to_loaded_keeps_rw_load_and_matches_header_prediction() {
             let rules =
                 SegmentRules { separate_code: false, lld: LldSegments::when(lld, true, None), paging: Paging::Demand };
             let predicted = bald_layout_script_segments::lld::header_loads(&outputs, &order, rules, &script);
-            let laid = layout(
-                &mut outputs,
-                &order,
-                0,
-                0x400000,
-                SegmentPolicy {
-                    anchors: &[],
-                    header_reserve: (0, 0),
-                    physical: &[],
-                    headerless: true,
-                    page: 4096,
-                    rules,
-                    load_headers: false,
-                    script: &script,
-                    regions: &[],
-                    assigned_regions: &[],
-                    relro_padding: None,
-                    kept_empty: None,
-                },
-            )
-            .unwrap();
+            let laid =
+                layout(&mut outputs, &order, 0, 0x400000, SegmentPolicy { headerless: true, ..policy(&script, rules) })
+                    .unwrap();
             let expected = if lld && tail_flags == 3 { 1 } else { 2 };
             assert_eq!(laid.segments.len(), expected, "lld={lld} tail_flags={tail_flags}");
             if lld {
@@ -414,22 +355,15 @@ fn insert_reflow_keeps_headers_for_page_aligned_code_and_low_nobits() {
                     headers,
                     0x400000,
                     SegmentPolicy {
-                        anchors: &[],
-                        header_reserve: (0, 0),
-                        physical: &[],
-                        headerless: false,
-                        page: 4096,
-                        rules: SegmentRules {
-                            separate_code: rosegment,
-                            lld: LldSegments::when(lld, rosegment, None),
-                            paging: Paging::Demand,
-                        },
                         load_headers: true,
-                        script: &script,
-                        regions: &[],
-                        assigned_regions: &[],
-                        relro_padding: None,
-                        kept_empty: None,
+                        ..policy(
+                            &script,
+                            SegmentRules {
+                                separate_code: rosegment,
+                                lld: LldSegments::when(lld, rosegment, None),
+                                paging: Paging::Demand,
+                            },
+                        )
                     },
                 )
                 .unwrap();

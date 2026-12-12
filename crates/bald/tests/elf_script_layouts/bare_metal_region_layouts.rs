@@ -28,14 +28,12 @@ fn link(t: &TestDir, object: &Path, script: &str, flags: &[&str], lld: bool) -> 
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
     let image = t.path("image");
     let _ = std::fs::remove_file(&image);
-    let out = uncached(program)
+    uncached(program)
         .args(["--no-fork", "-T"])
         .arg(t.path("script.ld"))
         .args(flags)
         .input_output(object, &image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     image
 }
 

@@ -1,5 +1,5 @@
+use crate::support::{self, WalkOptions};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Command;
@@ -26,48 +26,13 @@ fn preplacement_dot_values_are_offsets_and_later_reads_follow_the_owner() {
             ..bald_test_support_output_section::section(b".text", 6, 1, 4, 1, 0)
         }];
         let provided = script.effective_assignments().filter(|a| a.provide).map(|a| a.id).collect();
-        let (pass, _) = bald_layout_script_walk::one_pass(
+        let pass = support::walk(
             &mut outputs,
-            &mut [],
-            &PassInputs {
-                reserved_loads: 0,
-                empty_retention: Default::default(),
-                reuse: None,
-                layout: ScriptLayoutInputs {
-                    by_command: &[],
-                    early_defined: None,
-                    sections: &script,
-                    order: &[OutputSectionId::from_u32(0)],
-                    script_dots: &[],
-                    object_symbols: &Default::default(),
-                    provided_symbols: &provided,
-                    base: 0,
-                    page: 4096,
-                    segments: bald_layout_placement::SegmentRules {
-                        separate_code: false,
-                        lld: bald_layout_placement::LldSegments::when(true, true, None),
-                        paging: bald_layout_placement::Paging::Demand,
-                    },
-                    headerless: true,
-                    load_headers: false,
-                    always_made: &[],
-                },
-                plans: &[],
-                anchors: &[command as i64],
-                dots: &Default::default(),
-                previous_sections: &Default::default(),
-                previous_relro_len: None,
-                previous_symbols: None,
-                headers_size: 64,
-                assign_addresses: true,
-                relocatable: true,
-                lld: true,
-                injected_tails: &[],
-                linker_made: &[],
-            },
-            bald_elf_types::Arch::X86_64,
-        )
-        .unwrap();
+            &script,
+            &[OutputSectionId::from_u32(0)],
+            &[command as i64],
+            WalkOptions { relocatable: true, provided_symbols: Some(&provided), ..WalkOptions::demand_paged_lld() },
+        );
         for name in [b"marker".as_slice(), b"alias", b"provided", b"hidden"] {
             assert_eq!(pass.symbols[name], initial);
             assert_eq!(pass.symbol_sections[name], SymbolSection::DotIn(SectionRef::Output(0)));

@@ -1,4 +1,5 @@
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -49,7 +50,7 @@ impl Fixture {
     }
 
     fn link(&self, name: &str, objects: &[&Path], flags: &[&str]) -> Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["--no-fork", "--threads=1", "-o"])
             .arg(self.path(name))
             .args(flags)
@@ -61,12 +62,7 @@ impl Fixture {
     fn library(&self, name: &str, source: &str) -> PathBuf {
         let object = self.compile(name, source);
         let library = self.path(name);
-        reference_lld(Flavor::LdLld)
-            .args(["-shared", "-soname", name])
-            .arg(object)
-            .arg("-o")
-            .arg(&library)
-            .checked_output();
+        reference_lld(Flavor::LdLld).args(["-shared", "-soname", name]).input_output(object, &library).checked_output();
         library
     }
 

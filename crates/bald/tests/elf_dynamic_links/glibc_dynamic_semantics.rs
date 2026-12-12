@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
@@ -152,7 +152,7 @@ fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
         if let Some(option) = option {
             command.arg(option);
         }
-        output_ok(&mut command, "bald exe");
+        command.checked_as("bald exe");
         let run = Command::new(&exe).env("LD_LIBRARY_PATH", &libs).checked_as("run m");
         // GNU ld: the executable's foo@@V2 (2) and foo@V1 (1) both interpose.
         assert_eq!(String::from_utf8_lossy(&run.stdout), "201\n", "{mode}");

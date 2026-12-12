@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::process::Command;
 #[test]
 fn small_raw_inputs_survive_resize_patch_revert_and_pool_corruption() {
@@ -75,7 +75,7 @@ fn exercise(thin: bool, relocations: usize) {
         if step == 1 {
             assert!(log.contains("patch-link"), "{log}");
         }
-        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let expected = linked_output(dir);
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(link(false).contains("null-link"));
         link(true);
@@ -88,7 +88,7 @@ fn exercise(thin: bool, relocations: usize) {
     std::fs::write(dir.join("cache.inputs"), pool).unwrap();
     stage("base", 2);
     link(false);
-    let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let expected = linked_output(dir);
     link(true);
     assert_eq!(expected, std::fs::read(dir.join("cold-out")).unwrap());
 }

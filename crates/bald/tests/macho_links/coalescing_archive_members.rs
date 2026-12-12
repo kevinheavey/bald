@@ -6,15 +6,6 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, section, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success};
-use bald_test_support_macho::tbd::{Tbd, stub_sdk};
-
-/// A stand-in SDK with a libSystem stub.
-fn sdk(t: &Md) -> PathBuf {
-    stub_sdk(
-        t.path("sdk"),
-        &[("libSystem.tbd", Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder").version("1"))],
-    )
-}
 
 fn link(program: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&str], cache: bool) -> Output {
     Command::new(program)
@@ -65,7 +56,7 @@ fn observe(image: &Path) -> (Vec<String>, u32) {
 #[test]
 fn lazily_loaded_archive_member_precedes_later_inputs() {
     let Some(t) = Md::with_tools() else { return };
-    let root = sdk(&t);
+    let root = crate::support::puts_sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
         let target = format!("{arch}-apple-macos11");

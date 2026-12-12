@@ -16,8 +16,7 @@ fn link(t: &TestDir, name: &str, objects: &[&Path], args: &[&str]) -> PathBuf {
         .current_dir(t.dir.path())
         .args(objects)
         .args(args)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .checked_as("link glibc loader fixture");
     image
 }

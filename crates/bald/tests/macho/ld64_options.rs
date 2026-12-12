@@ -7,8 +7,8 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{LC_RPATH, c_str, load_commands, section, segments, symbol_table};
 use bald_test_support_macho::macho::{
-    Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, fixups_text, have_arm64_clang, have_tools,
-    ld64, llvm_tool, nm, nm_with, sym_addr,
+    Md, Sdk, assert_success, exit_code, exports_text, fixups_text, have_arm64_clang, have_tools, ld64, llvm_tool, nm,
+    nm_with, sym_addr,
 };
 use bald_test_support_macho::tbd::Tbd;
 use std::path::{Path, PathBuf};
@@ -367,11 +367,7 @@ fn single_dynamic_lookup_name() {
 /// exports, which dyld resolves when the executable loads it.
 #[test]
 fn bundle_binds_to_its_loader() {
-    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let host = t.cc_with(
         "host.c",
         r#"#include <dlfcn.h>
@@ -508,11 +504,7 @@ fn archive_and_main(t: &Md) -> (PathBuf, PathBuf) {
 /// stripping, and fails when nothing defines it.
 #[test]
 fn entry_and_forced_undefined_names() {
-    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let (archive, main) = archive_and_main(&t);
     let run = |extra: &[&str], inputs: &[&Path]| {
         let (exe, output) = t.link(inputs, &[&base(&sdk)[..], extra].concat());

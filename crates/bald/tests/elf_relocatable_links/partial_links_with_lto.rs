@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached, uncached_in};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
@@ -53,9 +54,7 @@ fn have_gnu_ld() -> bool {
 }
 
 fn ok(command: &mut Command, what: &str) -> Output {
-    let output = command.env("BALD_CACHE", "0").output().unwrap();
-    assert!(output.status.success(), "{what} failed: {}", String::from_utf8_lossy(&output.stderr));
-    output
+    command.env("BALD_CACHE", "0").checked_as(what)
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -108,10 +107,7 @@ fn partial_link_of_mixed_ir_and_native_objects_keeps_native_code_for_lto() {
     cc(&dir, "native", &[], "int native_part(void) { return 6; }\n");
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], "int lto_part(void) { return 5; }\n");
     cc(&dir, "main", &["-flto"], MIXED_MAIN);
-    ok(
-        Command::new(bald_bfd_executable()).args(["-r", "native.o", "fat.o", "-o", "combined.o"]).current_dir(&dir),
-        "bald -r",
-    );
+    ok(bald_ld().args(["-r", "native.o", "fat.o", "-o", "combined.o"]).current_dir(&dir), "bald -r");
     let bin = format!("-B{}", dir.join("ref").display());
     let link = command_in("gcc", &dir).args([&bin, "-flto", "main.o", "combined.o", "-o", "prog"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&link.stderr).into_owned();
@@ -177,14 +173,8 @@ fn mixed_partial_keeps_constructor_ownership_and_native_archive_providers() {
         &["-flto"],
         "#include <stdio.h>\nextern int count, native_part(void), lto_part(void); int main(void) { printf(\"%d %d %d\\n\", native_part(), lto_part(), count); }\n",
     );
-    ok(
-        Command::new(bald_bfd_executable()).args(["-r", "native.o", "fat.o", "-o", "combined.o"]).current_dir(&dir),
-        "mixed partial",
-    );
-    ok(
-        Command::new(bald_bfd_executable()).args(["-r", "combined.o", "extra.o", "-o", "nested.o"]).current_dir(&dir),
-        "nested partial",
-    );
+    ok(bald_ld().args(["-r", "native.o", "fat.o", "-o", "combined.o"]).current_dir(&dir), "mixed partial");
+    ok(bald_ld().args(["-r", "combined.o", "extra.o", "-o", "nested.o"]).current_dir(&dir), "nested partial");
     for linker in ["ref", "bald"] {
         assert_eq!(link_and_run(&dir, linker, &["main.o", "nested.o"]), "6 5 101\n");
     }

@@ -10,7 +10,7 @@ use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available;
 use bald_test_support_elf::elf_cache::{
     DRIFT_F_BASE, DRIFT_F_EDIT, DRIFT_MAIN, FAST_A_ASM, FAST_START_ASM, assert_verdict, expect_link,
 };
-use bald_test_support_elf::elf_harness::{assert_success, driver, link_image, x86_64_host};
+use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, link_image, x86_64_host};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_verdict::Verdict;
@@ -169,14 +169,8 @@ fn a_loaded_shared_library_is_relinked_not_patched_in_place() {
          .fill 24, 1, 0x90\n movl $0x2a, %eax\n ret\n.data\nmsg: .byte 0\n",
     );
     let library = t.path("lib.so");
-    let link = || {
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "--stats", "-shared", "-o"])
-            .arg(&library)
-            .arg(&object)
-            .output()
-            .unwrap()
-    };
+    let link =
+        || bald_ld().args(["--no-fork", "--stats", "-shared", "-o"]).arg(&library).arg(&object).output().unwrap();
     let set_value = |value: u8| {
         let mut bytes = std::fs::read(&object).unwrap();
         let at = bytes.windows(5).position(|w| w[0] == 0xb8 && w[2..] == [0, 0, 0]).expect("movl $imm, %eax");
@@ -1290,7 +1284,7 @@ fn concurrent_identical_links_stay_correct() {
     for round in 0..3 {
         let children: Vec<_> = (0..4)
             .map(|_| {
-                Command::new(bald_test_support_base::bald_bfd_executable())
+                bald_ld()
                     .arg("-o")
                     .arg(&exe)
                     .args(args)
@@ -1498,12 +1492,7 @@ fn a_library_loaded_for_dt_needed_is_an_input_of_the_relink_cache() {
     fn shared(t: &mut TestDir, path: &str, source: &str, extra: &[&str]) {
         let object = t.object("lib.s", source);
         let soname = format!("-soname={}", path.rsplit('/').next().unwrap());
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-shared", &soname, "-o"])
-            .arg(t.path(path))
-            .arg(object)
-            .args(extra)
-            .checked_output();
+        bald_ld().args(["-shared", &soname, "-o"]).arg(t.path(path)).arg(object).args(extra).checked_output();
     }
     let libl = |callback: &str| format!(".text\n.globl lfun\n.type lfun,@function\nlfun:\n jmp {callback}@PLT\n");
     shared(&mut t, "dep/libl.so", &libl("cb1"), &[]);
@@ -1671,7 +1660,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             let folder = t.path(if scratch { "scratch" } else { "cached" });
             std::fs::create_dir_all(&folder).unwrap();
             let output = folder.join("out");
-            let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+            let mut command = bald_ld();
             command
                 .args(["--no-fork", "--stats", "--incremental", "--eh-frame-hdr", "--build-id=sha1", "-o"])
                 .arg(&output)
@@ -1717,7 +1706,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
         };
         repack();
         let repeated = |scratch: bool| {
-            let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+            let mut command = bald_ld();
             let out = t.path(if scratch { "repeat-scratch" } else { "repeat" });
             command
                 .args(["--no-fork", "--stats", "--incremental", "--allow-multiple-definition", "-o"])
@@ -1847,7 +1836,7 @@ fn rebuilt_rlibs_patch_renamed_units() {
     };
     let link = |t: &TestDir, scratch: bool| {
         let output = t.path(if scratch { "scratch" } else { "out" });
-        let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+        let mut command = bald_ld();
         command
             .args(["--no-fork", "--stats", "-o"])
             .arg(&output)

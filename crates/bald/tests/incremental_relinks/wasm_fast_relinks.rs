@@ -1492,6 +1492,9 @@ fn re_places_follow_what_the_link_makes_of_a_unit() {
 /// name and source) into `out.wasm`, each against a scratch link of the
 /// same inputs: both link or neither does, and `run()` agrees.
 fn replaced_steps(flags: &[&str], cflags: &[&str], steps: &[&[(&str, &str)]]) {
+    if skip() {
+        return;
+    }
     let mut t = Relink::new(&[flags, &["--incremental"]].concat());
     for (step, units) in steps.iter().enumerate() {
         t.inputs =
@@ -1511,9 +1514,6 @@ fn replaced_steps(flags: &[&str], cflags: &[&str], steps: &[&[(&str, &str)]]) {
 /// writes where it went, and the module stays valid.
 #[test]
 fn a_debug_section_appended_after_the_names_moves_with_them() {
-    if skip() {
-        return;
-    }
     let main = "int f(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(5); }\n";
     let g = "volatile int v;\n__attribute__((noinline)) int g(int y) { int z = y * v; v = z; return z + y; }\n";
     let h = "__attribute__((noinline)) int h(int y) { int q = y - v; v = q; return q * 2; }\n";
@@ -1530,9 +1530,6 @@ fn a_debug_section_appended_after_the_names_moves_with_them() {
 /// an old body's field says, unless that address is the first one's.
 #[test]
 fn a_datum_takes_no_address_another_keeps() {
-    if skip() {
-        return;
-    }
     let source = |y: u32, f: &str, g: &str| {
         format!(
             "int G = 5; static volatile int y = {y};\n__attribute__((noinline)) int f(void) {{ return {f}; }}\n\
@@ -1548,9 +1545,6 @@ fn a_datum_takes_no_address_another_keeps() {
 /// not taken from its old copy: the relink fails as a fresh link does.
 #[test]
 fn a_definition_a_replaced_unit_drops_is_gone() {
-    if skip() {
-        return;
-    }
     let user = |extra: &str| {
         format!(
             "int foo(void); int bar(void);\n__attribute__((export_name(\"run\"))) int run(void) {{ return foo() + bar(){extra}; }}\n"
@@ -1718,6 +1712,9 @@ fn behaviour(path: &Path) -> Option<String> {
 /// give a module that behaves the same.
 #[track_caller]
 fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], member: Option<&str>) {
+    if skip() {
+        return;
+    }
     let mut all = vec!["--incremental"];
     all.extend_from_slice(flags);
     let mut t = Relink::new(&all);
@@ -1764,9 +1761,6 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], member: Opti
 /// to an address with that alignment.
 #[test]
 fn re_placed_data_takes_a_raised_alignment() {
-    if skip() {
-        return;
-    }
     let a = "extern int g[8];\nint adata[3] = {5, 6, 7};\nint bf(void);\n\
              __attribute__((export_name(\"t_a\"))) int t_a(void) { return ((unsigned long)g % 64) + bf() + adata[1]; }\n";
     let b1 = "int g[8] = {1};\nint pad[3] = {1, 2, 3};\nint bf(void) { return pad[1]; }\n";
@@ -1779,9 +1773,6 @@ fn re_placed_data_takes_a_raised_alignment() {
 /// with the old one: a full link makes that call trap.
 #[test]
 fn a_function_changing_type_under_an_unchanged_caller_links_as_in_full() {
-    if skip() {
-        return;
-    }
     let a = "int f(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return f(5); }\n";
     let b1 = "int f(int x) { return x + 1; }\n";
     let b2 = "volatile int s;\nint g(void) { return s; }\nfloat f(float x) { return x + 2 + g(); }\n";
@@ -1792,9 +1783,6 @@ fn a_function_changing_type_under_an_unchanged_caller_links_as_in_full() {
 /// full link makes the call trap; the module must stay valid.
 #[test]
 fn a_call_of_another_type_links_as_in_full() {
-    if skip() {
-        return;
-    }
     let a = "int f(int x) { return x + 1; }\nint bf(void);\n\
              __attribute__((export_name(\"t_a\"))) int t_a(void) { return bf() + f(1); }\n";
     let b1 = "int bf(void) { return 0; }\n";
@@ -1806,9 +1794,6 @@ fn a_call_of_another_type_links_as_in_full() {
 /// type: a full link refuses it.
 #[test]
 fn an_import_of_another_type_links_as_in_full() {
-    if skip() {
-        return;
-    }
     let a = "int ext(int);\nint bf(void);\n\
              __attribute__((export_name(\"t_a\"))) int t_a(void) { return ext(1) + bf(); }\n";
     let b1 = "int bf(void) { return 0; }\n";
@@ -1820,9 +1805,6 @@ fn an_import_of_another_type_links_as_in_full() {
 /// the duplicate.
 #[test]
 fn a_duplicate_two_edits_define_is_refused() {
-    if skip() {
-        return;
-    }
     let a1 = "int bf(void);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return bf(); }\n";
     let a2 = "int bf(void);\nint dup(void) { return 1; }\n\
               __attribute__((export_name(\"t_a\"))) int t_a(void) { return bf(); }\n";
@@ -1839,9 +1821,6 @@ const CTOR_ORDER: &str = "int order[8], n;\nvoid __wasm_call_ctors(void);\n\
 /// edit that reorders them in a unit changes the order.
 #[test]
 fn constructors_reordered_in_a_unit_run_in_their_new_order() {
-    if skip() {
-        return;
-    }
     let b1 = "extern int order[8], n;\n__attribute__((constructor)) static void x(void) { order[n++] = 1; }\n\
               __attribute__((constructor)) static void y(void) { order[n++] = 2; }\n";
     let b2 = "extern int order[8], n;\nint h(void) { return 3; }\n\
@@ -1853,9 +1832,6 @@ fn constructors_reordered_in_a_unit_run_in_their_new_order() {
 /// Two edited units trading their constructors change the order they run in.
 #[test]
 fn constructors_traded_between_units_run_in_their_new_order() {
-    if skip() {
-        return;
-    }
     let one = "extern int order[8], n;\n__attribute__((constructor)) static void ia(void) { order[n++] = 1; }\n";
     let two = "extern int order[8], n;\n__attribute__((constructor)) static void ib(void) { order[n++] = 2; }\n";
     relinks_as_scratch(&[], &[("a", one, two), ("b", two, one), ("c", CTOR_ORDER, CTOR_ORDER)], None);
@@ -1869,9 +1845,6 @@ const STRONG_MEMBER: &str = "int cfg = 2;\nint wf(void) { return 2; }\nint mfunc
 /// it has strong ones of.
 #[test]
 fn a_member_an_edit_loads_overrides_weak_definitions() {
-    if skip() {
-        return;
-    }
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "int mfunc(void);\nint bf(void) { return mfunc(); }\n";
     relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], Some(STRONG_MEMBER));
@@ -1881,9 +1854,6 @@ fn a_member_an_edit_loads_overrides_weak_definitions() {
 /// overrides go.
 #[test]
 fn a_member_an_edit_stops_using_no_longer_overrides() {
-    if skip() {
-        return;
-    }
     let b1 = "int mfunc(void);\nint bf(void) { return mfunc(); }\n";
     let b2 = "int h(void) { return 7; }\nint bf(void) { return h(); }\n";
     relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], Some(STRONG_MEMBER));
@@ -1893,9 +1863,6 @@ fn a_member_an_edit_stops_using_no_longer_overrides() {
 /// constructor no longer runs.
 #[test]
 fn a_member_an_edit_stops_using_runs_no_constructor() {
-    if skip() {
-        return;
-    }
     let a = "void __wasm_call_ctors(void);\nint flag;\nint bf(void);\n\
              __attribute__((export_name(\"t_a\"))) int t_a(void) { __wasm_call_ctors(); return flag * 10 + bf(); }\n";
     let b1 = "int mfunc(void);\nint bf(void) { return mfunc(); }\n";
@@ -1908,9 +1875,6 @@ fn a_member_an_edit_stops_using_runs_no_constructor() {
 /// A weak undefined reference loads no archive member: it stays null.
 #[test]
 fn a_weak_reference_an_edit_adds_loads_no_member() {
-    if skip() {
-        return;
-    }
     let a = "int bf(void);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return bf(); }\n";
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "__attribute__((weak)) int opt(void);\nint h(void) { return 7; }\n\
@@ -1921,9 +1885,6 @@ fn a_weak_reference_an_edit_adds_loads_no_member() {
 /// Units' local wasm globals of one name stay each unit's own.
 #[test]
 fn local_globals_of_one_name_stay_their_units() {
-    if skip() {
-        return;
-    }
     let global = "__asm__(\".globaltype myg, i32\\nmyg:\\n\");\n";
     let a = format!(
         "{global}int getg(void) {{ int r; __asm__ volatile(\"global.get myg\\nlocal.set %0\" : \"=r\"(r)); return r; }}\n\
@@ -1943,9 +1904,6 @@ fn local_globals_of_one_name_stay_their_units() {
 /// An import an edit stops using is no longer imported.
 #[test]
 fn an_import_nothing_uses_any_more_goes() {
-    if skip() {
-        return;
-    }
     let a = "int bf(void);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return bf(); }\n";
     let b1 = "int ext(int);\nint bf(void) { return ext(1); }\n";
     let b2 = "int h(void) { return 7; }\nint bf(void) { return h(); }\n";
@@ -1982,6 +1940,9 @@ fn re_placed(flags: &[&str], cflags: &[&str], units: &[(&str, &str, &str)]) -> (
 /// [`re_placed`], then the relinked module must behave as the scratch link.
 #[track_caller]
 fn re_places_behave_as_scratch(flags: &[&str], cflags: &[&str], units: &[(&str, &str, &str)]) {
+    if skip() {
+        return;
+    }
     let (t, log) = re_placed(flags, cflags, units);
     let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) else {
         return;
@@ -2002,9 +1963,6 @@ fn ctor_unit(name: &str, value: i32, extra: &str) -> String {
 /// call, even where two units' constructors share a local name.
 #[test]
 fn re_placed_constructors_of_one_local_name_run_their_new_bodies() {
-    if skip() {
-        return;
-    }
     let (a1, a2) = (ctor_unit("a", 10, ""), ctor_unit("a", 11, "int spare_a(int x) { return x * 3; }\n"));
     let (b1, b2) = (ctor_unit("b", 20, ""), ctor_unit("b", 21, "int spare_b(int x) { return x * 5; }\n"));
     re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", &a1, &a2), ("b.rcgu.c", &b1, &b2)]);
@@ -2015,9 +1973,6 @@ fn re_placed_constructors_of_one_local_name_run_their_new_bodies() {
 /// is the one the constructors call.
 #[test]
 fn re_placed_cxx_initialisers_of_one_file_name_run_their_new_bodies() {
-    if skip() {
-        return;
-    }
     let unit = |name: &str, value: i32, extra: &str| {
         format!(
             "extern \"C\" __attribute__((noinline)) int get_{name}(int x) {{ volatile int v = x; return v; }}\n\
@@ -2038,9 +1993,6 @@ fn re_placed_cxx_initialisers_of_one_file_name_run_their_new_bodies() {
 /// constructors call.
 #[test]
 fn a_re_placed_constructor_changing_type_runs_its_new_body() {
-    if skip() {
-        return;
-    }
     let unit = |ty: &str, value: i32, tail: &str| {
         format!(
             "int va;\n__attribute__((noinline)) int geta(int x) {{ volatile int v = x; return v; }}\n\
@@ -2057,9 +2009,6 @@ fn a_re_placed_constructor_changing_type_runs_its_new_body() {
 /// constructor is not called as that constructor.
 #[test]
 fn a_new_function_named_as_another_units_constructor_is_not_run_as_it() {
-    if skip() {
-        return;
-    }
     let z = |value: i32| {
         format!(
             "int va, hits;\n__attribute__((noinline)) int geta(int x) {{ volatile int v = x; return v; }}\n\
@@ -2079,9 +2028,6 @@ fn a_new_function_named_as_another_units_constructor_is_not_run_as_it() {
 /// exported with its new type and body.
 #[test]
 fn an_export_changing_type_beside_constructors_runs_its_new_body() {
-    if skip() {
-        return;
-    }
     let a = "int counter;\n__attribute__((noinline)) int get(int x) { volatile int v = x; return v; }\n\
              __attribute__((constructor)) static void init(void) { counter = get(10); }\n";
     let b1 = "extern int counter;\n__attribute__((export_name(\"t_run\"))) int run(void) { return counter + 1; }\n";
@@ -2094,9 +2040,6 @@ fn an_export_changing_type_beside_constructors_runs_its_new_body() {
 /// even where two units' functions share a local name.
 #[test]
 fn re_placed_static_exports_of_one_local_name_export_their_new_bodies() {
-    if skip() {
-        return;
-    }
     let unit = |name: &str, value: i32, extra: &str| {
         format!("__attribute__((export_name(\"t_{name}\"))) static int helper(void) {{ return {value}; }}\n{extra}")
     };

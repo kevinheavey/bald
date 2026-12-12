@@ -83,7 +83,73 @@ pub(crate) fn clang_tools(extra: &[&str]) -> bool {
     true
 }
 
-/// Whether `image`'s code contains `needle` (an `llvm-objdump -d` line part).
+/// A tiny CRT: runs the `.CRT$XCU` constructors, then exits with `pmain()`.
+pub(crate) const CONSTRUCTOR_RUNTIME: &str = r#"
+#pragma section(".CRT$XCA",read)
+#pragma section(".CRT$XCZ",read)
+typedef void (*fp)(void);
+__declspec(allocate(".CRT$XCA")) fp xc_a[1] = {0};
+__declspec(allocate(".CRT$XCZ")) fp xc_z[1] = {0};
+__declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);
+__declspec(dllimport) int __stdcall WriteFile(void*,const void*,unsigned long,unsigned long*,void*);
+__declspec(dllimport) void __stdcall ExitProcess(unsigned);
+void say(const char*s){unsigned long n=0,w;while(s[n])n++;WriteFile(GetStdHandle((unsigned long)-11),s,n,&w,0);WriteFile(GetStdHandle((unsigned long)-11),"\n",1,&w,0);}
+int pmain(void);
+void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*)xc_z;for(;a<z;a+=sizeof(fp)){fp f=*(fp*)a;if(f)f();}ExitProcess(pmain());}
+"#;
+
+pub(crate) fn constructor_runtime(t: &P) -> PathBuf {
+    cc(t, "rt.c", CONSTRUCTOR_RUNTIME, &[])
+}
+
+pub(crate) fn constructor_imports(t: &P) -> PathBuf {
+    t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap()
+}
+
+/// A member defining `impl_<letter>` with a `.CRT$XCU` constructor that
+/// prints `ctor <letter>`.
+pub(crate) fn constructor_member(t: &P, letter: &str, flags: &[&str]) -> PathBuf {
+    let source = format!(
+        "#pragma section(\".CRT$XCU\",read)\nvoid say(const char*);\n\
+         int impl_{letter}(void) {{ return 1; }}\n\
+         static void ctor(void) {{ say(\"ctor {letter}\"); }}\n\
+         __declspec(allocate(\".CRT$XCU\")) __attribute__((used)) static void (*ctor_ptr)(void) = ctor;\n"
+    );
+    cc(t, &format!("{letter}.c"), &source, flags)
+}
+
+/// `impl.lib` with one member per letter (archived `f d b e a c`), each
+/// defining `impl_<letter>` and a constructor printing `ctor <letter>`.
+pub(crate) fn constructor_library(t: &P) -> PathBuf {
+    let members = ["f", "d", "b", "e", "a", "c"].map(|letter| constructor_member(t, letter, &[]));
+    t.llvm_lib("impl.lib", &members.each_ref().map(PathBuf::as_path))
+}
+
+/// Link both images and emit a map beside each for checking constructor order.
+pub(crate) fn constructor_images(t: &P, stem: &str, inputs: &[&Path]) -> [PathBuf; 2] {
+    linkers(t).map(|(mut command, who)| {
+        let out = t.path(&format!("{stem}.{who}.exe"));
+        let output = command
+            .current_dir(t.dir.path())
+            .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
+            .path_arg("/out", &out)
+            .path_arg("/map", &out.with_extension("map"))
+            .args(inputs)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
+        out
+    })
+}
+
+/// Exit status and standard output of `image` under Wine (or natively).
+pub(crate) fn execute(image: &Path) -> Option<(i32, String)> {
+    pe_command(image).map(|mut command| {
+        let output = command.env("WINEDEBUG", "-all").output().unwrap();
+        (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).replace('\r', ""))
+    })
+}
+
 /// Read the actual `.CRT$XCU` pointer words; the map identifies their
 /// functions and archive members without requiring a Windows runner.
 pub(crate) fn constructor_order(image: &Path) -> String {
@@ -137,6 +203,7 @@ pub(crate) fn constructor_order_by(image: &Path, row: impl Fn(&str, &str) -> Opt
         })
         .collect()
 }
+/// Whether `image`'s code contains `needle` (an `llvm-objdump -d` line part).
 pub(crate) fn disassembly_has(image: &Path, needle: &str) -> bool {
     run(Command::new("llvm-objdump").arg("-d").arg(image)).contains(needle)
 }
@@ -341,8 +408,33 @@ pub(crate) fn bald_lld_link_ok(t: &P, args: &[&str]) -> String {
     stderr
 }
 
-pub(crate) fn lto_link_both(t: &P, tag: &str, inputs: &[&Path]) -> [(std::process::Output, PathBuf); 2] {
-    linkers(t).map(|(mut command, who)| {
+/// An entry point calling f2 and f3, an archive that provides a strong f0,
+/// one that supplies its own weak f0, and the kernel32 import used to exit.
+pub(crate) fn weak_default_inputs(t: &P, w_flags: &[&str]) -> [PathBuf; 4] {
+    let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
+    let m = cc(
+        t,
+        "m.c",
+        "__declspec(dllimport) void __stdcall ExitProcess(unsigned);\n\
+         int f2(void);\nint f3(void);\n\
+         void start(void) { ExitProcess(f2() + f3()); }\n",
+        &[],
+    );
+    let s = cc(t, "s.c", "int f0(void) { return 77; }\n", &[]);
+    let w = cc(t, "w.c", "__attribute__((weak)) int f0(void) { return 2; }\nint f2(void) { return 6; }\n", w_flags);
+    let w2 = cc(t, "w2.c", "int f0(void);\nint f3(void) { return f0() * 10; }\n", &[]);
+    let s_lib = t.llvm_lib("s.lib", &[&s]);
+    let w_lib = t.llvm_lib("w.lib", &[&w, &w2]);
+    [m, s_lib, w_lib, kernel32]
+}
+
+pub(crate) fn lto_tools() -> bool {
+    tools() && ["clang++", "llvm-dlltool"].iter().all(|tool| Command::new(tool).arg("--version").output().is_ok())
+}
+
+#[track_caller]
+pub(crate) fn lto_link_both(t: &P, tag: &str, inputs: &[&Path], failure: std::fmt::Arguments<'_>) -> [PathBuf; 2] {
+    let [(reference, expected), (bald, actual)] = linkers(t).map(|(mut command, who)| {
         let image = t.path(&format!("{tag}.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
@@ -352,5 +444,17 @@ pub(crate) fn lto_link_both(t: &P, tag: &str, inputs: &[&Path]) -> [(std::proces
             .output()
             .unwrap();
         (output, image)
-    })
+    });
+    assert!(reference.status.success(), "reference: {}", String::from_utf8_lossy(&reference.stderr));
+    assert!(bald.status.success(), "{failure}: {}", String::from_utf8_lossy(&bald.stderr));
+    [expected, actual]
+}
+
+/// Require a successful bald run whenever the reference can run.
+#[track_caller]
+pub(crate) fn assert_lto_exit(reference: &Path, bald: &Path, want: i32, context: std::fmt::Arguments<'_>) {
+    if let Some(code) = exit_code(reference) {
+        assert_eq!(code, want, "reference run");
+        assert_eq!(exit_code(bald), Some(want), "{context}");
+    }
 }

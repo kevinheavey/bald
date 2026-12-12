@@ -1,5 +1,5 @@
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
+use crate::support::{self, WalkOptions};
+use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_script_types::OutSecs;
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
@@ -40,44 +40,20 @@ fn duplicate_bodies_observe_the_sizing_cursor_and_keep_the_actual_owner() {
         } else {
             order[2]
         };
-        let (pass, _) = bald_layout_script_walk::one_pass(
+        let pass = support::walk(
             &mut outputs.secs,
-            &mut [],
-            &PassInputs {
-                reserved_loads: 0,
-                empty_retention: Default::default(),
-                reuse: None,
-                layout: ScriptLayoutInputs {
-                    by_command: &[],
-                    early_defined: None,
-                    sections: &script,
-                    order: &order,
-                    script_dots: &[],
-                    object_symbols: &Default::default(),
-                    provided_symbols: &Default::default(),
-                    base: 0x400000,
-                    page: 4096,
-                    segments: bald_layout_placement::SegmentRules::gnu(true),
-                    headerless: false,
-                    load_headers: false,
-                    always_made: &[],
-                },
-                plans: &[],
-                anchors: &[],
-                dots: &Default::default(),
-                previous_sections: &Default::default(),
-                previous_relro_len: None,
-                previous_symbols: None,
+            &script,
+            &order,
+            &[],
+            WalkOptions {
                 headers_size: 0,
                 assign_addresses: false,
-                relocatable: false,
-                lld: false,
-                injected_tails: &[],
-                linker_made: &[],
+                base: 0x400000,
+                segments: bald_layout_placement::SegmentRules::gnu(true),
+                headerless: false,
+                ..WalkOptions::default()
             },
-            Arch::X86_64,
-        )
-        .unwrap();
+        );
         assert_eq!(pass.symbols[b"target".as_slice()], expected, "{program}");
         let actual_owner = match &pass.symbol_sections[b"target".as_slice()] {
             SymbolSection::BodyDot(owner)

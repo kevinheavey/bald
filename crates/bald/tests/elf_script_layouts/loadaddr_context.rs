@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::BTreeMap;
@@ -56,7 +56,7 @@ fn loadaddr_uses_the_query_scope_and_reuses_only_matching_results() {
                     command.args(["-flavor", bald_test_support_drivers::elf_flavor(personality), "--no-fork"]);
                 }
                 command.args(["-T", "t.ld", "-e", "0", "-o", "out"]).args(&t.objects);
-                output_ok(&mut command, &format!("{personality} AT({at})"));
+                command.checked_as(&format!("{personality} AT({at})"));
                 let values = symbols(&t.path("out"));
                 for (name, want) in ["outside", "inside", "after"].into_iter().zip(expected) {
                     assert_eq!(values.get(name), Some(&want), "{personality} AT({at}) {name}");

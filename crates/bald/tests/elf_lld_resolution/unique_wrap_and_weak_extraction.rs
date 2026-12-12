@@ -1,6 +1,5 @@
 //! Unique, wrapped and weak-undefined resolution, compared with LLD 23.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -9,11 +8,7 @@ use std::path::PathBuf;
 const PROVIDER: &str = ".data\n.globl value, extracted\nvalue: .quad 42\nextracted: .quad 1\n";
 
 fn setup() -> Option<(AsmLinks, [PathBuf; 2])> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], false)?;
     let linkers = [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")];
     Some((t, linkers))
 }

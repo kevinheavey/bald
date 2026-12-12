@@ -3,6 +3,7 @@
 //! MAX(__DATA_BEGIN__ + 0x800, __BSS_END__ - 0x800))`, where `__BSS_END__` is
 //! word-aligned.
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 fn symbol(image: &std::path::Path, name: &str) -> u64 {
@@ -22,10 +23,7 @@ fn gp_is_measured_from_the_aligned_bss_end() {
     std::fs::write(path("gp.s"), ".globl _start\n_start: ret\n.data\n.space 5001\n").unwrap();
     let status = Command::new("riscv64-linux-gnu-as").input_output(path("gp.s"), path("gp.o")).status().unwrap();
     assert!(status.success());
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["-flavor", "ld.bfd"])
-        .input_output(path("gp.o"), path("gp"))
-        .checked_output();
+    bald_ld().args(["-flavor", "ld.bfd"]).input_output(path("gp.o"), path("gp")).checked_output();
     let exe = path("gp");
     let (edata, bss_end) = (symbol(&exe, "_edata"), symbol(&exe, "__BSS_END__"));
     assert_ne!(edata % 8, 0);

@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::{assemble, link, linked};
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir};
 use std::path::Path;
 use std::process::Command;
 
@@ -32,8 +31,7 @@ fn symbol_lines(image: &Path, table: &str, name: &str) -> Vec<String> {
 /// undefined `.symtab` entry, as they do in `.dynsym`.
 #[test]
 fn a34_ppc64_02_undefined_symtab_entries_keep_the_library_local_entry_bits() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let triple = "powerpc64le-linux-gnu";
     assemble(
         dir,
@@ -75,8 +73,7 @@ fn a34_ppc64_02_undefined_symtab_entries_keep_the_library_local_entry_bits() {
 /// 2.44 gives them `R_PPC64_ADDR32`/`ADDR16`/`UADDR32` records.
 #[test]
 fn a34_ppc64_03_gnu_mode_pic_absolute_halves_become_text_relocations() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     for (triple, abi) in [("powerpc64le-linux-gnu", 2), ("powerpc64-linux-gnu", 1)] {
         let name = format!("nt{abi}");
         assemble(
@@ -109,8 +106,7 @@ fn a34_ppc64_03_gnu_mode_pic_absolute_halves_become_text_relocations() {
 /// `return f;`) and in a data word (`.quad f`).
 #[test]
 fn a34_ppc64_04_elfv1_ifunc_toc_relative_address_matches_data_pointers() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let triple = "powerpc64-linux-gnu";
     assemble(
         dir,

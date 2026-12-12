@@ -1,7 +1,7 @@
 use bald_input_fingerprint::{SectionCheck, fingerprint, fingerprint_for_patch};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_incremental::linked_output;
 use std::path::Path;
-use std::process::Command;
 
 fn assemble(dir: &Path, name: &str, value: u8, extra: &str) -> Vec<u8> {
     bald_test_support_incremental::x86_64_asm(
@@ -60,10 +60,7 @@ fn body_patch_and_new_section_fallback_agree_with_cold_output() {
             assemble(dir, name, value, extra);
         }
         let link = |cold: bool| {
-            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args(if incremental { &["--incremental"][..] } else { &[][..] })
+            let result = crate::support::relink_mode(dir, cold, incremental)
                 .args(["--no-fork", "--threads=1", "--stats", "--build-id=none", "-e", "entry", "input.o", "-o", "out"])
                 .checked_output();
             String::from_utf8(result.stderr).unwrap()
@@ -73,15 +70,15 @@ fn body_patch_and_new_section_fallback_agree_with_cold_output() {
         std::fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
         let log = link(false);
         assert!(log.contains("patch-link"), "{log}");
-        let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let patched = linked_output(dir);
         link(true);
-        assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(patched, linked_output(dir));
         link(false);
         std::fs::copy(dir.join("extra.o"), dir.join("input.o")).unwrap();
         let log = link(false);
         assert!(!log.contains("patch-link"), "{log}");
-        let replanned = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let replanned = linked_output(dir);
         link(true);
-        assert_eq!(replanned, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+        assert_eq!(replanned, linked_output(dir));
     }
 }

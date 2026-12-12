@@ -1,7 +1,6 @@
 //! Archive extraction around assignments, commons and DSO references,
 //! compared with GNU ld 2.44.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use std::path::PathBuf;
@@ -9,15 +8,7 @@ use std::path::PathBuf;
 const PROVIDER: &str = ".data\n.globl value, extracted\nvalue: .quad 99\nextracted: .quad 1\n";
 
 fn setup() -> Option<(AsmLinks, [PathBuf; 2])> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], true)?;
     let linkers = [gnu_ld(), t.bald("ld.bfd")];
     Some((t, linkers))
 }

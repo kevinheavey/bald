@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
@@ -31,25 +31,21 @@ fn check(t: &TestDir, source: &Path, library: &Path, model: &[&str], names: &[&s
                         }
                         let binding =
                             if dynamic { "-Wl,-z,dynamic-undefined-weak" } else { "-Wl,-z,nodynamic-undefined-weak" };
-                        output_ok(
-                            cc.args(["-fPIC", pie, binding])
-                                .args(model)
-                                .arg(source)
-                                .arg(if retained { "-Wl,--no-as-needed" } else { "-Wl,--as-needed" })
-                                .arg(library)
-                                .arg("-o")
-                                .arg(&image),
-                            "cold weak-provider selection",
-                        );
+                        cc.args(["-fPIC", pie, binding])
+                            .args(model)
+                            .arg(source)
+                            .arg(if retained { "-Wl,--no-as-needed" } else { "-Wl,--as-needed" })
+                            .arg(library)
+                            .arg("-o")
+                            .arg(&image)
+                            .checked_as("cold weak-provider selection");
                         // Force a runtime provider even when its link-time
                         // occurrence was dropped. Only dynamic weak binding
                         // or a retained provider may expose it to these refs.
-                        output_ok(
-                            Command::new(&image)
-                                .arg(if dynamic || retained { "1" } else { "0" })
-                                .env("LD_PRELOAD", library),
-                            &format!("weak binding {pie}/{dynamic}/{retained}/{threads}/{reference}"),
-                        );
+                        Command::new(&image)
+                            .arg(if dynamic || retained { "1" } else { "0" })
+                            .env("LD_PRELOAD", library)
+                            .checked_as(&format!("weak binding {pie}/{dynamic}/{retained}/{threads}/{reference}"));
                         if !dynamic && !retained {
                             let records = readelf_stdout(&["-rW"], &image);
                             let symbols = readelf_stdout(&["--dyn-syms", "-W"], &image);
@@ -126,8 +122,7 @@ fn locally_bound_versioned_weak_references_need_no_dropped_provider() {
         .args(["-shared", "-fPIC"])
         .arg(&source)
         .arg(format!("-Wl,--version-script={}", versions.display()))
-        .arg("-o")
-        .arg(&library)
+        .output_file(&library)
         .checked_as("build versioned provider");
     let main = t.path("main.c");
     std::fs::write(
@@ -154,9 +149,7 @@ fn locally_bound_versioned_weak_references_need_no_dropped_provider() {
                     .arg(if dynamic { "-Wl,-z,dynamic-undefined-weak" } else { "-Wl,-z,nodynamic-undefined-weak" })
                     .arg(&main)
                     .arg(if retained { "-Wl,--no-as-needed" } else { "-Wl,--as-needed" })
-                    .arg(&library)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&library, &image)
                     .output()
                     .unwrap();
                 if dynamic && !retained {
@@ -210,27 +203,23 @@ fn undefined_weak_size_is_link_time_zero_without_pie() {
     for fuse in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("sizes");
-            output_ok(
-                uncached("cc")
-                    .arg(format!("-B{}", driver.display()))
-                    .args([fuse, "-no-pie", "-Wl,--no-fork", &format!("-Wl,{threads}")])
-                    .arg(&main)
-                    .input_output(&sizes, &image),
-                &format!("link -no-pie {fuse} {threads}"),
-            );
+            uncached("cc")
+                .arg(format!("-B{}", driver.display()))
+                .args([fuse, "-no-pie", "-Wl,--no-fork", &format!("-Wl,{threads}")])
+                .arg(&main)
+                .input_output(&sizes, &image)
+                .checked_as(&format!("link -no-pie {fuse} {threads}"));
             let records = readelf_stdout(&["-rW"], &image);
             assert!(!records.contains("R_X86_64_SIZE"), "{fuse}:\n{records}");
             assert!(!readelf_stdout(&["-dW"], &image).contains("TEXTREL"), "{fuse}");
             assert_eq!(run(&image).status.code(), Some(0), "{fuse} {threads}");
 
-            output_ok(
-                uncached("cc")
-                    .arg(format!("-B{}", driver.display()))
-                    .args([fuse, "-pie", "-Wl,--no-fork", &format!("-Wl,{threads}")])
-                    .arg(&main)
-                    .input_output(&pie_sizes, &image),
-                &format!("link -pie {fuse} {threads}"),
-            );
+            uncached("cc")
+                .arg(format!("-B{}", driver.display()))
+                .args([fuse, "-pie", "-Wl,--no-fork", &format!("-Wl,{threads}")])
+                .arg(&main)
+                .input_output(&pie_sizes, &image)
+                .checked_as(&format!("link -pie {fuse} {threads}"));
             // GNU ld gives it size 0 in place; lld leaves it to the loader.
             let records = readelf_stdout(&["-rW"], &image);
             assert_eq!(

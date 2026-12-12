@@ -65,11 +65,6 @@ fn setup(tools: &[&str]) -> Option<T> {
     Some(T { dir, linker })
 }
 
-fn run_tool(command: &mut Command) {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
-}
-
 impl T {
     fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
@@ -79,38 +74,30 @@ impl T {
         write_fixture(self.path(name), text)
     }
 
+    fn compile(&self, command: &mut Command, name: &str, extension: &str, source: &str, output: &str) -> String {
+        let input = self.write(&format!("{name}.{extension}"), source);
+        let file = format!("{name}.{output}");
+        command.input_output(input, self.path(&file)).checked_output();
+        file
+    }
+
     /// Compiles C `source` for wasm32 with `flags` into `<name>.o`.
     fn clang(&self, name: &str, source: &str, flags: &[&str]) -> String {
-        let c = self.write(&format!("{name}.c"), source);
-        let object = format!("{name}.o");
-        run_tool(
-            Command::new("clang")
-                .args(["--target=wasm32-unknown-unknown", "-c"])
-                .args(flags)
-                .input_output(&c, self.path(&object)),
-        );
-        object
+        let mut clang = Command::new("clang");
+        clang.args(["--target=wasm32-unknown-unknown", "-c"]).args(flags);
+        self.compile(&mut clang, name, "c", source, "o")
     }
 
     /// Assembles wasm32 `source` with `flags` into `<name>.o`.
     fn mc(&self, name: &str, source: &str, flags: &[&str]) -> String {
-        let s = self.write(&format!("{name}.s"), source);
-        let object = format!("{name}.o");
-        run_tool(
-            Command::new("llvm-mc")
-                .args(["-triple=wasm32-unknown-unknown", "-filetype=obj"])
-                .args(flags)
-                .input_output(&s, self.path(&object)),
-        );
-        object
+        let mut mc = Command::new("llvm-mc");
+        mc.args(["-triple=wasm32-unknown-unknown", "-filetype=obj"]).args(flags);
+        self.compile(&mut mc, name, "s", source, "o")
     }
 
     /// Builds `<name>.o` from wasm YAML.
     fn yaml(&self, name: &str, yaml: &str) -> String {
-        let y = self.write(&format!("{name}.yaml"), yaml);
-        let object = format!("{name}.o");
-        run_tool(Command::new("yaml2obj").input_output(&y, self.path(&object)));
-        object
+        self.compile(&mut Command::new("yaml2obj"), name, "yaml", yaml, "o")
     }
 
     /// Writes raw bytes to `name`.
@@ -122,19 +109,12 @@ impl T {
     /// Turns LLVM IR into bitcode (`<name>.bc`), or with `object`, into a
     /// wasm object (`<name>.o`).
     fn ir(&self, name: &str, ir: &str, object: bool) -> String {
-        let ll = self.write(&format!("{name}.ll"), ir);
         if object {
-            let out = format!("{name}.o");
-            run_tool(
-                Command::new("llc")
-                    .args(["-mtriple=wasm32-unknown-unknown", "-filetype=obj"])
-                    .input_output(&ll, self.path(&out)),
-            );
-            out
+            let mut llc = Command::new("llc");
+            llc.args(["-mtriple=wasm32-unknown-unknown", "-filetype=obj"]);
+            self.compile(&mut llc, name, "ll", ir, "o")
         } else {
-            let out = format!("{name}.bc");
-            run_tool(Command::new("llvm-as").input_output(&ll, self.path(&out)));
-            out
+            self.compile(&mut Command::new("llvm-as"), name, "ll", ir, "bc")
         }
     }
 

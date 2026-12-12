@@ -39,8 +39,7 @@ fn dropped_as_needed_libraries_do_not_make_gnu_executables_dynamic() {
                 .arg("--dynamic-linker=/bald-test-nonexistent-loader")
                 .args(&flags)
                 .args([&start, &library])
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .checked_as("link with as-needed library");
             let headers = readelf_stdout(&["-Wl"], &image);
             assert_eq!(headers.contains("DYNAMIC"), dynamic, "lld={lld} {flags:?}\n{headers}");
@@ -54,8 +53,7 @@ fn dropped_as_needed_libraries_do_not_make_gnu_executables_dynamic() {
             .args(["--no-fork", "--threads=1", "--as-needed"])
             .arg("--dynamic-linker=/lib64/ld-linux-x86-64.so.2")
             .args([&used_start, &library])
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .checked_as("link with a needed library");
         assert!(readelf_stdout(&["-Wl"], &image).contains("INTERP"));
         assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));

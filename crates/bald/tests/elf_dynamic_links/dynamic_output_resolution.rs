@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::{assemble, link, linked};
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir};
 use std::path::Path;
 use std::process::Command;
 
@@ -41,8 +40,7 @@ fn dynsym_address(image: &Path, name: &str) -> u64 {
 /// says, which bald's GNU mode matches.
 #[test]
 fn lld_keeps_plain_symver_twin_assigned_to_another_version() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(dir, "x86_64-linux-gnu", "k", ".text\n.globl foo\n.type foo,@function\nfoo:\n ret\n.symver foo,foo@V1\n");
     std::fs::write(dir.join("k.map"), "V1 {}; V2 { global: foo; };\n").unwrap();
     linked(dir, "ld.lld", &["-shared", "k.o", "--version-script=k.map", "-o", "lld.so"]);
@@ -59,8 +57,7 @@ fn lld_keeps_plain_symver_twin_assigned_to_another_version() {
 /// foo@V1` only.
 #[test]
 fn lld_merges_plain_foo_given_the_symver_version_into_it() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(dir, "x86_64-linux-gnu", "w", ".text\n.weak foo\nfoo:\n ret\n.globl f1\nf1:\n ret\n.symver f1,foo@V1\n");
     std::fs::write(dir.join("w.map"), "V1 { global: *; };\n").unwrap();
     linked(dir, "ld.lld", &["-shared", "w.o", "--version-script=w.map", "-o", "lld.so"]);
@@ -75,8 +72,7 @@ fn lld_merges_plain_foo_given_the_symver_version_into_it() {
 /// matches).
 #[test]
 fn lld_accepts_plain_foo_beside_a_different_default_version_body() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(dir, "x86_64-linux-gnu", "p", ".text\n.globl foo, f1\nfoo:\n ret\nf1:\n nop\n ret\n.symver f1,foo@@V2\n");
     std::fs::write(dir.join("p.map"), "V1 {}; V2 {} V1;\n").unwrap();
     linked(dir, "ld.lld", &["-shared", "p.o", "--version-script=p.map", "-o", "lld.so"]);
@@ -91,8 +87,7 @@ fn lld_accepts_plain_foo_beside_a_different_default_version_body() {
 /// ld 2.42 refuses both, which bald's GNU mode matches.
 #[test]
 fn lld_exclude_libs_members_skip_the_undefined_version_check() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "ar"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "ar"]) else { return };
     assemble(dir, "x86_64-linux-gnu", "s", ".text\n.globl ver_alt\nver_alt:\n ret\n.symver ver_alt,ver@@V1\n");
     Command::new("ar").current_dir(dir).args(["rcs", "libs.a", "s.o"]).checked_output();
     linked(dir, "ld.lld", &["-shared", "libs.a", "--exclude-libs=ALL", "-u", "ver_alt", "-o", "lld.so"]);
@@ -122,8 +117,7 @@ fn dyn_relocs(image: &Path) -> Vec<String> {
 /// AArch64 GNU ld does keep `R_AARCH64_GLOB_DAT f`, which bald matches.)
 #[test]
 fn gnu_x86_got_references_to_a_protected_function_bind_locally() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(
         dir,
         "x86_64-linux-gnu",
@@ -154,8 +148,7 @@ fn gnu_x86_got_references_to_a_protected_function_bind_locally() {
 /// failed: symbol not defined` is an error, whatever the archive holds.
 #[test]
 fn lld_version_script_name_bound_to_a_shared_library_is_undefined_despite_an_archive() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "ar"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "ar"]) else { return };
     assemble(dir, "x86_64-linux-gnu", "d", ".text\n.globl c\n.type c,@function\nc:\n ret\n");
     assemble(dir, "x86_64-linux-gnu", "lz", ".text\n.globl c\n.type c,@function\nc:\n ret\n");
     assemble(dir, "x86_64-linux-gnu", "u", ".text\n.globl x\nx:\n call c@PLT\n");
@@ -182,8 +175,7 @@ fn lld_version_script_name_bound_to_a_shared_library_is_undefined_despite_an_arc
 /// GOTOFF is always the link-time value) covers both.
 #[test]
 fn gnu_i386_gotoff_to_an_exported_definition_links_in_a_shared_library() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
     assemble(
         dir,
         "i386-linux-gnu",
@@ -219,8 +211,7 @@ fn dynsym_entry(image: &Path, name: &str) -> Option<(String, String, String)> {
 /// and a *weak* regular definition keeps the library's symbol type.
 #[test]
 fn gnu_regular_definition_over_an_earlier_library_keeps_its_type_and_size() {
-    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
-    let dir = scratch.dir.path();
+    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     assemble(dir, "x86_64-linux-gnu", "db", ".globl b\n.type b,@object\n.size b,8\n.data\nb: .quad 1\n");
     linked(dir, "ld", &["-shared", "db.o", "-soname", "libdb.so", "-o", "libdb.so"]);
     assemble(dir, "x86_64-linux-gnu", "rw", ".weak b\n.type b,@function\n.size b,0\n.text\nb: ret\n");

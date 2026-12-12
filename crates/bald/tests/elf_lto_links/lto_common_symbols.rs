@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, clang_lld, command_in, scratch_dir, write_fixture};
 use bald_test_support_host_tools::ok;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -88,15 +88,7 @@ int main(int argc, char **argv) {
         }
         for (linker, tag) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald.clone(), "bald")] {
             let inputs = if reverse { ["d2.o", "d1.o", "d3.o"] } else { ["d1.o", "d2.o", "d3.o"] };
-            ok(
-                uncached_in("clang", dir)
-                    .arg("-fuse-ld=lld")
-                    .arg(format!("--ld-path={}", linker.display()))
-                    .args(["-O2", "-flto=thin", "-rdynamic"])
-                    .args(inputs)
-                    .args(["-o", tag]),
-                tag,
-            );
+            ok(clang_lld(dir, &linker).args(["-O2", "-flto=thin", "-rdynamic"]).args(inputs).args(["-o", tag]), tag);
             let out = ok(&mut Command::new(dir.join(tag)), tag);
             assert_eq!(
                 String::from_utf8_lossy(&out.stdout),

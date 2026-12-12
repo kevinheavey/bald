@@ -1,15 +1,13 @@
 """Check deployment targets, selected input slices and output architectures in Mach-O links."""
-import argparse
 from itertools import product
 from pathlib import Path
 import os
-import shutil
 import struct
 import subprocess
-import tempfile
 
 from macho_verify import CPU_ARM64, CPU_X86_64, DYLIB_COMMANDS, LC_ID_DYLIB, LC_LOAD_DYLIB, MH_BUNDLE, MH_DYLIB, MH_OBJECT, MachO, cstring
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias, linker_survey
 
 # Distinct minimum OS and SDK values expose accidental overwrites of either field.
 REQUESTS = (("macos", "12.1", "13.2.3"), ("macos", "13.2", "14.1"),
@@ -43,10 +41,7 @@ def versions(image):
 
 def drivers(bald, work):
     named = work / ("ld64.lld" + EXE)
-    if os.name == "nt":
-        shutil.copy2(bald, named)
-    else:
-        named.symlink_to(bald)
+    linker_alias(bald, named)
     return (([reference_lld("ld64.lld")], True), ([named, "--no-fork"], False), ([bald, "--no-fork"], False))
 
 
@@ -344,12 +339,8 @@ def dylib_dependency_survey(commands, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, required=True)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        work = Path(directory)
-        commands = drivers(args.linker.resolve(strict=True), work)
+    with linker_survey(__doc__) as (linker, work):
+        commands = drivers(linker, work)
         images, errors = survey(commands, work)
         selections = architecture_survey(commands, work)
         print(f"Verified {images} Mach-O deployment targets, {errors} rejected links and {selections} architecture selections.")

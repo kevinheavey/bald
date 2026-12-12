@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::loader_probe::{Lookup, check};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -15,8 +16,7 @@ fn link(t: &TestDir, inputs: &[&Path], flags: &[&str]) -> Output {
         .args(["--no-fork", "--threads=2"])
         .args(flags)
         .args(inputs)
-        .arg("-o")
-        .arg(t.path("out"))
+        .output_file(t.path("out"))
         .output()
         .unwrap()
 }

@@ -7,18 +7,10 @@ use bald_lto_abi::{
 };
 use bald_lto_comdat::Place;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, build_resolutions};
-use support::options;
+use support::{claimed_file, options, symbol};
 
 fn claim(handle: usize, kind: u8, visibility: u8) -> ClaimedFile<'static> {
-    ClaimedFile {
-        handle,
-        probed: false,
-        plugin: 0,
-        name: "ir.o",
-        position: Place::at(handle),
-        symbols: vec![PluginSym { name: b"x".to_vec(), kind, visibility, size: 16, has_comdat: false }],
-        excluded: false,
-    }
+    claimed_file(handle, "ir.o", Place::at(handle), vec![PluginSym { visibility, size: 16, ..symbol("x", kind) }])
 }
 
 #[test]

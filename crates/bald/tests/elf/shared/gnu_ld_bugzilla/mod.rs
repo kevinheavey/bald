@@ -17,7 +17,7 @@ use bald_test_support_dynamic::driver::compile_with as cc;
 
 /// Bald under its GNU ld personality, `--no-fork`.
 fn gnu() -> Command {
-    let mut command = Command::new(bald_bfd_executable());
+    let mut command = bald_ld();
     command.arg("--no-fork");
     command
 }
@@ -283,12 +283,11 @@ fn pe_field(headers: &str, field: &str) -> u64 {
 /// Value of the `.symtab` symbol `name` in `readelf -sW` output.
 #[track_caller]
 fn readelf_symbol(symbols: &str, name: &str) -> u64 {
-    let fields: Vec<_> = symbols
+    let line = symbols
         .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>())
-        .find(|f| f.len() >= 8 && f[7] == name)
+        .find(|line| line.split_whitespace().nth(7) == Some(name))
         .unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
-    u64::from_str_radix(fields[1], 16).unwrap()
+    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
 }
 
 /// `(address, file offset, size)` of section `name` in `readelf -SW` output.
@@ -321,15 +320,10 @@ fn bytes_at(image: &Path, addr: u64, len: u64) -> Vec<u8> {
     (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
+/// Parse a hex number with or without a `0x` prefix.
 #[track_caller]
 fn parse_hex(text: &str) -> u64 {
     u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap_or_else(|_| panic!("not hex: {text}"))
-}
-
-/// Parse a hex number with or without a `0x` prefix.
-#[track_caller]
-fn parse_hex_field(text: &str) -> u64 {
-    parse_hex(text.trim())
 }
 
 /// The value of symbol `name` in `nm` output.
@@ -346,24 +340,24 @@ fn nm_address(file: &Path, name: &str) -> u64 {
     nm_value(&nm(&[], file), name)
 }
 
-/// The value `nm` reports for `name` in `image`.
+/// Some fixtures expect exactly three columns: value, type and name.
+fn nm_field<'a>(listing: &'a str, name: &str) -> Option<&'a str> {
+    listing.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let value = fields.next()?;
+        (fields.nth(1) == Some(name) && fields.next().is_none()).then_some(value)
+    })
+}
+
+/// The value `nm` reports for `name` in `image`, allowing a `0x` prefix.
 #[track_caller]
 fn nm_symbol(image: &Path, name: &str) -> u64 {
-    nm(&[], image)
-        .lines()
-        .find_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.len() == 3 && fields[2] == name).then(|| parse_hex_field(fields[0]))
-        })
-        .unwrap_or_else(|| panic!("no symbol {name} in {}", image.display()))
+    nm_field(&nm(&[], image), name).map(parse_hex).unwrap_or_else(|| panic!("no symbol {name} in {}", image.display()))
 }
 
 /// The address of `name` in `nm` output, if listed.
 fn find_nm_symbol(symbols: &str, name: &str) -> Option<u64> {
-    symbols.lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() == 3 && fields[2] == name).then(|| u64::from_str_radix(fields[0], 16).unwrap())
-    })
+    nm_field(symbols, name).map(|value| u64::from_str_radix(value, 16).unwrap())
 }
 
 /// The value `nm` gives `symbol` in `image`.

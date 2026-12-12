@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::scratch_dir;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -17,8 +18,7 @@ const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 #[test]
 fn gnu_partial_link_with_parent_forward_links_again() {
     skip_unless!(Path::new(GNU_LD).exists(), "skipping: {GNU_LD} not available");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -62,8 +62,7 @@ fn gnu_partial_link_with_parent_forward_links_again() {
 /// its pointer member citing a parent forward.
 #[test]
 fn pointer_to_conflicted_struct_keeps_citing_type_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -99,8 +98,7 @@ fn pointer_to_conflicted_struct_keeps_citing_type_shared() {
 /// unit's child.
 #[test]
 fn enumerator_clash_keeps_one_enum_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -122,8 +120,7 @@ fn enumerator_clash_keeps_one_enum_shared() {
 
 #[test]
 fn ctf_link_options_are_accepted() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(d, "-O2", &[("v", "struct v { int a; };\nstruct v gv;\nstatic int sv;\nint *use = &sv;\n")]) {
         return;
     }

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -191,12 +191,10 @@ fn orphan_error_ignores_got_sections_s390x_and_ppc64_never_make() {
         let t = TestDir::new();
         t.write("kernel.c", source);
         t.write("vmlinux.lds", script);
-        output_ok(
-            command_in(&gcc, t.dir.path())
-                .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables"])
-                .args(["-c", "kernel.c", "-o", "kernel.o"]),
-            &gcc,
-        );
+        command_in(&gcc, t.dir.path())
+            .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables"])
+            .args(["-c", "kernel.c", "-o", "kernel.o"])
+            .checked_as(&gcc);
         let args = ["--orphan-handling=error", "-T", "vmlinux.lds", "kernel.o"];
         let reference = format!("/usr/bin/{triple}-ld");
         if Path::new(&reference).exists() {

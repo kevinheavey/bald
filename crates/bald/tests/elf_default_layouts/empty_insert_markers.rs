@@ -2,7 +2,7 @@
 use crate::support::run;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, bald_bin, clang_lld, command_in, scratch_dir, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -75,7 +75,6 @@ int main(void) {
                 }
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
     if ran == 0 {
         eprintln!("skipping: no toolchain");
@@ -181,12 +180,7 @@ int main(void) {
     let ld = bald_bin(&dir, &["ld", "ld.lld"]).join("ld.lld");
     let mut failures = Vec::new();
     for mode in ["-no-pie", "-pie", "-static"] {
-        let out = uncached_in("clang", &dir)
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", ld.display()))
-            .args(["e.c", mode, "-Wl,-T,ie.ld", "-o", "prog"])
-            .output()
-            .unwrap();
+        let out = clang_lld(&dir, &ld).args(["e.c", mode, "-Wl,-T,ie.ld", "-o", "prog"]).output().unwrap();
         if !out.status.success() {
             failures.push(format!("{mode}: LLD links this; bald: {}", String::from_utf8_lossy(&out.stderr).trim()));
             continue;

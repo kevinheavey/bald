@@ -2,8 +2,7 @@
 //! compared with wasm-ld.
 
 use bald_test_support_wasm_objects::{
-    I32_RESULT, Import, LINKERS, Linker, Object, PAD, Scratch, cat, execute, name, node_runs_wasm64, relocate, symbols,
-    u,
+    I32_RESULT, Import, LINKERS, Linker, Object, PAD, Scratch, cat, execute, name, relocate, symbols, u,
 };
 use std::process::Command;
 
@@ -129,10 +128,7 @@ fn cooperative_tls_helpers_need_abi_signatures_without_shared_memory() {
 #[test]
 fn cooperative_tls_helpers_may_be_weak_imported_or_memory64() {
     let Some(t) = Scratch::new(&[], false) else { return };
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let pointer = if wide { 0x7e } else { 0x7f };
         let get_body = cat(&[b"\0", if wide { b"\x42" } else { b"\x41" }, b"\0\x0b"]);
         for (weak, imported) in [(false, false), (true, false), (false, true)] {

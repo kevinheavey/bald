@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, compile_asm, linked_output};
 use std::path::Path;
 use std::process::Command;
 
@@ -33,11 +33,7 @@ fn mapped_loose_archived_and_transcoded_edits_agree_with_cold_links() {
                 );
             }
             let link = |cold: bool| {
-                let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-                command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-                if incremental {
-                    command.arg("--incremental");
-                }
+                let mut command = crate::support::relink_mode(dir, cold, incremental);
                 checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
                     "--build-id=none",
                     "-e",
@@ -52,22 +48,22 @@ fn mapped_loose_archived_and_transcoded_edits_agree_with_cold_links() {
             stage(dir, "body", archive);
             let log = link(false);
             assert!(log.contains("patch-link"), "{triple}, archive={archive}, incremental={incremental}: {log}");
-            let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let patched = linked_output(dir);
             // Same bytes with a new identity must still prove a null repair.
             stage(dir, "body", archive);
             let log = link(false);
             assert!(log.contains("null-link"), "{log}");
             link(true);
-            assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+            assert_eq!(patched, linked_output(dir));
             link(false);
             stage(dir, "resize", archive);
             let log = link(false);
             if !incremental {
                 assert!(!log.contains("patch-link"), "{log}");
             }
-            let replanned = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let replanned = linked_output(dir);
             link(true);
-            assert_eq!(replanned, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+            assert_eq!(replanned, linked_output(dir));
         }
     }
 }

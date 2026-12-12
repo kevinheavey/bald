@@ -44,8 +44,7 @@ fn ordinary_groups_survive_gc_and_partial_links_without_deduplication() {
         Command::new(linker)
             .args(["--gc-sections", "-u", "other"])
             .args(inputs)
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .checked_as("group link");
         let symbols = readelf_stdout(&["-sW"], &exe);
         for symbol in ["data__start", "data_other"] {
@@ -86,8 +85,7 @@ fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
             .args(["-r", "-T"])
             .arg(&script)
             .args(&t.objects)
-            .arg("-o")
-            .arg(&partial)
+            .output_file(&partial)
             .checked_as("scripted partial link");
         let sections = readelf_stdout(&["-SW"], &partial);
         let flags = |name: &str| {
@@ -141,8 +139,7 @@ fn linkonce_sections_dedupe_against_single_member_comdat_groups() {
             uncached(&linker)
                 .args(["-m", "elf_i386"])
                 .args(inputs)
-                .arg("-o")
-                .arg(&exe)
+                .output_file(&exe)
                 .checked_as("linkonce against a group");
             let status = match Command::new(&exe).status() {
                 Ok(status) => status,

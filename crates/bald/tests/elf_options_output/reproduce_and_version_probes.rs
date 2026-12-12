@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -56,8 +56,7 @@ fn lld_reproduce_environment_variable_writes_the_tarball() {
 #[test]
 fn lld_empty_reproducer_paths_follow_each_personality() {
     skip_unless!(runs("cc", "--version") && runs("clang", "--version"), "skipping: cc or clang is missing");
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    let root = &scratch_dir();
     std::fs::write(root.join("m.c"), "int main(void) { return 0; }\n").unwrap();
     std::fs::write(root.join("w.c"), "int add(int x) { return x + 1; }\n").unwrap();
     for (compiler, options) in [
@@ -176,8 +175,7 @@ fn ld64_lld_verbose_probe_names_ld64_lld_on_stderr() {
 #[test]
 fn lld_time_trace_default_file_has_the_json_suffix() {
     skip_unless!(runs("cc", "--version") && runs("clang", "--version"), "skipping: cc or clang is missing");
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    let root = &scratch_dir();
     let src = write_fixture(root.join("m.c"), "int main(void) { return 0; }\n");
     let cc = Command::new("cc").arg("-c").input_output(&src, root.join("m.o")).output().unwrap();
     assert!(cc.status.success(), "cc: {}", show(&cc));
@@ -226,8 +224,7 @@ const SYSTEM_TBD: &str = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos 
 #[test]
 fn macho_reproduce_rewrites_syslibroot_and_framework_paths() {
     skip_unless!(runs("clang", "--version") && runs("tar", "--version"), "skipping: clang or tar is missing");
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+    let root = &scratch_dir();
     let sdk = root.join("sdk");
     std::fs::create_dir_all(sdk.join("usr/lib")).unwrap();
     std::fs::write(sdk.join("usr/lib/libSystem.tbd"), SYSTEM_TBD).unwrap();

@@ -6,162 +6,110 @@ use crate::{Lab, objdump};
 use bald_test_support_macho::lld_pairs::Image;
 use std::path::Path;
 
+struct Object {
+    cpu: u32,
+    subtype: u8,
+    content: &'static str,
+    address: u8,
+    relocation: u8,
+    reloff: u32,
+}
+
 /// The arm64 object from the LLD reports: `_entry_00000000` in a 9-byte
 /// `__text` whose one relocation (type `ARM64_RELOC_ADDEND`, 10) names the
 /// undefined `_target_00000000`. Tests edit it with [`edit`].
-const ARM64: &str = "--- !mach-o
-IsLittleEndian:  true
-FileHeader:
-  magic:           0xFEEDFACF
-  cputype:         0x100000C
-  cpusubtype:      0x0
-  filetype:        0x1
-  ncmds:           2
-  sizeofcmds:      176
-  flags:           0x0
-  reserved:        0x0
-LoadCommands:
-  - cmd:             LC_SEGMENT_64
-    cmdsize:         152
-    segname:         ''
-    vmaddr:          0
-    vmsize:          9
-    fileoff:         208
-    filesize:        9
-    maxprot:         7
-    initprot:        7
-    nsects:          1
-    flags:           0
-    Sections:
-      - sectname:        __text
-        segname:         __TEXT
-        addr:            0x0
-        size:            9
-        offset:          0xD0
-        align:           2
-        reloff:          0xE0
-        nreloc:          1
-        flags:           0x80000400
-        reserved1:       0x0
-        reserved2:       0x0
-        reserved3:       0x0
-        content:         00000094C0035FD600
-        relocations:
-          - address:         0x0
-            symbolnum:       1
-            pcrel:           true
-            length:          2
-            extern:          true
-            type:            10
-            scattered:       false
-            value:           0
-  - cmd:             LC_SYMTAB
-    cmdsize:         24
-    symoff:          232
-    nsyms:           2
-    stroff:          264
-    strsize:         34
-LinkEditData:
-  NameList:
-    - n_strx:          1
-      n_type:          0xF
-      n_sect:          1
-      n_desc:          0
-      n_value:         0
-    - n_strx:          17
-      n_type:          0x1
-      n_sect:          0
-      n_desc:          0
-      n_value:         0
-  StringTable:
-    - ''
-    - _entry_00000000
-    - _target_00000000
-...
-";
+const ARM64: Object =
+    Object { cpu: 0x100000C, subtype: 0, content: "00000094C0035FD600", address: 0, relocation: 10, reloff: 0xE0 };
 
 /// The x86-64 counterpart: a 7-byte `__text` with `call _target_00000000`
 /// (`X86_64_RELOC_BRANCH`).
-const X86_64: &str = "--- !mach-o
-IsLittleEndian:  true
-FileHeader:
-  magic:           0xFEEDFACF
-  cputype:         0x1000007
-  cpusubtype:      0x3
-  filetype:        0x1
-  ncmds:           2
-  sizeofcmds:      176
-  flags:           0x0
-  reserved:        0x0
-LoadCommands:
-  - cmd:             LC_SEGMENT_64
-    cmdsize:         152
-    segname:         ''
-    vmaddr:          0
-    vmsize:          7
-    fileoff:         208
-    filesize:        7
-    maxprot:         7
-    initprot:        7
-    nsects:          1
-    flags:           0
-    Sections:
-      - sectname:        __text
-        segname:         __TEXT
-        addr:            0x0
-        size:            7
-        offset:          0xD0
-        align:           2
-        reloff:          0xD8
-        nreloc:          1
-        flags:           0x80000400
-        reserved1:       0x0
-        reserved2:       0x0
-        reserved3:       0x0
-        content:         E800000000C300
-        relocations:
-          - address:         0x1
-            symbolnum:       1
-            pcrel:           true
-            length:          2
-            extern:          true
-            type:            2
-            scattered:       false
-            value:           0
-  - cmd:             LC_SYMTAB
-    cmdsize:         24
-    symoff:          224
-    nsyms:           2
-    stroff:          256
-    strsize:         34
-LinkEditData:
-  NameList:
-    - n_strx:          1
-      n_type:          0xF
-      n_sect:          1
-      n_desc:          0
-      n_value:         0
-    - n_strx:          17
-      n_type:          0x1
-      n_sect:          0
-      n_desc:          0
-      n_value:         0
-  StringTable:
-    - ''
-    - _entry_00000000
-    - _target_00000000
-...
-";
+const X86_64: Object =
+    Object { cpu: 0x1000007, subtype: 3, content: "E800000000C300", address: 1, relocation: 2, reloff: 0xD8 };
 
 /// Make the relocation in [`ARM64`] an `ARM64_RELOC_BRANCH26`, which links.
 const BRANCH26: (&str, &str) = ("type:            10", "type:            2");
 
-/// `base` with each `(field, replacement)` applied once, in order.
-fn edit(base: &str, edits: &[(&str, &str)]) -> String {
-    let mut text = base.to_owned();
-    for (from, to) in edits {
-        assert!(text.contains(from), "{from:?} is not in the YAML");
-        text = text.replacen(from, to, 1);
+/// Render the single-section object, then apply each field edit once in order.
+fn edit(base: Object, edits: &[(&str, &str)]) -> String {
+    let Object { cpu, subtype, content, address, relocation, reloff } = base;
+    let size = content.len() / 2;
+    let symoff = reloff + 8; // One relocation.
+    let stroff = symoff + 2 * 16; // Two nlist_64 entries.
+    let mut text = format!(
+        "--- !mach-o
+IsLittleEndian:  true
+FileHeader:
+  magic:           0xFEEDFACF
+  cputype:         0x{cpu:X}
+  cpusubtype:      0x{subtype:X}
+  filetype:        0x1
+  ncmds:           2
+  sizeofcmds:      176
+  flags:           0x0
+  reserved:        0x0
+LoadCommands:
+  - cmd:             LC_SEGMENT_64
+    cmdsize:         152
+    segname:         ''
+    vmaddr:          0
+    vmsize:          {size}
+    fileoff:         208
+    filesize:        {size}
+    maxprot:         7
+    initprot:        7
+    nsects:          1
+    flags:           0
+    Sections:
+      - sectname:        __text
+        segname:         __TEXT
+        addr:            0x0
+        size:            {size}
+        offset:          0xD0
+        align:           2
+        reloff:          0x{reloff:X}
+        nreloc:          1
+        flags:           0x80000400
+        reserved1:       0x0
+        reserved2:       0x0
+        reserved3:       0x0
+        content:         {content}
+        relocations:
+          - address:         0x{address:X}
+            symbolnum:       1
+            pcrel:           true
+            length:          2
+            extern:          true
+            type:            {relocation}
+            scattered:       false
+            value:           0
+  - cmd:             LC_SYMTAB
+    cmdsize:         24
+    symoff:          {symoff}
+    nsyms:           2
+    stroff:          {stroff}
+    strsize:         34
+LinkEditData:
+  NameList:
+    - n_strx:          1
+      n_type:          0xF
+      n_sect:          1
+      n_desc:          0
+      n_value:         0
+    - n_strx:          17
+      n_type:          0x1
+      n_sect:          0
+      n_desc:          0
+      n_value:         0
+  StringTable:
+    - ''
+    - _entry_00000000
+    - _target_00000000
+...
+"
+    );
+    for &(from, to) in edits {
+        let at = text.find(from).unwrap_or_else(|| panic!("{from:?} is not in the YAML"));
+        text.replace_range(at..at + from.len(), to);
     }
     text
 }
@@ -190,7 +138,7 @@ fn rejects(lab: &Lab, arch: &str, object: &Path) -> String {
 fn controls_link(lab: &Lab) {
     let arm64 = lab.yaml("control-arm64.o", &edit(ARM64, &[BRANCH26]));
     lab.link_ok("arm64", "control-arm64.dylib", &[&arm64], &dylib_flags());
-    let x86_64 = lab.yaml("control-x86_64.o", X86_64);
+    let x86_64 = lab.yaml("control-x86_64.o", &edit(X86_64, &[]));
     lab.link_ok("x86_64", "control-x86_64.dylib", &[&x86_64], &dylib_flags());
 }
 
@@ -201,7 +149,7 @@ fn controls_link(lab: &Lab) {
 fn lld_243295_unpaired_addend_or_subtractor_is_an_error() {
     let Some(lab) = Lab::new() else { return };
     controls_link(&lab);
-    let addend = lab.yaml("addend.o", ARM64);
+    let addend = lab.yaml("addend.o", &edit(ARM64, &[]));
     rejects(&lab, "arm64", &addend);
     let subtractor = lab.yaml(
         "subtractor.o",

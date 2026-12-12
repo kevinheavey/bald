@@ -3,7 +3,7 @@
 #![cfg(unix)]
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
@@ -82,10 +82,7 @@ fn train(dir: &Path) {
 }
 fn fresh_equal(dir: &Path) {
     link(dir, true, &[]);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("reference")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("reference")).unwrap());
 }
 #[test]
 fn cold_records_null_and_lazy_data_proofs_then_recovers_structural_edits() {
@@ -649,10 +646,7 @@ fn lazy_data_patch_retains_full_recovery_for_content_build_ids() {
     let recovery = link(dir, false, extra);
     assert!(!recovery.contains("patch-link") && !recovery.contains("null-link"), "{recovery}");
     link(dir, true, extra);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("reference")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("reference")).unwrap());
     assert!(link(dir, false, extra).contains("null-link"));
 }
 
@@ -698,10 +692,7 @@ fn lazy_data_patch_does_not_reuse_layout_when_zero_data_can_become_bss() {
     let recovery = link(dir, false, extra);
     assert!(!recovery.contains("lazy data patch"), "{recovery}");
     link(dir, true, extra);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("reference")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("reference")).unwrap());
     assert!(link(dir, false, extra).contains("null-link"));
 }
 
@@ -803,7 +794,7 @@ fn lazy_data_patch_keeps_the_words_crel_relocations_apply() {
     let patch = link(dir, false, &[]);
     assert!(patch.contains("lazy data patch"), "{patch}");
     link(dir, true, &[]);
-    let out = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let out = linked_output(dir);
     let reference = std::fs::read(dir.join("reference")).unwrap();
     assert_eq!(out.len(), reference.len());
     let differ: Vec<usize> = (0..out.len()).filter(|&i| out[i] != reference[i]).collect();

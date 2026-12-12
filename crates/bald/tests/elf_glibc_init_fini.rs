@@ -1,7 +1,7 @@
 //! Rust adaptations of glibc's tst-array tests and their output comparisons.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
@@ -18,7 +18,7 @@ fn compile(t: &TestDir, file: &str, configs: &[&str]) -> PathBuf {
     for config in configs {
         command.arg("--cfg").arg(config);
     }
-    output_ok(command.arg(source).arg("-o").arg(&object), "compile Rust init/fini fixture");
+    command.arg(source).arg("-o").arg(&object).checked_as("compile Rust init/fini fixture");
     object
 }
 
@@ -28,8 +28,7 @@ fn link(t: &TestDir, file: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
         .args(flags)
         .args(["-Wl,--no-as-needed", "-Wl,-rpath,$ORIGIN"])
         .args(objects)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .checked_as("link init/fini fixture");
     image
 }

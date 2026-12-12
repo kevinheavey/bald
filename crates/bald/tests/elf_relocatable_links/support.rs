@@ -4,7 +4,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -14,8 +14,7 @@ pub(crate) fn have_all(tools: &[&str]) -> bool {
 }
 
 pub(crate) fn ok(command: &mut Command, what: &str) {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{what}: {}", String::from_utf8_lossy(&output.stderr));
+    command.checked_as(what);
 }
 
 pub(crate) fn run(dir: &Path, program: &Path, args: &[&str]) -> String {
@@ -31,8 +30,7 @@ pub(crate) fn run(dir: &Path, program: &Path, args: &[&str]) -> String {
 }
 
 pub(crate) fn run_ok(command: &mut Command, what: &str) -> String {
-    let out = command.env("BALD_CACHE", "0").output().unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = command.env("BALD_CACHE", "0").checked_as(what);
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

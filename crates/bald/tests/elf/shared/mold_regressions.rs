@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 #[test]
 fn undefined_references_in_discarded_sections_are_not_errors() {
@@ -79,7 +78,7 @@ fn nocopyreloc_rejects_copy_but_accepts_got_imports() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let data = t.obj("data.c", "int external_data = 9;", &["-fPIC"]);
     let so = t.path("libdata.so");
-    Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&so).arg(data).checked_output();
+    bald_ld().args(["-shared", "-o"]).arg(&so).arg(data).checked_output();
     for (name, instruction, copy) in [
         ("direct.s", "mov external_data(%rip),%edi", true),
         ("got.s", "mov external_data@GOTPCREL(%rip),%rax; mov (%rax),%edi", false),
@@ -87,7 +86,7 @@ fn nocopyreloc_rejects_copy_but_accepts_got_imports() {
         let object = t.object(name, &format!(".text\n.globl _start\n_start: {instruction}; mov $60,%eax; syscall\n"));
         let output = t.path("copy-test");
         for prohibit in [false, true] {
-            let mut link = Command::new(bald_bfd_executable());
+            let mut link = bald_ld();
             link.args(["-o"]).arg(&output).arg(&object).arg(&so);
             if prohibit {
                 link.args(["-z", "nocopyreloc"]);

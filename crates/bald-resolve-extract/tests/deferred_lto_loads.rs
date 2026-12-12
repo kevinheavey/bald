@@ -1,5 +1,6 @@
+mod lto;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym, LtoUnit, RawInput};
+use bald_input_types::{GsymMeta, LazySym, RawInput};
 use bald_resolve_extract::select_raw_with_options;
 use bald_resolve_extract_types::Roots;
 use bald_resolve_types::{name_confirm, name_hash};
@@ -19,32 +20,8 @@ fn recorded_lld_roots_retain_actual_lazy_ir_load_frontiers() {
     };
     let a_meta = metadata(&[b"a", b"b"]);
     let b_meta = metadata(&[b"b"]);
-    let archive = LtoUnit {
-        read_until: 0,
-        has_object_only: false,
-        grouped: false.into(),
-        name: "lib.a(a.o)",
-        archive_name_len: 5,
-        archive_offset: None,
-        rank: 2,
-        data: &[],
-        syms: Some(&a),
-        meta: &a_meta,
-        lazy: true,
-    };
-    let direct = LtoUnit {
-        read_until: 0,
-        has_object_only: false,
-        grouped: false.into(),
-        name: "b.o",
-        archive_name_len: 0,
-        archive_offset: None,
-        rank: 4,
-        data: &[],
-        syms: Some(&b),
-        meta: &b_meta,
-        lazy: false,
-    };
+    let archive = lto::unit("lib.a(a.o)", &[], &a, &a_meta, 2);
+    let direct = lto::unit("b.o", &[], &b, &b_meta, 4);
     let raw = [RawInput::Lto(&archive), RawInput::Lto(&direct)];
     let roots = [Name::from("a")];
     for early in [false, true] {

@@ -5,6 +5,7 @@
 //! `00000000.plt_call32.<callee>`.
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -13,8 +14,7 @@ fn gnu_ppc32_stub_symbols_follow_emit_stub_syms() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let run = |program: &str, args: &[&str]| {
-        let out = Command::new(program).current_dir(&dir).env("BALD_CACHE", "0").args(args).output().unwrap();
-        assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new(program).current_dir(&dir).env("BALD_CACHE", "0").args(args).checked_output();
         String::from_utf8(out.stdout).unwrap()
     };
     std::fs::write(dir.join("l.s"), ".globl f\n.type f,@function\nf: blr\n").unwrap();

@@ -8,12 +8,7 @@ use crate::support::{wasm_compile_o2, wasm_setup};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_wasm_objects::wasm_link_output;
-use bald_test_support_wasm_reader::export_names;
-
-/// The module's export names, in section order.
-fn exports(module: &Path) -> Vec<String> {
-    export_names(&std::fs::read(module).unwrap())
-}
+use bald_test_support_wasm_reader::export_names_in as exports;
 
 /// wasm-ld 23 attaches an object's explicit export name (`export_name`) to that
 /// object's own definition of the function symbol; when that definition loses

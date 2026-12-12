@@ -1,9 +1,10 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_elf::elf_cache::sym_addrs;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -75,7 +76,7 @@ fn retained_candidates_observe_current_dynamic_binding_policy() {
     let output = t.path("libwrappers.so");
     let cache = t.path("cache");
     let link = |fresh| {
-        let mut command = Command::new(bald_bfd_executable());
+        let mut command = bald_ld();
         command
             .current_dir(t.dir.path())
             .args([
@@ -95,7 +96,7 @@ fn retained_candidates_observe_current_dynamic_binding_policy() {
         } else {
             command.env("BALD_CACHE", &cache);
         }
-        output_ok(&mut command, "link retained shared wrappers")
+        command.checked_as("link retained shared wrappers")
     };
     for (symbol, folded) in [("unused", true), ("foo", false), ("bar", false), ("unused", true)] {
         t.write("dynamic.list", format!("{{ {symbol}; }};"));
@@ -146,8 +147,7 @@ fn shared_wrappers_keep_independently_interposable_targets() {
             .arg(&main)
             .arg(&lib)
             .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .checked_as("link overriding executable");
         assert_eq!(run(&exe).status.code(), Some(expected), "{extra:?}");
     }
@@ -183,7 +183,7 @@ g: mov .Lg_size(%rip),%eax; ret
 "#,
     );
     let lib = t.path("libsizes.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["--no-fork", "-shared", "--icf=all", "--ignore-data-address-equality", "-o"])
         .arg(&lib)
         .args(&t.objects)
@@ -195,8 +195,7 @@ g: mov .Lg_size(%rip),%eax; ret
         .arg(&main)
         .arg(&lib)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .checked_as("link sized overrides");
     assert_eq!(run(&exe).status.code(), Some(4));
 }

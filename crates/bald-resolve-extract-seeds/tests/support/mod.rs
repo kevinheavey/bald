@@ -1,6 +1,18 @@
 //! Shared-object images for extraction-seed tests.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_dynamic::SharedObject;
+use bald_input_storage::LinkStorage;
+
+pub fn parse_dso<'link>(
+    storage: &'link LinkStorage,
+    name: &str,
+    image: &'link [u8],
+    as_needed: bool,
+) -> SharedObject<'link> {
+    bald_test_support_par::par(|par| SharedObject::parse(par, storage, name.into(), name, image, as_needed)).unwrap()
+}
+
 /// An x86-64 DSO defining `hook`, optionally with a `missing` reference
 /// before or after the definition in its dynamic symbol table.
 pub fn library_image(reference_first: Option<bool>) -> Vec<u8> {

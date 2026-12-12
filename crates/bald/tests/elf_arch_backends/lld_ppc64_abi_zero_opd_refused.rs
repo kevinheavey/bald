@@ -2,6 +2,7 @@
 //! but call through ELFv1 `.opd` descriptors. ld.lld links them as ELFv2,
 //! so every call and the entry point land in descriptor data and the
 //! program crashes.
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 #[test]
@@ -21,7 +22,7 @@ fn abi_zero_descriptor_objects_are_refused_in_lld_mode() {
         return;
     }
     let link = |personality: &str, extra: &[&str]| {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", personality, "-static", "-o"])
             .arg(path("out"))
             .args(extra)

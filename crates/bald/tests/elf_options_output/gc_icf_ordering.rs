@@ -2,7 +2,7 @@
 use crate::support::have;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -20,18 +20,16 @@ fn lld_path(t: &TestDir, reference: bool) -> PathBuf {
 /// Links with `driver` (`clang`/`clang++`) through the reference LLD or bald.
 fn lld_link(t: &TestDir, driver: &str, reference: bool, output: &str, args: &[&str]) {
     let ld = lld_path(t, reference);
-    output_ok(
-        uncached_in(driver, t.dir.path())
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", ld.display()))
-            .args(args)
-            .args(["-o", output]),
-        if reference { "reference link" } else { "bald link" },
-    );
+    uncached_in(driver, t.dir.path())
+        .arg("-fuse-ld=lld")
+        .arg(format!("--ld-path={}", ld.display()))
+        .args(args)
+        .args(["-o", output])
+        .checked_as(if reference { "reference link" } else { "bald link" });
 }
 
 fn stdout(command: &mut Command, what: &str) -> String {
-    String::from_utf8_lossy(&output_ok(command, what).stdout).into_owned()
+    String::from_utf8_lossy(&command.checked_as(what).stdout).into_owned()
 }
 
 /// LLD 23's MarkLive treats every `.eh_frame` FDE's LSDA reference as an edge
@@ -210,10 +208,9 @@ fn gnu_section_ordering_fragment_may_name_an_empty_default_output_section() {
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld).unwrap();
     let mut orders = Vec::new();
     for (linker, output) in [(gnu_ld(), "ref"), (ld, "bald")] {
-        output_ok(
-            uncached_in(linker, t.dir.path()).args(["fo.o", "--section-ordering-file", "order.t", "-o", output]),
-            output,
-        );
+        uncached_in(linker, t.dir.path())
+            .args(["fo.o", "--section-ordering-file", "order.t", "-o", output])
+            .checked_as(output);
         let nm = stdout(Command::new("nm").args(["-n"]).arg(t.path(output)), "nm -n");
         let order: Vec<String> = nm
             .lines()
@@ -250,10 +247,9 @@ fn gnu_section_ordering_fragment_captures_orphan_inputs() {
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld).unwrap();
     let mut layouts = Vec::new();
     for (linker, output) in [(gnu_ld(), "ref"), (ld, "bald")] {
-        output_ok(
-            uncached_in(linker, t.dir.path()).args(["fp.o", "--section-ordering-file", "order.t", "-o", output]),
-            output,
-        );
+        uncached_in(linker, t.dir.path())
+            .args(["fp.o", "--section-ordering-file", "order.t", "-o", output])
+            .checked_as(output);
         let sections = stdout(Command::new("readelf").args(["-SW"]).arg(t.path(output)), "readelf -S");
         let orphans = ["fastpath", "hotvars"]
             .into_iter()

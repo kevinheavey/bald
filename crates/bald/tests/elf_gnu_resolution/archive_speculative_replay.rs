@@ -2,7 +2,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
 use std::collections::HashSet;
 use std::process::Command;
 
@@ -28,7 +29,7 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
         })
         .collect();
     let first = t.path("libfirst.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&first).args(&decoys), "archive decoys");
+    Command::new("ar").arg("rcs").arg(&first).args(&decoys).checked_as("archive decoys");
     let mut members = Vec::new();
     for member in 0..128 {
         let mut body = String::from(".data\n");
@@ -42,14 +43,14 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
         members.push(t.object(&format!("seed{member}.s"), &body));
     }
     let seeds = t.path("libseeds.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&seeds).args(&members), "archive seeds");
+    Command::new("ar").arg("rcs").arg(&seeds).args(&members).checked_as("archive seeds");
     let mut tail = String::from(".data\n");
     for member in 0..128 {
         tail.push_str(&format!(".globl target_{member}\ntarget_{member}: .quad {member}\n"));
     }
     let late = t.object("late.s", &tail);
     let last = t.path("liblast.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&last).arg(&late), "archive late definitions");
+    Command::new("ar").arg("rcs").arg(&last).arg(&late).checked_as("archive late definitions");
     let empty = t.object("empty.s", ".text\n");
     let mut unused = String::from(".data\n");
     for index in 0..20_000 {
@@ -58,7 +59,7 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
     let unused = t.object("unused.s", &unused);
     // Large definition counts select the partitioned table; repeated empty
     // eager inputs keep the existing member-majority shortcut disabled.
-    output_ok(Command::new("ar").arg("rcs").arg(&first).arg(&unused), "archive unused definitions");
+    Command::new("ar").arg("rcs").arg(&first).arg(&unused).checked_as("archive unused definitions");
     for eager_heavy in [false, true] {
         for (name, program, workers) in [
             ("gnu", std::path::PathBuf::from("ld"), None),
@@ -75,12 +76,9 @@ fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner
             if eager_heavy {
                 command.args(std::iter::repeat_n(&empty, 256));
             }
-            output_ok(
-                command.arg(&main).arg(&first).arg(&seeds).arg(&last).arg("-o").arg(&image),
-                "link complete replay",
-            );
+            command.arg(&main).arg(&first).arg(&seeds).input_output(&last, &image).checked_as("link complete replay");
             assert_eq!(run(&image).status.code(), Some(42));
-            let output = output_ok(Command::new("llvm-nm").arg(&image), "read final symbols");
+            let output = Command::new("llvm-nm").arg(&image).checked_as("read final symbols");
             let text = String::from_utf8(output.stdout).unwrap();
             let symbols: HashSet<_> = text.lines().filter_map(|line| line.split_whitespace().nth(2)).collect();
             for member in 0..128 {

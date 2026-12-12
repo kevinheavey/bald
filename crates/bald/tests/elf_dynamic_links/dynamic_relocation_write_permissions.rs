@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
@@ -25,7 +25,7 @@ fn dynamic_relocations_use_the_output_sections_write_permission() {
          void *h = dlopen(v[1], RTLD_NOW); if (!h) return 1;\n\
          int (*get)(void) = dlsym(h, \"get\"); return !get || get() != 42; }\n",
     );
-    output_ok(Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&loader), "compile loader");
+    Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&loader).checked_as("compile loader");
     for linker in [Path::new("ld").to_path_buf(), bald_bfd_executable()] {
         for threads in ["--threads=1", "--threads=4"] {
             for text in ["text", "notext"] {
@@ -35,13 +35,14 @@ fn dynamic_relocations_use_the_output_sections_write_permission() {
                 if linker == bald_bfd_executable() {
                     command.args(["--no-fork", threads]);
                 }
-                output_ok(
-                    command.args(["-z", text, "-T"]).arg(&script).arg(&object).arg("-o").arg(&library),
-                    "link writable output containing read-only input relocations",
-                );
+                command
+                    .args(["-z", text, "-T"])
+                    .arg(&script)
+                    .input_output(&object, &library)
+                    .checked_as("link writable output containing read-only input relocations");
                 let dynamic = readelf_stdout(&["-dW"], &library);
                 assert!(!dynamic.contains("TEXTREL"), "{dynamic}");
-                output_ok(Command::new(&loader).arg(&library), "run relocated merged output");
+                Command::new(&loader).arg(&library).checked_as("run relocated merged output");
             }
         }
     }

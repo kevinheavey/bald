@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
@@ -8,7 +7,7 @@ use std::process::Command;
 use bald_test_support_base::elf_tools::available;
 
 fn bald_ok(dir: &Path, personality: &str, args: &[&str]) {
-    output_ok(Command::new(bald_as(dir, personality)).env("BALD_CACHE", "0").current_dir(dir).args(args), personality);
+    Command::new(bald_as(dir, personality)).env("BALD_CACHE", "0").current_dir(dir).args(args).checked_as(personality);
 }
 
 /// Value of every defined symbol called `name` in the static symbol table.

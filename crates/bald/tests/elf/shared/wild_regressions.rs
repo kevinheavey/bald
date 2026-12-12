@@ -3,7 +3,6 @@
 //! the issue it comes from.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 use bald_test_support_host_tools::skip_unless;
 
@@ -42,13 +41,7 @@ fn wild_3176_gnu_entry_from_a_dependency() {
             &format!(".globl _start\n.type _start,@function\n{entry}\n.section .note.GNU-stack,\"\",@progbits\n"),
         );
         let library = t.path("libdep.so");
-        checked(
-            Command::new(bald_bfd_executable())
-                .args(["-shared", "-soname", "libdep.so"])
-                .arg(dep)
-                .arg("-o")
-                .arg(&library),
-        );
+        checked(bald_ld().args(["-shared", "-soname", "libdep.so"]).arg(dep).arg("-o").arg(&library));
         let executable = t.path("entry");
         let output = checked(
             personality_driver(&t, "gcc", false)
@@ -161,12 +154,7 @@ fn wild_3147_relocatable_gc_keeps_targets_of_live_relocations() {
     let right = compile_with(&t, "gcc", &flags, "right.c", "int feature_leaf(void) { return 42; }\n");
     let partial = t.path("partial.o");
     checked(
-        Command::new(bald_bfd_executable())
-            .args(["-r", "--gc-sections", "-u", "feature_value"])
-            .arg(&left)
-            .arg(&right)
-            .arg("-o")
-            .arg(&partial),
+        bald_ld().args(["-r", "--gc-sections", "-u", "feature_value"]).arg(&left).arg(&right).arg("-o").arg(&partial),
     );
     assert!(symtab_has(&partial, "feature_leaf"), "{}", readelf_ok(&["-sW"], &partial));
     let program = t.path("program");
@@ -485,13 +473,7 @@ fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
         ".data\n.globl foo, bar\n.type foo,@object\n.type bar,@object\n.size foo, 16\n.size bar, 8\nfoo:\nbar:\n.quad 1, 2\n",
     );
     let library = t.path("libalias.so");
-    checked(
-        Command::new(bald_bfd_executable())
-            .args(["-shared", "-soname", "libalias.so"])
-            .arg(&alias)
-            .arg("-o")
-            .arg(&library),
-    );
+    checked(bald_ld().args(["-shared", "-soname", "libalias.so"]).arg(&alias).arg("-o").arg(&library));
     let units = 40;
     let mut objects = Vec::new();
     for i in 0..units {
@@ -515,7 +497,7 @@ fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
     for threads in ["--threads=1", "--threads=4"] {
         let program = t.path("out");
         checked(
-            Command::new(bald_bfd_executable())
+            bald_ld()
                 .args([threads, "-no-pie", "-nostdlib", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-rpath"])
                 .arg(t.dir.path())
                 .arg("-o")
@@ -642,11 +624,7 @@ fn wild_2995_3001_truncated_x86_64_relaxation_spans_do_not_crash() {
         // Clang's assembler accepts a .reloc at any offset, as in the issues.
         let object = compile_with(&t, "clang", &[], &format!("case{i}.s"), source);
         for mode in ["-static", "-pie"] {
-            let out = Command::new(bald_bfd_executable())
-                .args([mode, "-e", "_start"])
-                .input_output(&object, t.path("out"))
-                .output()
-                .unwrap();
+            let out = bald_ld().args([mode, "-e", "_start"]).input_output(&object, t.path("out")).output().unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(
                 matches!(out.status.code(), Some(0 | 1)) && !stderr.contains("panicked"),
@@ -772,9 +750,7 @@ fn wild_800_no_dynamic_relocation_for_references_to_a_copy_relocated_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let lib = compile_with(&t, "cc", &["-fPIC"], "lib.c", "long shared_value = 5;\n");
     let library = t.path("liblib.so");
-    checked(
-        Command::new(bald_bfd_executable()).args(["-shared", "-soname", "liblib.so"]).arg(&lib).arg("-o").arg(&library),
-    );
+    checked(bald_ld().args(["-shared", "-soname", "liblib.so"]).arg(&lib).arg("-o").arg(&library));
     let main = compile_with(
         &t,
         "cc",

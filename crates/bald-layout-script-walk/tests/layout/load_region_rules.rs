@@ -1,5 +1,5 @@
+use crate::support::{self, WalkOptions};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_script_sections::Command;
 use std::num::NonZeroU32;
 
@@ -18,44 +18,13 @@ fn walk(script: &str, lld: bool, facts: &[(&[u8], u64, u64, u64)]) -> Vec<Output
         .collect();
     let order: Vec<_> = (0..outputs.len()).map(|i| OutputSectionId::from_u32(i as u32)).collect();
     let anchors: Vec<_> = outputs.iter().map(|o| o.script_index().unwrap() as i64).collect();
-    bald_layout_script_walk::one_pass(
+    support::walk(
         &mut outputs,
-        &mut [],
-        &PassInputs {
-            reserved_loads: 0,
-            empty_retention: Default::default(),
-            reuse: None,
-            layout: ScriptLayoutInputs {
-                by_command: &[],
-                early_defined: None,
-                sections: &sections,
-                order: &order,
-                script_dots: &[],
-                object_symbols: &Default::default(),
-                provided_symbols: &Default::default(),
-                base: 0x400000,
-                page: 4096,
-                segments: bald_layout_placement::SegmentRules::gnu(false),
-                headerless: false,
-                load_headers: false,
-                always_made: &[],
-            },
-            plans: &[],
-            anchors: &anchors,
-            dots: &Default::default(),
-            previous_sections: &Default::default(),
-            previous_relro_len: None,
-            previous_symbols: None,
-            headers_size: 64,
-            assign_addresses: true,
-            relocatable: false,
-            lld,
-            injected_tails: &[],
-            linker_made: &[],
-        },
-        bald_elf_types::Arch::X86_64,
-    )
-    .unwrap();
+        &sections,
+        &order,
+        &anchors,
+        WalkOptions { lld, base: 0x400000, headerless: false, ..WalkOptions::default() },
+    );
     outputs
 }
 #[test]

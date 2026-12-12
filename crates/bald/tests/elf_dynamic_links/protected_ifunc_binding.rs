@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -10,9 +11,7 @@ const DEFINITION: &str = "static int impl(void){return 7;} static void *res(void
     __attribute__((visibility(\"protected\"))) int prot(void) __attribute__((ifunc(\"res\")));";
 
 fn checked(command: &mut Command) -> String {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    command.checked_stdout()
 }
 fn compile(dir: &Path, compiler: &str, target: Option<&str>, name: &str, source: &str) -> PathBuf {
     let path = dir.join(format!("{name}.c"));
@@ -130,8 +129,7 @@ fn ppc64_mixed_ifunc_calls_got_loads_and_words_keep_their_function_addresses() {
                         .arg(&main)
                         .arg(&library)
                         .arg("-Wl,-rpath,$ORIGIN")
-                        .arg("-o")
-                        .arg(&executable),
+                        .output_file(&executable),
                 );
                 checked(Command::new("qemu-ppc64le").arg("-L").arg(&sysroot).arg(&executable));
             }

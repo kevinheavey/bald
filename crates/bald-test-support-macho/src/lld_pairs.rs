@@ -3,7 +3,7 @@
 //! the outputs, so the tests work on any host with clang.
 
 use crate::image::{LoadCommand, MachoSection, Segment, Symbol, load_commands, segments, symbol_table};
-use crate::macho::{Md, ld64};
+use crate::macho::{Md, ld64, macos_version};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use std::cell::Cell;
@@ -152,12 +152,10 @@ impl LldPairs {
 
     /// A TAPI v4 stub for arm64 and x86_64 macOS with `body` after its install name.
     pub fn stub(&self, body: &str) -> PathBuf {
-        let path = self.path(&format!("lib{}.tbd", self.next()));
         let text = format!(
             "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: /usr/lib/libZ6.dylib\n{body}...\n"
         );
-        std::fs::write(&path, text).unwrap();
-        path
+        self.write(&format!("lib{}.tbd", self.next()), &text)
     }
 
     pub fn write(&self, name: &str, text: &str) -> PathBuf {
@@ -185,7 +183,7 @@ impl LldPairs {
             command
         };
         let version = self.version.get().unwrap_or("13");
-        command.env("BALD_CACHE", "0").args(["-arch", arch, "-platform_version", "macos", version, version]);
+        command.env("BALD_CACHE", "0").args(["-arch", arch]).args(macos_version(version));
         bald_test_support_lld::args_verbatim(&mut command, flags, &self.path(&format!("flags{}.rsp", self.next())));
         let result = command.args(inputs).arg("-o").arg(&out).output().unwrap();
         let stderr = String::from_utf8_lossy(&result.stderr).into_owned();

@@ -44,8 +44,7 @@ fn large_discarded_groups_preserve_debug_twins_without_blocking_the_writer_pool(
                 .args(["--no-fork", threads, "--build-id=none"])
                 .arg(&root)
                 .args(&copies)
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .checked_as("debug twin link");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();

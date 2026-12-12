@@ -23,13 +23,11 @@ fn a_plain_definition_and_a_default_version_share_one_object() {
     ] {
         let map = t.write("v.map", script);
         let library = t.path("x.so");
-        let output = uncached(bald_bfd_executable())
+        uncached(bald_bfd_executable())
             .args(["-flavor", "ld.bfd", "-shared"])
             .arg(format!("--version-script={}", map.display()))
             .input_output(&object, &library)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{script}: {}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
         let value = |name: &str| {
             symbols

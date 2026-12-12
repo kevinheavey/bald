@@ -1,6 +1,5 @@
 //! Cross-target backlog regressions. LLVM supplies objects; GNU binutils
 //! and QEMU add rewrite/runtime checks when installed.
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
@@ -41,8 +40,7 @@ impl T {
         command
             .args(["--no-fork", "--threads=1"])
             .args(args)
-            .arg("-o")
-            .arg(self.path(name))
+            .output_file(self.path(name))
             .args(files)
             .env("BALD_CACHE", "0")
             .output()
@@ -93,7 +91,7 @@ fn riscv_attributes_segment_survives_binutils_rewrites() {
                 } else {
                     rewrite.arg(&exe).arg(&copied);
                 }
-                output_ok(&mut rewrite, "binutils rewrite");
+                rewrite.checked_as("binutils rewrite");
                 t.run("qemu-riscv64", &copied, 42);
             }
         }

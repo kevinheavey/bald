@@ -232,32 +232,7 @@ fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>])
                 assert!(output.status.success(), "{target} derived={derived}: {log}");
                 log
             };
-            for (step, count) in [0usize, 1, 5, 0, 2, 9, 1, 0, 3].into_iter().enumerate() {
-                let source = if derived { "alias" } else { imported };
-                let iat = if cached_iat { format!("{pointer} __imp_{imported}\n") } else { String::new() };
-                let body = iat
-                    + &(0..count)
-                        .map(|i| format!("{pointer} {source}+{}\n.long {source}-.-4\n", i * 4 + 12))
-                        .collect::<String>();
-                let guard_metadata = if cfg {
-                    let mut metadata = String::from(".def @feat.00; .scl 3; .type 0; .endef\n.set @feat.00,0x800\n");
-                    if count != 0 {
-                        metadata += &format!(".section .giats$y,\"dr\"\n.symidx __imp_{imported}\n");
-                    }
-                    metadata
-                } else {
-                    String::new()
-                };
-                compile_input(format!(
-                    ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{body}.long {step}\n{guard_metadata}"
-                ));
-                let log = link(false);
-                if step != 0 {
-                    assert!(
-                        log.contains("patch-link") && (log.contains("pe-replace:") || log.contains("pe-narrow:")),
-                        "{target} derived={derived} step={step}: {log}"
-                    );
-                }
+            let check_loader_imports = |step: usize| {
                 link(true);
                 let [warm_imports, fresh_imports] = coff_imports(t, loader_imports);
                 if warm_imports != fresh_imports {
@@ -284,6 +259,35 @@ fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>])
                     warm_imports, fresh_imports,
                     "{target} derived={derived} step={step}: loader imports differ from fresh"
                 );
+                warm_imports
+            };
+            for (step, count) in [0usize, 1, 5, 0, 2, 9, 1, 0, 3].into_iter().enumerate() {
+                let source = if derived { "alias" } else { imported };
+                let iat = if cached_iat { format!("{pointer} __imp_{imported}\n") } else { String::new() };
+                let body = iat
+                    + &(0..count)
+                        .map(|i| format!("{pointer} {source}+{}\n.long {source}-.-4\n", i * 4 + 12))
+                        .collect::<String>();
+                let guard_metadata = if cfg {
+                    let mut metadata = String::from(".def @feat.00; .scl 3; .type 0; .endef\n.set @feat.00,0x800\n");
+                    if count != 0 {
+                        metadata += &format!(".section .giats$y,\"dr\"\n.symidx __imp_{imported}\n");
+                    }
+                    metadata
+                } else {
+                    String::new()
+                };
+                compile_input(format!(
+                    ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{body}.long {step}\n{guard_metadata}"
+                ));
+                let log = link(false);
+                if step != 0 {
+                    assert!(
+                        log.contains("patch-link") && (log.contains("pe-replace:") || log.contains("pe-narrow:")),
+                        "{target} derived={derived} step={step}: {log}"
+                    );
+                }
+                let warm_imports = check_loader_imports(step);
                 let encoded = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
                 let state = State::decode(&encoded)
                     .unwrap_or_else(|| panic!("{target} derived={derived}: invalid generated state"));
@@ -445,32 +449,7 @@ fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>])
                 ));
                 let log = link(false);
                 assert!(log.contains("patch-link:"), "{target} derived={derived} class-step={step}: {log}");
-                link(true);
-                let [warm_imports, fresh_imports] = coff_imports(t, loader_imports);
-                if warm_imports != fresh_imports {
-                    let bytes = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
-                    let state = State::decode(&bytes).unwrap();
-                    let view = View::parse(state.pseudo.as_deref().unwrap()).unwrap();
-                    for alias in view.aliases().rows() {
-                        eprintln!(
-                            "alias={alias:?} binding={:?} source_users={:?} iat_users={:?}",
-                            state.resolve_key(alias.source),
-                            view.scopes().unwrap().users(alias.source),
-                            view.scopes().unwrap().users(alias.import)
-                        );
-                        if let Some(roots) = &state.roots {
-                            eprintln!(
-                                "iat_roots={:?} iat_aliases={:?}",
-                                roots.for_key(alias.import).collect::<Vec<_>>(),
-                                roots.aliases_for(alias.import).collect::<Vec<_>>()
-                            );
-                        }
-                    }
-                }
-                assert_eq!(
-                    warm_imports, fresh_imports,
-                    "{target} derived={derived} step={step}: loader imports differ from fresh"
-                );
+                check_loader_imports(step);
                 let encoded = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
                 let state = State::decode(&encoded)
                     .unwrap_or_else(|| panic!("{target} derived={derived}: invalid generated state"));

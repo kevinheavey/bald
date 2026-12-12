@@ -2,7 +2,6 @@
 //! exported symbols, `-static` positions, version nodes and their symbols,
 //! dynamic flags, section headers, BTI reports and `--just-symbols`.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -14,15 +13,7 @@ use std::path::{Path, PathBuf};
 const STACK: &str = "\n.section .note.GNU-stack,\"\",@progbits\n";
 
 fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], true)?;
     obj(&t, "entry", ".text\n.globl _start\n_start: ret\n");
     Some(t)
 }

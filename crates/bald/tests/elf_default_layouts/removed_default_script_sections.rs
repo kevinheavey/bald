@@ -6,8 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn run_ok(dir: &Path, program: &str, args: &[&str]) -> String {
-    let out = uncached_in(program, dir).args(args).output().unwrap();
-    assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = uncached_in(program, dir).args(args).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 

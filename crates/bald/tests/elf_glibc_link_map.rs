@@ -1,18 +1,20 @@
 //! Public link-map and address lookup coverage adapted from glibc's elf tests.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(
-        with_bald("cc", t).args(objects).args(flags).arg("-o").arg(&image),
-        &format!("link object lookup fixture {name}"),
-    );
+    with_bald("cc", t)
+        .args(objects)
+        .args(flags)
+        .output_file(&image)
+        .checked_as(&format!("link object lookup fixture {name}"));
     image
 }
 
@@ -79,7 +81,7 @@ fn fixture(t: &mut TestDir, source: &str, static_link: bool) -> PathBuf {
 }
 
 fn check(t: &TestDir, image: &Path) {
-    output_ok(Command::new(image).env("LD_LIBRARY_PATH", t.dir.path()), "check address lookup against link maps");
+    Command::new(image).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("check address lookup against link maps");
 }
 
 fn lookup_objects(static_link: bool) {

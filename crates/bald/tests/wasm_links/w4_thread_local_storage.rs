@@ -140,16 +140,13 @@ fn pic_tls_without_shared_memory() {
         int through(void) { return *pointer; }
         int *address(void) { return &value; }
         void *base(void) { return __builtin_wasm_tls_base(); }";
-    for wide in [false, true] {
-        if wide && !bald_test_support_wasm_objects::node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let mut flags = vec!["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory"];
         if wide {
             flags.push("--target=wasm64");
         }
         let obj = t.obj("pic_tls", source, &flags);
-        let width: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let width = crate::harness::wide_flag(wide);
         for inputs in [vec![obj.clone()], vec![t.partial(std::slice::from_ref(&obj), width, Linker::Bald)]] {
             let main = t.path("pic-tls-main.wasm");
             let pie = [&["--pie", "--import-memory", "--export-all"], width].concat();
@@ -168,11 +165,8 @@ fn pic_tls_without_shared_memory() {
 #[test]
 fn tls_only_pic_active_data() {
     let Some(t) = W::new() else { return };
-    for wide in [false, true] {
-        if wide && !bald_test_support_wasm_objects::node_runs_wasm64() {
-            continue;
-        }
-        let width: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+    for wide in crate::harness::widths() {
+        let width = crate::harness::wide_flag(wide);
         for visibility in ["hidden", "default"] {
             let visibility_flag = format!("-fvisibility={visibility}");
             let mut flags = vec!["-fPIC", &visibility_flag, "-matomics", "-mbulk-memory"];

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_input_fingerprint::fingerprint;
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::{fs, process::Command};
 
 #[test]
@@ -32,11 +32,7 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
             }
         };
         let link = |cold| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-            if incremental {
-                command.arg("--incremental");
-            }
+            let mut command = crate::support::relink_mode(dir, cold, incremental);
             checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
                 "--build-id=none",
                 "-e",
@@ -63,7 +59,7 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
             assert_eq!(log.contains("patch-link"), patch, "incremental={incremental}, value={value}: {log}");
             assert!(!log.contains("null-link"), "{log}");
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(value));
-            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let expected = linked_output(dir);
             link(true);
             assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
             assert!(link(false).contains("null-link"));
@@ -77,13 +73,13 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
         stage(9, false, 0);
         let log = link(false);
         assert!(!log.contains("patch-link") && !log.contains("null-link"), "{log}");
-        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let expected = linked_output(dir);
         link(true);
         assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
         assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(9));
         stage(10, false, 0);
         assert!(link(false).contains("patch-link"));
-        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let expected = linked_output(dir);
         link(true);
         assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
     }
@@ -100,11 +96,7 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
             ".text\n.globl entry\nentry: mov reference(%rip),%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
         let link = |cold| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-            if incremental {
-                command.arg("--incremental");
-            }
+            let mut command = crate::support::relink_mode(dir, cold, incremental);
             checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
                 "--build-id=none",
                 "-e",
@@ -138,7 +130,7 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
                 assert_eq!(log.contains("patch-link"), patch, "{log}");
             }
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(size));
-            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let expected = linked_output(dir);
             link(true);
             assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
             assert!(fs::read(dir.join("cache")).unwrap().windows(8).any(|w| w == b"BWINPRF\0"));

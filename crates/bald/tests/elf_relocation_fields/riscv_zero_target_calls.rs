@@ -49,8 +49,7 @@ impl Fixture {
             .args(["--no-fork", "--threads=1", "-static"])
             .args(flags)
             .args(objects)
-            .arg("-o")
-            .arg(self.path(name))
+            .output_file(self.path(name))
             .output()
             .unwrap()
     }
@@ -156,9 +155,7 @@ fn unresolved_weak_calls_follow_each_driver_policy() {
                     command
                         .env("BALD_CACHE", "0")
                         .args(["-static", "-Ttext=0x90000000", relaxation])
-                        .arg(&caller)
-                        .arg("-o")
-                        .arg(t.path(name))
+                        .input_output(&caller, t.path(name))
                         .checked_output();
                     assert_eq!(t.pair(name), [0x297, 0x280e7], "RV{bits} {relocation} {relaxation}");
                 }

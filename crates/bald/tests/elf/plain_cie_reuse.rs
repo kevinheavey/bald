@@ -1,6 +1,6 @@
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 const LEAVES: &str = r#"
@@ -105,7 +105,7 @@ fn large_cross_file_plain_cies_preserve_signal_and_personality_distinctions() {
     let cached = t.path("cached");
     let mut original = None;
     for round in 0..2 {
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .env("BALD_CACHE", t.path("cache"))
             .args(["--no-fork", "--icf=all", "--incremental", "--stats", "-o"])
             .arg(&cached)

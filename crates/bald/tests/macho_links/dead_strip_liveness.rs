@@ -1,30 +1,16 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
 use bald_test_support_macho::macho::Md;
-use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 const LC_LOAD_DYLIB: u32 = 0xc;
 
-/// A stand-in SDK root holding a libSystem stub.
-fn sdk(t: &Md) -> PathBuf {
-    stub_sdk(
-        t.path("sdk"),
-        &[("libSystem.tbd", Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder").version("1"))],
-    )
-}
-
 fn link(program: &Path, arch: &str, root: &Path, out: &Path, args: &[&Path], flags: &[&str]) {
-    uncached(program)
-        .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
-        .arg(root)
-        .arg("-o")
-        .arg(out)
+    crate::support::macos11_command(program, arch, root, out)
         .args(args)
         .args(flags)
         .arg("-lSystem")
@@ -49,7 +35,7 @@ fn loads(image: &Path) -> Vec<(u32, String)> {
 #[test]
 fn dead_strip_dylibs_keeps_a_dylib_referenced_only_from_stripped_code() {
     let Some(t) = Md::with_tools() else { return };
-    let root = sdk(&t);
+    let root = crate::support::puts_sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
@@ -107,7 +93,7 @@ fn dead_strip_dylibs_keeps_a_dylib_referenced_only_from_stripped_code() {
 #[test]
 fn dead_stripped_native_common_does_not_retain_a_dylib_exporting_the_same_name() {
     let Some(t) = Md::with_tools() else { return };
-    let root = sdk(&t);
+    let root = crate::support::puts_sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     for arch in ["arm64", "x86_64"] {
         let target = format!("{arch}-apple-macos11");

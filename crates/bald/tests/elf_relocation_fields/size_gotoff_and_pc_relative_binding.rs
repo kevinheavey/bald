@@ -45,8 +45,7 @@ fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
                     uncached(bald_bfd_executable())
                         .args(["--no-fork", icf, threads, "--defsym=alias=target", "--defsym=chain=alias"])
                         .args(&t.objects)
-                        .arg("-o")
-                        .arg(&image)
+                        .output_file(&image)
                         .checked_as("cold link alias sizes");
                     // Some x86-64 kernels lack IA32 execution support. Still
                     // check the linked SIZE32 fields and folding on those hosts.

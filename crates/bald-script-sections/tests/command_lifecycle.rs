@@ -1,5 +1,9 @@
 use bald_script_sections::{Command, OutputSection, Place, SecCommand, Sections};
 
+fn from_commands(commands: Vec<Command>) -> Sections {
+    Sections::from_parsed(commands, vec![], vec![], vec![], vec![], vec![])
+}
+
 fn spec(rank: u32, file: &str, pattern: &str) -> bald_script_sections::InputSpec {
     bald_script_sections::InputSpec {
         rank: bald_script_sections::InputSpecId::from_u32(rank),
@@ -19,7 +23,7 @@ fn spec(rank: u32, file: &str, pattern: &str) -> bald_script_sections::InputSpec
 /// Every query over derived state answers as a script built from scratch
 /// with the same commands does.
 fn assert_matches_fresh(sections: &Sections) {
-    let fresh = Sections::from_parsed(sections.commands().to_vec(), vec![], vec![], vec![], vec![], vec![]);
+    let fresh = from_commands(sections.commands().to_vec());
     assert_eq!(sections.file_sensitive(), fresh.file_sensitive());
     assert_eq!(sections.has_deferred_types(), fresh.has_deferred_types());
     assert_eq!(sections.has_output_addresses(), fresh.has_output_addresses());
@@ -97,19 +101,12 @@ fn edits_after_constraint_decisions_are_rejected_before_mutation() {
 #[test]
 #[expect(clippy::wildcard_enum_match_arm)]
 fn resolving_types_is_valid_after_decisions_and_changes_no_derived_query() {
-    let mut sections = Sections::from_parsed(
-        vec![Command::Output(Box::new(OutputSection {
-            name: ".typed".into(),
-            type_expression: Some(Box::new(bald_script_expr::Expr::Num(7))),
-            body: vec![SecCommand::Input(spec(0, "*", ".data"))],
-            ..Default::default()
-        }))],
-        vec![],
-        vec![],
-        vec![],
-        vec![],
-        vec![],
-    );
+    let mut sections = from_commands(vec![Command::Output(Box::new(OutputSection {
+        name: ".typed".into(),
+        type_expression: Some(Box::new(bald_script_expr::Expr::Num(7))),
+        body: vec![SecCommand::Input(spec(0, "*", ".data"))],
+        ..Default::default()
+    }))]);
     sections.decide_constraints(&[]);
     sections
         .resolve_types(|expression| match expression {
@@ -123,21 +120,14 @@ fn resolving_types_is_valid_after_decisions_and_changes_no_derived_query() {
 }
 
 fn sections() -> Sections {
-    Sections::from_parsed(
-        vec![
-            Command::Output(Box::new(OutputSection {
-                name: ".constrained".into(),
-                only_if_write: Some(true),
-                ..Default::default()
-            })),
-            Command::Output(Box::new(OutputSection { name: ".ordinary".into(), ..Default::default() })),
-        ],
-        vec![],
-        vec![],
-        vec![],
-        vec![],
-        vec![],
-    )
+    from_commands(vec![
+        Command::Output(Box::new(OutputSection {
+            name: ".constrained".into(),
+            only_if_write: Some(true),
+            ..Default::default()
+        })),
+        Command::Output(Box::new(OutputSection { name: ".ordinary".into(), ..Default::default() })),
+    ])
 }
 
 #[test]
@@ -191,14 +181,7 @@ fn output_lookup_tracks_reordering_renaming_and_duplicate_descriptions() {
     let output = |name: &str, kind| {
         Command::Output(Box::new(OutputSection { name: name.into(), sh_type: Some(kind), ..Default::default() }))
     };
-    let mut sections = Sections::from_parsed(
-        vec![output(".same", 1), output(".same", 2), output(".other", 3)],
-        vec![],
-        vec![],
-        vec![],
-        vec![],
-        vec![],
-    );
+    let mut sections = from_commands(vec![output(".same", 1), output(".same", 2), output(".other", 3)]);
     assert_eq!(sections.output(b".same").unwrap().sh_type, Some(1));
     sections.edit_commands(|commands| commands.reverse());
     assert_eq!(sections.output(b".same").unwrap().sh_type, Some(2));
@@ -224,7 +207,7 @@ fn output_lookup_skips_only_dropped_duplicates() {
             }))
         })
         .collect();
-    let sections = Sections::from_parsed(outputs, vec![], vec![], vec![], vec![], vec![]);
+    let sections = from_commands(outputs);
     assert_eq!(sections.output(b".same").unwrap().sh_type, Some(1));
     sections.decide_constraints(&[]);
     assert_eq!(sections.output(b".same").unwrap().sh_type, Some(2));

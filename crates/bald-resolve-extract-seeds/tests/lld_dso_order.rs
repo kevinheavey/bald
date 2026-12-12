@@ -10,7 +10,7 @@ use bald_resolve_extract_shadows::common_names::Names;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::build_lazy_table;
 use bald_resolve_types::name_hash;
-use support::library_image;
+use support::{library_image, parse_dso};
 enum Input<'a> {
     Summary { symbols: &'a [LazySym<'a>], metadata: &'a [GsymMeta], rank: u32, lazy: bool },
     Rescanned { symbols: &'a [LazySym<'a>], metadata: &'a [GsymMeta], rank: u32, lazy: bool },
@@ -52,10 +52,7 @@ fn lld_weak_then_lazy_then_dso_uses_original_input_rank_after_repacking() {
     Le::put_at(&mut image, 20, 1u32);
     Le::put_at(&mut image, 52, 64u16);
     Le::put_at(&mut image, 58, 64u16);
-    let mut library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "library.so".into(), "library.so", &image, false)
-    })
-    .unwrap();
+    let mut library = parse_dso(&storage, "library.so", &image, false);
     library.refs.push(DsoRef {
         symbol_index: 0,
         name: b"hook",
@@ -94,10 +91,7 @@ fn definition_only_dso_uses_input_boundary_and_real_references_keep_dynsym_order
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let image = library_image(reference_first);
-        let mut library = bald_test_support_par::par(|par| {
-            SharedObject::parse(par, &storage, "provider.so".into(), "provider.so", &image, false)
-        })
-        .unwrap();
+        let mut library = parse_dso(&storage, "provider.so", &image, false);
         // DT_NEEDED by itself adds a later input, not an intra-dynsym observer.
         library.needed.push(b"dependency.so");
         assert!(library.defs.contains_key(b"hook".as_slice()));
@@ -146,10 +140,7 @@ fn original_ir_history_blocks_only_named_lazy_demands_and_shared_strength() {
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = library_image(None);
-    let mut library = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "plugin.so".into(), "plugin.so", &image, false)
-    })
-    .unwrap();
+    let mut library = parse_dso(&storage, "plugin.so", &image, false);
     library.refs.push(DsoRef {
         symbol_index: 1,
         name: b"target",
@@ -312,14 +303,8 @@ fn needed_reload_reopens_only_the_named_dso_and_preserves_its_runtime_definition
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
     let image = library_image(None);
-    let first = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "first.so".into(), "first.so", &image, false)
-    })
-    .unwrap();
-    let duplicate = bald_test_support_par::par(|par| {
-        SharedObject::parse(par, &storage, "duplicate.so".into(), "duplicate.so", &image, false)
-    })
-    .unwrap();
+    let first = parse_dso(&storage, "first.so", &image, false);
+    let duplicate = parse_dso(&storage, "duplicate.so", &image, false);
     let symbols = [LazySym::StrongDef(b"hook")];
     let metadata = [GsymMeta { h: name_hash(b"hook"), c: name_confirm(keys, b"hook"), len: 4, flags: 0 }];
     let files = [

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -175,12 +175,7 @@ fn lld_shared_library_extracts_earlier_archive_member_for_later_reference() {
     }
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path();
-    let sh = |program: &str, args: &[&str]| {
-        let out =
-            uncached_in(program, path).args(args).output().unwrap_or_else(|error| panic!("run {program}: {error}"));
-        assert!(out.status.success(), "{program} {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    };
+    let sh = |program: &str, args: &[&str]| uncached_in(program, path).args(args).checked_stdout();
     std::fs::write(path.join("def.c"), "__attribute__((visibility(\"hidden\"))) int helper(int x) { return x + 1; }\n")
         .expect("write def.c");
     std::fs::write(path.join("use.c"), "int helper(int);\nint user(int x) { return helper(x); }\n")
@@ -286,8 +281,7 @@ fn gc_tools() -> bool {
 #[test]
 fn direct_cie_personalities_of_dead_fdes_are_collected() {
     skip_unless!(gc_tools());
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path();
+    let path = &scratch_dir();
     for (name, source) in [("cie", DEAD_CIE_ASM), ("personality", WEAK_PERSONALITY_ASM)] {
         std::fs::write(path.join(format!("{name}.s")), source).expect("write assembly");
         gc_command(
@@ -325,8 +319,7 @@ fn direct_cie_personalities_of_dead_fdes_are_collected() {
 #[test]
 fn partial_gc_keeps_constructor_arrays_and_separate_constructor_targets_in_both_flavors() {
     skip_unless!(gc_tools());
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path();
+    let path = &scratch_dir();
     std::fs::write(path.join("constructors.s"), PARTIAL_CONSTRUCTOR_ASM).expect("write assembly");
     std::fs::write(path.join("script.ld"), PARTIAL_CONSTRUCTOR_SCRIPT).expect("write script");
     gc_command(

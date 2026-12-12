@@ -1,15 +1,13 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{CheckedCommand, bald_link, command_in};
 use std::path::Path;
 use std::process::Command;
 
 use crate::support::{link_ok, write};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_link;
 
 fn run_ok(command: &mut Command, what: &str) {
-    let out = command.output().unwrap_or_else(|e| panic!("run {what}: {e}"));
-    assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+    command.checked_as(what);
 }
 
 /// `name -> value` for every symbol `nm` lists.

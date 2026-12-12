@@ -1,14 +1,13 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::have;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn ok(command: &mut Command, what: &str) -> Output {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{what} failed: {}", String::from_utf8_lossy(&output.stderr));
-    output
+    command.checked_as(what)
 }
 
 fn scratch(name: &str) -> PathBuf {

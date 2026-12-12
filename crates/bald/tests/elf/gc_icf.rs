@@ -1,14 +1,13 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{available, readelf, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::glibc_fixture;
 use bald_test_support_elf::elf_cache::{GC_FODDER, sym_addrs, sym_addrs_opt};
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
-use bald_test_support_elf::elf_harness::link_lld_ok;
+use bald_test_support_elf::elf_harness::{bald_ld, link_lld_ok};
 use bald_test_support_elf::elf_harness::{driver, link_image, plain_with, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
@@ -326,8 +325,7 @@ fn gc_keeps_comdat_groups_whole() {
 fn shared_lib_keeps_local_dynamic_tls() {
     // A shared library keeps local-dynamic TLS: TLSLD resolves to the module's
     // tls_index GOT entry, each variable to its DTPOFF from there.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write(
         "tls.c",
         "static __thread int ta = 30;
@@ -367,8 +365,7 @@ int main(void) {{
 fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
     // TLSDESC against a DSO's variable relaxes to initial-exec: lea becomes
     // mov from a GOTTPOFF slot.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write("impl.c", "__thread int tvar = 40;\n");
     let so = t.path("libdesctls.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
@@ -397,8 +394,7 @@ fn tlsdesc_against_dso_symbol_relaxes_to_ie() {
 fn version_script_and_versioned_imports_share_the_index_space() {
     // Version definitions and versioned imports share one versym index
     // space, and a library's UND imports carry st_value 0.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write(
         "v.c",
         "#include <stdlib.h>\n#include <string.h>\n\
@@ -674,11 +670,7 @@ void _start(void){ exit(pa(1) + pb(2) + plain_a(0) + plain_b(1)); }
         .arg(&src)
         .checked_output();
     let exe = t.path("out");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["--no-fork", "--icf=safe", "-o"])
-        .arg(&exe)
-        .arg(&obj)
-        .checked_output();
+    bald_ld().args(["--no-fork", "--icf=safe", "-o"]).arg(&exe).arg(&obj).checked_output();
     // taken_a(1)=7, taken_b(2)=12, plain_a(0)=9, plain_b(1)=15 -> 43
     assert_eq!(run(&exe).status.code(), Some(43));
     let a = sym_addrs_opt(&exe, &["taken_a", "taken_b", "plain_a", "plain_b"]);
@@ -690,8 +682,7 @@ void _start(void){ exit(pa(1) + pb(2) + plain_a(0) + plain_b(1)); }
 fn icf_folds_exception_code_and_unwinding_survives() {
     // Folded functions keep exactly one FDE (the representative's); a
     // C++ exception thrown through a folded frame must still unwind.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let exe = gxx_icf(
         &t,
         "e.cpp",
@@ -716,8 +707,7 @@ int main() {
 fn icf_never_folds_across_different_catch_types() {
     // Identical code catching different types differs only in the LSDA,
     // which is part of the fold identity.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let exe = gxx_icf(
         &t,
         "l.cpp",
@@ -775,11 +765,7 @@ int small_user2() { S s; may_throw(); return 2; }
         objects.push(obj);
     }
     let lib = t.path("out.so");
-    Command::new(bald_bfd_executable())
-        .args(["-shared", "--icf=all", "-o"])
-        .arg(&lib)
-        .args(&objects)
-        .checked_as("bald -shared --icf=all");
+    bald_ld().args(["-shared", "--icf=all", "-o"]).arg(&lib).args(&objects).checked_as("bald -shared --icf=all");
     let a = sym_addrs(&lib, &["_Z10small_userv", "_Z11small_user2v"]);
     assert_eq!(a[0], a[1], "identical EH functions did not fold");
 }
@@ -820,8 +806,7 @@ void _start(void) {{ exit(table_a[2] + table_b[3] + table_x[7] + 27); }}"
 fn icf_never_folds_across_different_cfi() {
     // Identical code with different CFI must not fold: the FDE and CIE
     // opcodes are part of the fold identity.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let asm = t.write(
         "f.s",
         r#"
@@ -1083,7 +1068,7 @@ fn stats_separates_enabled_icf_without_changing_the_image() {
     for (mode, enabled) in [("--icf=none", false), ("--icf=all", true)] {
         let expected = link_image(&t, "plain", &[mode], &[("BALD_CACHE", "0")]);
         let image = t.path("stats");
-        let result = Command::new(bald_bfd_executable())
+        let result = bald_ld()
             .env("BALD_CACHE", "0")
             .args([mode, "--stats", "-o"])
             .arg(&image)

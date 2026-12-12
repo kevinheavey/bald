@@ -383,7 +383,7 @@ fn pr_17287_as_needed_ignores_needed_entries_of_unneeded_libraries() {
     let args = ["-Wl,--as-needed", "-L.", "-lbar", "-ldummy", "-lfoo"];
     let mut command = driver(&t, "gcc");
     command.arg(&app).args(args).arg("-o").arg(&exe);
-    assert_success(&command.output().unwrap());
+    command.checked_output();
     let dynamic = readelf_stdout(&["-d"], &exe);
     assert!(dynamic.contains("[libbar.so]") && dynamic.contains("[libfoo.so]"), "{dynamic}");
     assert!(!dynamic.contains("[libdummy.so]"), "{dynamic}");

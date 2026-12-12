@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
@@ -49,7 +49,7 @@ fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations()
                             if optimized { "--branch-to-branch" } else { "--no-branch-to-branch" },
                         ]);
                     }
-                    output_ok(command.arg(&object).arg("-o").arg(&image), "link chain table");
+                    command.arg(&object).arg("-o").arg(&image).checked_as("link chain table");
                     let output = Command::new(&image).output().unwrap();
                     assert_eq!(output.status.code(), Some(0), "{linker:?}/{section}/{threads}/{optimized}: {output:?}");
                     let slot = sym_addr(&image, "slot");
@@ -135,7 +135,7 @@ fn weak_plt_relative_dispatch_tables_reach_the_loader_bound_function() {
                         if linked {
                             command.arg(&library);
                         }
-                        output_ok(command.arg("-o").arg(&image), "link weak dispatch table");
+                        command.arg("-o").arg(&image).checked_as("link weak dispatch table");
                         let output = Command::new(&image).env("LD_PRELOAD", &library).output().unwrap();
                         assert_eq!(
                             output.status.code(),
@@ -192,7 +192,7 @@ fn i386_weak_dispatch_table_entries_name_the_plt_and_keep_rel_addends() {
                     if linker == bald_bfd_executable() {
                         command.args(["--no-fork", threads]);
                     }
-                    output_ok(command.arg(&object).arg(&library).arg("-o").arg(&image), "link i386 dispatch table");
+                    command.arg(&object).arg(&library).arg("-o").arg(&image).checked_as("link i386 dispatch table");
                     let sections = readelf_stdout(&["-SW"], &image);
                     let plt = sections
                         .lines()

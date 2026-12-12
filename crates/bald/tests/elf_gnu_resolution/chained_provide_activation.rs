@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -27,8 +27,7 @@ fn chain_outputs(statements: &str) -> Option<Vec<(String, String, String)>> {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return None;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let files = [
         (
             "main.c",
@@ -140,8 +139,7 @@ fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let verbose = run_ok(Command::new(&reference).arg("--verbose"), "ld --verbose");
     let text = String::from_utf8_lossy(&verbose.stdout);
     let parts: Vec<&str> = text.split("==================================================").collect();
@@ -206,8 +204,7 @@ fn gnu_defined_of_another_name_assigned_by_an_earlier_insert_fragment_follows_la
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     for (name, text) in [
         (
             "stack.ld",

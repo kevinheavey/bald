@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{scratch_dir, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -35,8 +35,7 @@ fn link_and_run(dir: &Path, bin: &Path, out: &str, inputs: &[&str]) -> String {
         .arg(format!("-B{}", bin.display()))
         .arg("-no-pie")
         .args(inputs)
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .output()
         .unwrap();
     assert!(link.status.success(), "link {out} {inputs:?}: {}", String::from_utf8_lossy(&link.stderr));

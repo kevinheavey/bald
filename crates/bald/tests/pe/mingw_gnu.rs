@@ -7,6 +7,19 @@ use bald_test_support_pe::pe::gcc_bald_command as gcc_bald;
 use bald_test_support_pe::pe::{P, assert_ok, has, mingw_tool, pe_command, run, stderr};
 use std::process::Command;
 
+/// An address from a three-column llvm-nm row.
+fn symbol_address(symbols: &str, name: &str) -> u64 {
+    symbols
+        .lines()
+        .find_map(|line| {
+            let mut words = line.split_whitespace();
+            let address = words.next()?;
+            let _kind = words.next()?;
+            (words.next()? == name && words.next().is_none()).then(|| u64::from_str_radix(address, 16).unwrap())
+        })
+        .unwrap_or_else(|| panic!("no {name}: {symbols}"))
+}
+
 /// Whether `tool` runs, and a PE runner is at hand.
 fn have(tool: &str) -> bool {
     if !available(tool) || (cfg!(not(windows)) && !available("wine")) {
@@ -505,15 +518,7 @@ fn ld_lld_mingw_options_apply() {
     // Compare that movement with the reference, and check each actual call.
     let layout = |image: &str| {
         let symbols = run(Command::new("llvm-nm").arg(t.path(image)));
-        let address = |name| {
-            symbols
-                .lines()
-                .find_map(|line| {
-                    let words: Vec<_> = line.split_whitespace().collect();
-                    (words.len() == 3 && words[2] == name).then(|| u64::from_str_radix(words[0], 16).unwrap())
-                })
-                .unwrap_or_else(|| panic!("no {name}: {symbols}"))
-        };
+        let address = |name| symbol_address(&symbols, name);
         (address("main"), address("dfunc"), address("__imp_dfunc"))
     };
     let mut actual = Vec::new();
@@ -987,15 +992,7 @@ fn gnu_pe_option_semantics() {
         };
         assert_ok(&out);
         let symbols = run(Command::new("llvm-nm").arg(t.path(image)));
-        let address = |name| {
-            symbols
-                .lines()
-                .find_map(|line| {
-                    let words: Vec<_> = line.split_whitespace().collect();
-                    (words.len() == 3 && words[2] == name).then(|| u64::from_str_radix(words[0], 16).unwrap())
-                })
-                .unwrap_or_else(|| panic!("no {name}: {symbols}"))
-        };
+        let address = |name| symbol_address(&symbols, name);
         let start = address("_binary_blob_txt_start");
         assert_eq!(address("_binary_blob_txt_end") - start, 4);
         assert_eq!(address("_binary_blob_txt_size"), 4);

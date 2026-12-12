@@ -2,7 +2,7 @@ use crate::support::{archive, setup_with, wasm_compile_o1};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::wasm_linker;
-use bald_test_support_wasm_reader::export_names;
+use bald_test_support_wasm_reader::export_names_in as exports;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -58,11 +58,6 @@ fn run(dir: &Path, module: &Path) -> String {
     let runner = write_fixture(dir.join("run.js"), RUNNER);
     let output = Command::new("node").arg(&runner).arg(module).checked_output();
     String::from_utf8_lossy(&output.stdout).trim().replace('\n', " ")
-}
-
-/// The export names, in order.
-fn exports(module: &Path) -> Vec<String> {
-    export_names(&std::fs::read(module).unwrap())
 }
 
 /// wasm-ld 23 takes a function's `export_name` (the object's
