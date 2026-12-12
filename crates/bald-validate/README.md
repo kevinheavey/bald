@@ -1,0 +1,69 @@
+# bald-validate
+
+Check one cold static x86-64 ELF executable against its direct input objects.
+Supply the exact objects in command order, including repeated objects. Keep
+the files unchanged between linking and checking. The checker reads bytes
+and never runs the executable. Neither the library nor the command invokes
+Bald, Python or another linker.
+
+```sh
+cargo build --locked -p bald-validate
+target/debug/bald-validate app start.o left.o right.o
+target/debug/bald-validate --stripped --text 0x420000 --data 0x480000 app start.o left.o right.o
+```
+
+Use `--stripped` for strip-all. Both modes require section headers. Set
+`--text` and `--data` when those addresses were requested. Otherwise their
+observed bases are free within mapping constraints. Addresses accept decimal
+or hexadecimal with a `0x` prefix. The library takes the same facts in
+`Options` and accepts byte slices via `bald_validate::validate`.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All required checks passed. Counts include BSS and exclude alignment gaps. |
+| 1 | The image or its metadata contradicts the invocation or inputs. |
+| 2 | Unsupported case or invalid input object. |
+| 3 | Command usage or file error. |
+
+Treat every other outcome, including a timeout, as a failed check.
+
+## Contract
+
+Use little-endian ELF64 ET_REL inputs, static ET_EXEC output, ordinary
+input-order layout, separate page mappings and `_start` in text. For Bald
+use `--no-incremental --build-id=none -static -e _start`. The test driver
+must supply the intended mode. The checker cannot infer all original flags
+or prove it received the correct files.
+
+* Only ordinary allocated `.text`, `.rodata`, `.data` and `.bss` are in
+  scope. Check aligned contribution placement, load permissions and extents,
+  section-to-file mapping, BSS zero fill and entry. Check all unchanged input
+  bytes and all non-overlapping RELA fields. Padding bytes are unconstrained.
+* For each ordinary global name require the unique strong definition or the
+  first weak definition. Undefined weak references resolve to zero. Local
+  references use the defining file and symbol index. In unstripped images
+  check input global definitions and retained named local symbols, including
+  repeated names. Extra linker-defined names are outside the claim.
+* Decode x86-64 64, PC32, PLT32, PC64, 32 and 32S fields from the image
+  with their ABI widths and signedness. PLT32 binds directly. Compare the
+  reconstructed target with the input-derived definition. A matching output
+  symbol cannot excuse a misdirected call.
+
+This profile excludes archives, GC, folding, instruction rewriting, TLS,
+LTO, custom scripts, generated sections, dynamic binding and sectionless
+images. A pass does not certify arbitrary ELF metadata, loader behavior or
+execution. The binary reader uses the low-level ELF API of `object`. Neither
+validator package uses Bald's parsers, resolver, layout or relocation code.
+
+## Checks
+
+```sh
+cargo test --locked -p bald-validate -p bald-validate-elf
+python3 scripts/kani.py bald-validate
+```
+
+The integration tests use GNU as and ld.bfd on x86-64 Linux. The Kani
+checks cover selection across three definitions, the PC32/PLT32 decoding
+predicate and the byte partition for two fields. They assume decoded records.
+See the [plan](../../clanker-docs/translation-validation-plan.md) for the
+remaining obligations.

@@ -21999,6 +21999,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-validate-elf"
+version = "0.1.0"
+dependencies = [
+ "object",
+]
+
+[[package]]
 name = "bald-veneer-bins"
 version = "6.1.0"
 dependencies = [
@@ -24027,6 +24042,15 @@ checksum = "66a79c372cdbf45bf4548fd4aa40a0b2805ef2ee8e25e5185e11bf2b5c5de366"
 dependencies = [
  "cc",
  "cty",
+]
+
+[[package]]
+name = "object"
+version = "0.38.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "271638cd5fa9cca89c4c304675ca658efc4e64a66c716b7cfe1afb4b9611dbbc"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

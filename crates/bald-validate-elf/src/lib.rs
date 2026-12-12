@@ -1,0 +1,307 @@
+//! Strict x86-64 ELF records for the independent static-link checker.
+//! Keep wire indices (including index zero) and symbol names as bytes.
+#![forbid(unsafe_code)]
+
+use object::LittleEndian as Le;
+use object::elf;
+use object::read::elf::{FileHeader, ProgramHeader, SectionHeader};
+
+#[derive(Debug)]
+pub enum ReadError {
+    Unsupported(String),
+    Malformed(String),
+}
+
+impl From<String> for ReadError {
+    fn from(message: String) -> Self {
+        Self::Malformed(message)
+    }
+}
+
+impl From<&str> for ReadError {
+    fn from(message: &str) -> Self {
+        Self::Malformed(message.to_owned())
+    }
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unsupported(s) | Self::Malformed(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+#[derive(Debug)]
+pub struct Elf<'a> {
+    pub kind: u16,
+    pub entry: u64,
+    pub phoff: u64,
+    pub sections: Vec<Section<'a>>,
+    pub segments: Vec<Segment>,
+    pub symbols: Vec<Symbol<'a>>,
+    pub relas: Vec<Rela>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Section<'a> {
+    pub name: &'a [u8],
+    pub kind: u32,
+    pub flags: u64,
+    pub addr: u64,
+    pub offset: u64,
+    pub size: u64,
+    pub align: u64,
+    pub link: usize,
+    pub info: usize,
+    /// Empty for NOBITS, even when the memory size is nonzero.
+    pub data: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Segment {
+    pub kind: u32,
+    pub flags: u32,
+    pub offset: u64,
+    pub vaddr: u64,
+    pub filesz: u64,
+    pub memsz: u64,
+    pub align: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Symbol<'a> {
+    pub name: &'a [u8],
+    pub bind: u8,
+    pub kind: u8,
+    pub vis: u8,
+    /// May also contain SHN_UNDEF, SHN_ABS or SHN_COMMON.
+    pub section: usize,
+    pub value: u64,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Rela {
+    /// Input section to which the field belongs (sh_info).
+    pub section: usize,
+    pub offset: u64,
+    pub kind: u32,
+    pub symbol: usize,
+    pub addend: i64,
+}
+
+fn name(table: &[u8], offset: u32) -> Result<&[u8], String> {
+    let tail = table.get(offset as usize..).ok_or("name offset outside string table")?;
+    let end = tail.iter().position(|&b| b == 0).ok_or("unterminated ELF name")?;
+    Ok(&tail[..end])
+}
+
+fn strings<'a>(table: &[elf::SectionHeader64<Le>], index: usize, data: &'a [u8]) -> Result<&'a [u8], String> {
+    let header = table.get(index).filter(|h| h.sh_type(Le) == elf::SHT_STRTAB).ok_or("expected string table")?;
+    let bytes = header.data(Le, data).map_err(|e| e.to_string())?;
+    if bytes.first() != Some(&0) || bytes.last() != Some(&0) {
+        return Err("missing string table sentinel".into());
+    }
+    Ok(bytes)
+}
+
+fn symbols<'a>(
+    headers: &[elf::SectionHeader64<Le>],
+    table: &Section<'a>,
+    data: &'a [u8],
+) -> Result<Vec<Symbol<'a>>, ReadError> {
+    let names = strings(headers, table.link, data)?;
+    let rows = object::pod::slice_from_all_bytes::<elf::Sym64<Le>>(table.data).map_err(|_| "partial symbol record")?;
+    if table.info == 0 || table.info > rows.len() || table.data.get(..24) != Some(&[0; 24]) {
+        return Err("invalid symbol table prefix".into());
+    }
+    rows.iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let section = row.st_shndx.get(Le);
+            if section == elf::SHN_XINDEX || row.st_other > 3 {
+                return Err(ReadError::Unsupported(format!("metadata on symbol {index}")));
+            }
+            if !matches!(section, elf::SHN_ABS | elf::SHN_COMMON) && usize::from(section) >= headers.len() {
+                return Err(format!("invalid section on symbol {index}").into());
+            }
+            if (index < table.info) != (row.st_bind() == elf::STB_LOCAL) {
+                return Err(format!("symbol {index} contradicts the first global index").into());
+            }
+            Ok(Symbol {
+                name: name(names, row.st_name.get(Le))?,
+                bind: row.st_bind(),
+                kind: row.st_type(),
+                vis: row.st_visibility(),
+                section: usize::from(section),
+                value: row.st_value.get(Le),
+                size: row.st_size.get(Le),
+            })
+        })
+        .collect()
+}
+
+fn relocations(sections: &[Section<'_>], symtab: Option<usize>, symbol_count: usize) -> Result<Vec<Rela>, String> {
+    let mut result = Vec::new();
+    for table in sections.iter().filter(|s| s.kind == elf::SHT_RELA) {
+        if Some(table.link) != symtab || table.info == 0 || table.info >= sections.len() {
+            return Err("invalid RELA symbol table or target section".into());
+        }
+        let entries =
+            object::pod::slice_from_all_bytes::<elf::Rela64<Le>>(table.data).map_err(|_| "partial RELA record")?;
+        for row in entries {
+            let symbol = row.r_sym(Le, false) as usize;
+            if symbol >= symbol_count {
+                return Err(format!("invalid RELA symbol {symbol}"));
+            }
+            result.push(Rela {
+                section: table.info,
+                offset: row.r_offset.get(Le),
+                kind: row.r_type(Le, false),
+                symbol,
+                addend: row.r_addend.get(Le),
+            });
+        }
+    }
+    Ok(result)
+}
+
+fn segments(header: &elf::FileHeader64<Le>, data: &[u8]) -> Result<Vec<Segment>, String> {
+    let records = header.program_headers(Le, data).map_err(|e| e.to_string())?;
+    records
+        .iter()
+        .enumerate()
+        .map(|(i, raw)| {
+            let segment = Segment {
+                kind: raw.p_type(Le),
+                flags: raw.p_flags(Le),
+                offset: raw.p_offset(Le),
+                vaddr: raw.p_vaddr(Le),
+                filesz: raw.p_filesz(Le),
+                memsz: raw.p_memsz(Le),
+                align: raw.p_align(Le),
+            };
+            if segment.filesz != 0 && raw.data(Le, data).is_err() {
+                return Err(format!("segment {i} exceeds the file"));
+            }
+            if segment.vaddr.checked_add(segment.memsz).is_none()
+                || (segment.align > 1 && !segment.align.is_power_of_two())
+                || (segment.kind == elf::PT_LOAD
+                    && (segment.filesz > segment.memsz
+                        || segment.offset % segment.align.max(1) != segment.vaddr % segment.align.max(1)))
+            {
+                return Err(format!("invalid segment {i} geometry"));
+            }
+            Ok(segment)
+        })
+        .collect()
+}
+
+/// Read all records in the ordinary, single-static-symbol-table ELF64 profile.
+/// Unsupported features and incomplete records both prevent a successful read.
+pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
+    let kind = header.e_type(Le);
+    if !header.is_little_endian()
+        || header.e_machine(Le) != elf::EM_X86_64
+        || !matches!(kind, elf::ET_REL | elf::ET_EXEC)
+    {
+        return Err(ReadError::Unsupported("ELF target or type".into()));
+    }
+    if header.e_ehsize(Le) != 64 || header.e_version(Le) != 1 {
+        return Err("invalid ELF header size or version".into());
+    }
+    let phoff = header.e_phoff(Le);
+    let shoff = header.e_shoff(Le);
+    let shnum = header.e_shnum(Le);
+    if header.e_phnum(Le) == elf::PN_XNUM
+        || shnum >= elf::SHN_LORESERVE
+        || (shoff != 0 && shnum == 0)
+        || header.e_shstrndx(Le) == elf::SHN_XINDEX
+    {
+        return Err(ReadError::Unsupported("extended ELF numbering".into()));
+    }
+    if (phoff == 0) != (header.e_phnum(Le) == 0)
+        || (phoff != 0 && phoff < 64)
+        || (shoff == 0 && (shnum != 0 || header.e_shstrndx(Le) != 0))
+        || (shoff != 0 && shoff < 64)
+    {
+        return Err("invalid ELF table location".into());
+    }
+    let segments = segments(header, data)?;
+    let headers = header.section_headers(Le, data).map_err(|e| e.to_string())?;
+    let names = if headers.is_empty() {
+        &[][..]
+    } else {
+        if object::pod::bytes_of(&headers[0]) != [0; 64] {
+            return Err("invalid null section".into());
+        }
+        strings(headers, usize::from(header.e_shstrndx(Le)), data)?
+    };
+    let mut sections = Vec::with_capacity(headers.len());
+    let mut symtab = None;
+    for (index, raw) in headers.iter().enumerate() {
+        let section = Section {
+            name: name(names, raw.sh_name(Le))?,
+            kind: raw.sh_type(Le),
+            flags: raw.sh_flags(Le),
+            addr: raw.sh_addr(Le),
+            offset: raw.sh_offset(Le),
+            size: raw.sh_size(Le),
+            align: raw.sh_addralign(Le),
+            link: raw.sh_link(Le) as usize,
+            info: raw.sh_info(Le) as usize,
+            // A zero-size contribution need not have a backing file range.
+            data: if raw.sh_size(Le) == 0 {
+                &[]
+            } else {
+                raw.data(Le, data).map_err(|_| format!("section {index} exceeds the file"))?
+            },
+        };
+        if section.link >= headers.len()
+            || section.addr.checked_add(section.size).is_none()
+            || (section.align > 1 && !section.align.is_power_of_two())
+        {
+            return Err(format!("invalid section {index} metadata").into());
+        }
+        if section.flags & u64::from(elf::SHF_COMPRESSED) != 0 {
+            return Err(ReadError::Unsupported(format!("compressed section {index}")));
+        }
+        match section.kind {
+            elf::SHT_SYMTAB | elf::SHT_RELA => {
+                if raw.sh_entsize(Le) != 24 {
+                    return Err(format!("wrong entry size in section {index}").into());
+                }
+                if section.kind == elf::SHT_SYMTAB && symtab.replace(index).is_some() {
+                    return Err(ReadError::Unsupported("multiple symbol tables".into()));
+                }
+            }
+            elf::SHT_REL | elf::SHT_RELR | elf::SHT_DYNSYM | elf::SHT_SYMTAB_SHNDX => {
+                return Err(ReadError::Unsupported(format!("section type {}", section.kind)));
+            }
+            _ => {}
+        }
+        sections.push(section);
+    }
+    // File-backed sections cannot claim the same bytes. In particular a
+    // repeated RELA extent must not multiply the records we allocate below.
+    // The object reader has already checked each range against data.len().
+    let mut ranges = vec![(0, 64), (phoff, 56 * segments.len() as u64), (shoff, 64 * headers.len() as u64)];
+    ranges.extend(sections.iter().map(|s| (s.offset, s.data.len() as u64)));
+    ranges.retain(|&(_, len)| len != 0);
+    ranges.sort_unstable();
+    for pair in ranges.windows(2) {
+        if pair[0].0 + pair[0].1 > pair[1].0 {
+            return Err("overlapping ELF file records".into());
+        }
+    }
+    let symbols = match symtab {
+        Some(i) => symbols(headers, &sections[i], data)?,
+        None => Vec::new(),
+    };
+    let relas = relocations(&sections, symtab, symbols.len())?;
+    Ok(Elf { kind, entry: header.e_entry(Le), phoff, sections, segments, symbols, relas })
+}
