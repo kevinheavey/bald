@@ -43,3 +43,21 @@ fn gnu_format_takes_bfd_names_of_supported_targets() {
         }
     }
 }
+
+/// gold and mold accept `-r` with `--gdb-index` (writing no index) and with
+/// `--export-dynamic`, and mold with `--icf=all`; only lld refuses them.
+/// Bald applied lld's partial-link conflicts to every ELF driver.
+#[test]
+fn gold_and_mold_relocatable_links_take_lld_conflicting_options() {
+    for (program, option) in [
+        ("ld.gold", "--gdb-index"),
+        ("ld.gold", "--export-dynamic"),
+        ("ld.mold", "--gdb-index"),
+        ("ld.mold", "--export-dynamic"),
+        ("ld.mold", "--icf=all"),
+    ] {
+        if let Err(error) = parsed(program, &["-r", "a.o", option]) {
+            panic!("{program} -r {option}: {error}");
+        }
+    }
+}
