@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn word(bytes: &[u8], at: usize) -> u64 {
@@ -44,9 +45,7 @@ fn link(script: &str, lld: bool, extra: &[&str]) -> Vec<u8> {
 }
 #[test]
 fn scripted_dynamic_table_spans() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for (lld, host) in [
         (false, ".rela.plt : { *(.data .data.*) *(.rela.plt) }"),
         (false, ".rela.plt : { *(.rela.plt) *(.data .data.*) }"),
@@ -83,9 +82,7 @@ fn scripted_dynamic_table_spans() {
 }
 #[test]
 fn info_packed_relocation_tables() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for (input, option, expected) in
         [(".relr.dyn", "--pack-dyn-relocs=relr", 19), (".rela.dyn", "--pack-dyn-relocs=android", 0x60000002)]
     {

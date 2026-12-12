@@ -1,5 +1,6 @@
 use crate::support::lto_link_both;
 use crate::support::{cc_for, exit_code};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, pe_section_bytes, tools};
 use std::path::Path;
 use std::process::Command;
@@ -25,10 +26,7 @@ void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*
 /// initializer runs and the program exits 42.
 #[test]
 fn lld_native_inline_variable_initializer_survives_opt_ref_next_to_its_bitcode_copy() {
-    if !tools() || !super_tools() {
-        eprintln!("skipping: clang, clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(tools() && super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = cc_for(&t, "x86_64-pc-windows-msvc", "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -83,10 +81,7 @@ fn super_tools() -> bool {
 /// so the link succeeds (and the program exits 42).
 #[test]
 fn lld_bitcode_rtti_vftable_alias_and_native_copy_share_one_comdat() {
-    if !tools() || !super_tools() {
-        eprintln!("skipping: clang, clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(tools() && super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = cc_for(&t, "x86_64-pc-windows-msvc", "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -123,10 +118,7 @@ fn lld_bitcode_rtti_vftable_alias_and_native_copy_share_one_comdat() {
 /// first, or one native weak copy link as LLD does.
 #[test]
 fn lld_strong_bitcode_definition_read_first_beats_two_native_weak_definitions() {
-    if !tools() || !super_tools() {
-        eprintln!("skipping: clang, clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(tools() && super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = cc_for(&t, "x86_64-pc-windows-msvc", "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -163,10 +155,10 @@ fn lld_strong_bitcode_definition_read_first_beats_two_native_weak_definitions() 
 /// not load it either, so the weak default stays and the program exits 7.
 #[test]
 fn lld_unrelated_bitcode_does_not_make_a_weak_external_load_a_lazy_member() {
-    if !tools() || !super_tools() || !bald_test_support_pe::pe::has("llvm-lib") {
-        eprintln!("skipping: clang, clang++, llvm-lib or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(
+        tools() && super_tools() && bald_test_support_pe::pe::has("llvm-lib"),
+        "skipping: clang, clang++, llvm-lib or llvm-dlltool missing"
+    );
     let t = P::new();
     let runtime = cc_for(&t, "x86_64-pc-windows-msvc", "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();

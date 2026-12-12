@@ -44,10 +44,10 @@ fn link(t: &TestDir, linker: &Path, output: &str, cache: &Path, expected: i32, c
 
 #[test]
 fn weak_archive_winners_survive_materialization_and_member_edits() {
-    if !available("as") || !available("ar") || !available("ld") {
-        eprintln!("skipping: assembler, archiver or GNU ld is unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("as") && available("ar") && available("ld"),
+        "skipping: assembler, archiver or GNU ld is unavailable"
+    );
     let bald = bald_bfd_executable();
     for (padding_bytes, copies, dense) in [
         (0, 0, false),

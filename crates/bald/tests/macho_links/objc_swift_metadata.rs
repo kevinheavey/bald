@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -146,10 +147,7 @@ fn dead_strip_does_not_root_every_objc_section() {
 
 #[test]
 fn data_const_grouping_follows_input_order_options_and_renames() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: clang/llvm tools for Mach-O are missing");
     // Image-info is parsed into a synthetic record, unlike these ordinary
     // lists. Its reserved-name collision rules are checked separately below.
     let names = ["__const", "__objc_classlist", "__objc_catlist", "__objc_protolist"];
@@ -194,10 +192,7 @@ fn data_const_grouping_follows_input_order_options_and_renames() {
 
 #[test]
 fn image_info_records_preserve_their_special_namespace() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: clang/llvm tools for Mach-O are missing");
     let options: &[&[&str]] =
         &[&[], &["-data_const"], &["-no_data_const"], &["-rename_segment", "__DATA_CONST", "__READ"]];
     for (arch, triple) in [("arm64", "arm64-apple-macos11"), ("x86_64", "x86_64-apple-macos11")] {
@@ -263,10 +258,7 @@ fn image_info_records_preserve_their_special_namespace() {
 
 #[test]
 fn objc_metadata_retention_follows_annotations_on_both_architectures() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: clang/llvm tools for Mach-O are missing");
     let names = ["__objc_const", "__objc_data", "__objc_methlist", "__objc_methname", "__objc_madeup"];
     for (arch, triple) in [("arm64", "arm64-apple-macos11"), ("x86_64", "x86_64-apple-macos11")] {
         for pinned in [false, true] {

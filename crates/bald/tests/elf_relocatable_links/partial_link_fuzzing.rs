@@ -20,10 +20,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 /// }`).
 #[test]
 fn gnu_partial_gc_with_script_keeps_constructor_arrays() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc missing");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let obj = compile(
@@ -70,10 +67,10 @@ fn gnu_partial_gc_with_script_keeps_constructor_arrays() {
 /// `.text.helper`.
 #[test]
 fn gnu_partial_gc_does_not_redirect_collected_debug_ranges_to_a_namesake_section() {
-    if !available("gcc") || !available("addr2line") || !available("nm") {
-        eprintln!("skipping: gcc/addr2line/nm missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("addr2line") && available("nm"),
+        "skipping: gcc/addr2line/nm missing"
+    );
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let flags = ["-g", "-O0", "-ffunction-sections"];
@@ -121,10 +118,10 @@ fn gnu_partial_gc_does_not_redirect_collected_debug_ranges_to_a_namesake_section
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn gnu_partial_gc_keeps_array_types_but_final_replacing_script_keeps_its_own_roots() {
-    if !available("gcc") || !available("readelf") {
-        eprintln!("skipping: gcc/readelf missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("readelf"),
+        "skipping: gcc/readelf missing"
+    );
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let object = compile(

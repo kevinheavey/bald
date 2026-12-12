@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use crate::support::Case;
@@ -53,9 +54,7 @@ I:
 /// and the offset in the GOT, no `R_ARM_TLS_DTPOFF32 I`.
 #[test]
 fn a34_tlsrules_01_arm_gnu_dynamic_list_binds_unlisted_tls_locally() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"));
     let case = Case::with_links(&["ld"]);
     let obj = case.asm("armv7a-linux-gnueabihf", "t", ARM_GD_OWN_TLS);
     case.write("dl", "{ get; };\n");
@@ -160,9 +159,7 @@ Symbols:
 /// be formed before the load.
 #[test]
 fn a34_tlsrules_02_loongarch_desc_to_undefined_weak_keeps_its_got_page_address() {
-    if !available("yaml2obj") || !available("llvm-objdump") {
-        return;
-    }
+    skip_unless!(available("yaml2obj") && available("llvm-objdump"));
     let case = Case::with_links(&["ld"]);
     let get = case.yaml("g", LOONGARCH_DESC_UNDEF_WEAK);
     let dummy = case.yaml("d", LOONGARCH_DUMMY_DATA);

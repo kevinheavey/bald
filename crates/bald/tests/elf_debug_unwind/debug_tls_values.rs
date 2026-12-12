@@ -94,9 +94,7 @@ fn dtp_offsets_to_collected_variables_are_tombstoned() {
 /// reference (clang's `DW_OP_const8u` locations); GNU ld its address.
 #[test]
 fn absolute_debug_references_to_tls_follow_the_mode() {
-    if !ready(&["clang"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(ready(&["clang"]));
     for (triple, big) in [
         ("x86_64-linux-gnu", false),
         ("riscv64-linux-gnu", false),

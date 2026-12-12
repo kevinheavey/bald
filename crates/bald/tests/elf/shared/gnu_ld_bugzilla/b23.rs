@@ -325,9 +325,7 @@ fn pr_20989_sparc64_gdop_undefined_weak_hidden_is_null() {
 /// executable has neither and runs.
 #[test]
 fn pr_21086_static_with_dynamic_list_stays_static() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let t = TestDir::new();
     write(&t, "a.c", "#include <stdio.h>\nint main(void) { printf(\"PASS\\n\"); return 0; }\n");
     write(&t, "foo.list", "{\n  main;\n};\n");

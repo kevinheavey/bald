@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -343,10 +344,7 @@ fn qemu_available() -> bool {
 
 #[test]
 fn relative_import_addresses_run_and_match_provider_addresses() {
-    if !qemu_available() {
-        eprintln!("skip: AArch64 QEMU/sysroot unavailable");
-        return;
-    }
+    skip_unless!(qemu_available(), "skip: AArch64 QEMU/sysroot unavailable");
     let Some(t) = Fixture::new() else { return };
     let provider = t.compile(
         "provider",
@@ -395,10 +393,7 @@ fn relative_import_addresses_run_and_match_provider_addresses() {
 
 #[test]
 fn conditional_branches_honor_runtime_function_replacement() {
-    if !qemu_available() {
-        eprintln!("skip: AArch64 QEMU/sysroot unavailable");
-        return;
-    }
+    skip_unless!(qemu_available(), "skip: AArch64 QEMU/sysroot unavailable");
     let Some(t) = Fixture::new() else { return };
     let replacement = t.compile("replacement", ".text\n.globl func\n.type func,@function\nfunc:mov w0,99\nret\n");
     let preload = t.library("libreplacement.so", &replacement);

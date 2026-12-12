@@ -51,10 +51,10 @@ fn link_and_run(dir: &Path, bald: bool) -> Option<i32> {
 /// the output).
 #[test]
 fn lld_sysv_imported_ifunc_binds_after_archive_inserted_definitions() {
-    if !cfg!(target_arch = "x86_64") || !available("clang") || !available("ar") {
-        eprintln!("skipping: needs an x86-64 host with clang and ar");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(target_arch = "x86_64") && available("clang") && available("ar"),
+        "skipping: needs an x86-64 host with clang and ar"
+    );
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("ld.lld")).unwrap();

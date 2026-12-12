@@ -54,9 +54,7 @@ const FIRMWARE_C: &str = "int counter = 3;\nint zeroed[8];\n\
 /// flash (the program's zero-initialised data lives in ROM).
 #[test]
 fn lld_script_section_after_addressed_successor_of_removed_section_resumes_after_it() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&["clang", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let src = dir.path().join("startup.c");
     std::fs::write(&src, FIRMWARE_C).unwrap();

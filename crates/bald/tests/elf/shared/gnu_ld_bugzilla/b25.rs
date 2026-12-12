@@ -1,6 +1,7 @@
 //! Batch b25: GNU ld PRs 22071-22764.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Link with `compiler <args> -o <name>` through the GNU personality; the
 /// link must succeed.
@@ -118,9 +119,7 @@ fn pr_22135_got_load_conversion_with_no_keep_memory() {
 /// relaxed to `jal`.
 #[test]
 fn pr_22274_riscv_relaxation_with_many_sections_is_not_quadratic() {
-    if !have(&["riscv64-linux-gnu-as"]) {
-        return;
-    }
+    skip_unless!(have(&["riscv64-linux-gnu-as"]));
     const COUNT: usize = 66000;
     let t = TestDir::new();
     let mut source = String::from(".globl _start\n.text\n_start: call f0\n ret\n");
@@ -433,9 +432,7 @@ fn pr_22721_lto_tls_with_tls_get_addr_from_shared_library() {
 /// give the right values under qemu.
 #[test]
 fn pr_22727_sparc64_tls_in_pie_and_shared_library() {
-    if !have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]) {
-        return;
-    }
+    skip_unless!(have(&["sparc64-linux-gnu-gcc", "qemu-sparc64-static"]));
     let sysroot = "/usr/sparc64-linux-gnu";
     let t = TestDir::new();
     let source = "#include <stdio.h>\n__thread int gd_var = 7;\nstatic __thread int ld_var = 9;\n\

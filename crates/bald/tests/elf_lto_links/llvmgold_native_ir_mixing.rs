@@ -175,25 +175,25 @@ fn gnu_gcc_lto_default_version_definition_preempts_a_weak_ir_definition_of_the_p
     let Some(case) = Case::new() else {
         return;
     };
-    if !case.gcc(
-        &["-flto"],
-        "impl.c",
-        "__attribute__((symver(\"foo@V1\"))) int foo_v1(void) { return 1; }\n\
+    bald_test_support_host_tools::skip_unless!(
+        case.gcc(
+            &["-flto"],
+            "impl.c",
+            "__attribute__((symver(\"foo@V1\"))) int foo_v1(void) { return 1; }\n\
          __attribute__((symver(\"foo@@V2\"))) int foo_v2(void) { return 2; }\n",
-    ) || !case.gcc(
-        &["-flto"],
-        "fallback.c",
-        "__attribute__((weak)) int foo(void) { return 0; }\n\
+        ) && case.gcc(
+            &["-flto"],
+            "fallback.c",
+            "__attribute__((weak)) int foo(void) { return 0; }\n\
          int call_foo(void) { return foo(); }\n",
-    ) || !case.gcc(
-        &[],
-        "main.c",
-        "#include <stdio.h>\n\
+        ) && case.gcc(
+            &[],
+            "main.c",
+            "#include <stdio.h>\n\
          int foo(void);\nint call_foo(void);\n\
          int main(void) { printf(\"%d %d\\n\", foo(), call_foo()); return 0; }\n",
-    ) {
-        return;
-    }
+        )
+    );
     case.write("lib.map", "V1 { global: call_foo; local: *; };\nV2 { global: foo; } V1;\n");
     let mut results = Vec::new();
     for linker in ["ref", "bald"] {

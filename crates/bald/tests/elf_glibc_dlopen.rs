@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -585,9 +586,7 @@ fn tst_dlmopen4_pic() {
 #[test]
 fn tst_dlmopen4_nonpic() {
     // glibc 2.41 behaviour: a GNU ld 2.44 link fails it alike on glibc 2.39.
-    if !bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41) {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     namespace_debug("nonpic");
 }
 
@@ -809,10 +808,10 @@ int main(void) {
 
 #[test]
 fn tst_dl_iter_static() {
-    if !bald_test_support_base::elf_libc::glibc_static_available() {
-        eprintln!("skipping static dl_iterate_phdr: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(
+        bald_test_support_base::elf_libc::glibc_static_available(),
+        "skipping static dl_iterate_phdr: static glibc development files unavailable"
+    );
     let mut t = TestDir::new();
     let object = t.obj(
         "main.c",

@@ -2,6 +2,7 @@
 use crate::support::Case;
 use crate::support::have_lto;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 impl Case {
@@ -34,10 +35,7 @@ impl Case {
 /// prints `ctor a02`, `a02:f0`.
 #[test]
 fn lld_undefined_option_with_a_hidden_bitcode_definition_extracts_no_extra_provider() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     let member = |name: &str| {
         format!(
@@ -97,10 +95,7 @@ fn lld_undefined_option_with_a_hidden_bitcode_definition_extracts_no_extra_provi
 /// hook(1)` runs the wrong function.
 #[test]
 fn lld_provide_stays_inactive_for_an_archive_bitcode_definition_after_lto() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar, llvm-nm and LLVMgold");
-        return;
-    }
+    skip_unless!(have_lto(), "skipping: needs clang, llvm-ar, llvm-nm and LLVMgold");
     let t = Case::new();
     t.cc(
         "h",
@@ -147,10 +142,7 @@ fn lld_provide_stays_inactive_for_an_archive_bitcode_definition_after_lto() {
 /// `libl0.a`'s bitcode member defines.
 #[test]
 fn lld_member_sharing_a_name_with_bitcode_is_not_extracted_for_defined_names() {
-    if !have_lto() {
-        eprintln!("skipping: needs clang, llvm-ar and LLVMgold");
-        return;
-    }
+    skip_unless!(have_lto(), "skipping: needs clang, llvm-ar and LLVMgold");
     let t = Case::new();
     let ir = "__attribute__((weak)) const char *f0(void) { return \"ir\"; }\nint v1 = 194;\n";
     t.cc("ir", ir, &["-flto"]);
@@ -225,10 +217,7 @@ fn lld_member_sharing_a_name_with_bitcode_is_not_extracted_for_defined_names() {
 /// and bitcode members alike.
 #[test]
 fn lld_undefined_glob_extracts_in_symbol_table_order() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: needs clang and llvm-ar");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: needs clang and llvm-ar");
     let t = Case::new();
     for member in ["a01", "a02", "a03"] {
         t.cc(

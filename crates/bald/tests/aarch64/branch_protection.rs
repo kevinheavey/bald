@@ -7,6 +7,7 @@
 
 use bald_test_support_base::elf_tools::{available, bald_ok, clang_object, readelf_stdout, sym_addr};
 use bald_test_support_elf::aarch64::{A, tools};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -437,10 +438,7 @@ fn build_attributes_give_feature_bits() {
 
 #[test]
 fn corrupt_property_notes_are_not_trusted() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // GNU ld warns about a note running past its section, a property past
     // its note, or a feature word of another size, and ignores the file's
     // properties, so the output is not marked for code they describe.
@@ -638,10 +636,7 @@ fn bti_veneers_run_under_qemu() {
 /// the pad's `nop`s. Also when the target opens its output section.
 #[test]
 fn bti_pads_survive_a_linker_script() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
     let t = A::new();
     let object = far_calls(&t, Some(BTI));

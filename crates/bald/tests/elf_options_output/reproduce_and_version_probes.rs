@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use bald_test_support_lld::{Flavor, reference_lld};
@@ -31,10 +32,7 @@ fn lld_link_version_probe_with_logo_prints_the_version() {
 /// (response.txt plus every input) there; LLD 23 does so for all four.
 #[test]
 fn lld_reproduce_environment_variable_writes_the_tarball() {
-    if !runs("cc", "--version") {
-        eprintln!("skipping: cc is missing");
-        return;
-    }
+    skip_unless!(runs("cc", "--version"), "skipping: cc is missing");
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("m.c");
     std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
@@ -59,10 +57,7 @@ fn lld_reproduce_environment_variable_writes_the_tarball() {
 /// overrides it; only COFF's `/linkrepro:` explicitly disables reproduction.
 #[test]
 fn lld_empty_reproducer_paths_follow_each_personality() {
-    if !runs("cc", "--version") || !runs("clang", "--version") {
-        eprintln!("skipping: cc or clang is missing");
-        return;
-    }
+    skip_unless!(runs("cc", "--version") && runs("clang", "--version"), "skipping: cc or clang is missing");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(root.join("m.c"), "int main(void) { return 0; }\n").unwrap();
@@ -159,10 +154,7 @@ fn lld_empty_reproducer_paths_follow_each_personality() {
 /// search paths.
 #[test]
 fn ld64_lld_verbose_probe_names_ld64_lld_on_stderr() {
-    if !runs("clang", "--version") {
-        eprintln!("skipping: clang is missing");
-        return;
-    }
+    skip_unless!(runs("clang", "--version"), "skipping: clang is missing");
     let dir = tempfile::tempdir().unwrap();
     let sdk = dir.path().join("sdk");
     std::fs::create_dir_all(sdk.join("usr/lib")).unwrap();
@@ -188,10 +180,7 @@ fn ld64_lld_verbose_probe_names_ld64_lld_on_stderr() {
 /// ld64.lld alike.
 #[test]
 fn lld_time_trace_default_file_has_the_json_suffix() {
-    if !runs("cc", "--version") || !runs("clang", "--version") {
-        eprintln!("skipping: cc or clang is missing");
-        return;
-    }
+    skip_unless!(runs("cc", "--version") && runs("clang", "--version"), "skipping: cc or clang is missing");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let src = root.join("m.c");
@@ -245,10 +234,7 @@ const SYSTEM_TBD: &str = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos 
 /// not found for -lSystem" and "framework not found for -framework Foo".
 #[test]
 fn macho_reproduce_rewrites_syslibroot_and_framework_paths() {
-    if !runs("clang", "--version") || !runs("tar", "--version") {
-        eprintln!("skipping: clang or tar is missing");
-        return;
-    }
+    skip_unless!(runs("clang", "--version") && runs("tar", "--version"), "skipping: clang or tar is missing");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let sdk = root.join("sdk");

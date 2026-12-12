@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -27,10 +28,7 @@ fn library(t: &TestDir, name: &str, source: &str, dependencies: &[&Path]) -> std
 
 #[test]
 fn safe_icf_preserves_executable_exports_selected_by_library_definitions_and_dependencies() {
-    if !elf_x86_64_host() || !available("clang") {
-        eprintln!("skipping: Linux x86-64 compiler and clang addrsig required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && available("clang"), "skipping: Linux x86-64 compiler and clang addrsig required");
     let t = TestDir::new();
     let provider = library(
         &t,
@@ -131,10 +129,7 @@ int main(void) {
 
 #[test]
 fn all_icf_preserves_exported_readonly_object_identity() {
-    if !elf_x86_64_host() || !available("clang") {
-        eprintln!("skipping: Linux x86-64 compiler and clang addrsig required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && available("clang"), "skipping: Linux x86-64 compiler and clang addrsig required");
     let t = TestDir::new();
     let provider = library(&t, "libobjects.so", "const long exported_one = 1; const long exported_two = 2;", &[]);
     let object = clang_object(

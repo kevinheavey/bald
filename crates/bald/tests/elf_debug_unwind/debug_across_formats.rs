@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -40,9 +41,7 @@ fn one_one_entries(image: &Path) -> usize {
 
 #[test]
 fn gnu_debug_loc_tombstone_for_collected_function_is_zero() {
-    if !cfg!(target_arch = "x86_64") || !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(cfg!(target_arch = "x86_64") && tools_available(&["gcc", "readelf"]));
     let t = TestDir::new();
     let source = write(
         &t,
@@ -96,9 +95,7 @@ fn gdb_index_addresses(image: &Path) -> Vec<(u64, u64, u32)> {
 
 #[test]
 fn lld_gdb_index_skips_custom_tombstone_low_pc_ranges() {
-    if !cfg!(target_arch = "x86_64") || !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(cfg!(target_arch = "x86_64") && tools_available(&["gcc", "readelf"]));
     let t = TestDir::new();
     let dead = write(&t, "dead.c", "int dead(int x) { return x * 3; }\n");
     let main = write(&t, "main.c", "int main(int c, char **v) { (void)v; return c; }\n");
@@ -147,9 +144,7 @@ fn compile_units(image: &Path) -> usize {
 /// sections.
 #[test]
 fn gnu_gc_sections_keeps_lto_early_debug_objects() {
-    if !cfg!(target_arch = "x86_64") || !tools_available(&["gcc", "llvm-dwarfdump"]) {
-        return;
-    }
+    skip_unless!(cfg!(target_arch = "x86_64") && tools_available(&["gcc", "llvm-dwarfdump"]));
     let t = TestDir::new();
     let lib = write(
         &t,

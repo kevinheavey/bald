@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -15,10 +16,7 @@ const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 /// relocatable with a conflicted, pointer-cited struct fails.
 #[test]
 fn gnu_partial_link_with_parent_forward_links_again() {
-    if !Path::new(GNU_LD).exists() {
-        eprintln!("skipping: {GNU_LD} not available");
-        return;
-    }
+    skip_unless!(Path::new(GNU_LD).exists(), "skipping: {GNU_LD} not available");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     if !compile(
@@ -37,10 +35,10 @@ fn gnu_partial_link_with_parent_forward_links_again() {
         eprintln!("skipping: objdump cannot read CTF");
         return;
     };
-    if !parent_part(&gnu).contains("(kind 9) struct s") {
-        eprintln!("skipping: GNU ld did not write a parent forward:\n{gnu}");
-        return;
-    }
+    skip_unless!(
+        parent_part(&gnu).contains("(kind 9) struct s"),
+        "skipping: GNU ld did not write a parent forward:\n{gnu}"
+    );
     let ld = bald_as(d, "ld");
     let out = run(Command::new(&ld).args(["-r", "gnu.o", "-o", "again.o"]).current_dir(d));
     assert!(

@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -102,10 +103,7 @@ zero: .zero 64
 /// glibc programs).
 #[test]
 fn a34_script_01_insert_before_bss_stays_below_bss_start_on_aarch64_and_arm() {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        eprintln!("skipping: llvm-mc or llvm-nm missing");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     case.write("keep.ld", "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT BEFORE .bss;\n");
     let reference = Path::new("/opt/bald-test/binutils-2.44-aarch64-linux-gnu/bin/aarch64-linux-gnu-ld");
@@ -163,10 +161,7 @@ board_handler:
 /// `--defsym` wins, and the earlier PROVIDE wins over a later one.
 #[test]
 fn a34_script_02_implicit_script_assignments_keep_their_position_against_t_scripts() {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        eprintln!("skipping: llvm-mc or llvm-nm missing");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     let obj = case.asm("x86_64-linux-gnu", "start", X86_64_CALLER);
     case.write("extra.ld", "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n}\nINSERT AFTER .text;\n");
@@ -232,10 +227,10 @@ _start:
 /// implicit scripts in that order behave the same.
 #[test]
 fn a34_script_03_provide_activated_by_an_earlier_provide_expression_skips_the_archive_member() {
-    if !available("llvm-mc") || !available("llvm-nm") || !available("ar") {
-        eprintln!("skipping: llvm-mc, llvm-nm or ar missing");
-        return;
-    }
+    skip_unless!(
+        available("llvm-mc") && available("llvm-nm") && available("ar"),
+        "skipping: llvm-mc, llvm-nm or ar missing"
+    );
     let case = Case::new();
     let start = case.asm("x86_64-linux-gnu", "start", X86_64_PROVIDE_CHAIN_START);
     case.asm("x86_64-linux-gnu", "generic", ".text\n.globl generic\ngeneric:\n  mov $0, %eax\n  ret\n");
@@ -271,10 +266,7 @@ fn a34_script_03_provide_activated_by_an_earlier_provide_expression_skips_the_ar
 /// library) and also through `--defsym`: `have_puts` = 1.
 #[test]
 fn a34_script_04_defined_is_true_for_a_shared_library_definition() {
-    if !available("gcc") || !available("llvm-nm") {
-        eprintln!("skipping: gcc or llvm-nm missing");
-        return;
-    }
+    skip_unless!(available("gcc") && available("llvm-nm"), "skipping: gcc or llvm-nm missing");
     let case = Case::new();
     case.write("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     case.write("feature.ld", "have_puts = DEFINED(puts) ? 1 : 2;\n");
@@ -330,10 +322,7 @@ fn a34_script_04_defined_is_true_for_a_shared_library_definition() {
 /// reduced; x86-64 and AArch64).
 #[test]
 fn a34_script_05_insert_fragments_providing_one_name_before_the_main_script_link() {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        eprintln!("skipping: llvm-mc or llvm-nm missing");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     let obj = case.asm("x86_64-linux-gnu", "start", ".text\n.globl _start\n_start:\n  ret\n.data\n.quad v\n");
     case.write("a.ld", "SECTIONS { PROVIDE(v = 1); } INSERT BEFORE .data;\n");
@@ -361,10 +350,7 @@ fn a34_script_05_insert_fragments_providing_one_name_before_the_main_script_link
 /// rejection).
 #[test]
 fn a34_script_06_two_self_defaults_across_an_insert_fragment_settle() {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        eprintln!("skipping: llvm-mc or llvm-nm missing");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-nm"), "skipping: llvm-mc or llvm-nm missing");
     let case = Case::new();
     let obj = case.asm("x86_64-linux-gnu", "start", ".text\n.globl _start\n_start:\n  ret\n.data\n.long 1\n");
     case.write(

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::have_gcc_lto;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have, ok};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -95,9 +96,7 @@ fn have_llvmgold() -> bool {
 #[test]
 fn gnu_lto_link_keeps_native_archive_members_in_extraction_order() {
     let Some(case) = have(&["gcc", "ar"]).then(Case::new) else { return };
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(&case.dir));
     case.compile(
         "gcc",
         &[],
@@ -140,9 +139,7 @@ fn gnu_lto_link_keeps_native_archive_members_in_extraction_order() {
 #[test]
 fn gnu_group_rescan_ir_member_does_not_take_an_earlier_objects_comdat_group() {
     let Some(case) = have(&["g++", "ar"]).then(Case::new) else { return };
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(&case.dir));
     case.write("tab.h", "template <int N> struct Tab { static int v; };\n");
     case.compile(
         "g++",
@@ -278,9 +275,7 @@ fn gnu_dropped_as_needed_library_reference_does_not_activate_a_provide() {
 /// writes `m_a00` as a `WEAK UND` import).
 #[test]
 fn lld_weak_ir_reference_still_exempts_a_shared_library_undefined_after_lto() {
-    if !have_llvmgold() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(have_llvmgold() && have(&["clang"]));
     let case = Case::new();
     case.compile("clang", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("clang", &["-fPIC"], "s2.c", "extern long m_a00(void);\nlong s2(void) { return m_a00(); }\n");
@@ -313,9 +308,7 @@ fn lld_weak_ir_reference_still_exempts_a_shared_library_undefined_after_lto() {
 /// personality (GNU ld 2.44 and bald print `shared 7`).
 #[test]
 fn lld_lto_comdat_link_keeps_a_shared_library_definition_over_a_later_archive() {
-    if !have_llvmgold() || !have(&["clang", "clang++", "ar"]) {
-        return;
-    }
+    skip_unless!(have_llvmgold() && have(&["clang", "clang++", "ar"]));
     let case = Case::new();
     case.compile(
         "clang",

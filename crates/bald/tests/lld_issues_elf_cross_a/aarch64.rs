@@ -1,6 +1,7 @@
 //! AArch64 reproducers.
 
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_host_tools::skip_unless;
 
 use crate::support::{bytes_at, lld, lld_ok, mc, mc_targets, readelf, stderr, symbol_value, tool, write};
 
@@ -37,9 +38,7 @@ fn lld_41851_symbol_difference_defined_before_its_operand_is_absolute() {
 /// the least, an error must name the library, not the object.
 #[test]
 fn lld_43083_incompatible_library_in_search_path_is_named() {
-    if !mc_targets(AARCH64) || !mc_targets("x86_64-linux-gnu") {
-        return;
-    }
+    skip_unless!(mc_targets(AARCH64) && mc_targets("x86_64-linux-gnu"));
     let t = TestDir::new();
     let foo = ".globl foo\n.type foo,%function\nfoo: ret\n";
     mc(&t, "x86_64-linux-gnu", "foo64", foo, &[]);
@@ -144,9 +143,7 @@ fn lld_88082_wrap_with_shared_library_reference_links() {
 /// keeps searching.
 #[test]
 fn lld_102490_explicit_emulation_skips_scripts_for_other_targets() {
-    if !mc_targets(AARCH64) || !mc_targets("x86_64-linux-gnu") {
-        return;
-    }
+    skip_unless!(mc_targets(AARCH64) && mc_targets("x86_64-linux-gnu"));
     let t = TestDir::new();
     let foo = ".globl foo\n.type foo,%function\nfoo: ret\n";
     mc(&t, AARCH64, "foo", foo, &[]);

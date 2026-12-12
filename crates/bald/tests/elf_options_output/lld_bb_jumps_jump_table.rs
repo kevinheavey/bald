@@ -12,10 +12,10 @@ use std::process::Command;
 
 #[test]
 fn jump_tables_survive_bb_jump_optimization() {
-    if !elf_x86_64_host() || !available("clang") {
-        eprintln!("skipping: Linux x86-64 and clang required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && available("clang"),
+        "skipping: Linux x86-64 and clang required"
+    );
     let t = TestDir::new();
     let driver = t.path("driver");
     std::fs::create_dir(&driver).unwrap();

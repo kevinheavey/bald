@@ -7,6 +7,7 @@ use bald_test_support_elf::elf_fixtures::PLAIN;
 use bald_test_support_elf::elf_harness::{link_lld, link_lld_ok, write_file};
 use bald_test_support_elf::elf_metadata::crc32;
 use bald_test_support_elf::elf_script::symbol_value;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::{
     path::Path,
@@ -167,10 +168,10 @@ _start:
         eprintln!("skipping: clang not installed");
         return;
     };
-    if !out.status.success() || !readelf_stdout(&["-S", "-W"], &obj).contains("call") {
-        eprintln!("skipping: clang emitted no call-graph profile section");
-        return;
-    }
+    skip_unless!(
+        out.status.success() && readelf_stdout(&["-S", "-W"], &obj).contains("call"),
+        "skipping: clang emitted no call-graph profile section"
+    );
     t.objects.push(obj);
     let sorted = link_lld_ok(&t, &[]);
     assert_eq!(text_symbol_order(&sorted)[..2], ["hot_a", "hot_b"]);
@@ -227,10 +228,7 @@ fn sized_functions(sizes: &[u32]) -> TestDir {
 /// reference ld.lld must still produce them.
 #[test]
 fn call_graph_profile_sort_algorithms_match_lld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let t = sized_functions(&[16, 300, 64, 1000, 4, 100, 5000, 1]);
     let graph = t.path("cg.txt");
     std::fs::write(&graph, "f7 f7 1000\nf3 f6 100\nf1 f2 5\nf2 f1 7\nf4 f5 1000\nf5 f0 900\nf0 f3 10\nf6 f6 3\n")
@@ -256,10 +254,7 @@ fn call_graph_profile_sort_algorithms_match_lld() {
 /// Random call graphs give ld.lld's order under both algorithms.
 #[test]
 fn call_graph_profile_sort_agrees_with_lld_on_random_graphs() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: needs x86-64");
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = |bound: u64| {
         state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -702,10 +697,7 @@ fn debug_rewriters_handle_extended_section_numbering() {
 /// (the first unit's own macros), whether linked or partially linked.
 #[test]
 fn macro_imports_name_the_kept_copy_of_their_group() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     if Command::new("llvm-dwarfdump").arg("--version").output().is_err() {
         eprintln!("skipping: llvm-dwarfdump not available");
         return;
@@ -1088,9 +1080,7 @@ fn binary_input_embeds_a_data_file() {
 
 #[test]
 fn call_graph_profiles_support_normalized_elf32_and_check_record_counts() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let source = r#"
 .section .text.cold,"ax",@progbits
 .globl _start
@@ -1259,9 +1249,7 @@ fn big_endian_debug_indexes_and_split_files_keep_their_byte_order_and_run() {
 
 #[test]
 fn clang_dwarf5_indexes_follow_big_endian_indexed_addresses_and_range_lists() {
-    if !bald_test_support_base::elf_tools::available("clang") {
-        return;
-    }
+    skip_unless!(bald_test_support_base::elf_tools::available("clang"));
     for (target, machine) in
         [("aarch64_be-linux-gnu", None), ("armeb-linux-gnueabi", Some("-march=armv7-a")), ("powerpc-linux-gnu", None)]
     {
@@ -1340,9 +1328,7 @@ fn clang_dwarf5_indexes_follow_big_endian_indexed_addresses_and_range_lists() {
 
 #[test]
 fn compiler_debug_names_merge_units_names_and_parent_references() {
-    if !elf_x86_64_host() || !bald_test_support_base::elf_tools::available("clang++") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && bald_test_support_base::elf_tools::available("clang++"));
     let t = TestDir::new();
     let mut objects = Vec::new();
     for (name, source) in [
@@ -1447,9 +1433,7 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
 
 #[test]
 fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
-    if !bald_test_support_base::elf_tools::available("clang++") {
-        return;
-    }
+    skip_unless!(bald_test_support_base::elf_tools::available("clang++"));
     for (target, copies) in [("x86_64-linux-gnu", 260), ("aarch64_be-linux-gnu", 2), ("powerpc-linux-gnu", 2)] {
         let t = TestDir::new();
         let source = write_file(
@@ -1523,9 +1507,7 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
 
 #[test]
 fn debug_names_keep_dwarf_lookup_when_gdb_index_would_be_partial() {
-    if !elf_x86_64_host() || !bald_test_support_base::elf_tools::available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && bald_test_support_base::elf_tools::available("clang"));
     let mut t = TestDir::new();
     let foreign =
         t.obj("foreign.c", "int foreign(int x) { return x + 1; }\n", &["-g", "-gdwarf-4", "-ggnu-pubnames", "-O0"]);

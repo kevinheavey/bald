@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -40,9 +41,7 @@ fn drivers(dir: &Path) {
 
 #[test]
 fn a_common_probe_and_a_later_extraction_claim_one_physical_member() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     drivers(dir);
@@ -67,9 +66,7 @@ fn a_common_probe_and_a_later_extraction_claim_one_physical_member() {
 
 #[test]
 fn distinct_same_named_members_remain_distinct_and_explicit_repeats_still_fail() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     drivers(dir);

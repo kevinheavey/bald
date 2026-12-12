@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use crate::support::{LtoCase, Style, assert_clean};
+use bald_test_support_host_tools::skip_unless;
 
 const STYLE: Style = Style { search_here: true, run_ok: true, exit_line: false, needed: true, dlopen: None };
 
@@ -18,10 +19,7 @@ const STYLE: Style = Style { search_here: true, run_ok: true, exit_line: false, 
 #[test]
 fn gnu_clang_lto_ir_common_is_displaced_by_a_shared_definition() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    if !case.lto("clang") {
-        eprintln!("skipping: clang LLVMgold LTO unavailable");
-        return;
-    }
+    skip_unless!(case.lto("clang"), "skipping: clang LLVMgold LTO unavailable");
     case.write("d.c", "long va[1] = {101};\n");
     case.write("d6.c", "long va[1] = {106};\n");
     case.write("dw.c", "__attribute__((weak)) long va[1] = {153};\n");
@@ -86,10 +84,7 @@ fn gnu_clang_lto_ir_common_is_displaced_by_a_shared_definition() {
 #[test]
 fn gnu_gcc_lto_protected_ir_reference_extracts_an_archive_definition_despite_a_library() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    if !case.lto("gcc") {
-        eprintln!("skipping: gcc LTO unavailable");
-        return;
-    }
+    skip_unless!(case.lto("gcc"), "skipping: gcc LTO unavailable");
     case.write(
         "r.c",
         "extern long va[] __attribute__((visibility(\"protected\")));\nlong gr(void) { return va[0]; }\n",
@@ -206,10 +201,7 @@ fn gnu_gcc_lto_hidden_common_beside_a_shared_definition_still_probes_an_ir_membe
         return;
     };
     let Some(case) = LtoCase::with_gnu(STYLE, &reference) else { return };
-    if !case.lto("gcc") {
-        eprintln!("skipping: gcc LTO unavailable");
-        return;
-    }
+    skip_unless!(case.lto("gcc"), "skipping: gcc LTO unavailable");
     case.write(
         "c0.c",
         "__attribute__((common, visibility(\"hidden\"))) long var1[1];\nlong g0(void) { return var1[0]; }\n",

@@ -42,9 +42,7 @@ fn run(dir: &Path, program: &str) -> String {
 /// linkers keep the entries.
 #[test]
 fn static_export_dynamic_keeps_lto_definitions_like_gnu_ld() {
-    if !have_gcc_lto() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_gcc_lto());
     let dir = scratch("static-e");
     std::fs::write(
         dir.join("r.c"),

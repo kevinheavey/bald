@@ -3,13 +3,12 @@ use crate::support::{assemble, link_incremental};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, has, run, tools};
 use std::process::Command;
 #[test]
 fn ordered_archive_references_refresh_selection_and_hashed_guid() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
+    skip_unless!(tools() && has("llvm-ar"));
     for (thin, auto_import) in [(false, false), (false, true), (true, false), (true, true)] {
         let t = P::new();
         let compile = |name: &str, source: String| {
@@ -101,9 +100,7 @@ fn ordered_archive_references_refresh_selection_and_hashed_guid() {
 
 #[test]
 fn new_codegen_units_keep_native_patching_with_archive_dependency_tracking() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
+    skip_unless!(tools() && has("llvm-ar"));
     for thin in [false, true] {
         for auto in [false, true] {
             for pdb in [false, true] {

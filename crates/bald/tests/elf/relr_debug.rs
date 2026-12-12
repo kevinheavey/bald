@@ -7,6 +7,7 @@ use bald_test_support_elf::elf_debug::{
     DEBUG_PROG, RELR_PROG, RELR_SHIFT_ASM, readelf_dynamic, readelf_sections, relr_places, relr_prereqs,
     run_aslr_times, section_line,
 };
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_python as python;
 use std::{path::Path, process::Command};
 
@@ -30,14 +31,8 @@ fn gxx_available() -> bool {
 
 #[test]
 fn relr_static_pie_relocates_under_aslr() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() {
-        eprintln!("skipping: gcc/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
     let src = t.path("p.c");
     std::fs::write(&src, RELR_PROG).unwrap();
@@ -80,14 +75,8 @@ fn relr_static_pie_relocates_under_aslr() {
 
 #[test]
 fn relr_dynamic_pie_carries_glibc_marker() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() {
-        eprintln!("skipping: gcc/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
     let src = t.path("p.c");
     std::fs::write(&src, RELR_PROG).unwrap();
@@ -103,14 +92,8 @@ fn relr_dynamic_pie_carries_glibc_marker() {
 
 #[test]
 fn relr_shared_library_loads_and_runs() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() || !python::available() {
-        eprintln!("skipping: gcc/uv-managed Python unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs() && python::available(), "skipping: gcc/uv-managed Python unavailable");
     let t = TestDir::new();
     let src = t.path("lib.c");
     std::fs::write(
@@ -139,14 +122,8 @@ int total(void){int s=0; for(int i=0;i<6;i++) s+=fns[i](); return s;}
 /// DT_NEEDED), and a link without libc still packs.
 #[test]
 fn relr_marker_follows_needed_libc() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() {
-        eprintln!("skipping: gcc/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
     let src = t.path("l.c");
     std::fs::write(&src, "static int x; int *p = &x; int *q = &x;\n").unwrap();
@@ -187,14 +164,8 @@ long check(void) {
 
 #[test]
 fn relr_keeps_misaligned_relative_sites_in_rela_dyn() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() {
-        eprintln!("skipping: gcc/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs(), "skipping: gcc/readelf unavailable");
     let t = TestDir::new();
     let lib = t.path("lib.c");
     std::fs::write(&lib, MISALIGNED_PROG).unwrap();
@@ -238,14 +209,8 @@ fn relr_keeps_misaligned_relative_sites_in_rela_dyn() {
 
 #[test]
 fn compress_debug_sections_zlib_roundtrips() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() || !gxx_available() {
-        eprintln!("skipping: g++/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs() && gxx_available(), "skipping: g++/readelf unavailable");
     let t = TestDir::new();
     let src = t.path("p.cpp");
     std::fs::write(&src, DEBUG_PROG).unwrap();
@@ -292,14 +257,8 @@ fn compress_debug_sections_zlib_roundtrips() {
 
 #[test]
 fn compress_debug_sections_deterministic() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() || !gxx_available() {
-        eprintln!("skipping: g++/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs() && gxx_available(), "skipping: g++/readelf unavailable");
     let t = TestDir::new();
     let src = t.path("p.cpp");
     std::fs::write(&src, DEBUG_PROG).unwrap();
@@ -314,14 +273,8 @@ fn compress_debug_sections_deterministic() {
 
 #[test]
 fn compress_debug_sections_zstd_roundtrips() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !relr_prereqs() || !gxx_available() {
-        eprintln!("skipping: g++/readelf unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(relr_prereqs() && gxx_available(), "skipping: g++/readelf unavailable");
     let t = TestDir::new();
     let src = t.path("p.cpp");
     std::fs::write(&src, DEBUG_PROG).unwrap();
@@ -354,10 +307,7 @@ fn compress_debug_sections_zstd_roundtrips() {
 /// writing the last word over `.text`.
 #[test]
 fn relr_resizes_when_its_growth_changes_the_encoding() {
-    if !elf_x86_64_host() || !relr_prereqs() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && relr_prereqs(), "skipping: host cannot assemble x86-64 ELF");
     let t = TestDir::new();
     let src = t.path("shift.s");
     std::fs::write(&src, RELR_SHIFT_ASM).unwrap();

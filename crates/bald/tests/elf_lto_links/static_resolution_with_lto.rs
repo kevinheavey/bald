@@ -2,6 +2,7 @@
 use crate::support::cc;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -60,23 +61,19 @@ fn gcc_link_run(dir: &Path, linker: &str, args: &[&str]) -> (Output, Option<i32>
 /// = 7).
 #[test]
 fn gnu_gcc_ir_member_with_weak_definition_of_a_common_is_not_loaded() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("common-probe");
-    if !cc(&dir, "w", &["-flto"], "__attribute__((weak)) int s3 = 4;\nint s0 = 1;\n")
-        || !cc(
-            &dir,
-            "weak",
-            &["-fcommon"],
-            "int s3;\n__attribute__((weak)) int s0 = 7;\nint main(void) { return s3 + s0; }\n",
-        )
-        || !cc(&dir, "strong", &["-fcommon"], "int s3;\nint s0 = 7;\nint main(void) { return s3 + s0; }\n")
-    {
-        eprintln!("skipping: gcc -flto unavailable");
-        return;
-    }
+    skip_unless!(
+        cc(&dir, "w", &["-flto"], "__attribute__((weak)) int s3 = 4;\nint s0 = 1;\n")
+            && cc(
+                &dir,
+                "weak",
+                &["-fcommon"],
+                "int s3;\n__attribute__((weak)) int s0 = 7;\nint main(void) { return s3 + s0; }\n",
+            )
+            && cc(&dir, "strong", &["-fcommon"], "int s3;\nint s0 = 7;\nint main(void) { return s3 + s0; }\n"),
+        "skipping: gcc -flto unavailable"
+    );
     archive(&dir, "lw.a", &["w.o"]);
     for main in ["weak.o", "strong.o"] {
         let args = ["-O1", "-flto", main, "lw.a"];
@@ -155,10 +152,7 @@ fn dynsym_names(dir: &Path, exe: &str) -> Vec<String> {
 #[test]
 fn lld_undefined_glob_imports_a_matching_shared_library_symbol() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !available("clang") || !lld.is_file() {
-        eprintln!("skipping: clang or the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(available("clang") && lld.is_file(), "skipping: clang or the pinned ld.lld missing");
     let dir = std::env::temp_dir().join(format!("bald-audit34-lto-glob-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -259,10 +253,7 @@ fn lto_side_files(linker: &Path, dir: &Path, mode: &str, extra: &[&str]) -> Vec<
 #[test]
 fn lld_save_temps_stage_selector_limits_the_saved_stages() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !available("clang") || !lld.is_file() {
-        eprintln!("skipping: clang or the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(available("clang") && lld.is_file(), "skipping: clang or the pinned ld.lld missing");
     let root = std::env::temp_dir().join(format!("bald-audit34-lto-stages-{}", std::process::id()));
     let bald_dir = root.join("bald");
     std::fs::create_dir_all(&bald_dir).unwrap();
@@ -283,10 +274,7 @@ fn lld_save_temps_stage_selector_limits_the_saved_stages() {
 #[test]
 fn lld_save_temps_writes_no_gold_named_task_objects() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !available("clang") || !lld.is_file() {
-        eprintln!("skipping: clang or the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(available("clang") && lld.is_file(), "skipping: clang or the pinned ld.lld missing");
     let root = std::env::temp_dir().join(format!("bald-audit34-lto-tasks-{}", std::process::id()));
     let bald_dir = root.join("bald");
     std::fs::create_dir_all(&bald_dir).unwrap();
@@ -332,10 +320,7 @@ fn symtab_globals(dir: &Path, file: &str) -> Vec<String> {
 #[test]
 fn plain_reference_to_a_default_version_definition_is_one_symtab_global() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() || !gnu_ld().is_file() {
-        eprintln!("skipping: the pinned ld.lld or GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(lld.is_file() && gnu_ld().is_file(), "skipping: the pinned ld.lld or GNU ld 2.44 missing");
     let dir = scratch("symver-symtab");
     assemble(&dir, "m", ".globl _start\n_start: call foo\n");
     assemble(&dir, "f", ".globl foo_impl\nfoo_impl: ret\n.symver foo_impl, foo@@V1\n");
@@ -384,10 +369,7 @@ fn dynsym_versions(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
 #[test]
 fn lld_lazy_default_version_spelling_versions_the_plain_definition() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() {
-        eprintln!("skipping: the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
     let dir = scratch("lazy-symver");
     assemble(&dir, "p", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
     assemble(&dir, "x", ".text\n.globl foo_1\n.type foo_1,@function\nfoo_1: ret\n.symver foo_1, foo@@V1\n");
@@ -422,10 +404,7 @@ fn lld_lazy_default_version_spelling_versions_the_plain_definition() {
 #[test]
 fn lld_plain_and_default_version_definitions_in_one_object_are_not_duplicates() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() {
-        eprintln!("skipping: the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
     let dir = scratch("same-file-symver");
     assemble(
         &dir,
@@ -478,10 +457,7 @@ fn gnu_shared_pair(dir: &Path, inputs: &[&str], prefix: &str) -> [Result<Vec<Str
 /// ld PR 34550). Bald exports s.o's `bar` as the non-default `bar@V1`.
 #[test]
 fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_plain_one() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("split-symver");
     assemble(&dir, "w", ".text\n.weak bar\n.type bar,@function\nbar: ret\n");
     assemble(&dir, "v", ".text\n.globl bi\n.type bi,@function\nbi: nop\nnop\nret\n.symver bi, bar@@V2\n");
@@ -500,10 +476,7 @@ fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_
 /// exporting `foo@V1` and leaving `foo` undefined.
 #[test]
 fn gnu_default_version_archive_entry_stops_at_a_defined_nondefault_version() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("armap-symver");
     assemble(
         &dir,
@@ -528,10 +501,7 @@ fn gnu_default_version_archive_entry_stops_at_a_defined_nondefault_version() {
 #[test]
 fn lld_nondefault_version_absorbs_the_plain_definition_the_script_gives_that_version() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() {
-        eprintln!("skipping: the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
     let dir = scratch("plain-into-nondefault");
     assemble(
         &dir,
@@ -566,10 +536,7 @@ fn lld_nondefault_version_absorbs_the_plain_definition_the_script_gives_that_ver
 /// `wp.o`, or with `a1.o` first, GNU reports the multiple definition too.)
 #[test]
 fn gnu_two_default_versions_are_allowed_when_the_plain_definition_splits_them() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("two-defaults");
     assemble(&dir, "wp", ".text\n.weak foo\n.type foo,@function\nfoo: nop\nret\n");
     assemble(&dir, "a1", ".text\n.globl f1\n.type f1,@function\nf1: ret\n.symver f1, foo@@V1\n");
@@ -588,10 +555,7 @@ fn gnu_two_default_versions_are_allowed_when_the_plain_definition_splits_them() 
 /// `bar@V2`; Bald hides it with `d1.o` too, exporting `bar@V2` and `bar@@V1`.
 #[test]
 fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("split-nondefault");
     assemble(&dir, "nv", ".text\n.globl b2\n.type b2,@function\nb2: ret\n.symver b2, bar@V2\n");
     assemble(&dir, "pl", ".text\n.globl bar\n.type bar,@function\nbar: nop\nret\n");
@@ -612,10 +576,7 @@ fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin(
 #[test]
 fn lld_localized_nondefault_version_does_not_collide_with_the_default() {
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() {
-        eprintln!("skipping: the pinned ld.lld missing");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
     let dir = scratch("local-nondefault");
     assemble(&dir, "n1", ".text\n.globl x1\n.type x1,@function\nx1: ret\n.symver x1, bar@V1\n");
     assemble(&dir, "dd1", ".text\n.globl x2\n.type x2,@function\nx2: nop\nret\n.symver x2, bar@@V1\n");

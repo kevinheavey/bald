@@ -2,6 +2,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_elf::elf_harness::{write_file, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -68,9 +69,7 @@ fn address_compare_pair(t: &TestDir, referrer_flags: &[&str]) -> (PathBuf, PathB
 
 #[test]
 fn safe_icf_keeps_functions_whose_address_another_file_takes() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // The defining file's own table does not list f1 or f2; the referrer's
     // does (undefined symbols included), and a referrer without a table
     // must be assumed to compare them. lld keeps them apart either way.
@@ -84,9 +83,7 @@ fn safe_icf_keeps_functions_whose_address_another_file_takes() {
 
 #[test]
 fn safe_icf_keeps_exported_functions_apart() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // Another module may compare an exported function's address.
     let t = TestDir::new();
     let defs = clang(
@@ -110,9 +107,7 @@ fn safe_icf_keeps_exported_functions_apart() {
 
 #[test]
 fn all_icf_keeps_data_whose_address_is_compared() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // --icf=all may fold functions whose address is taken, but not
     // constants, unless --ignore-data-address-equality says so.
     let t = TestDir::new();
@@ -138,9 +133,7 @@ fn all_icf_keeps_data_whose_address_is_compared() {
 
 #[test]
 fn icf_compares_unwind_rules_of_llvm_assembled_objects() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // LLVM types .eh_frame SHT_X86_64_UNWIND; its FDEs still join the fold
     // identity, so identical code with different unwind rules stays apart.
     let t = TestDir::new();
@@ -158,9 +151,7 @@ fn icf_compares_unwind_rules_of_llvm_assembled_objects() {
 
 #[test]
 fn icf_ignores_trailing_cfa_nops_in_fdes() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // f2's FDE equals f1's but for four more DW_CFA_nops, as an assembler
     // pads a section's last FDE (Mold's arch-x86_64-icf-fde-padding test).
     // GNU as keeps .eh_frame SHT_PROGBITS, LLVM's assembler types it
@@ -239,9 +230,7 @@ pers2: nop
 
 #[test]
 fn icf_compares_what_unwind_records_point_at() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // FDEs equal byte for byte, but for the LSDA or personality they name:
     // lld and Mold keep such functions apart, as must every linker that
     // would otherwise run one function's catch clauses for the other.
@@ -281,9 +270,7 @@ lsda2b: .quad {second}
 
 #[test]
 fn icf_pairs_fdes_by_their_position_in_the_function() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // Both sections hold two functions with the same two FDEs, but in f2's
     // the one adjusting the CFA covers the second function, not the first.
     let t = TestDir::new();
@@ -321,9 +308,7 @@ f2: .cfi_startproc
 
 #[test]
 fn safe_icf_ignores_an_addrsig_table_relinked_by_ld_r() {
-    if !x86_64_host() || !have("clang") || !have("ld") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang") && have("ld"));
     // GNU ld -r keeps .llvm_addrsig with sh_link 0 and its symbol indexes
     // stale; trusting it would fold f1 and f2, whose addresses are compared.
     let t = TestDir::new();
@@ -339,10 +324,7 @@ fn safe_icf_ignores_an_addrsig_table_relinked_by_ld_r() {
     );
     let relinked = t.path("relinked.o");
     output_ok(Command::new("ld").arg("-r").arg("-o").arg(&relinked).arg(&both), "ld -r");
-    if !readelf_stdout(&["-SW"], &relinked).contains("llvm_addrsig") {
-        eprintln!("skipping: ld -r dropped .llvm_addrsig");
-        return;
-    }
+    skip_unless!(readelf_stdout(&["-SW"], &relinked).contains("llvm_addrsig"), "skipping: ld -r dropped .llvm_addrsig");
     let out = t.path("out");
     let output = output_ok(
         Command::new(bald_test_support_base::bald_bfd_executable())
@@ -361,9 +343,7 @@ fn safe_icf_ignores_an_addrsig_table_relinked_by_ld_r() {
 
 #[test]
 fn icf_folds_relro_data_and_keeps_one_relative_relocation() {
-    if !x86_64_host() || !have("clang") {
-        return;
-    }
+    skip_unless!(x86_64_host() && have("clang"));
     // A constant holding a pointer lives in `.data.rel.ro` in a PIE: lld
     // folds it like read-only data under either mode, and with it the
     // functions that differ only in which copy they name. The kept copy's

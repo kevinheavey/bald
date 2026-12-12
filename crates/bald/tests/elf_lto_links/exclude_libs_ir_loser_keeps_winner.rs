@@ -9,10 +9,10 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn excluded_ir_archive_loser_does_not_hide_the_winner() {
-    if !elf_x86_64_host() || !have(&["clang", "llvm-ar", "readelf"]) {
-        eprintln!("skipping: needs clang, llvm-ar and readelf on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["clang", "llvm-ar", "readelf"]),
+        "skipping: needs clang, llvm-ar and readelf on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     let linkers = [(reference_lld_path(Flavor::LdLld), true), (t.bald("ld.lld"), true), (t.bald("ld.bfd"), false)];
     for native in [false, true] {

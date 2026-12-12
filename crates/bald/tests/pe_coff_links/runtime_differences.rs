@@ -22,10 +22,10 @@ fn section_headers(image: &Path) -> Vec<(String, u32, u32, u32)> {
 /// `PeFmtCreateSection` has the same rule).
 #[test]
 fn gnu_pe_sub_page_alignment_bss_header_keeps_flat_mapping() {
-    if !available("x86_64-w64-mingw32-as") || !available("x86_64-w64-mingw32-dlltool") || !available("wine") {
-        eprintln!("skipping: MinGW binutils or wine not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("x86_64-w64-mingw32-as") && available("x86_64-w64-mingw32-dlltool") && available("wine"),
+        "skipping: MinGW binutils or wine not available"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::write(

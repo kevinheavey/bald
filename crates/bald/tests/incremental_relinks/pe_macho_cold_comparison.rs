@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::macho::{Sdk, have_arm64_clang};
 use bald_test_support_pe::pe::{P, has, readobj, run};
@@ -90,10 +91,7 @@ fn clang_arm64(t: &P, name: &str, source: &str) -> std::path::PathBuf {
 /// weak binding a fresh link no longer has.
 #[test]
 fn macho_patch_clears_binds_to_weak_with_the_last_weak_export() {
-    if !have_arm64_clang() || !has("llvm-objdump") {
-        eprintln!("skipping: needs clang for arm64 Mach-O");
-        return;
-    }
+    skip_unless!(have_arm64_clang() && has("llvm-objdump"), "skipping: needs clang for arm64 Mach-O");
     let t = P::new();
     let sdk = Sdk::stand_in();
     let ld = t.path("ld64.lld");
@@ -159,10 +157,7 @@ fn bind_dylib(image: &Path, symbol: &str) -> Option<String> {
 /// images, which is how C++ inline/template definitions keep one identity.
 #[test]
 fn macho_patch_binds_a_new_weak_import_through_weak_lookup() {
-    if !have_arm64_clang() || !has("llvm-objdump") {
-        eprintln!("skipping: needs clang for arm64 Mach-O");
-        return;
-    }
+    skip_unless!(have_arm64_clang() && has("llvm-objdump"), "skipping: needs clang for arm64 Mach-O");
     let t = P::new();
     let sdk = Sdk::stand_in();
     let ld = t.path("ld64.lld");

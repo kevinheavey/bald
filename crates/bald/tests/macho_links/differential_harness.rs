@@ -1,6 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
 use crate::support::system_tbd;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, section, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
@@ -30,10 +31,7 @@ fn link(linker: &Path, arch: &str, platform: &str, out: &Path, inputs: &[&Path],
 #[test]
 fn ld64_chained_fixups_store_initializers_as_init_offsets() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let system = system_tbd(&t);
     let src = "int printf(const char *, ...);\nint s[1] = {101};\n\
@@ -75,10 +73,7 @@ fn ld64_chained_fixups_store_initializers_as_init_offsets() {
 #[test]
 fn ld64_bundle_loader_definition_is_not_replaced_by_an_archive_member() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let system = system_tbd(&t);
     let bald = bald_executable();
@@ -136,10 +131,7 @@ fn ld64_bundle_loader_definition_is_not_replaced_by_an_archive_member() {
 #[test]
 fn ld64_archive_member_is_extracted_before_a_later_bitcode_definition() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let system = system_tbd(&t);
     let bald = bald_executable();
@@ -211,10 +203,7 @@ fn tbd(t: &Md, name: &str, install: &str, strong: &[&str], weak: &[&str]) -> Pat
 #[test]
 fn ld64_reexported_export_list_symbol_takes_weakness_from_the_dylib_it_binds_to() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let system = system_tbd(&t);
     let first = tbd(&t, "libfirst.tbd", "@rpath/libfirst.dylib", &["_s"], &[]);
@@ -260,10 +249,7 @@ fn ld64_reexported_export_list_symbol_takes_weakness_from_the_dylib_it_binds_to(
 #[test]
 fn ld64_weak_hidden_native_copy_does_not_hide_a_bitcode_default_copy() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let system = system_tbd(&t);
     let bald = bald_executable();

@@ -3,6 +3,7 @@
 use crate::support::{bald_as, ok, write};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -118,9 +119,7 @@ fn implib(dir: &Path, path: &str, dll: &str) {
 /// (ldfile.c `ldfile_open_file`: one full directory walk per spelling).
 #[test]
 fn gnu_mingw_static_search_tries_lib_a_in_every_directory_before_dot_lib() {
-    if !have(&["x86_64-w64-mingw32-gcc", "llvm-dlltool", "llvm-readobj"]) {
-        return;
-    }
+    skip_unless!(have(&["x86_64-w64-mingw32-gcc", "llvm-dlltool", "llvm-readobj"]));
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let main = cc(
@@ -258,10 +257,7 @@ fn macho_initializers(image: &Path) -> Vec<String> {
 /// c.o loads), so ld64.lld 23 runs the constructors b, d, c.
 #[test]
 fn macho_archive_members_are_laid_out_in_load_order() {
-    if !bald_test_support_macho::macho::have_tools() || !have(&["llvm-ar"]) {
-        eprintln!("skipping: Mach-O tools missing");
-        return;
-    }
+    skip_unless!(bald_test_support_macho::macho::have_tools() && have(&["llvm-ar"]), "skipping: Mach-O tools missing");
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let flags = ["-target", "arm64-apple-macos13", "-O1"];
@@ -313,9 +309,7 @@ fn macho_archive_members_are_laid_out_in_load_order() {
 /// matches them.)
 #[test]
 fn gnu_mingw_archive_walk_extracts_names_made_undefined_during_the_walk() {
-    if !have(&["x86_64-w64-mingw32-gcc", "llvm-nm"]) {
-        return;
-    }
+    skip_unless!(have(&["x86_64-w64-mingw32-gcc", "llvm-nm"]));
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let gcc = "x86_64-w64-mingw32-gcc";

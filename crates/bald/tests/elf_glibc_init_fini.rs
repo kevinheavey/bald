@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -60,10 +61,7 @@ fn tst_array1() {
 
 #[test]
 fn tst_array1_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping tst-array1-static: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(glibc_static_available(), "skipping tst-array1-static: static glibc development files unavailable");
     let t = TestDir::new();
     let main = compile(&t, "main.o", &[]);
     let exe = link(&t, "tst-array1-static", &[&main], &["-static", "-no-pie"]);
@@ -110,10 +108,7 @@ fn tst_array5() {
 
 #[test]
 fn tst_array5_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping tst-array5-static: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(glibc_static_available(), "skipping tst-array5-static: static glibc development files unavailable");
     let t = TestDir::new();
     let main = compile(&t, "main.o", &["check_argv"]);
     let exe = link(&t, "tst-array5-static", &[&main], &["-static", "-no-pie"]);

@@ -85,9 +85,7 @@ fn filters_targets_and_z_keywords_follow_each_personality() {
 
 #[test]
 fn mold_and_gold_spellings_follow_those_linkers_or_lld() {
-    if !have(&["mold", "ld.gold"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["mold", "ld.gold"]));
     let Some(t) = setup() else { return };
     for mode in ["ld", "ld.lld"] {
         for (flag, other) in [

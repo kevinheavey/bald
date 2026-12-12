@@ -7,6 +7,7 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 
 fn links() -> Option<AsmLinks> {
     if !elf_x86_64_host() {
@@ -149,10 +150,7 @@ fn codegen_library_calls_rescan_archives_after_ir_extraction() {
 #[test]
 fn gnu_keeps_an_as_needed_library_needed_before_optimization_and_lld_does_not() {
     let Some(t) = gcc_links() else { return };
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let library = t.compile("clang", "lib.c", &["-fPIC"], "int value=7; int *address(void){return 0;}\n");
     t.tool(gnu_ld(), &["-shared", "-soname", "libvalue.so", "-o", "libvalue.so", &library]);
     let native = t.compile("clang", "native.c", &["-fPIC"], "int unused(void){return 0;}\n");
@@ -216,10 +214,7 @@ fn dependent_library_metadata_of_an_elf32_archive_member() {
 #[test]
 fn plugin_added_libraries_and_paths_link_like_gnu() {
     let Some(t) = links() else { return };
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     t.write("plugin.c", include_str!("../fixtures/lto-libraries.c"));
     t.tool("cc", &["-shared", "-fPIC", "plugin.c", "-o", "plugin.so"]);
     let ir = t.compile("clang", "ir.c", &["-flto"], "int ir_marker(void){return 0;}");

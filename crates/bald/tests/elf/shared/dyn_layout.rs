@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
+use bald_test_support_host_tools::skip_unless;
 
 fn dynsym_value(image: &Path, name: &str) -> u64 {
     let syms = readelf_stdout(&["--dyn-syms", "-W"], image);
@@ -19,9 +20,7 @@ fn run_in(t: &TestDir, exe: &Path) -> Output {
 
 #[test]
 fn copy_relocated_data_keeps_its_shared_library_alignment() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available());
     // A copy keeps the alignment of the library's section, capped by the
     // trailing zeros of the definition's address (lld): a 64-byte vector
     // and a page-aligned buffer, which a fixed 16/32 broke.
@@ -50,9 +49,7 @@ fn copy_relocated_data_keeps_its_shared_library_alignment() {
 
 #[test]
 fn symbolic_binding_variants_match_lld() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available());
     // libpre.so, preloaded, defines all four names returning 2. What the
     // library sees is 1 for a reference bound inside it and 2 for one the
     // loader interposed: -Bsymbolic-non-weak* keep WEAK definitions
@@ -93,9 +90,7 @@ fn symbolic_binding_variants_match_lld() {
 
 #[test]
 fn copies_of_one_library_address_share_one_copy_relocation() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available());
     // `environ` and `__environ` name one libc variable: like GNU ld and
     // lld, one COPY record, each name exported once, and an alias nothing
     // references keeps the library's WEAK binding.
@@ -148,10 +143,7 @@ fn init_array_entry_size_is_a_word() {
          int main(void) { return 0; }\n",
     );
     let built = with_bald("gcc", &t).current_dir(t.dir.path()).args(["-m32", "m.c", "-o", "m32"]).output().unwrap();
-    if !built.status.success() {
-        eprintln!("skipping: no 32-bit x86 toolchain");
-        return;
-    }
+    skip_unless!(built.status.success(), "skipping: no 32-bit x86 toolchain");
     let sections = readelf_stdout(&["-SW"], &t.path("m32"));
     let line = sections.lines().find(|line| line.contains(" INIT_ARRAY ")).unwrap_or_else(|| panic!("{sections}"));
     // [Nr] Name Type Addr Off Size ES ...
@@ -162,9 +154,7 @@ fn init_array_entry_size_is_a_word() {
 
 #[test]
 fn gnu_hash_spreads_exports_over_buckets_and_finds_them_all() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available());
     // .gnu.hash is sized as lld sizes it (a bucket per four exports), with
     // the hashed .dynsym tail ordered by bucket. Every export, the copy
     // aliases libc binds `__environ` to among them, must still be found.

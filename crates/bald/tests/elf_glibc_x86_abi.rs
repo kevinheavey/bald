@@ -306,10 +306,10 @@ int main(void) {printf("foo %d\n", *extra);return 0;}
 fn plt_rewrite(mode: u8) {
     let mut t = TestDir::new();
     let help = output_ok(Command::new("ld").arg("--help"), "find mark-plt support");
-    if !String::from_utf8(help.stdout).unwrap().contains("-z mark-plt") {
-        eprintln!("skipping PLT rewrite check: system linker cannot generate DT_X86_64_PLT");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        String::from_utf8(help.stdout).unwrap().contains("-z mark-plt"),
+        "skipping PLT rewrite check: system linker cannot generate DT_X86_64_PLT"
+    );
     let module_source = match mode {
         1 => "int inner(void) {return 42;} int invoke(void) {return inner();}",
         _ => "int distant(void); int (*saved)(void); int invoke(void) {return distant() + saved();}",

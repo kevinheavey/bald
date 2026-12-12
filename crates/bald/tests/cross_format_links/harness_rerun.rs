@@ -8,10 +8,7 @@ use std::process::Command;
 /// survives `/OPT:REF` / `--gc-sections` (the image holds `mov eax, 0x5a17b`).
 #[test]
 fn lld_optional_include_satisfied_by_a_native_comdat_member_keeps_its_definition() {
-    if !has("clang") || !has("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("clang") && has("llvm-ar"), "skipping: clang or llvm-ar missing");
     let t = P::new();
     let mut wrong = Vec::new();
     for target in ["x86_64-pc-windows-msvc", "x86_64-w64-mingw32"] {

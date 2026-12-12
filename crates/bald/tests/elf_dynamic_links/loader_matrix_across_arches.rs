@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 
 use crate::support::Case;
 
@@ -73,10 +74,7 @@ Symbols:
 /// `-Bsymbolic-functions` too.
 #[test]
 fn a34_dynrunarch_01_ppc64le_bsymbolic_functions_inline_plt_ifunc_call_stays_preemptible() {
-    if !available("yaml2obj") || !available("llvm-readelf") {
-        eprintln!("skipping: yaml2obj/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("yaml2obj") && available("llvm-readelf"), "skipping: yaml2obj/llvm-readelf not found");
     let case = Case::new();
     let obj = case.yaml("lib", PPC64LE_INLINE_PLT_IFUNC);
     let mut bytes = std::fs::read(case.path(&obj)).unwrap();
@@ -142,10 +140,7 @@ pf:
 /// ELFv2 (ppc64le). LLD 23 does not support ELFv1.
 #[test]
 fn a34_dynrunarch_02_ppc64_elfv1_bsymbolic_functions_ifunc_data_word_binds_locally() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skipping: llvm-mc/llvm-readelf not found");
     let case = Case::new();
     let obj = case.asm("powerpc64-linux-gnu", "lib", PPC64_ELFV1_IFUNC_DATA_WORD);
     for flag in ["-Bsymbolic-functions", "--dynamic-list-data"] {
@@ -200,10 +195,7 @@ pf:
 /// preemptible as well.
 #[test]
 fn a34_dynrunarch_03_loongarch_bsymbolic_functions_got_ifunc_stays_preemptible() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skipping: llvm-mc/llvm-readelf not found");
     let case = Case::new();
     let obj = case.asm("loongarch64-linux-gnu", "lib", LOONGARCH_GOT_IFUNC);
     // bald's ld.lld mode agrees with LLD 23 and GNU ld 2.44.
@@ -283,10 +275,7 @@ lib_addr:
 /// entry) instead.
 #[test]
 fn a34_dynrunarch_04_protected_ifunc_got_slot_is_relocated() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skipping: llvm-mc/llvm-readelf not found");
     let case = Case::new();
     for (triple, source, symbolic) in [
         ("sparc64-linux-gnu", SPARC64_PROTECTED_IFUNC_GOT, "R_SPARC_GLOB_DAT"),
@@ -322,10 +311,7 @@ fn a34_dynrunarch_04_protected_ifunc_got_slot_is_relocated() {
 /// big.o` (which adds `-lgcc`); GNU ld 2.44 links it every time.
 #[test]
 fn a34_dynrunarch_05_big_endian_ppc64_transcode_survives_parallel_swap() {
-    if !available("llvm-mc") || !available("llvm-ar") {
-        eprintln!("skipping: llvm-mc/llvm-ar not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-ar"), "skipping: llvm-mc/llvm-ar not found");
     let case = Case::new();
     let mut big = String::from("\t.abiversion 1\n");
     for i in 0..40_000 {

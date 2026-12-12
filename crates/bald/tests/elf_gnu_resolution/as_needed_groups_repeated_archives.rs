@@ -2,6 +2,7 @@
 
 use crate::support::archive;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{have, ok};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -54,9 +55,7 @@ fn link_and_run(dir: &Path, args: &[&str]) -> String {
 
 #[test]
 fn unneeded_as_needed_library_shadowed_by_an_earlier_needed_one_extracts_nothing() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("shadowed-as-needed");
     cc(&dir, "main", "#include <stdio.h>\nint foo(void);\nint main(void){ printf(\"foo=%d\\n\", foo()); return 0; }\n");
     shared(&dir, "first", "int foo(void){ return 1; }\n");
@@ -79,9 +78,7 @@ fn unneeded_as_needed_library_shadowed_by_an_earlier_needed_one_extracts_nothing
 
 #[test]
 fn needed_as_needed_library_reference_extracts_a_member_that_overrides_it() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("override-member");
     cc(&dir, "main", "#include <stdio.h>\nint s1(void);\nint main(void){ printf(\"%d\\n\", s1()); return 0; }\n");
     cc(&dir, "early", "int s3(void){ return 10; }\n");
@@ -101,9 +98,7 @@ fn needed_as_needed_library_reference_extracts_a_member_that_overrides_it() {
 
 #[test]
 fn repeated_archive_does_not_extract_an_lto_member_with_a_common_twice() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("lto-common-twice");
     std::fs::write(
         dir.join("main.c"),
@@ -121,9 +116,7 @@ fn repeated_archive_does_not_extract_an_lto_member_with_a_common_twice() {
 
 #[test]
 fn undefined_root_extracts_the_archive_member_before_a_later_as_needed_definer() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("root-before-as-needed");
     cc(&dir, "main", "#include <stdio.h>\nint s1(void);\nint main(void){ printf(\"%d\\n\", s1()); return 0; }\n");
     cc(&dir, "m", "int s5(void){ return 305; }\n");
@@ -141,9 +134,7 @@ fn undefined_root_extracts_the_archive_member_before_a_later_as_needed_definer()
 
 #[test]
 fn wrapped_real_reference_to_a_name_the_program_defines_does_not_need_the_library() {
-    if !have(&["gcc"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc"]));
     let dir = scratch("wrap-real-defined");
     cc(&dir, "main", "#include <stdio.h>\nint s6(void){ return 1; }\nint main(void){ puts(\"main\"); return 0; }\n");
     shared(

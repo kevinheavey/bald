@@ -28,9 +28,7 @@ fn have_gcc_lto(case: &ProvideCase) -> bool {
 #[test]
 fn gnu_lto_reference_before_a_provide_keeps_the_provide_value() {
     let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
-    if !have_gcc_lto(&case) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_gcc_lto(&case));
     case.provide_default(&["-flto"]);
     let args = ["-O1", "-flto", "main.o", "alias.ld", "m.o", "libz.a"];
     if case.reference_gnu() {

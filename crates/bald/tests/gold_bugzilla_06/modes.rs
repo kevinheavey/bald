@@ -116,10 +116,10 @@ fn pr_15864_incremental_link_with_low_ttext() {
 fn pr_15639_arm_lto_link() {
     let Some(f) = Fixture::new(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     let sysroot = "/usr/arm-linux-gnueabihf";
-    if !std::path::Path::new(sysroot).join("lib").exists() {
-        eprintln!("skipping: no {sysroot} sysroot");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        std::path::Path::new(sysroot).join("lib").exists(),
+        "skipping: no {sysroot} sysroot"
+    );
     f.write("m.c", "#include <stdio.h>\nint f(int);\nint main() { printf(\"%d\\n\", f(41)); return 0; }\n");
     f.write("f.c", "int f(int x) { return x + 1; }\n");
     f.driver_link_ok("arm-linux-gnueabihf-gcc", &["-flto", "-O2", "m.c", "f.c", "-o", "m"]);

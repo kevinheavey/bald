@@ -1,6 +1,7 @@
 //! Batch b12: GNU ld PRs 12455-12760.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// `<driver> <args...> -o <out>` run inside the test directory.
 fn b12_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
@@ -50,9 +51,7 @@ fn b12_symbol(image: &Path, name: &str) -> Option<u64> {
 #[test]
 fn pr_12496_lto_libcall_with_lto_archive_in_group() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    if !b12_have_m32(&t) {
-        return;
-    }
+    skip_unless!(b12_have_m32(&t));
     let main = cc(
         &t,
         "gcc",
@@ -309,9 +308,7 @@ fn pr_12614_mingw_import_stub_for_reference_inside_group() {
 #[test]
 fn pr_12654_i386_local_dynamic_tls_in_pie() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    if !b12_have_m32(&t) {
-        return;
-    }
+    skip_unless!(b12_have_m32(&t));
     let object = cc(
         &t,
         "gcc",
@@ -338,10 +335,7 @@ fn pr_12672_lto_late_libcall_resolved_from_static_archive() {
     let loop_source = "#include <math.h>\ndouble in[256], out[256];\n\
                        void f (void) { for (int i = 0; i < 256; i++) out[i] = sin (in[i]); }\n";
     let native = cc(&t, "gcc", &flags, "probe.c", loop_source);
-    if !nm(&[], &native).contains("vmldSin2") {
-        eprintln!("skipping: gcc does not vectorize sin with -mveclibabi=svml");
-        return;
-    }
+    skip_unless!(nm(&[], &native).contains("vmldSin2"), "skipping: gcc does not vectorize sin with -mveclibabi=svml");
     let lto_flags = ["-O3", "-ffast-math", "-mveclibabi=svml", "-flto"];
     let a = cc(&t, "gcc", &lto_flags, "a.c", loop_source);
     let main = cc(

@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -36,10 +37,7 @@ fn stdout(command: &mut Command, what: &str) -> String {
 /// exit 0, no such symbol in `nm`).
 #[test]
 fn gnu_replacing_script_leaves_unassigned_init_array_bounds_undefined() {
-    if !x86_64_tools() {
-        eprintln!("skipping: x86-64 gcc/readelf/nm not available");
-        return;
-    }
+    skip_unless!(x86_64_tools(), "skipping: x86-64 gcc/readelf/nm not available");
     let t = TestDir::new();
     let object = gcc_object(
         &t,
@@ -98,10 +96,7 @@ fn gnu_replacing_script_leaves_unassigned_init_array_bounds_undefined() {
 /// `.note.GNU-stack` before its `.notes`.
 #[test]
 fn gnu_note_wildcard_output_takes_first_input_type() {
-    if !x86_64_tools() {
-        eprintln!("skipping: x86-64 gcc/readelf/nm not available");
-        return;
-    }
+    skip_unless!(x86_64_tools(), "skipping: x86-64 gcc/readelf/nm not available");
     let t = TestDir::new();
     let main = gcc_object(
         &t,

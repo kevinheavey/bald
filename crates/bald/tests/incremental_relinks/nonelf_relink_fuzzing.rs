@@ -47,10 +47,10 @@ fn export_of_f(image: &Path) -> String {
 /// referenced, even when the new definition is only weak.
 #[test]
 fn macho_patch_lets_a_new_weak_definition_preempt_an_archive_member() {
-    if !available("clang") || !available("llvm-ar") || !available("llvm-objdump") {
-        eprintln!("skipping: needs clang, llvm-ar and llvm-objdump");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("llvm-ar") && available("llvm-objdump"),
+        "skipping: needs clang, llvm-ar and llvm-objdump"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let m0 = clang_macho(dir, "m0", "int f(int);\nint run(void) { return f(33); }\n");

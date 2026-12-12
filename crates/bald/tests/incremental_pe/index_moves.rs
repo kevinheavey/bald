@@ -46,9 +46,7 @@ fn function(name: &str, body: &str, any: bool) -> String {
 /// selects the archive's members again.
 #[test]
 fn index_entries_of_unreferenced_copies_move_between_linked_members() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-lib"));
     for referenced in [false, true] {
         let t = P::new();
         let calls = if referenced { "call f; call h; call dup; ret" } else { "call f; call h; ret" };

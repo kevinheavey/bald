@@ -231,10 +231,10 @@ fn wasm_symbol_names(module: &Path) -> Vec<String> {
 /// numbering differ from wasm-ld's.
 #[test]
 fn emit_relocs_export_all_lists_no_unused_abi_symbols() {
-    if !available("clang") || !available("llvm-readobj") || !reference_lld_path(Flavor::WasmLd).exists() {
-        eprintln!("skipping: clang, llvm-readobj or the reference wasm-ld missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("llvm-readobj") && reference_lld_path(Flavor::WasmLd).exists(),
+        "skipping: clang, llvm-readobj or the reference wasm-ld missing"
+    );
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     std::fs::write(

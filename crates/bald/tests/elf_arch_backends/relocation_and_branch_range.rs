@@ -2,6 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -28,10 +29,7 @@ fn section(image: &Path, section: &str) -> Vec<u8> {
 /// executable section, and links.
 #[test]
 fn aarch64_plt32_out_of_range_goes_through_a_thunk_as_in_lld() {
-    if !available("llvm-mc") || !available("llvm-objcopy") {
-        eprintln!("skip: llvm-mc or llvm-objcopy unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-objcopy"), "skip: llvm-mc or llvm-objcopy unavailable");
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(dir.path(), "aarch64", "plt32", ".globl _start\n.text\n_start:\n.word t@PLT - .\n");
     let out = dir.path().join("plt32");
@@ -61,10 +59,7 @@ fn readelf(args: &[&str], image: &Path) -> String {
 /// forms) allocate just the tls_index pair.
 #[test]
 fn loongarch_tls_gd_low_half_allocates_no_address_slot() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skip: llvm-mc or llvm-readelf unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(
         dir.path(),
@@ -90,10 +85,7 @@ fn loongarch_tls_gd_low_half_allocates_no_address_slot() {
 /// symbol is preemptible.
 #[test]
 fn x86_64_local_exec_offset_of_undefined_weak_tls_is_zero_with_a_shared_library() {
-    if !available("llvm-mc") || !available("llvm-objcopy") {
-        eprintln!("skip: llvm-mc or llvm-objcopy unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-objcopy"), "skip: llvm-mc or llvm-objcopy unavailable");
     let dir = tempfile::tempdir().unwrap();
     let lib_obj = assemble(dir.path(), "x86_64", "dl", ".globl dfunc\ndfunc: ret\n");
     let lib = dir.path().join("libdl.so");
@@ -127,10 +119,7 @@ fn x86_64_local_exec_offset_of_undefined_weak_tls_is_zero_with_a_shared_library(
 
 #[test]
 fn arm_undefined_weak_tls_offsets_are_zero_with_and_without_a_shared_library() {
-    if !available("llvm-mc") || !available("llvm-objcopy") {
-        eprintln!("skip: llvm-mc or llvm-objcopy unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-objcopy"), "skip: llvm-mc or llvm-objcopy unavailable");
     let dir = tempfile::tempdir().unwrap();
     let lib_obj = assemble(dir.path(), "armv7", "dl", ".globl dfunc\ndfunc: .long 0\n");
     let lib = dir.path().join("libdl.so");
@@ -166,10 +155,7 @@ fn arm_undefined_weak_tls_offsets_are_zero_with_and_without_a_shared_library() {
 /// offset by the addend, then adds it to `got_addr` with a checked `+`.
 #[test]
 fn negative_got_tls_addends_do_not_overflow() {
-    if !available("llvm-mc") {
-        eprintln!("skip: llvm-mc unavailable");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
     for (triple, name, code, linkers) in [
         ("i386", "ie", "movl tsym@gotntpoff-4(%ebx), %eax\n ret", "GNU ld and LLD 23"),
         (

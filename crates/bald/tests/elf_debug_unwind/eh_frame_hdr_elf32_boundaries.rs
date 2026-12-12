@@ -5,18 +5,13 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 
 /// Signed data-relative table words represent unsigned target addresses.
 #[test]
 fn elf32_search_table_words_wrap_to_unsigned_addresses() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
     let t = AsmLinks::new();
     let source: String = [2, 0, 1]
         .iter()

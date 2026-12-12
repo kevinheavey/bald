@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::cc;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -51,24 +52,20 @@ fn scratch(name: &str) -> PathBuf {
 /// part in the plugin's resolution.
 #[test]
 fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("versioned-callback");
-    if !cc(&dir, "l", &["-fPIC"], "extern void idn(const char *);\nvoid use(void) { idn(\"lib\"); }\n")
-        || !cc(
-            &dir,
-            "main",
-            &["-flto"],
-            "#include <stdio.h>\nvoid use(void);\n\
+    skip_unless!(
+        cc(&dir, "l", &["-fPIC"], "extern void idn(const char *);\nvoid use(void) { idn(\"lib\"); }\n")
+            && cc(
+                &dir,
+                "main",
+                &["-flto"],
+                "#include <stdio.h>\nvoid use(void);\n\
              void idn(const char *s) { printf(\"idn %s\\n\", s); }\n\
              int main(void) { use(); return 0; }\n",
-        )
-    {
-        eprintln!("skipping: gcc -flto unavailable");
-        return;
-    }
+            ),
+        "skipping: gcc -flto unavailable"
+    );
     std::fs::write(dir.join("v.map"), "V1 { global: use; local: *; };\n").unwrap();
     // The library comes from GNU ld for both final links.
     ok(
@@ -106,10 +103,7 @@ fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition(
 /// `which`.
 #[test]
 fn gnu_ir_comdat_also_defined_by_an_as_needed_library_is_not_forced_global() {
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
     let dir = scratch("as-needed-comdat");
     let header = "inline __attribute__((noinline)) const char *which() { return SIDE; }\n";
     std::fs::write(dir.join("h.hpp"), header).unwrap();
@@ -131,10 +125,7 @@ fn gnu_ir_comdat_also_defined_by_an_as_needed_library_is_not_forced_global() {
                 .is_ok_and(|status| status.success())
         },
     );
-    if !compiled {
-        eprintln!("skipping: g++ -flto unavailable");
-        return;
-    }
+    skip_unless!(compiled, "skipping: g++ -flto unavailable");
     ok(
         Command::new("g++")
             .arg(format!("-B{}", dir.join("ref").display()))

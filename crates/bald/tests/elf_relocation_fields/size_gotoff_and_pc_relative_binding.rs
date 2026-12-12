@@ -4,14 +4,12 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run}
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_bfd_executable, i386};
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF assembler required");
     for bits in [32, 64] {
         for binding in [".globl", ".weak"] {
             let mut t = TestDir::new();
@@ -163,10 +161,7 @@ fn shared_gotoff_references_require_local_binding() {
 
 #[test]
 fn unrelated_absolute_symbols_do_not_allow_preemptible_pc_relative_references() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler required");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF assembler required");
     for (field, relocation) in
         [(".byte", "R_X86_64_PC8"), (".word", "R_X86_64_PC16"), (".long", "R_X86_64_PC32"), (".quad", "R_X86_64_PC64")]
     {

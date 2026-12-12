@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -104,9 +105,7 @@ fn section_end(image: &Path, name: &str) -> u64 {
 
 #[test]
 fn i386_code_pc32_and_got_references_keep_weak_binding_in_a_pie() {
-    if !tools_ok() {
-        return;
-    }
+    skip_unless!(tools_ok());
     let d = Dir::new("i386weak");
     let lib_o = d.asm("i386-linux-gnu", "o.o", ".globl other\n.type other,@function\nother: ret\n");
     let lib = d.bald_ok("libo.so", &["-m", "elf_i386", "-shared"], &[&lib_o]);
@@ -129,9 +128,7 @@ fn i386_code_pc32_and_got_references_keep_weak_binding_in_a_pie() {
 
 #[test]
 fn ignored_exported_undefined_direct_reference_links_without_import_slot() {
-    if !tools_ok() {
-        return;
-    }
+    skip_unless!(tools_ok());
     let d = Dir::new("ignored");
     let lib_o = d.asm("x86_64-linux-gnu", "o.o", ".globl other\n.type other,@function\nother: ret\n");
     let lib = d.bald_ok("libo.so", &["-shared"], &[&lib_o]);
@@ -155,9 +152,7 @@ fn ignored_exported_undefined_direct_reference_links_without_import_slot() {
 
 #[test]
 fn end_symbol_covers_orphan_nobits_without_data_inputs() {
-    if !tools_ok() {
-        return;
-    }
+    skip_unless!(tools_ok());
     let d = Dir::new("orphanend");
     let body = ".globl _start\n_start: nop\n.section .noinit,\"aw\",@nobits\n.zero 64\n";
     let cases: [(&str, &[&str]); 4] = [

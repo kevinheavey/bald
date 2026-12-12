@@ -352,9 +352,7 @@ fn safeseh_accepts_command_line_directives() {
 /// `_name@N`, from an object or a library.
 #[test]
 fn an_entry_name_finds_its_stdcall_definition() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-lib"));
     let t = P::new();
     let object = t.cc_flags(TARGET, "st.c", "int __stdcall begin(void *peb) { (void)peb; return 42; }\n", &[]);
     let other = t.cc_flags(TARGET, "x.c", "int x;\n", &[]);

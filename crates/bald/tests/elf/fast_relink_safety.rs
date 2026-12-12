@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_elf::elf_cache::{FAST_A_ASM, FAST_START_ASM, assert_verdict, relink_verdict};
 use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_relink::coarse_mount::CoarseMount;
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
@@ -28,9 +29,7 @@ fn fast_objects() -> TestDir {
 
 #[test]
 fn converted_legacy_arrays_require_full_relinks_after_literal_edits() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let mut t = fast_objects();
     let object = t.compile(
         "legacy.s",
@@ -58,9 +57,7 @@ fn converted_legacy_arrays_require_full_relinks_after_literal_edits() {
 
 #[test]
 fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     use std::os::unix::fs::PermissionsExt as _;
     for incremental in [false, true] {
         for id in ["none", "sha1", "sha256", "0x0102030405"] {
@@ -102,9 +99,7 @@ fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
 
 #[test]
 fn patch_links_leave_hard_link_peers_alone() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let t = fast_objects();
     let (exe, out) = t.link(&["--no-fork", "--stats"]);
     assert_verdict(&out, Verdict::Full);
@@ -136,9 +131,7 @@ fn patch_links_leave_hard_link_peers_alone() {
 /// which a patch then reuses in place, as it reuses 0755 under 022.
 #[test]
 fn patch_links_honour_the_umask() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     use std::os::unix::fs::PermissionsExt as _;
     let t = fast_objects();
     for (umask, mode) in [("027", 0o750), ("077", 0o700)] {
@@ -173,9 +166,7 @@ fn patch_links_honour_the_umask() {
 /// (`--why-extract`, `--reproduce`, `-y`...) need a full link.
 #[test]
 fn null_and_patch_links_keep_side_reports() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let t = fast_objects();
     let dep = t.path("dep.d");
     let dep_arg = format!("--dependency-file={}", dep.display());
@@ -222,9 +213,7 @@ fn null_and_patch_links_keep_side_reports() {
 /// abandoned generation.
 #[test]
 fn patches_rolled_back_after_publication_leave_no_reusable_generation() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let t = fast_objects();
     let dep = t.path("dep.d");
     let dep_arg = format!("--dependency-file={}", dep.display());
@@ -287,9 +276,7 @@ fn archives_returning_to_earlier_contents_relink() {
 
 #[test]
 fn symbol_list_file_edits_relink() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for (option, before, after) in [
         ("--symbol-ordering-file", "value\n_start\n", "_start\nvalue\n"),
         ("--retain-symbols-file", "value\n_start\n", "_start\n"),
@@ -349,9 +336,7 @@ fn assert_rename_relinks(t: &mut TestDir, args: &[&str], from: &str, to: &str) {
 
 #[test]
 fn renamed_inputs_whose_names_reach_the_output_relink() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // DT_NEEDED names a library without DT_SONAME by its path.
     let mut t = fast_objects();
     let library = t.compile("x.c", "int x_value = 7;\n", &["-fPIC"]);
@@ -396,9 +381,7 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
 /// search for it as a clean link does, not reuse the output.
 #[test]
 fn renaming_a_library_a_deplibs_request_names_relinks() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let mut t = fast_objects();
     t.compile("deps.s", ".section .deplibs,\"MS\",@0x6fff4c04,1\n.asciz \"foo\"\n", &[]);
     let member = t.compile("x.s", ".globl x_value\nx_value: ret\n", &[]);
@@ -406,7 +389,8 @@ fn renaming_a_library_a_deplibs_request_names_relinks() {
     let (from, to) = (t.path("libfoo.a"), t.path("libbar.a"));
     output_ok(Command::new("ar").arg("rc").arg(&from).arg(&member), "ar");
     t.objects.push(from.clone());
-    let args = ["--no-fork", "--stats"];
+    // The resolver compares the selected file against direct inputs.
+    let args = ["--no-fork", "--stats", "-L", from.parent().unwrap().to_str().unwrap()];
     let (_, out) = t.link(&args);
     assert_verdict(&out, Verdict::Full);
     std::fs::rename(&from, &to).unwrap();
@@ -418,9 +402,7 @@ fn renaming_a_library_a_deplibs_request_names_relinks() {
 
 #[test]
 fn incremental_patches_keep_reordered_neighbours() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // A replacing script supplies its own entry, just as with GNU ld.
     let script = "ENTRY(_start) SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .code : { *(.text*) } }\n";
     for option in [
@@ -496,9 +478,7 @@ fn same_size_same_mtime_rewrites_never_reuse_cached_tables() {
 
 #[test]
 fn damaged_caches_are_ignored() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // A bit flipped anywhere in the cache must neither crash the next link
     // nor change its output, whether that link reads the cached tables (a
     // full link) or the patch blobs (an edited input).
@@ -546,9 +526,7 @@ fn damaged_caches_are_ignored() {
 /// edited input null-link to the old output.
 #[test]
 fn damaged_input_notes_never_hide_an_edit() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let t = fast_objects();
     let cache = t.path(".out.bald-cache.d/out.bald-cache");
     let link = || t.link(&["--no-fork", "--stats"]);
@@ -590,9 +568,7 @@ fn damaged_input_notes_never_hide_an_edit() {
 
 #[test]
 fn output_edits_that_restore_the_mtime_relink() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Patch one byte of the output in place and put its mtime back, as
     // `touch -r` or a timestamp-preserving tool would: size, mtime, inode and
     // device all match the cache, only the ctime moved.
@@ -626,9 +602,7 @@ fn output_edits_that_restore_the_mtime_relink() {
 /// verbatim build ID too). Skipped without FUSE.
 #[test]
 fn output_edits_within_a_coarse_timestamp_tick_relink() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(mount) = CoarseMount::new() else {
         return;
     };
@@ -677,9 +651,7 @@ fn output_edits_within_a_coarse_timestamp_tick_relink() {
 /// The mount holds teardown open half a second. Skipped without FUSE.
 #[test]
 fn output_edits_before_a_forked_teardown_relink() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for tick in ["0", "1"] {
         let options = ["--tick", tick, "--readdir-delay", "0.5"];
         let Some(mount) = CoarseMount::with_options(&options) else {

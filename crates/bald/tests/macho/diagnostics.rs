@@ -1,4 +1,5 @@
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::macho::{
     ARM64, Md, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, nm, nm_with,
 };
@@ -9,10 +10,7 @@ use std::{path::Path, process::Command};
 /// during symbol resolution (including under `-r`).
 #[test]
 fn demangle_renders_cpp_symbols_in_diagnostics() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let missing = t.cc("missing.cpp", "int missing(int);\nint main(){ return missing(42); }\n");
 
@@ -333,10 +331,7 @@ fn output_errors_name_the_file() {
 /// write the Mach-O map and render C++ names in diagnostics.
 #[test]
 fn ld64_map_and_demangle_reach_the_macho_link() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let program = t.cc("mapped.cpp", "int helper(int x){ return x + 1; }\nint main(){ return helper(41); }\n");
     let map = t.path("mapped.map");
@@ -361,10 +356,7 @@ fn ld64_map_and_demangle_reach_the_macho_link() {
 /// between units cannot be encoded: an error, as in lld, not a truncation.
 #[test]
 fn misaligned_scaled_pageoff12_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let source = |addend: u32| {
         format!(
@@ -391,10 +383,7 @@ fn misaligned_scaled_pageoff12_is_an_error() {
 /// truncated.
 #[test]
 fn chained_rebase_target_out_of_range_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     for (name, pointer) in [("below", "_f - 0x200000000"), ("beyond", "_f + 0x1000000000")] {
         let o = t.cc(
@@ -420,10 +409,7 @@ fn chained_rebase_target_out_of_range_is_an_error() {
 /// limit.
 #[test]
 fn classic_fixups_beyond_segment_fifteen_are_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let mut source = String::from(".section __TEXT,__text,regular,pure_instructions\n.globl _f\n_f: ret\n");
     for segment in 1..=16 {
@@ -446,10 +432,7 @@ fn classic_fixups_beyond_segment_fifteen_are_an_error() {
 /// function, not a pointer to it, where the unwinder reads a pointer.
 #[test]
 fn section_based_got_relocation_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let o = t.cc_for(
         "x86_64-apple-macos11",
@@ -477,10 +460,7 @@ fn section_based_got_relocation_is_an_error() {
 /// `leaq`.
 #[test]
 fn section_based_literal_relocation_outside_the_section_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     for (kind, code, data) in
         [("unsigned", "retq", "_p: .quad L_str"), ("signed", "leaq L_str(%rip), %rax\n retq", "_p: .quad 0")]
@@ -519,10 +499,7 @@ fn section_based_literal_relocation_outside_the_section_is_an_error() {
 /// (its SUBTRACTOR type renumbered) to cover that path too.
 #[test]
 fn subtractor_pair_literal_target_outside_the_section_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let o = t.cc_for(
         "x86_64-apple-macos11",
@@ -571,10 +548,7 @@ fn subtractor_pair_literal_target_outside_the_section_is_an_error() {
 /// On arm64 it can also hold signed constants produced by a negative addend.
 #[test]
 fn absolute_32_bit_field_out_of_range_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     // The absolute symbols are defined apart, or the assembler folds them.
     let far = |arch: &str, target: &str| {
@@ -626,9 +600,7 @@ fn absolute_32_bit_field_out_of_range_is_an_error() {
 /// not be clamped to offset zero and rewritten as a pointer to the header.
 #[test]
 fn executable_chained_rebases_below_the_image_base_are_rejected() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     let sdk = bald_test_support_macho::macho::Sdk::stand_in();
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
@@ -683,10 +655,7 @@ fn undefined_thread_local_is_an_error() {
 /// as in ld64 and ld64.lld; dropping it leaves the LSDA without its routine.
 #[test]
 fn undefined_compact_unwind_personality_is_an_error() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let sdk = bald_test_support_macho::macho::Sdk::stand_in();
     let object = t.cxx_with(

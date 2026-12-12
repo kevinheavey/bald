@@ -52,9 +52,7 @@ fn lld_38982_inline_asm_undefined_symbols_in_lto() {
 #[test]
 fn lld_57207_lto_libcall_prefers_earlier_archive() {
     let target = "armv7a-linux-androideabi32";
-    if !clang_targets(target, true) || !tools_available(&["llvm-ar"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(clang_targets(target, true) && tools_available(&["llvm-ar"]));
     let t = TestDir::new();
     let mylibc = clang(
         &t,

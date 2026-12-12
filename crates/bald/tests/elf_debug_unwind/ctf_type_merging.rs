@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -42,10 +43,7 @@ fn conflicting_typedef_keeps_most_common_definition_shared() {
 /// other two in children).
 #[test]
 fn gnu_partial_link_with_shadowed_typedef_links_again() {
-    if !Path::new(GNU_LD).exists() {
-        eprintln!("skipping: {GNU_LD} not available");
-        return;
-    }
+    skip_unless!(Path::new(GNU_LD).exists(), "skipping: {GNU_LD} not available");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     if !compile(
@@ -66,10 +64,10 @@ fn gnu_partial_link_with_shadowed_typedef_links_again() {
         eprintln!("skipping: objdump cannot read CTF");
         return;
     };
-    if !parent_part(&gnu).contains("(kind 10) T (size 0x4)") {
-        eprintln!("skipping: GNU ld did not keep `T` in its parent:\n{gnu}");
-        return;
-    }
+    skip_unless!(
+        parent_part(&gnu).contains("(kind 10) T (size 0x4)"),
+        "skipping: GNU ld did not keep `T` in its parent:\n{gnu}"
+    );
     let out = run(Command::new(GNU_LD).args(["-r", "gnu.o", "c.o", "e.o", "-o", "gnu2.o"]).current_dir(d));
     assert!(out.status.success(), "GNU ld relinks its own -r output:\n{}", show(&out));
     let ld = bald_as(d, "ld");
@@ -162,10 +160,7 @@ fn single_input_link_keeps_compilation_unit_name() {
         eprintln!("skipping: objdump cannot read CTF");
         return;
     };
-    if !input.contains("Compilation unit name:") {
-        eprintln!("skipping: gcc wrote no CU name:\n{input}");
-        return;
-    }
+    skip_unless!(input.contains("Compilation unit name:"), "skipping: gcc wrote no CU name:\n{input}");
     let Some(text) = bald_relocatable(d, &["one.o"], "out.o") else { return };
     assert!(
         text.lines().any(|line| line.contains("Compilation unit name:") && line.trim_end().ends_with("one.c")),

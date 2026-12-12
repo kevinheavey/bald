@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{checked, scratch, stdout_of};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 
@@ -18,10 +19,7 @@ fn link(dir: &Path, linker: Option<&Path>, cache: &str, objects: &[&str], extra:
 /// addresses a program takes keep distinct addresses (C requires `f != g`).
 #[test]
 fn lld_icf_safe_patch_unfolds_functions_an_edit_makes_address_significant() {
-    if !available("clang") {
-        eprintln!("skipping: clang not available");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: clang not available");
     let temp = scratch(&["ld.lld"]);
     let dir = temp.path();
     let cache = dir.join("cache");
@@ -67,10 +65,7 @@ fn lld_icf_safe_patch_unfolds_functions_an_edit_makes_address_significant() {
 /// reference does not load it and resolves to zero.
 #[test]
 fn lld_patch_unbinds_a_weak_reference_when_a_lazy_object_is_no_longer_loaded() {
-    if !available("gcc") || !available("clang") {
-        eprintln!("skipping: gcc or clang not available");
-        return;
-    }
+    skip_unless!(available("gcc") && available("clang"), "skipping: gcc or clang not available");
     let temp = scratch(&["ld.lld"]);
     let dir = temp.path();
     let cache = dir.join("cache");

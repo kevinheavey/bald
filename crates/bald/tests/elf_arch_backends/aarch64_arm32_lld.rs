@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -67,9 +68,7 @@ fn memtag_globals(file: &Path) -> Vec<(String, String)> {
 /// tagged).
 #[test]
 fn lld_aarch64_memtag_globals_get_dynamic_descriptors() {
-    if !tools_available(&["clang", "readelf", "llvm-readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "readelf", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let src = write(
@@ -96,10 +95,7 @@ fn lld_aarch64_memtag_globals_get_dynamic_descriptors() {
         .arg(dir.join("g.o"))
         .output()
         .expect("run clang");
-    if !compiled.status.success() {
-        eprintln!("skipping: clang cannot build memtag-globals objects");
-        return;
-    }
+    skip_unless!(compiled.status.success(), "skipping: clang cannot build memtag-globals objects");
     // An untagged NOBITS input crosses the genuine 64 MiB planning threshold
     // without a large object or output payload. The planning layout must still
     // value the tagged symbols whose dynamic descriptors finalization reads.

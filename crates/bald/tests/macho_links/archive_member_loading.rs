@@ -58,9 +58,7 @@ fn objc_does_not_force_load_metadata_only_members() {
 /// The libLTO path is given explicitly so the same test works on Linux.
 #[test]
 fn mixed_archives_keep_native_members_force_loaded() {
-    if !macho_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(macho_tools());
     let libdir = llvm_tool("llvm-config").arg("--libdir").output().unwrap();
     assert_success(&libdir, "llvm-config");
     let libdir = PathBuf::from(String::from_utf8_lossy(&libdir.stdout).trim());

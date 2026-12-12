@@ -45,10 +45,10 @@ fn symtab_bindings(t: &TestDir, output: &str, name: &str) -> Vec<String> {
 
 #[test]
 fn defsym_alias_is_classified_by_its_own_name_when_localizing_symtab() {
-    if !gnu_ld().exists() || !available("gcc") {
-        eprintln!("skipping: GNU ld 2.44 or gcc missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        gnu_ld().exists() && available("gcc"),
+        "skipping: GNU ld 2.44 or gcc missing"
+    );
     let t = TestDir::new();
     object(&t, "real.c", "int realfn(void) { return 1; }\n");
     std::fs::write(t.path("alias.map"), "V1 { global: alias_fn; local: *; };\n").unwrap();

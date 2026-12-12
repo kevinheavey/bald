@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -31,9 +32,7 @@ fn stdout(dir: &Path, program: &str, args: &[&str]) -> String {
 /// strings, so `.debug_info` read every name as empty.
 #[test]
 fn relocatable_link_renames_decompressed_zdebug_strings() {
-    if !have(&["gcc", "objcopy", "llvm-dwarfdump", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "objcopy", "llvm-dwarfdump", "readelf"]));
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     std::fs::write(dir.join("a.c"), "int g = 5;\nint main(void) { return g; }\n").unwrap();
@@ -54,9 +53,7 @@ fn relocatable_link_renames_decompressed_zdebug_strings() {
 /// goes. Bald counted `.eh_frame` as live and kept `d3.c`'s debug info.
 #[test]
 fn gnu_gc_drops_debug_of_objects_whose_unwind_the_script_drops() {
-    if !have(&["gcc", "llvm-dwarfdump"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "llvm-dwarfdump"]));
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     std::fs::write(

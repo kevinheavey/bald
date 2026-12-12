@@ -15,10 +15,7 @@ fn joined_short_options_and_bsymbolic_follow_wasm_ld() {
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c", "a.c", "-o", "a.o"])
         .output()
         .unwrap();
-    if !compiled.status.success() {
-        eprintln!("skipping: clang cannot target wasm32");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(compiled.status.success(), "skipping: clang cannot target wasm32");
     let link = |args: &[&str]| {
         output_ok(
             Command::new(bald_executable())

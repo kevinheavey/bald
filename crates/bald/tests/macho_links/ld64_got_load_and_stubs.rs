@@ -11,10 +11,7 @@ use bald_test_support_macho::macho::{Md, Sdk, have_tools, sym_addr};
 /// next to `__TEXT`) is not, so ld64 keeps the GOT load.
 #[test]
 fn x86_64_got_load_to_far_target_keeps_the_got_slot() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     let target = "x86_64-apple-macos11";
     for incremental in [false, true] {
         let t = Md::new();
@@ -67,10 +64,7 @@ fn x86_64_got_load_to_far_target_keeps_the_got_slot() {
 /// the same instruction and slot contents as a fresh link at every step.
 #[test]
 fn x86_64_got_load_rechecks_reach_after_incremental_layout_changes() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     use bald_test_support_incremental::{compile_asm, fixture, fresh_equal, link};
     let tmp = fixture();
     let dir = tmp.path();
@@ -159,10 +153,7 @@ fn arm64_small_selector_stub_loads_the_selector_and_branches_to_dispatcher() {
 #[cfg(unix)]
 #[test]
 fn retained_weak_exports_keep_both_weak_header_flags_without_references() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O toolchain unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
     use bald_test_support_incremental::{compile_asm, fixture, link};
     for arch in ["arm64", "x86_64"] {
         for fixups in ["-fixup_chains", "-no_fixup_chains"] {

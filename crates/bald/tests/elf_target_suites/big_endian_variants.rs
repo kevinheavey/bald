@@ -6,6 +6,7 @@
 //! little-endian twin runs. Shared libraries are compared with mold's (GNU
 //! ld's for ARM big-endian, which mold does not support).
 
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -1160,9 +1161,7 @@ fn thunks_and_veneers_reach_their_targets() {
 #[test]
 fn be8_images_carry_little_endian_code_and_big_endian_data() {
     let v = &ARMEB;
-    if !v.usable() {
-        return;
-    }
+    skip_unless!(v.usable());
     let t = T::new(v);
     let (be, _) = t.twins(false, &["-static"], "be8");
     let header = readelf_out(&["-h"], &be);
@@ -1186,9 +1185,7 @@ fn be8_images_carry_little_endian_code_and_big_endian_data() {
 #[test]
 fn byte_order_options_and_mismatches() {
     let v = &AARCH64_BE;
-    if !v.usable() {
-        return;
-    }
+    skip_unless!(v.usable());
     let t = T::new(v);
     let objs = [vec![t.start(true, false)], t.program(true, false)].concat();
     let le_objs = [vec![t.start(false, false)], t.program(false, false)].concat();

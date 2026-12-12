@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -59,10 +60,10 @@ fn link_and_run(dir: &Path, bald: bool, mode: &str, inputs: &[&str]) -> (String,
 /// file's names are inserted.
 #[test]
 fn lld_member_extracted_by_undefined_ranks_after_the_whole_parent_file() {
-    if !cfg!(target_arch = "x86_64") || !available("gcc") || !available("ar") {
-        eprintln!("skipping: needs an x86-64 host with gcc and ar");
-        return;
-    }
+    skip_unless!(
+        cfg!(target_arch = "x86_64") && available("gcc") && available("ar"),
+        "skipping: needs an x86-64 host with gcc and ar"
+    );
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     compile(
@@ -102,10 +103,7 @@ fn lld_member_extracted_by_undefined_ranks_after_the_whole_parent_file() {
 /// insertion rank at the library's command-line position.
 #[test]
 fn lld_shared_library_undefined_references_rank_at_the_library() {
-    if !cfg!(target_arch = "x86_64") || !available("gcc") {
-        eprintln!("skipping: needs an x86-64 host with gcc");
-        return;
-    }
+    skip_unless!(cfg!(target_arch = "x86_64") && available("gcc"), "skipping: needs an x86-64 host with gcc");
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     compile(

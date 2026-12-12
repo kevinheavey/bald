@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_elf::elf_harness::driver;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn compile(t: &TestDir, name: &str, source: &str, flags: &[&str]) {
@@ -61,9 +62,7 @@ fn run(t: &TestDir, inputs: &[&str], allowed: &[&str], fixed: Option<&str>) {
 }
 #[test]
 fn post_plugin_rescan_upgrades_late_common() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     if bald_test_support_elf::elf_script::system_ld_path().is_none() {
         eprintln!("skipping: GNU reference unavailable for compiler-dependent COMMON binding");
         return;
@@ -96,9 +95,7 @@ int d2[1]; int u1(void){printf("d2=%d",d2[0]);return 0;}"#,
 }
 #[test]
 fn gcc_ir_common_and_weak_probes_contribute_no_code() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     if bald_test_support_elf::elf_script::system_ld_path().is_none() {
         eprintln!("skipping: GNU reference unavailable for compiler-dependent COMMON binding");
         return;

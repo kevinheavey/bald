@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::Path;
 use std::process::Command;
@@ -49,9 +50,7 @@ fn link_and_run(dir: &Path, linker: &Path, tag: &str, flags: &[&str], sources: &
 fn gnu_lto_larger_ir_common_prevails_over_an_earlier_smaller_one() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    if !have_gcc_lto(dir) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(dir));
     std::fs::write(
         dir.join("d1.c"),
         r#"#include <stdio.h>
@@ -114,9 +113,7 @@ fn link_dynsyms(dir: &Path, linker: &Path, tag: &str, flags: &[&str], sources: &
 fn gnu_lto_dynamic_list_data_exports_an_ir_common() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    if !have_gcc_lto(dir) {
-        return;
-    }
+    skip_unless!(have_gcc_lto(dir));
     std::fs::write(
         dir.join("dd.c"),
         r#"#include <stdio.h>

@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_elf::elf_harness::{assert_success, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
+use bald_test_support_host_tools::skip_unless;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -200,9 +201,7 @@ fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes_
 }
 
 fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(elf32: bool) {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -264,9 +263,7 @@ fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints_elf3
 }
 
 fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(elf32: bool) {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -314,9 +311,7 @@ fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(elf3
 
 #[test]
 fn exclude_libs_matches_real_archive_basenames_without_search_aliases() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -357,9 +352,7 @@ fn exclude_libs_matches_real_archive_basenames_without_search_aliases() {
 
 #[test]
 fn common_gc_marks_input_blocks_from_live_references_and_named_roots() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -456,9 +449,7 @@ fn common_gc_marks_input_blocks_from_live_references_and_named_roots() {
 
 #[test]
 fn partial_script_header_order_preserves_section_symbol_relocations_when_relinked() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -509,9 +500,7 @@ fn partial_script_header_order_preserves_section_symbol_relocations_when_relinke
 
 #[test]
 fn unquoted_archive_qualifications_parse_in_file_sort_and_exclusion_positions() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -546,9 +535,7 @@ fn unquoted_archive_qualifications_parse_in_file_sort_and_exclusion_positions() 
 
 #[test]
 fn excluded_archive_visibility_survives_strong_weak_and_common_merges() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };
@@ -642,9 +629,7 @@ fn excluded_archive_visibility_survives_strong_weak_and_common_merges() {
 
 #[test]
 fn literal_file_selectors_load_missing_inputs_and_reuse_existing_input_modes() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         return;
     };

@@ -154,10 +154,10 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
 #[test]
 fn an_unchanged_gcc_lto_relink_reuses_the_output_and_an_edit_links_in_full() {
     let wrapper = Command::new("gcc").arg("-print-prog-name=lto-wrapper").output();
-    if !wrapper.is_ok_and(|output| std::path::Path::new(String::from_utf8_lossy(&output.stdout).trim()).is_file()) {
-        eprintln!("skipping: GCC LTO support missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        wrapper.is_ok_and(|output| std::path::Path::new(String::from_utf8_lossy(&output.stdout).trim()).is_file()),
+        "skipping: GCC LTO support missing"
+    );
     let t = TestDir::new();
     std::fs::create_dir(t.path("bin")).unwrap();
     bald_test_support_base::bald_as(&t.path("bin"), "ld.bfd");

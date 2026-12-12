@@ -2384,9 +2384,7 @@ fn common_group_metadata(pdb: &Path, bytes: u32) -> String {
 /// including when a cached link replaces their contribution during growth.
 #[test]
 fn merged_common_pdb_groups_match_lld_after_incremental_growth() {
-    if !tools() || !has("llvm-pdbutil") || !has("llvm-dlltool") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-pdbutil") && has("llvm-dlltool"));
     for extra_merge in [None, Some("/merge:.data=.rdata")] {
         let t = P::new();
         fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\ncommon DATA\n").unwrap();

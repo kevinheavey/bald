@@ -2,6 +2,7 @@
 
 use crate::support::{bald_as, exports};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
 use std::path::{Path, PathBuf};
@@ -28,15 +29,12 @@ fn mingw_clang(t: &P, linker: &Path, args: &[&str]) -> String {
 /// what the auto-exporter walks.
 #[test]
 fn lld_mingw_lto_wrapped_definitions_are_auto_exported() {
-    if !has("clang") || !has("llvm-readobj") || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: clang, llvm-readobj or the MinGW toolchain is unavailable");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-readobj") && has("x86_64-w64-mingw32-gcc"),
+        "skipping: clang, llvm-readobj or the MinGW toolchain is unavailable"
+    );
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
     std::fs::write(
         t.path("a.c"),
@@ -66,15 +64,12 @@ fn lld_mingw_lto_wrapped_definitions_are_auto_exported() {
 /// member".
 #[test]
 fn lld_mingw_wrap_extracts_the_real_member_before_the_wrapper_member() {
-    if !has("clang") || !has("x86_64-w64-mingw32-gcc") || !has("x86_64-w64-mingw32-ar") {
-        eprintln!("skipping: clang or the MinGW toolchain is unavailable");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("x86_64-w64-mingw32-gcc") && has("x86_64-w64-mingw32-ar"),
+        "skipping: clang or the MinGW toolchain is unavailable"
+    );
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
     let sources = [
         ("u.c", "#include <stdio.h>\nint f(void);\nint main(void) { printf(\"%d\\n\", f()); return 0; }\n"),
@@ -135,10 +130,7 @@ fn gnu_dir(t: &P, name: &str, linker: &Path) -> PathBuf {
 /// later binds the call to `f` directly.
 #[test]
 fn gnu_lto_wrapped_ir_reference_keeps_the_as_needed_wrapper_library() {
-    if !has("gcc") || !gnu_ld().is_file() {
-        eprintln!("skipping: gcc or GNU ld 2.44 unavailable");
-        return;
-    }
+    skip_unless!(has("gcc") && gnu_ld().is_file(), "skipping: gcc or GNU ld 2.44 unavailable");
     let t = P::new();
     let sources = [
         ("m.c", "#include <stdio.h>\nint f(void);\nint main(void) { printf(\"%d\\n\", f()); return 0; }\n"),

@@ -1,17 +1,12 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_host_tools::skip_unless;
 
 #[test]
 fn clang_raw_bitcode_lto_links_and_inlines() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // clang -flto emits raw bitcode, which bald hands to LLVMgold.
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
     let mk = |name: &str, src: &str| -> PathBuf {
@@ -49,14 +44,8 @@ fn clang_raw_bitcode_lto_links_and_inlines() {
 
 #[test]
 fn clang_lto_claims_zero_symbol_bitcode() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
 
     // LLVMgold may claim an empty module without calling add_symbols; the
     // claim still stands.
@@ -104,9 +93,7 @@ fn clang_lto_claims_zero_symbol_bitcode() {
 
 #[test]
 fn hidden_and_localized_lto_definitions_can_specialize() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
     let command = |args: &[&str], inputs: &[&Path], output: &Path| {
@@ -178,10 +165,10 @@ fn hidden_and_localized_lto_definitions_can_specialize() {
 
 #[test]
 fn mllvm_options_reach_the_elf_lto_backend() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        eprintln!("skipping: x86-64 Linux clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(
+        elf_x86_64_host() && clang_llvmgold_available(),
+        "skipping: x86-64 Linux clang + LLVMgold.so not available"
+    );
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
     let source = t.path("backend.c");
@@ -211,9 +198,7 @@ fn mllvm_options_reach_the_elf_lto_backend() {
 
 #[test]
 fn lld_style_lto_options_drive_the_llvm_plugin_bald_finds_itself() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     // clang -fuse-ld=lld passes no -plugin, and build systems written for
     // lld pass its own LTO options: bald loads LLVMgold for the bitcode and
     // gives it each option under the plugin's name.
@@ -245,14 +230,8 @@ fn lld_style_lto_options_drive_the_llvm_plugin_bald_finds_itself() {
 
 #[test]
 fn library_calls_lto_adds_follow_driver_policy_while_ir_references_extract() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     // Codegen turns the loop into a memset call. GNU ld 2.44 with LLVMgold
     // 18/19 extracts the earlier archive, as a native call to memset would;
     // LLD 23 binds to libc instead (LLD #57207), and Bald follows GNU in both
@@ -306,14 +285,8 @@ fn library_calls_lto_adds_follow_driver_policy_while_ir_references_extract() {
 
 #[test]
 fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_library() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     // Codegen lowers division to __divti3. LLD 23 uses the as-needed DSO;
     // GNU extracts the earlier archive, as Bald does in both personalities
     // (LLD #57207). GNU ld 2.44 then fails: the member's COMDAT bump()::cnt
@@ -358,14 +331,8 @@ fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_libra
 
 #[test]
 fn lto_objects_take_the_first_ir_files_place_in_constructor_order() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     // GNU ld adds the plugin's objects where the first claimed file was, so
     // its constructors run in that file's turn; lld appends them. Bald did
     // either, depending on whether an IR definition tied a later native one.
@@ -404,14 +371,8 @@ fn clang_object(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBu
 
 #[test]
 fn bitcode_only_links_take_elf_from_the_emulation_or_ld_lld() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     // Nothing but bitcode names a format, yet `-m elf_x86_64` (what clang
     // passes) and the name ld.lld both say ELF, as they do to ld.lld.
     let t = TestDir::new();
@@ -434,14 +395,8 @@ fn bitcode_only_links_take_elf_from_the_emulation_or_ld_lld() {
 
 #[test]
 fn foreign_target_bitcode_is_refused_before_codegen() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     // ld.lld refuses bitcode for another target up front. Compiled first,
     // riscv64 ends LLVM in a fatal error, and both leave LLVM's temporary
     // object behind.
@@ -472,14 +427,8 @@ fn foreign_target_bitcode_is_refused_before_codegen() {
 
 #[test]
 fn gcc_ir_offered_to_llvmgold_names_the_plugin_it_needs() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     // clang hands bald LLVMgold, which declines GCC's IR: the error names
     // what would compile it, not a missing LTO capability.
     let t = TestDir::new();
@@ -504,14 +453,8 @@ fn gcc_ir_offered_to_llvmgold_names_the_plugin_it_needs() {
 /// compiled, and the link succeeds, as with ld.bfd.
 #[test]
 fn foreign_target_bitcode_is_refused_once_extracted() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    if !clang_llvmgold_available() {
-        eprintln!("skipping: clang + LLVMgold.so not available");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
     let t = TestDir::new();
     let main = clang_object(&t, "c", "int f(void); int main(void){return f();}", &[]);
     let foreign = &["-flto", "--target=aarch64-linux-gnu"];
@@ -544,10 +487,7 @@ fn foreign_target_bitcode_is_refused_once_extracted() {
 
 #[test]
 fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     let Some(llvm) = bald_test_support_lto::newer::NewerLlvm::find() else {
         return;
     };

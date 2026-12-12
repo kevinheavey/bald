@@ -3,35 +3,27 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use std::process::Command;
 
 #[test]
 fn x86_call_pop_self_addresses_agree_with_external_function_pointers() {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     exercise(false, false, false);
     exercise(true, false, false);
 }
 
 #[test]
 fn x86_call_over_inline_data_preserves_self_addresses() {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     exercise(false, true, false);
 }
 
 #[test]
 fn self_addresses_in_sections_without_pure_instruction_flags_are_preserved() {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     exercise(false, false, true);
 }
 

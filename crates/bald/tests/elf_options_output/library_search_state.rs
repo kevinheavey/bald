@@ -163,10 +163,10 @@ fn nested_groups_rescan_the_outer_group() {
 fn plugin_libraries_inherit_the_final_bstatic() {
     let Some(t) = AsmLinks::ready(&["gcc"], false) else { return };
     let plugin = t.tool("gcc", &["--print-file-name=liblto_plugin.so"]);
-    if !Path::new(plugin.trim()).is_file() {
-        eprintln!("skipping: GCC has no linker plugin");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        Path::new(plugin.trim()).is_file(),
+        "skipping: GCC has no linker plugin"
+    );
     let source =
         "char buf[4096];\nint main(int c, char **v) {\nfor (int i=0;i<4096;i++) buf[i]=c; return buf[100]+2; }\n";
     let object = t.compile("gcc", "plugin.c", &["-O2", "-flto"], source);

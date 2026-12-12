@@ -6,10 +6,10 @@ use std::process::Command;
 #[test]
 fn weak_larl_retains_positive_and_negative_addends() {
     let qemu = "qemu-s390x-static";
-    if !available("clang") || !available(readelf()) || !available(qemu) {
-        eprintln!("skip: clang, readelf or {qemu} unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available(readelf()) && available(qemu),
+        "skip: clang, readelf or {qemu} unavailable"
+    );
     let t = TestDir::new();
     for defined in [false, true] {
         for addend in [-0x8000_0000i64, -0x80000, -16, 0, 16, 0x80000, 0x8000_0000, 0xffff_fffe, 0x1_0000_0000] {

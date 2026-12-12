@@ -130,9 +130,7 @@ fn patched(stats: &str) -> bool {
 fn incremental_local_personalities_keep_their_unwind_indices() {
     use bald_test_support_macho::macho::{have_clangxx, sym_addr};
 
-    if !have_tools() || !have_clangxx() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools() && have_clangxx());
     for chained in [false, true] {
         let t = Md::new();
         let link = |cached: bool, object: &Path| {
@@ -756,10 +754,10 @@ fn incremental_moved_function_patch_classic_images() {
 #[test]
 fn incremental_patches_an_output_the_build_deleted() {
     // The copy kept beside the cache is a clone on macOS and a copy on Linux.
-    if !cfg!(any(target_os = "macos", target_os = "linux")) {
-        eprintln!("skipping: no kept copy of an incremental output on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(any(target_os = "macos", target_os = "linux")),
+        "skipping: no kept copy of an incremental output on this host"
+    );
     let Some(p) = Project::with_sdk() else { return };
     let main = p.object("main.c", MAIN);
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", &offset(2))]);
@@ -790,10 +788,10 @@ fn incremental_patches_an_output_the_build_deleted() {
 /// its cache, and each later edit patches from it.
 #[test]
 fn plain_snapshots_patch_an_output_rustc_deleted() {
-    if !cfg!(target_os = "macos") {
-        eprintln!("skipping: no kept copy of a plain output on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(target_os = "macos"),
+        "skipping: no kept copy of a plain output on this host"
+    );
     let Some(p) = Project::with_sdk() else { return };
     // rustc's per-link temporary directory names the link as rustc's.
     let temporary = p.t.path("rustcAb12Cd");
@@ -1982,9 +1980,7 @@ fn incremental_shrunk_data_leaves_no_stale_tail() {
 /// including chains whose original name is filtered out of the export list.
 #[test]
 fn changed_alias_targets_relink_with_complete_metadata() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for reverse in [false, true] {
         let t = Md::new();
         let mut flags = vec![
@@ -2051,9 +2047,7 @@ fn changed_alias_targets_relink_with_complete_metadata() {
 /// only a chained alias is exported or the original definition is private.
 #[test]
 fn native_alias_edits_keep_patching() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for (attribute, exported, private) in [
         ("", false, false),
         ("", true, false),
@@ -2133,9 +2127,7 @@ fn native_alias_edits_keep_patching() {
 /// hidden by export lists, since their values do not belong to section ranges.
 #[test]
 fn native_absolute_alias_edits_replace_symbols() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for exported in [false, true] {
         let t = Md::new();
         let flags = &mut vec![
@@ -2793,9 +2785,7 @@ fn x86_64_self_addresses_grow_at_the_section_tail() {
 }
 
 fn check_x86_64_self_addresses(tail: bool) {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     // A resolved address may name the function, or an arbitrary addend
     // beyond either end of its atom. All must preserve the public address.
     for addend in [None, Some(0i64), Some(65536), Some(-65536)] {

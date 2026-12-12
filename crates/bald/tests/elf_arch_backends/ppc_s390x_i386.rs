@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -89,35 +90,28 @@ int main(void) {
 /// exported functions run; this reduced form prints `42 7`).
 #[test]
 fn i386_gnu_shared_go_tls_gotie_with_stacked_gotpc_links() {
-    if !have("gcc", &["-m32", "-print-file-name=libc.so"]) {
-        eprintln!("skipping: gcc -m32 missing");
-        return;
-    }
+    skip_unless!(have("gcc", &["-m32", "-print-file-name=libc.so"]), "skipping: gcc -m32 missing");
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     // -print-file-name can succeed even without the 32-bit development
     // headers. Compile the real driver before testing the linker.
     let main = dir.join("main.c");
     std::fs::write(&main, GO_386_TLS_MAIN).unwrap();
-    if !Command::new("gcc")
-        .args(["-m32", "-pthread", "-c"])
-        .arg(&main)
-        .arg("-o")
-        .arg(dir.join("main.o"))
-        .output()
-        .is_ok_and(|out| out.status.success())
-    {
-        eprintln!("skipping: gcc -m32 cannot compile the libc/pthread headers");
-        return;
-    }
+    skip_unless!(
+        Command::new("gcc")
+            .args(["-m32", "-pthread", "-c"])
+            .arg(&main)
+            .arg("-o")
+            .arg(dir.join("main.o"))
+            .output()
+            .is_ok_and(|out| out.status.success()),
+        "skipping: gcc -m32 cannot compile the libc/pthread headers"
+    );
     let asm = dir.join("tls.s");
     std::fs::write(&asm, GO_386_TLS).unwrap();
     let obj = dir.join("tls.o");
     let assembled = Command::new("gcc").args(["-m32", "-c"]).arg(&asm).arg("-o").arg(&obj).output();
-    if !assembled.is_ok_and(|o| o.status.success()) {
-        eprintln!("skipping: gcc -m32 cannot assemble");
-        return;
-    }
+    skip_unless!(assembled.is_ok_and(|o| o.status.success()), "skipping: gcc -m32 cannot assemble");
     let lib = dir.join("libgotls.so");
     let link = Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")

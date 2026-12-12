@@ -100,10 +100,7 @@ int main(void){ return exported_one(3); }
         eprintln!("skipping: no dyld_info");
         return;
     };
-    if !di.status.success() {
-        eprintln!("skipping: dyld_info failed");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(di.status.success(), "skipping: dyld_info failed");
     let text = String::from_utf8_lossy(&di.stdout);
     let n = text.lines().filter(|l| l.trim_start().starts_with("0x")).count();
     assert!(n >= 4, "expected at least 4 function starts, got {n}:\n{text}");

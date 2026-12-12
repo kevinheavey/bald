@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -115,9 +116,7 @@ const PPC64LE_CHECK: &str = "\tbcl 20, 31, .Lb\n.Lb:\tmflr 4\n\taddis 4, 4, (v+1
 #[test]
 fn gnu_ppc64_rel16dx_ha_and_d34_link_and_run() {
     let Some(tool) = qemu("ppc64le") else { return };
-    if !available("llvm-mc") {
-        return;
-    }
+    skip_unless!(available("llvm-mc"));
     // llvm-mc cannot spell R_PPC64_REL16DX_HA: assemble REL16_HA on the
     // `addpcis` and retype it (252 -> 246). llvm-mc aborts on `pli 3, sym`:
     // assemble PCREL34 on a `pli 3, 0` (R=0) and retype it (132 -> 128).
@@ -180,9 +179,7 @@ fn lld_loongarch_got_load_of_a_far_symbol_stays_a_got_load() {
 #[test]
 fn gnu_i386_data_pointer_to_a_library_function_equals_its_pc_relative_address() {
     let loader = std::env::var("BALD_TEST_I386_LOADER").unwrap_or_else(|_| "/lib/ld-linux.so.2".into());
-    if !available("llvm-mc") || !Path::new(&loader).exists() {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && Path::new(&loader).exists());
     let scratch = TestDir::new();
     let dir = scratch.dir.path();
     let lib = assemble(

@@ -3,9 +3,7 @@ use bald_test_support_pe::pe::{P, bald, pe_section, run, tools};
 
 #[test]
 fn archive_provider_follows_reference_and_groups_rescan() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for (target, emulation) in [("x86_64-windows-gnu", "i386pep"), ("i686-windows-gnu", "i386pe")] {
         let t = P::new();
         let main = t.assemble("main", target, ".text\n.globl entry\nentry: jmp answer\n");

@@ -3,6 +3,7 @@ use crate::support::output;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_link;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -70,10 +71,7 @@ v:\t.quad 42
 /// named after `.data`, and with `.toc` named but `.got` left orphan.
 #[test]
 fn gnu_ppc64_orphan_toc_under_a_text_only_script_is_within_the_toc_window() {
-    if !available(AS) {
-        eprintln!("skipping: {AS} not installed");
-        return;
-    }
+    skip_unless!(available(AS), "skipping: {AS} not installed");
     let t = TestDir::new();
     let object = assemble(&t, "start", SMALL_MODEL_START);
     let script = t.path("text.lds");
@@ -113,10 +111,7 @@ fn gnu_ppc64_orphan_toc_under_a_text_only_script_is_within_the_toc_window() {
 /// multi-TOC: the small-model TOC itself is 8 bytes.
 #[test]
 fn ppc64_small_model_toc_sections_are_placed_before_medium_model_ones() {
-    if !available(AS) {
-        eprintln!("skipping: {AS} not installed");
-        return;
-    }
+    skip_unless!(available(AS), "skipping: {AS} not installed");
     let t = TestDir::new();
     let big = assemble(
         &t,
@@ -152,10 +147,7 @@ fn ppc64_small_model_toc_sections_are_placed_before_medium_model_ones() {
 /// A small-model relocation in writable data still constrains the TOC order.
 #[test]
 fn ppc64_non_executable_toc16_relocations_keep_the_small_toc_first() {
-    if !available(AS) {
-        eprintln!("skipping: {AS} not installed");
-        return;
-    }
+    skip_unless!(available(AS), "skipping: {AS} not installed");
     let t = TestDir::new();
     let big =
         assemble(&t, "big-data-toc", ".abiversion 2\n.section .toc,\"aw\",@progbits\n.rept 9000\n.quad 0\n.endr\n");
@@ -190,10 +182,7 @@ fn ppc64_non_executable_toc16_relocations_keep_the_small_toc_first() {
 /// The TOC16 halfword must fit even when no enclosing instruction is present.
 #[test]
 fn ppc64_data_toc16_rejects_a_truncated_halfword() {
-    if !available(AS) {
-        eprintln!("skipping: {AS} not installed");
-        return;
-    }
+    skip_unless!(available(AS), "skipping: {AS} not installed");
     let t = TestDir::new();
     let object = assemble(
         &t,

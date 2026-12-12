@@ -38,10 +38,7 @@ fn map_text_size(lines: &[String], lld: bool) -> u64 {
 /// `-Map` does not force a full link, so an in-place patch must rewrite the map.
 #[test]
 fn in_slot_patch_writes_the_current_section_sizes_to_the_map() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
     check_map(false);
     check_map(true);
 }
@@ -83,10 +80,7 @@ fn check_map(lld: bool) {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn lld_map_refreshes_resized_contributions_and_symbols() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
     let temp = gnu_dir(true);
     let dir = temp.path();
     write(dir, "m.c", "int work(int);\nint main(void) { return work(3); }\n");
@@ -121,10 +115,7 @@ fn lld_map_refreshes_resized_contributions_and_symbols() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn fixed_layout_edits_match_fresh_links_across_a_binding_change() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
     let temp = gnu_dir(false);
     let dir = temp.path();
     write(

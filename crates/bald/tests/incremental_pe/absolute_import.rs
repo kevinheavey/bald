@@ -6,9 +6,7 @@ use bald_test_support_pe::pe::{P, has, read_at_rva, tools};
 use std::process::Command;
 #[test]
 fn absolute_providers_rebind_unchanged_consumers_and_restore_auto_imports() {
-    if !tools() || !has("llvm-dlltool") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-dlltool"));
     for (target, machine, dll_machine, base, pointer, width) in [
         ("x86_64-w64-windows-gnu", "x64", "i386:x86-64", "values", ".quad", 8usize),
         ("i686-w64-windows-gnu", "x86", "i386", "_values", ".long", 4),

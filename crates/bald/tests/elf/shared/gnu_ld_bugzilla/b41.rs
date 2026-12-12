@@ -127,9 +127,9 @@ fn pr_32846_lto_archive_members_resolve_in_shared_link() {
 /// Checks the link succeeds and the program runs.
 #[test]
 fn pr_32870_arm_thin_lto_with_save_temps() {
-    if !clang_llvmgold_available() || !have(&["clang", "arm-linux-gnueabihf-gcc", "qemu-arm-static"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        clang_llvmgold_available() && have(&["clang", "arm-linux-gnueabihf-gcc", "qemu-arm-static"])
+    );
     let t = TestDir::new();
     write(&t, "main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     let out = driver(&t, "clang")

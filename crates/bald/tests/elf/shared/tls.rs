@@ -1,11 +1,12 @@
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 #[test]
 fn tls_inside_bald_built_shared_library() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // GD/LD sequences in a bald-built .so stay __tls_get_addr calls, with no
     // DF_STATIC_TLS, so the library stays dlopen-able.
     let t = TestDir::new();
@@ -47,10 +48,10 @@ int main(void) {
 
 #[test]
 fn dlopened_library_with_dynamic_tls() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // A dlopened module's __thread accesses go through __tls_get_addr.
     let t = TestDir::new();
     bald_shared_lib(
@@ -113,10 +114,10 @@ int main(void) {
 
 #[test]
 fn tlsdesc_in_shared_library_stays_dynamic() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // gnu2 descriptors in a bald-built .so stay R_X86_64_TLSDESC.
     let t = TestDir::new();
     let so = bald_shared_lib(
@@ -156,10 +157,10 @@ int main(void) {
 
 #[test]
 fn large_model_tls_sequences_relax_in_an_executable() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // gcc -mcmodel=large -fPIC calls __tls_get_addr as `movabs
     // $__tls_get_addr@PLTOFF,%rax; add %rbx,%rax; call *%rax` after the
     // GD/LD `lea`. GNU ld rewrites the 22 bytes to IE (the variable is in

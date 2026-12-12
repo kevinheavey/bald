@@ -48,10 +48,10 @@ fn why_extract_with(dir: &Path, linker: &Path, archives: &[&str]) -> String {
 #[test]
 fn lld_why_extract_names_the_member_whose_recursive_extraction_pulled_a_shared_dependency() {
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() || !available("gcc") || !available("ar") {
-        eprintln!("skipping: needs the reference ld.lld, gcc and ar");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        reference.is_file() && available("gcc") && available("ar"),
+        "skipping: needs the reference ld.lld, gcc and ar"
+    );
     let dir = tempfile::tempdir().expect("tempdir");
     let dir = dir.path();
     compile(dir, "main", "int x(void);\nint main(void) { return x(); }\n");

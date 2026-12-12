@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use bald_test_support_lld_work::{BOTH, Linker, Work};
@@ -39,10 +40,7 @@ fn lld_merges_hidden_and_default_definitions_of_the_same_version() {
     let Some(w) = Work::new(&["clang"]) else {
         return;
     };
-    if !cfg!(target_arch = "x86_64") {
-        eprintln!("skipping: needs an x86-64 host to run the program");
-        return;
-    }
+    skip_unless!(cfg!(target_arch = "x86_64"), "skipping: needs an x86-64 host to run the program");
     w.write(
         "l1.c",
         "__attribute__((weak)) int foo_new(void) { return 2; }\n\
@@ -260,10 +258,7 @@ fn lld_extracted_member_undefined_references_rank_before_later_shared_library() 
     let Some(w) = Work::new(&["clang", "llvm-ar"]) else {
         return;
     };
-    if !cfg!(target_arch = "x86_64") {
-        eprintln!("skipping: needs an x86-64 host to run the program");
-        return;
-    }
+    skip_unless!(cfg!(target_arch = "x86_64"), "skipping: needs an x86-64 host to run the program");
     w.write("d.c", "int ofn(void) { return 1; }\n");
     w.write("x.c", "int ofn(void);\nint xf(void) { return ofn(); }\n");
     w.write(

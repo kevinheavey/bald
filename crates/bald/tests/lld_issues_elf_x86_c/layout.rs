@@ -91,10 +91,11 @@ fn lld_207459_mmap_output_file_needs_no_anonymous_memory_for_the_output() {
             .unwrap()
     };
     let baseline = limited(&["-shared", "-o", "small.so", "empty.o", "--mmap-output-file"]);
-    if !baseline.status.success() {
-        eprintln!("skipping: even an empty link needs more than 256 MiB of data:\n{}", stderr(&baseline));
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        baseline.status.success(),
+        "skipping: even an empty link needs more than 256 MiB of data:\n{}",
+        stderr(&baseline)
+    );
     // A 384 MiB (sparse) blob: more than the data limit.
     std::fs::File::create(t.path("blob")).unwrap().set_len(384 << 20).unwrap();
     let out = limited(&[

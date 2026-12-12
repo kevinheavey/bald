@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -67,10 +68,7 @@ fn tools() -> bool {
 /// library link fails.
 #[test]
 fn lld_lazy_default_versioned_definition_listed_in_two_nodes_is_not_reassigned() {
-    if !tools() {
-        eprintln!("skipping: gcc/g++/ar missing");
-        return;
-    }
+    skip_unless!(tools(), "skipping: gcc/g++/ar missing");
     let t = TestDir::new();
     object(&t, "main.c", "int used(void) { return 1; }\n");
     let member = object(
@@ -93,10 +91,7 @@ fn lld_lazy_default_versioned_definition_listed_in_two_nodes_is_not_reassigned()
 /// `--fatal-warnings` the shared library link fails.
 #[test]
 fn lld_cxx_symver_definitions_listed_in_two_nodes_are_not_reassigned() {
-    if !tools() {
-        eprintln!("skipping: gcc/g++/ar missing");
-        return;
-    }
+    skip_unless!(tools(), "skipping: gcc/g++/ar missing");
     let t = TestDir::new();
     object(&t, "main.c", "int used(void) { return 1; }\n");
     object(&t, "vers.cc", CXX_VERSIONED);
@@ -120,10 +115,7 @@ const CXX_TWO_NODES: &str = "V1 { global: used; extern \"C++\" { \"ns::vers(int)
 /// lazy `@@` base is looked up), are accepted.
 #[test]
 fn lld_cxx_symver_lazy_definition_satisfies_no_undefined_version() {
-    if !tools() {
-        eprintln!("skipping: gcc/g++/ar missing");
-        return;
-    }
+    skip_unless!(tools(), "skipping: gcc/g++/ar missing");
     let t = TestDir::new();
     object(&t, "main.c", "int used(void) { return 1; }\n");
     let member = object(&t, "vers.cc", CXX_VERSIONED);

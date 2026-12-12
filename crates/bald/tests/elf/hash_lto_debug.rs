@@ -6,6 +6,7 @@ use bald_test_support_base::elf_libc::{bald_as_ld, build_id_of, glibc_static_ava
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_elf::elf_fixtures::{PLAIN, START_EXIT_STATIC_VALUE, TLS_SETUP};
 use bald_test_support_elf::elf_harness::{driver, plain_with, readelf_ok, write_file, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -25,10 +26,10 @@ fn addr2line(exe: &Path, name: &str) -> String {
 
 #[test]
 fn build_id_note() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // Requested: present, 20 bytes (40 hex), deterministic, content-sensitive.
     let mut t = TestDir::new();
     let a = link_via_gcc(&t, "a.c", "int main(void){return 1;}", &["-Wl,--build-id"]);
@@ -55,10 +56,10 @@ fn build_id_note() {
 #[test]
 fn build_id_styles_control_length_and_value() {
     // sha1 => 20 bytes, md5/uuid => 16 bytes, 0x<hex> => that exact value.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let src = "int main(void){return 0;}";
     let t = TestDir::new();
     let sha1 = link_via_gcc(&t, "s.c", src, &["-Wl,--build-id=sha1"]);
@@ -127,10 +128,10 @@ fn build_id_fast_tree_sha256_and_unknown_styles() {
 
 #[test]
 fn relro_segment_and_bind_now() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let src = "#include <stdio.h>\nint g=5;\nint main(void){printf(\"%d\\n\",g);return g;}";
     let has_relro = |exe: &Path| readelf_stdout(&["-l", "-W"], exe).contains("GNU_RELRO");
     let has_bind_now = |exe: &Path| {
@@ -177,10 +178,10 @@ fn relro_segment_and_bind_now() {
 fn gnu_hash_present_and_lookups_work() {
     // libc resolves environ/__environ (copy-relocated, aliased) in the
     // executable through .gnu.hash.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -208,9 +209,7 @@ int main(void) {
 
 #[test]
 fn hash_style_controls_sections_tags_and_loader_lookup() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let source = "int main(void) { return 27; }\n";
     for (style, want_sysv, want_gnu) in [("sysv", true, false), ("gnu", false, true), ("both", true, true)] {
         let t = TestDir::new();
@@ -227,10 +226,10 @@ fn hash_style_controls_sections_tags_and_loader_lookup() {
 fn shared_library_built_by_bald() {
     // Exports, base-relative data, a PLT call into libc and an address-taken
     // import (a symbolic R_X86_64_64), used by a system-linked executable.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -303,10 +302,10 @@ int main(void) {
 fn shared_library_cxx_exceptions_built_by_bald() {
     // Virtual dispatch and exceptions across the boundary of a bald-built
     // C++ library.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -367,10 +366,10 @@ int main() {
 #[test]
 fn shared_library_dlopened() {
     // A bald-built .so loaded with dlopen and resolved with dlsym.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(
         &t,
@@ -660,10 +659,7 @@ void _start(void) { exit(f()); }
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
-    if !ok {
-        eprintln!("skipping: cc does not support -ffat-lto-objects");
-        return;
-    }
+    skip_unless!(ok, "skipping: cc does not support -ffat-lto-objects");
     t.compile("main.c", src, &flags);
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(42));
@@ -794,9 +790,7 @@ void _start(void) { exit(7); }
 /// every input has it, even at zero.
 #[test]
 fn x86_used_properties_merge_with_or_and_semantics() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let used = |bits: u32| {
         format!(
             ".section .note.gnu.property,\"a\"\n.p2align 3\n.long 4, 16, 5\n.asciz \"GNU\"\n\
@@ -872,10 +866,10 @@ fn debug_info_in_pie_binaries() {
     // Debug relocations (R_X86_64_32 between .debug_* sections) must not
     // trip the PIE absolute-relocation diagnostic or grow .rela.dyn — the
     // sections aren't loaded.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let exe = link_via_gcc(
         &t,
@@ -997,10 +991,7 @@ fn legacy_zdebug_string_sections_take_debug_names() {
     }
     let gnu = t.compile("gnu.c", &source, &plain_with(&["-g"]));
     let compressed = Command::new("objcopy").arg("--compress-debug-sections=zlib-gnu").arg(&gnu).status();
-    if !compressed.is_ok_and(|status| status.success()) {
-        eprintln!("skipping: objcopy cannot write zlib-gnu sections");
-        return;
-    }
+    skip_unless!(compressed.is_ok_and(|status| status.success()), "skipping: objcopy cannot write zlib-gnu sections");
     assert!(readelf_stdout(&["-SW"], &gnu).contains(".zdebug_str"));
     t.compile(
         "plain.c",
@@ -1059,10 +1050,10 @@ void bump_tls(int d) { desc_var += d; }
 fn tlsdesc_import_relaxed_to_initial_exec() {
     // TLSDESC against a __thread variable from a shared library must relax
     // to initial-exec: a GOT slot the loader fills via TPOFF64.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = write_file(&t, "tlslib.c", "__thread int lib_tls = 40;\n");
     let so = t.path("libtls.so");
@@ -1107,10 +1098,7 @@ fn build_id_descriptor(image: &Path) -> (usize, usize) {
 
 #[test]
 fn large_streamed_build_id_hashes_every_output_byte() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF toolchain");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: no x86-64 ELF toolchain");
     // A fresh output this large is written by the streaming copy, whose
     // workers hash each finished 1-MiB chunk and drop its pages right away.
     // Preparing a fresh output early needs the command to look like a big
@@ -1194,10 +1182,7 @@ fn assert_build_id_covers(out: &Path, what: &str) {
 
 #[test]
 fn build_id_covers_script_data_and_emitted_relocations() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF toolchain");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: no x86-64 ELF toolchain");
     // With eight or more workers a multi-MiB image is digested beside the
     // copy, which once ran before script data, fills and --emit-relocs
     // tables were written: the id then ignored them and changed with the
@@ -1250,10 +1235,7 @@ fn build_id_covers_script_data_and_emitted_relocations() {
 
 #[test]
 fn streamed_build_id_waits_for_merged_strings_between_copy_jobs() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF toolchain");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: no x86-64 ELF toolchain");
     // A streamed copy digests each finished chunk at once. Here `.rodata`
     // places merged strings between two runs of copied sections, inside one
     // copy piece: a chunk holding them was hashed before they landed.

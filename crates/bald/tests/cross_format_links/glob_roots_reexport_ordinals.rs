@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::constructors::constructor_order;
 use bald_test_support_pe::pe::{P, pe_command, run};
@@ -53,15 +54,9 @@ static inline void say(const char *s, unsigned long n) {
 /// weak `board_init` prevails: "crt0 board_init".
 #[test]
 fn lld_entry_member_precedes_undefined_glob_matches_with_a_bitcode_input() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang/llvm-ar missing");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang/llvm-ar missing");
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     std::fs::write(dir.join("sys.h"), SAY).unwrap();

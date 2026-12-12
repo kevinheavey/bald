@@ -4,9 +4,7 @@ use std::os::unix::fs::FileExt as _;
 
 #[test]
 fn resized_full_links_reuse_pages_and_reject_a_mutated_predecessor() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     for (size, archive) in [(64 << 10, false), (64 << 10, true), (3 << 20, false), (3 << 20, true)] {
         let t = Md::new();
         let two = t.cc_for(

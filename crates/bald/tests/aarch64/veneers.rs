@@ -1,6 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{AARCH64_PIC, bald_ok, clang_object, readelf_stdout, sym_addr};
 use bald_test_support_elf::aarch64::{A, objdump, tools, without_segment};
+use bald_test_support_host_tools::skip_unless;
 use std::{path::Path, process::Command};
 
 /// Decode every veneer stub (`adrp x16, page; add x16, x16, #lo12; br x16`)
@@ -64,10 +65,7 @@ fn veneer_extends_out_of_range_branch() {
     // _start's call to first_fn overflows it. Verify: a veneer stub appears
     // inside .text, _start's `bl` targets it (not first_fn directly), and the
     // veneer decodes to first_fn.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = r#"
 #define P10 asm volatile("nop;nop;nop;nop;nop;nop;nop;nop;nop;nop")
 #define P50 P10;P10;P10;P10;P10
@@ -122,10 +120,7 @@ fn veneer_distributed_islands_beyond_two_ranges() {
     // veneer at one spot could not reach every site). Verify every redirected
     // branch reaches a veneer within range and every veneer targets a real
     // function.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let mut src = String::from("#define P asm volatile(\"nop;nop;nop;nop\")\n");
     let n = 40;
     for i in 0..n {
@@ -199,10 +194,7 @@ fn veneer_unreachable_is_diagnosed() {
     // near an interior branch lies within reach; that is diagnosed, not
     // mislinked. A tiny range makes _start (several calls in one section)
     // exceed it.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = r#"
 __attribute__((noinline,used)) int first_fn(int x){ return x+1; }
 int _start(void){ int r = first_fn(10);
@@ -226,10 +218,7 @@ fn veneer_lives_in_custom_executable_output_section() {
     // Thunk planning is per executable output section, not hard-wired to
     // `.text`. Keep every function in a script-defined `.code` section and
     // force the backwards call beyond the synthetic test range.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = r#"
 #define P10 asm volatile("nop;nop;nop;nop;nop;nop;nop;nop;nop;nop")
 #define P50 P10;P10;P10;P10;P10

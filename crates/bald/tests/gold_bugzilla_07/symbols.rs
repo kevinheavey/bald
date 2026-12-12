@@ -83,10 +83,7 @@ fn pr_17448_dynamic_list_from_pipe() {
 fn pr_16544_plugin_with_only_an_archive_input() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let plugin = f.stdout("gcc", &["-print-prog-name=liblto_plugin.so"]).trim().to_owned();
-    if !plugin.starts_with('/') {
-        eprintln!("skipping: no liblto_plugin.so");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(plugin.starts_with('/'), "skipping: no liblto_plugin.so");
     f.write("ar_file", "!<arch>\n");
     rejected(&f.gold(&["-plugin", &plugin, "-o", "output", "ar_file"]), "plugin with an empty archive");
 }

@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_as_lld_link, bald_msvc, hex, pe_data_directory,
@@ -40,10 +41,7 @@ fn gnu_kernel32_import_lib(t: &P, stem: &str) -> PathBuf {
 /// participation; copying the selected members verbatim is insufficient.
 #[test]
 fn traditional_mingw_import_library_builds_a_loadable_table() {
-    if !gnu_dlltool_available() {
-        eprintln!("skipping: GNU dlltool or LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(gnu_dlltool_available(), "skipping: GNU dlltool or LLVM tools unavailable");
     let t = P::new();
     let library = gnu_kernel32_import_lib(&t, "traditional");
     let object = t.cc(
@@ -70,10 +68,7 @@ fn traditional_mingw_import_library_builds_a_loadable_table() {
 /// contiguous IAT range rather than becoming two independent tables.
 #[test]
 fn traditional_and_short_import_libraries_share_one_table() {
-    if !gnu_dlltool_available() {
-        eprintln!("skipping: GNU dlltool or LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(gnu_dlltool_available(), "skipping: GNU dlltool or LLVM tools unavailable");
     let t = P::new();
     let traditional = gnu_kernel32_import_lib(&t, "kernel32-traditional");
     let Some(short) = t.import_lib("user32", &["GetSystemMetrics"]) else {

@@ -1,6 +1,7 @@
 //! Batch b21: GNU ld PRs 19263-20059.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// The value of `field` (a hexadecimal number) in `objdump -p` output.
 fn b21_pe_field(private: &str, field: &str) -> u64 {
@@ -227,10 +228,10 @@ fn pr_19601_i386_got32x_after_got32_same_got_entry() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let probe = t.path("probe.c");
     std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
-    if !link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success() {
-        eprintln!("skipping: no i386 C library");
-        return;
-    }
+    skip_unless!(
+        link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
+        "skipping: no i386 C library"
+    );
     let lib_object = cc(&t, "gcc", &["-m32", "-O2", "-fPIC"], "lib.c", "int bar = 42;\n");
     let lib = t.path("libbar.so");
     assert_success(&link_with(driver(&t, "gcc"), &["-m32", "-shared"], &[&lib_object], &lib));
@@ -360,10 +361,10 @@ fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
     assert!(needed[0].contains("[libf.so]"), "{dynamic}");
 
     let (system_libc, system_ldso) = ("/lib/x86_64-linux-gnu/libc.so.6", "/lib64/ld-linux-x86-64.so.2");
-    if !Path::new(system_libc).exists() || !Path::new(system_ldso).exists() {
-        eprintln!("skipping the libc.so.6 variant: no {system_libc} or {system_ldso}");
-        return;
-    }
+    skip_unless!(
+        Path::new(system_libc).exists() && Path::new(system_ldso).exists(),
+        "skipping the libc.so.6 variant: no {system_libc} or {system_ldso}"
+    );
     let g = cc(&t, "gcc", &fpic, "g.c", "#include <stdlib.h>\nvoid g(void *p) { free(p); }\n");
     let libg = t.path("libg.so");
     assert_success(&ld(&["-shared", "-soname", "libg.so"], &[&g, Path::new(system_libc)], &libg));

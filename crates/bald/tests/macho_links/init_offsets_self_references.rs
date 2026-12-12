@@ -32,10 +32,7 @@ fn link(t: &Md, arch: &str, inputs: &[PathBuf]) -> Output {
 
 #[test]
 fn table_symbols_link_unless_referenced() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O compiler or LLVM tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O compiler or LLVM tools unavailable");
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let quiet = object(&t, arch, "quiet", false);

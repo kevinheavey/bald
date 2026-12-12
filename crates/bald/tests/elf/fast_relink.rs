@@ -9,6 +9,7 @@ use bald_test_support_elf::elf_cache::{
 };
 use bald_test_support_elf::elf_harness::{assert_success, driver, link_image, write_file, x86_64_host};
 use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
 
@@ -24,9 +25,7 @@ fn churn(path: &std::path::Path) {
 #[test]
 fn full_relink_overwrites_poisoned_tail_padding() {
     use std::os::unix::fs::MetadataExt as _;
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for padding in 1..=8 {
         let mut t = TestDir::new();
         t.compile(
@@ -79,9 +78,7 @@ fn fast_relink_null_and_touch() {
 
 #[test]
 fn same_size_edits_that_keep_the_mtime_still_relink() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // `cp -p` rewrites a file in place and restores its mtime; `rsync -a`
     // renames a new file into place with the old mtime. Size and mtime alone
     // would call either input unchanged and null-link a stale output.
@@ -254,9 +251,7 @@ void _start(void) {
 
 #[test]
 fn gdb_index_relinks_patch_only_when_its_sources_hold() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let flags = ["-g", "-O1", "-ggnu-pubnames", "-fno-pic"];
     let mut t = TestDir::new();
     t.compile("a.c", GDB_VALUE_C, &flags);
@@ -306,9 +301,7 @@ fn gdb_index_relinks_patch_only_when_its_sources_hold() {
 /// pre-index ID would differ from it.
 #[test]
 fn rel_target_gdb_index_build_ids_match_between_patch_and_full_link() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let flags = ["-m32", "-g", "-O1", "-fno-pic"];
     let mut t = TestDir::new();
     t.compile("a.c", GDB_VALUE_C, &flags);
@@ -328,9 +321,7 @@ fn rel_target_gdb_index_build_ids_match_between_patch_and_full_link() {
 
 #[test]
 fn debug_edits_never_patch_compressed_debug_output() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     for compress in ["none", "zlib"] {
         let mut t = TestDir::new();
         t.compile("start.s", FAST_START_ASM, &[]);
@@ -363,9 +354,7 @@ fn debug_edits_never_patch_compressed_debug_output() {
 
 #[test]
 fn debug_bytes_beside_a_relocated_field_patch() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // A relocated address with data right after it, like a DWARF 5 file
     // entry's string offset and source MD5. Debug sections never relax, so
     // only the field itself comes from the old output.
@@ -390,9 +379,7 @@ fn debug_bytes_beside_a_relocated_field_patch() {
 
 #[test]
 fn icf_relinks_refold_instead_of_patching() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let function = |name: &str, value: &str| {
         format!(".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}: movl ${value}, %eax\nret\n")
     };
@@ -418,9 +405,7 @@ fn icf_relinks_refold_instead_of_patching() {
 
 #[test]
 fn rewrite_endbr_relinks_preserve_the_landing_pad_transformation() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // f's address is never taken: replacing its bytes must retain the NOP
     // transformation and publish the current pre-transformation facts.
     const IBT: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.long 4, 16, 5\n\
@@ -450,9 +435,7 @@ fn rewrite_endbr_relinks_preserve_the_landing_pad_transformation() {
 
 #[test]
 fn comdat_and_relocation_edits_patch_or_fall_back_like_scratch_links() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Both objects carry the same COMDAT function; the link keeps a.o's.
     let comdat = |value: &str| {
         format!(
@@ -626,9 +609,7 @@ fn crel_objects_patch_like_rela_ones() {
 
 #[test]
 fn fast_relink_patches_sections_with_neighbouring_relocations() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Compiled code puts relocations a few bytes apart, so their restore
     // windows overlap.
     let dense = FAST_A_ASM.replace("lea msg(%rip), %rsi", "lea msg(%rip), %rsi\n    lea msg(%rip), %rdi");
@@ -754,9 +735,7 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
 
 #[test]
 fn positional_renames_patch_without_incremental() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // rustc renames its codegen units on every link, without --incremental
     // too. An object naming its own FILE keeps that name; one without has
     // a FILE name synthesized from its path, which the patch rewrites.
@@ -951,9 +930,7 @@ fn incremental_mode_layout_is_deterministic_and_runs() {
 
 #[test]
 fn incremental_size_drift_patches_in_place() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // The edited function owns its section, and helper2's own section gives
     // the transplant a cross-section PLT32 to move.
     const DRIFT_A: &str = r#"
@@ -1007,9 +984,7 @@ msg: .byte 1
 /// link (x86's no-ops differ by length).
 #[test]
 fn incremental_slot_padding_matches_a_full_link() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     const A: &str = r#"
 .section .text.value,"ax",@progbits
 .globl value
@@ -1049,9 +1024,7 @@ msg: .byte 1
 /// does not rewrite, so the edit links in full and matches a scratch link.
 #[test]
 fn incremental_size_drift_with_emitted_relocs_links_in_full() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     const A: &str = r#"
 .section .text.value,"ax",@progbits
 .globl value
@@ -1082,9 +1055,7 @@ msg: .byte 1
 
 #[test]
 fn incremental_c_function_edit_patches() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // A C body edit moves the size and st_size; no unwind tables here (the
     // next test has them).
     const FLAGS: &[&str] = &["-O1", "-ffunction-sections", "-fno-asynchronous-unwind-tables", "-fno-pic"];
@@ -1136,9 +1107,7 @@ fn incremental_c_eh_frame_edit_patches() {
 
 #[test]
 fn incremental_shared_lib_exported_edit_patches() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // An exported symbol's st_size is repaired in both .symtab and .dynsym.
     const FLAGS: &[&str] = &["-fPIC"];
     // Fixed assembly sizes keep both bodies in the 96-byte slot regardless
@@ -1181,9 +1150,7 @@ fn incremental_shared_lib_exported_edit_patches() {
 
 #[test]
 fn output_identical_across_thread_counts() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Sharding depends only on command-line order, never on scheduling.
     // Cross-file calls, shared mergeable strings and per-function sections.
     const FLAGS: &[&str] = &["-O1", "-ffunction-sections"];
@@ -1272,9 +1239,7 @@ fn corrupted_cache_never_changes_output() {
 
 #[test]
 fn more_than_64k_sections_links_and_runs() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // Past 0xff00 sections the count lives in section 0 and symbols need
     // SHT_SYMTAB_SHNDX; the entry calls into one of the last sections.
     let mut src = String::with_capacity(4 << 20);
@@ -1310,10 +1275,10 @@ fn more_than_64k_sections_links_and_runs() {
 fn executable_auto_exports_definitions_a_dso_touches() {
     // Without --export-dynamic, executable definitions a linked (bald-built)
     // DSO references, function and data alike, must still reach .dynsym.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let dir = t.dir.path().to_str().unwrap().to_string();
 
@@ -1416,15 +1381,13 @@ fn concurrent_identical_links_stay_correct() {
 
 #[test]
 fn unchanged_full_lto_reuses_output_and_changed_ir_links_in_full() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // The toolchain proof permits unchanged LTO output reuse. A changed IR
     // input still requires compilation and a full link, never a native patch.
-    if !glibc_static_available() || !clang_llvmgold_available() {
-        eprintln!("skipping: glibc static or LLVMgold not installed");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available() && clang_llvmgold_available(),
+        "skipping: glibc static or LLVMgold not installed"
+    );
     let t = TestDir::new();
     let src = write_file(&t, "m.c", "static int inner(int x) { return x * 6; }\nint main(void) { return inner(7); }\n");
     let obj = t.path("m.o");
@@ -1503,13 +1466,8 @@ const AARCH64_MAIN: &str = ".globl helper\nhelper: ret\n.globl _start\n_start:\n
 /// A leaf-function drift: slot resize, st_size and .eh_frame FDE repair.
 #[test]
 fn aarch64_incremental_drift_patches_and_matches_scratch() {
-    if !x86_64_host() {
-        return;
-    }
-    if !available("clang") {
-        eprintln!("skipping: clang not available");
-        return;
-    }
+    skip_unless!(x86_64_host());
+    skip_unless!(available("clang"), "skipping: clang not available");
     // Slots are for links no patch re-places: one that wraps a name, say.
     aarch64_relink_with(
         &["--wrap=nothing"],
@@ -1524,13 +1482,8 @@ fn aarch64_incremental_drift_patches_and_matches_scratch() {
 /// Only a same-size immediate beyond the BL relocation's window changes.
 #[test]
 fn aarch64_incremental_same_size_relocation_window_patches() {
-    if !x86_64_host() {
-        return;
-    }
-    if !available("clang") {
-        eprintln!("skipping: clang not available");
-        return;
-    }
+    skip_unless!(x86_64_host());
+    skip_unless!(available("clang"), "skipping: clang not available");
     aarch64_relink(
         "value.s",
         &[],
@@ -1545,13 +1498,8 @@ fn aarch64_incremental_same_size_relocation_window_patches() {
 /// resize path (raw ABS/PREL fields only) must leave to a full link.
 #[test]
 fn aarch64_incremental_moved_instruction_relocation_falls_back() {
-    if !x86_64_host() {
-        return;
-    }
-    if !available("clang") {
-        eprintln!("skipping: clang not available");
-        return;
-    }
+    skip_unless!(x86_64_host());
+    skip_unless!(available("clang"), "skipping: clang not available");
     aarch64_relink(
         "value.s",
         &[],
@@ -1580,13 +1528,8 @@ fn arm_a8_source(site: &str) -> String {
 /// inputs record no patch blob.
 #[test]
 fn arm_erratum_sites_relink_in_full() {
-    if !x86_64_host() {
-        return;
-    }
-    if !available("arm-linux-gnueabihf-as") {
-        eprintln!("skipping: arm-linux-gnueabihf-as not available");
-        return;
-    }
+    skip_unless!(x86_64_host());
+    skip_unless!(available("arm-linux-gnueabihf-as"), "skipping: arm-linux-gnueabihf-as not available");
     let assemble = |t: &TestDir, source: &str| {
         let src = write_file(t, "a8.s", source);
         let obj = src.with_extension("o");
@@ -1759,9 +1702,7 @@ fn an_ld_so_conf_include_glob_is_an_input_of_the_relink_cache() {
 /// Multiple selected members need independent resealed blobs on every edit.
 #[test]
 fn rebuilt_archives_patch_members_and_reject_selection_changes() {
-    if !elf_x86_64_host() || !available("llvm-ar") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && available("llvm-ar"));
     for (format, unwind) in [("gnu", false), ("gnu", true), ("bsd", false), ("bsd", true)] {
         let mut t = TestDir::new();
         // An unselected member can change without re-placing any object,
@@ -1951,9 +1892,7 @@ fn assert_fresh_image(t: &TestDir, image: &std::path::Path, flags: &[&str]) {
 /// does a body edit in a member the link never selected.
 #[test]
 fn rebuilt_rlibs_patch_renamed_units() {
-    if !elf_x86_64_host() || !available("llvm-ar") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && available("llvm-ar"));
     let mut t = TestDir::new();
     t.compile("start.s", ".global _start\n.text\n_start: call f; mov %eax,%edi; mov $60,%eax; syscall\n", &[]);
     let rlib = t.path("librw.rlib");

@@ -7,9 +7,7 @@ use bald_test_support_elf::elf_harness::x86_64_host;
 use std::process::Command;
 
 fn check(sections: &str, body: &str, start: &str, distinct: bool) {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     for globals in [false, true] {
         check_binding(sections, body, start, distinct, globals);
     }

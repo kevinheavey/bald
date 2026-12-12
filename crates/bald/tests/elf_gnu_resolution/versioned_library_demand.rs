@@ -2,6 +2,7 @@
 
 use crate::support::cc;
 use crate::support::run_ok;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -47,9 +48,7 @@ fn dynsym(dir: &Path, file: &str, base: &str) -> Vec<String> {
 /// GNU personality does not.
 #[test]
 fn plain_and_pinned_default_version_references_share_one_import() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("pinned-default");
     cc(&dir, "l", &["-fPIC"], "const char *f(void) { return \"L\"; }\n");
     std::fs::write(dir.join("l.map"), "V1 { global: f; };\n").unwrap();
@@ -96,9 +95,7 @@ fn plain_and_pinned_default_version_references_share_one_import() {
 /// version requirement on `libC.so`.
 #[test]
 fn copy_dt_needed_library_imports_stay_unversioned() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("copy-dt-needed");
     cc(&dir, "c", &["-fPIC"], "int opt(void) { return 7; }\n");
     std::fs::write(dir.join("c.map"), "VC1 { global: *; };\n").unwrap();
@@ -151,9 +148,7 @@ fn copy_dt_needed_library_imports_stay_unversioned() {
 /// the only caller of `f` keeps `libLv.so` too, as without `-flto`.
 #[test]
 fn ir_reference_to_a_default_version_is_first_pass_as_needed_demand() {
-    if !have(&["gcc", "readelf", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf", "ar"]));
     let dir = scratch("ir-default-version");
     cc(&dir, "l", &["-fPIC"], "const char *f(void) { return \"L\"; }\n");
     std::fs::write(dir.join("l.map"), "V1 { global: f; };\n").unwrap();

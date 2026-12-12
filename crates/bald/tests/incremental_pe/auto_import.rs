@@ -28,9 +28,7 @@ fn loader_imports(report: &str) -> std::collections::BTreeMap<String, Vec<String
 
 #[test]
 fn native_records_preserve_exact_pseudo_sources_and_bound_ownership() {
-    if !tools() || !has("llvm-dlltool") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-dlltool"));
     for (target, machine, dll_machine, imported, pointer) in [
         ("x86_64-w64-windows-gnu", "x64", "i386:x86-64", "values", ".quad"),
         ("i686-w64-windows-gnu", "x86", "i386", "_values", ".long"),

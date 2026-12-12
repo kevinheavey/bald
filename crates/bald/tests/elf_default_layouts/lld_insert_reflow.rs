@@ -86,10 +86,10 @@ fn pt_tls(image: &Path) -> (u64, u64) {
 /// starts PT_TLS at 0xaef80 (`p_align` 0x40) and the program prints `5 6 3`.
 #[test]
 fn a34_lldinsert_02_lld_overwrite_sections_noseparate_code_aligns_pt_tls() {
-    if !tools_available(&["gcc", "readelf"]) || !Path::new("/usr/lib/x86_64-linux-gnu/rcrt1.o").exists() {
-        eprintln!("skipping: needs gcc, readelf and the x86-64 glibc static-pie start files");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools_available(&["gcc", "readelf"]) && Path::new("/usr/lib/x86_64-linux-gnu/rcrt1.o").exists(),
+        "skipping: needs gcc, readelf and the x86-64 glibc static-pie start files"
+    );
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
     for body in [

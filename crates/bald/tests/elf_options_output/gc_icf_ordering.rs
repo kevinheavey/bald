@@ -3,6 +3,7 @@ use crate::support::have;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
 use std::process::Command;
@@ -218,9 +219,7 @@ fn gnu_ld() -> PathBuf {
 /// `.rodata` input collected).
 #[test]
 fn gnu_section_ordering_fragment_may_name_an_empty_default_output_section() {
-    if !gnu_ld().exists() || !have("gcc") || !have("nm") {
-        return;
-    }
+    skip_unless!(gnu_ld().exists() && have("gcc") && have("nm"));
     let t = TestDir::new();
     std::fs::write(
         t.path("fo.c"),
@@ -278,9 +277,7 @@ fn gnu_section_ordering_fragment_may_name_an_empty_default_output_section() {
 /// in `.data`, and no `fastpath`/`hotvars` output section exists.
 #[test]
 fn gnu_section_ordering_fragment_captures_orphan_inputs() {
-    if !gnu_ld().exists() || !have("gcc") || !have("readelf") {
-        return;
-    }
+    skip_unless!(gnu_ld().exists() && have("gcc") && have("readelf"));
     let t = TestDir::new();
     std::fs::write(
         t.path("fp.c"),

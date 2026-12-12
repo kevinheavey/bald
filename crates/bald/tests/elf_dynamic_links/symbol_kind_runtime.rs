@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -68,10 +69,7 @@ fn dynamic_relocations(image: &Path) -> String {
 /// relocate script/`--defsym` absolutes with the image).
 #[test]
 fn a34_symrun_01_loongarch_gnu_static_pie_got_slot_of_a_defsym_absolute_is_not_relocated() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skipping: llvm-mc/llvm-readelf not found");
     let case = Case::new();
     let start = case.asm("loongarch64", "start", LOONGARCH_SELF_RELOCATING_START);
     std::fs::write(case.path("abs.t"), "abs_ds = 0x5678;\n").unwrap();
@@ -99,10 +97,7 @@ fn a34_symrun_01_loongarch_gnu_static_pie_got_slot_of_a_defsym_absolute_is_not_r
 /// abs_ds@got(30)` (`R_PPC_GOT16`); LLD 23 likewise for ppc64le.
 #[test]
 fn a34_symrun_01b_ppc_gnu_pie_got_slot_of_a_defsym_absolute_is_not_relocated() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skipping: llvm-mc/llvm-readelf not found");
     let case = Case::new();
     let ppc64 =
         case.asm("powerpc64le", "p64", ".text\n.globl _start\n_start:\n\tpld 3, abs_ds@got@pcrel(0), 1\n\tblr\n");
@@ -125,10 +120,7 @@ fn a34_symrun_01b_ppc_gnu_pie_got_slot_of_a_defsym_absolute_is_not_relocated() {
 /// equality).
 #[test]
 fn a34_symrun_02_aarch64_gnu_data_word_naming_a_library_protected_function_links() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::new();
     let lib =
         case.asm("aarch64", "lib", ".text\n.globl pf\n.protected pf\n.type pf,%function\npf:\n\tmov w0, #8\n\tret\n");
@@ -146,10 +138,7 @@ fn a34_symrun_02_aarch64_gnu_data_word_naming_a_library_protected_function_links
 /// PC-relative immediate. (LLD 23 refuses the link.)
 #[test]
 fn a34_symrun_03_s390x_gnu_nocopyreloc_text_relocation_keeps_pc32dbl() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skipping: llvm-mc/llvm-readelf not found");
     let case = Case::new();
     let lib = case.asm("s390x", "l", ".data\n.globl pv\n.type pv,@object\n.size pv,8\npv:\n\t.quad 5\n");
     let main = case.asm(
@@ -182,10 +171,7 @@ fn a34_symrun_03_s390x_gnu_nocopyreloc_text_relocation_keeps_pc32dbl() {
 /// either way the sum is `x@tpoff`.
 #[test]
 fn a34_symrun_04_x86_64_gnu_tlsdesc_local_dynamic_relaxes_to_the_tp_offset() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::new();
     let obj = case.asm(
         "x86_64",

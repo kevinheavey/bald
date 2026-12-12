@@ -25,9 +25,7 @@ fn symbol_value(output: &Path) -> u64 {
 
 #[test]
 fn explicit_input_lookup_replays_the_resolved_include_source() {
-    if !available("llvm-mc") || !available("nm") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc") && available("nm"));
     let t = tempfile::tempdir().unwrap();
     let sub = t.path().join("sub");
     let lib = t.path().join("lib");

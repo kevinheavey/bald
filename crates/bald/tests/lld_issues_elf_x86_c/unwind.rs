@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Compile C++ `source` with clang++ and `flags` into `<name>.o`.
 fn clangxx(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> String {
@@ -140,10 +141,7 @@ fn lld_165139_gc_collects_a_dead_function_with_split_eh_code() {
         .arg(t.path("probe.o"))
         .output()
         .unwrap();
-    if !probe.status.success() {
-        eprintln!("skipping: clang++ does not support -mfs-split-ehcode");
-        return;
-    }
+    skip_unless!(probe.status.success(), "skipping: clang++ does not support -mfs-split-ehcode");
     let main = clangxx(
         &t,
         "main",
@@ -168,10 +166,7 @@ fn lld_156667_sframe_reference_to_discarded_comdat_links() {
     let flags = ["-O2", "-ffunction-sections", "-Wa,--gsframe"];
     let probe =
         Command::new("g++").args(flags).args(["-c", "-x", "c++", "/dev/null", "-o"]).arg(t.path("probe.o")).output();
-    if !probe.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: the assembler does not support --gsframe");
-        return;
-    }
+    skip_unless!(probe.is_ok_and(|out| out.status.success()), "skipping: the assembler does not support --gsframe");
     let template = "template <typename T> __attribute__((noinline)) int twice(T value) { return int(value) * 2; }\n";
     let sources = [
         ("first", format!("{template}int first() {{ return twice(20); }}\n")),

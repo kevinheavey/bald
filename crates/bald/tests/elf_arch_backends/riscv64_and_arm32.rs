@@ -85,9 +85,7 @@ SECTIONS
 #[test]
 fn gnu_section_after_addressed_successor_of_overlay_resumes_after_it() {
     let (assembler, readelf) = ("arm-linux-gnueabihf-as", "arm-linux-gnueabihf-readelf");
-    if !tools_available(&[assembler, readelf]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&[assembler, readelf]));
     let dir = tempfile::tempdir().expect("temp dir");
     let obj = assemble(dir.path(), assembler, "start.s", UBOOT_START, &[]);
     std::fs::write(dir.path().join("u-boot.lds"), UBOOT_SCRIPT).expect("write script");

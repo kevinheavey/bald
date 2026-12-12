@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -409,9 +410,7 @@ fn shared_library_dynamic_relocations_match_gnu_ld() {
 /// emulator's glibc predates LoongArch descriptors, so nothing runs it.)
 #[test]
 fn extreme_model_descriptors_reach_their_slots() {
-    if !tools() || !available(OBJDUMP) {
-        return;
-    }
+    skip_unless!(tools() && available(OBJDUMP));
     let la = La::new();
     let src = la.write("lib.c", LIB_C);
     let obj = la.path("lib.o");
@@ -618,13 +617,9 @@ int main(void) {
 /// libstdc++.so.6; skipped when that combination does not compile.
 #[test]
 fn cxx_exceptions_cross_a_shared_library() {
-    if !tools() || !available("clang++") {
-        return;
-    }
+    skip_unless!(tools() && available("clang++"));
     let libstdcxx = Path::new(SYSROOT).join("lib/libstdc++.so.6");
-    if !libstdcxx.exists() {
-        return;
-    }
+    skip_unless!(libstdcxx.exists());
     let la = La::new();
     let lib = la.write(
         "exlib.cpp",

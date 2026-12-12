@@ -1,6 +1,7 @@
 use crate::support::gnu_link_both;
 use crate::support::mingw_cc;
 use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_command, run, stderr};
 use std::ffi::OsStr;
@@ -14,9 +15,7 @@ fn mingw_ar(t: &P, name: &str, members: &[&PathBuf]) {
 
 #[test]
 fn gnu_whole_archive_member_in_a_group_is_linked_once() {
-    if !have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) {
-        return;
-    }
+    skip_unless!(have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]));
     let t = P::new();
     let main = mingw_cc(&t, "m.c", "int w(void);\nint start(void) { return w(); }\n");
     let w = mingw_cc(&t, "w.c", "int w(void) { return 1; }\n");
@@ -214,9 +213,7 @@ fn exports_load_before_alternate_name_targets() {
 /// `-shared` output.
 #[test]
 fn gnu_def_file_exports_reference_from_the_def_file_position() {
-    if !have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) {
-        return;
-    }
+    skip_unless!(have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]));
     let t = P::new();
     let dll = mingw_cc(&t, "d.c", "__declspec(dllexport) int helper(void) { return 9; }\n");
     run(Command::new(gnu_ld())

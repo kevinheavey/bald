@@ -115,9 +115,7 @@ fn hot_fixed_sections_leave_with_unneeded_archive_members() {
 
 #[test]
 fn a_loose_objects_parentheses_do_not_make_it_an_archive_member() {
-    if !has("clang") || !has("llvm-ar") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("clang") && has("llvm-ar"));
     let t = P::new();
     let entry = assemble(&t, "entry", ".text\n.globl entry\nentry: jmp foo\n", "x86_64");
     let loose = t.path("library.lib(loose.obj)");

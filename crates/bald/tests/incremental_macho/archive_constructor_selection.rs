@@ -2,6 +2,7 @@
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
 use bald_test_support_macho::macho::{assert_success, have_tools, llvm_tool};
@@ -79,9 +80,7 @@ fn has_constructors(image: &Image) -> bool {
 
 #[test]
 fn a_member_losing_its_selected_definition_is_unloaded() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let r = Relinks::new(arch);
         let pad = r.t.asm(arch, PAD);
@@ -115,9 +114,7 @@ fn a_member_losing_its_selected_definition_is_unloaded() {
 
 #[test]
 fn archive_selection_changes_drop_obsolete_constructors() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for edit in ["remove", "define", "weaken", "member", "cycle"] {
             let r = Relinks::new(arch);
@@ -172,9 +169,7 @@ fn archive_selection_changes_drop_obsolete_constructors() {
 
 #[test]
 fn redundant_archive_demands_remain_patchable() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for root in ["loose", "weak", "transitive", "command", "cycle"] {
             let r = Relinks::new(arch);
@@ -210,9 +205,7 @@ fn redundant_archive_demands_remain_patchable() {
 
 #[test]
 fn changed_roots_cannot_certify_each_other() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let r = Relinks::new(arch);
         let pad = r.t.asm(arch, PAD);
@@ -236,9 +229,7 @@ fn changed_roots_cannot_certify_each_other() {
 /// strong definitions and invalidate the seed.
 #[test]
 fn a_competing_archive_provider_requires_replanning() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let r = Relinks::new(arch);
         let pad = r.t.asm(arch, PAD);
@@ -264,9 +255,7 @@ fn a_competing_archive_provider_requires_replanning() {
 
 #[test]
 fn a_changed_member_can_drop_a_redundant_transitive_demand() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let r = Relinks::new(arch);
         let pad = r.t.asm(arch, PAD);
@@ -293,9 +282,7 @@ fn a_changed_member_can_drop_a_redundant_transitive_demand() {
 
 #[test]
 fn a_legacy_initializer_moves_independently_of_another_export() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let r = Relinks { version: "11", ..Relinks::new(arch) };
         let pad = r.t.asm(arch, ".text\n.globl _entry\n_entry: ret\n.space 65536\n.subsections_via_symbols\n");
@@ -327,9 +314,7 @@ fn a_legacy_initializer_moves_independently_of_another_export() {
 /// demand before the bridge introduces `_f`.
 #[test]
 fn retaining_old_members_must_not_select_an_extra_provider() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let r = Relinks::new(arch);
         let pad = r.t.asm(arch, PAD);

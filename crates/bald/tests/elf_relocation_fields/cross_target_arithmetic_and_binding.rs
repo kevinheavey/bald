@@ -173,10 +173,10 @@ fn arm_and_thumb_runtime_weak_calls_reach_the_plt() {
 
 fn weak_plt_literal(arch: &str, kind: &str, big: bool, entry: u64) {
     let assembler = format!("{arch}-linux-gnu-as");
-    if !available(&assembler) {
-        eprintln!("skipping: {assembler} required for PLT literal fixture");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available(&assembler),
+        "skipping: {assembler} required for PLT literal fixture"
+    );
     let t = TestDir::new();
     let src = t.path("literal.s");
     std::fs::write(&src, format!(".text\n.globl _start\n_start: nop\n.section .rodata\n.globl field\nfield:.long 0\n.reloc field,{kind},hook\n.weak hook\n.type hook,@function\n")).unwrap();

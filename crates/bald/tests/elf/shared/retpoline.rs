@@ -220,10 +220,10 @@ fn i386_iplt_stubs_run_through_the_retpoline_thunk() {
     std::fs::write(&src, FREESTANDING).unwrap();
     let object = t.path("free.o");
     let compiled = Command::new("cc").args(flags).arg("-c").arg("-o").arg(&object).arg(&src).output();
-    if !compiled.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping: cc cannot build i386 objects");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        compiled.is_ok_and(|out| out.status.success()),
+        "skipping: cc cannot build i386 objects"
+    );
     t.objects.push(object);
     let exe = t.link_ok(&["-m", "elf_i386", "-static", "-z", "retpolineplt"]);
     assert!(disassemble(&exe, ".iplt").contains("lfence"));

@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::export_rva as export;
 use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, readobj, stderr, tools};
 use std::path::{Path, PathBuf};
@@ -81,9 +82,7 @@ fn pointer_value(target: &Target, image: &Path) -> u32 {
 
 #[test]
 fn a_new_comdat_definition_reconsiders_the_previous_provider() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         for archive in [false, true] {
@@ -128,9 +127,7 @@ fn a_new_comdat_definition_reconsiders_the_previous_provider() {
 
 #[test]
 fn retained_comdat_pointers_cannot_keep_rewritten_private_data() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         for grow in [false, true] {
@@ -176,9 +173,7 @@ fn retained_comdat_pointers_cannot_keep_rewritten_private_data() {
 
 #[test]
 fn duplicate_comdat_edits_keep_the_fresh_link_diagnostic() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         for (change_selection, moved) in [(false, false), (true, false), (true, true)] {
@@ -225,9 +220,7 @@ fn duplicate_comdat_edits_keep_the_fresh_link_diagnostic() {
 
 #[test]
 fn collected_shared_sections_do_not_block_independent_body_patches() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
@@ -255,9 +248,7 @@ fn collected_shared_sections_do_not_block_independent_body_patches() {
 
 #[test]
 fn private_data_proofs_clear_when_the_shared_section_stops_using_them() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
@@ -302,9 +293,7 @@ fn private_data_proofs_clear_when_the_shared_section_stops_using_them() {
 
 #[test]
 fn native_archive_additions_refresh_future_import_choices() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (&triple, native_first) in TARGETS.iter().flat_map(|t| [(t, true), (t, false)]) {
         let target = Target(triple);
         let t = P::new();
@@ -363,9 +352,7 @@ fn native_archive_additions_refresh_future_import_choices() {
 /// does, while the old name's discarded copies go.
 #[test]
 fn renaming_a_shared_comdat_together_keeps_the_first_copy() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
@@ -423,9 +410,7 @@ fn renaming_a_shared_comdat_together_keeps_the_first_copy() {
 /// into that selection in a full link, so the bigger copy wins.
 #[test]
 fn a_new_any_copy_of_a_largest_comdat_selects_as_a_full_link_does() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
@@ -453,9 +438,7 @@ fn a_new_any_copy_of_a_largest_comdat_selects_as_a_full_link_does() {
 /// places they refer to, an AMD64 patch keeps the later one in place.
 #[test]
 fn an_earlier_identical_copy_patches_on_amd64() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let target = Target("x86_64-pc-windows-msvc");
     let t = P::new();
     let entry =
@@ -486,9 +469,7 @@ fn an_earlier_identical_copy_patches_on_amd64() {
 /// itself: the image's copy calls it where the image has it.
 #[test]
 fn an_earlier_identical_copy_calling_its_own_object_patches() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let target = Target("x86_64-pc-windows-msvc");
     let t = P::new();
     let entry =
@@ -518,9 +499,7 @@ fn an_earlier_identical_copy_calling_its_own_object_patches() {
 /// edit that prints it do, discards that copy for the first.
 #[test]
 fn a_copy_of_a_comdat_an_earlier_patch_added_patches() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();

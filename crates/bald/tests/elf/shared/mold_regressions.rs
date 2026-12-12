@@ -108,9 +108,7 @@ fn nocopyreloc_rejects_copy_but_accepts_got_imports() {
 
 #[test]
 fn shared_start_stop_exports_are_rebased_and_bind_locally() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let mut t = TestDir::new();
     t.compile("bounds.c", "int item __attribute__((section(\"items\"))) = 7; extern int __start_items[], __stop_items[]; long count(void) { return __stop_items - __start_items; }", &["-fPIC"]);
     let so = t.link_ok(&["-shared", "--gc-sections", "-z", "defs"]);

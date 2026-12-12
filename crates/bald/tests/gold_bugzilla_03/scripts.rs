@@ -11,9 +11,7 @@ use super::*;
 #[test]
 fn pr_11172_relocatable_link_with_discard_script_keeps_merged_string_refs() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
-    if !f.have_m32() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(f.have_m32());
     // i386 REL, as in the report: the addends live in the section contents.
     f.gas(
         "as",

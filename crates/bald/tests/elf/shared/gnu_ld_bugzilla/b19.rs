@@ -1,6 +1,7 @@
 //! Batch b19: GNU ld PRs 17553-18355.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// One section header of a little-endian ELF file.
 struct B19Section {
@@ -395,9 +396,7 @@ fn pr_18176_relro_alignment_does_not_pad_a_max_page() {
 /// and run.
 #[test]
 fn pr_18250_clang_lto_archive_members_with_common_symbol() {
-    if !elf_x86_64_host() || !have(&["clang", "llvm-ar"]) || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang", "llvm-ar"]) && clang_llvmgold_available());
     let t = TestDir::new();
     let flags = ["-O2", "-flto", "-fcommon"];
     let prog = cc(
@@ -514,9 +513,7 @@ fn pr_18277_compression_never_grows_debug_sections() {
 #[test]
 fn pr_18289_i386_pie_gotoff_to_library_variable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    if !b19_have_m32(&t) {
-        return;
-    }
+    skip_unless!(b19_have_m32(&t));
     let get = gas(
         &t,
         "as",

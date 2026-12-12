@@ -156,9 +156,7 @@ fn assert_exit(image: &Path, expected: i32) {
 /// image must execute just like the provider's explicit import library.
 #[test]
 fn dll_inputs_classify_reordered_forwarded_and_custom_exports() {
-    if !has("clang") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("clang"));
     for triple in ["x86_64-w64-mingw32", "i686-w64-mingw32"] {
         let Some(mingw) = Mingw::find(triple) else {
             continue;

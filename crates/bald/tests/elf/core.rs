@@ -4,6 +4,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PIC, PLAIN};
 use bald_test_support_elf::elf_harness::{plain_with, readelf_ok, write_file};
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -263,10 +264,7 @@ _start:
 /// address relaxes it, to `mov $abs`, as GNU ld does.
 #[test]
 fn gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address() {
-    if !available("clang") || !available("llvm-nm") || !available(readelf()) {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-nm") && available(readelf()), "skipping: tools unavailable");
     let t = TestDir::new();
     let mut objects = Vec::new();
     for (name, source) in [
@@ -934,10 +932,7 @@ fn huge_section_alignment_leaves_the_padding_sparse() {
 /// byte, `0xffff` a half-word; one past either range is refused.
 #[test]
 fn narrow_absolute_fields_take_signed_or_unsigned_values() {
-    if !available("clang") || !available(readelf()) {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(available("clang") && available(readelf()), "skipping: tools unavailable");
     let t = TestDir::new();
     let assemble = |name: &str, source: &str| {
         let src = write_file(&t, name, source);

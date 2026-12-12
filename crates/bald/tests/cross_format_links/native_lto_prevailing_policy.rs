@@ -1,6 +1,7 @@
 use crate::support::wasm_setup;
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use bald_test_support_macho::tbd::Tbd;
@@ -13,10 +14,7 @@ use std::process::{Command, Output};
 #[test]
 fn ld64_lto_weak_ir_definition_prevails_over_a_native_common() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
     let t = Md::new();
     let system = Tbd::new("/usr/lib/libSystem.B.dylib", "dyld_stub_binder").write(t.path("libSystem.tbd"));
     let legacy = "int counter;\nint get_legacy(void) { return counter; }\n";
@@ -167,10 +165,7 @@ fn wasm_shared_memory_init_flag_export_precedes_section_bounds() {
 /// program finds one plugin.
 #[test]
 fn lld_optional_include_satisfied_by_a_bitcode_member_keeps_its_definition() {
-    if !has("clang") || !has("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-ar"), "skipping: clang or llvm-ar missing");
     let t = P::new();
     let mut wrong = Vec::new();
     for target in ["x86_64-w64-mingw32", "x86_64-pc-windows-msvc"] {

@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::macho::{have_tools, sym_addr};
 use bald_test_support_pe::pe::{read_at_rva, readobj, tools};
@@ -215,9 +216,7 @@ impl Project {
 
 #[test]
 fn macho_archive_reordering_reselects_weak_and_lazy_definitions() {
-    if !available(true) {
-        return;
-    }
+    skip_unless!(available(true));
     for arch in ["arm64", "x86_64"] {
         for all in [false, true] {
             let p = Project::new(arch, true);
@@ -235,9 +234,7 @@ fn macho_archive_reordering_reselects_weak_and_lazy_definitions() {
 }
 #[test]
 fn macho_new_archive_member_can_replace_an_existing_provider() {
-    if !available(true) {
-        return;
-    }
+    skip_unless!(available(true));
     for arch in ["arm64", "x86_64"] {
         let p = Project::new(arch, true);
         p.seed(false, false);
@@ -247,9 +244,7 @@ fn macho_new_archive_member_can_replace_an_existing_provider() {
 }
 #[test]
 fn pe_archive_reordering_reselects_providers_even_with_symbol_edits() {
-    if !available(false) {
-        return;
-    }
+    skip_unless!(available(false));
     for arch in ["x86_64", "aarch64", "i686"] {
         for edit in [false, true] {
             for single_provider in [false, true] {
@@ -271,9 +266,7 @@ fn pe_archive_reordering_reselects_providers_even_with_symbol_edits() {
 }
 #[test]
 fn pe_new_comdat_archive_provider_can_replace_an_existing_provider() {
-    if !available(false) {
-        return;
-    }
+    skip_unless!(available(false));
     for arch in ["x86_64", "aarch64", "i686"] {
         let p = Project::new(arch, false);
         p.seed(true, false);
@@ -283,9 +276,7 @@ fn pe_new_comdat_archive_provider_can_replace_an_existing_provider() {
 }
 #[test]
 fn pe_archive_index_priority_is_proven_independently_of_member_order() {
-    if !available(false) {
-        return;
-    }
+    skip_unless!(available(false));
     for arch in ["x86_64", "aarch64", "i686"] {
         let p = Project::new(arch, false);
         p.seed(false, false);

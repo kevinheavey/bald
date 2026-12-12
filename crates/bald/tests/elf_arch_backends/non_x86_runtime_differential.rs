@@ -22,10 +22,10 @@ fn symbol(image: &Path, name: &str) -> u64 {
 /// symbol of a 64-byte-aligned input section placed after a range-extension
 /// thunk group, keeps its alignment.
 fn check_alignment_after_thunks(triple: &str, source: &str) {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        eprintln!("skip: llvm-mc or llvm-nm unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("llvm-mc") && available("llvm-nm"),
+        "skip: llvm-mc or llvm-nm unavailable"
+    );
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(dir.path(), triple, "far", source);
     for flavor in ["ld.lld", "ld"] {

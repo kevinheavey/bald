@@ -91,9 +91,7 @@ fn incremental_custom_text_sections_report_their_content_size() {
 /// `i` into section `__regs`, incrementally and fresh, for arm64 and x86_64:
 /// the section's size is the same in both outputs.
 fn custom_section_reports_its_content_size(entry: impl Fn(u64) -> String) {
-    if !bald_test_support_macho::macho::have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_macho::macho::have_tools());
     for arm in [true, false] {
         let t = bald_test_support_macho::macho::Md::new();
         let link = |fresh: bool| {

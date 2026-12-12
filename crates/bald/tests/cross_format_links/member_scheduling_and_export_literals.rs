@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_wasm_reader::export_names;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -158,10 +159,7 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_defines() {
             return;
         }
     }
-    if !gnu_pe_ld().exists() {
-        eprintln!("skipping: GNU ld 2.44 for x86_64-w64-mingw32 missing");
-        return;
-    }
+    skip_unless!(gnu_pe_ld().exists(), "skipping: GNU ld 2.44 for x86_64-w64-mingw32 missing");
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     std::fs::write(dir.join("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();
@@ -239,10 +237,7 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_references() {
             return;
         }
     }
-    if !gnu_pe_ld().exists() {
-        eprintln!("skipping: GNU ld 2.44 for x86_64-w64-mingw32 missing");
-        return;
-    }
+    skip_unless!(gnu_pe_ld().exists(), "skipping: GNU ld 2.44 for x86_64-w64-mingw32 missing");
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     std::fs::write(dir.join("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n").unwrap();

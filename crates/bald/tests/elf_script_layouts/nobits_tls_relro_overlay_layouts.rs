@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 fn check(source: &str, script: &str, flags: &[&str]) -> Vec<u8> {
@@ -64,9 +65,7 @@ fn segments(b: &[u8]) -> Vec<(u32, u64, u64, u64, u64)> {
 }
 #[test]
 fn nobits_data_expressions_are_not_evaluated() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for kind in ["(NOLOAD)", ""] {
         check(
             ".globl _start\n_start: ret\n.section .mybss,\"aw\",@nobits\n.zero 8\n",
@@ -77,9 +76,7 @@ fn nobits_data_expressions_are_not_evaluated() {
 }
 #[test]
 fn tls_header_alignment_survives_subalign() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let b = check(
         ".globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.quad 1\n.section .tbss,\"awT\",@nobits\n.zero 8\n",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .tdata : { *(.tdata) } .tbss : ALIGN(4096) SUBALIGN(32) { *(.tbss) } }",
@@ -91,9 +88,7 @@ fn tls_header_alignment_survives_subalign() {
 }
 #[test]
 fn relro_crossing_loads_does_not_extend_the_first_load() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let b = check(
         ".globl _start\n_start: ret\n.section .init_array,\"aw\",@init_array\n.quad 0\n.section .data.rel.ro,\"aw\"\n.quad 42\n.data\n.quad 4\n",
         "SECTIONS { . = 0x400000; .text : { *(.text) } . = ALIGN(4096); .init_array : { *(.init_array) } .data.rel.ro : AT(0x500000) { *(.data.rel.ro) } . = ALIGN(4096); .data : { *(.data) } }",
@@ -107,9 +102,7 @@ fn relro_crossing_loads_does_not_extend_the_first_load() {
 }
 #[test]
 fn overlay_memory_load_cursor_continues() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let source = ".globl _start\n_start: ret\n.data\n.quad 1\n.section .ov1,\"aw\"\n.quad 2,3\n.section .ov2,\"aw\"\n.long 4\n.section .d2,\"aw\"\n.quad 5\n";
     let memory = "MEMORY { ROM (rx) : ORIGIN = 0x400000, LENGTH = 0x100000\n RAM (rwx) : ORIGIN = 0x800000, LENGTH = 0x100000 }\n";
     check(
@@ -129,9 +122,7 @@ fn overlay_memory_load_cursor_continues() {
 }
 #[test]
 fn generated_relocations_follow_script_prefix() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for (prefix, address, padding) in
         [("QUAD(0)", "ALIGN(16)", 8), (". = ALIGN(16);", "ALIGN(16)", 0), (". = ALIGN(16);", "0x20018", 8)]
     {

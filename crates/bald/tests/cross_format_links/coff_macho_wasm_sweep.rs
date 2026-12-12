@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
@@ -34,15 +35,12 @@ fn guard_function_count(image: &Path) -> String {
 /// targets and the PDB publics hold only the program's own functions.
 #[test]
 fn lld_link_full_lto_internalizes_vftables_two_bitcode_modules_share() {
-    if !has("clang") || !has("clang++") || !has("llvm-dlltool") || !has("llvm-readobj") {
-        eprintln!("skipping: clang, clang++, llvm-dlltool or llvm-readobj missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("clang++") && has("llvm-dlltool") && has("llvm-readobj"),
+        "skipping: clang, clang++, llvm-dlltool or llvm-readobj missing"
+    );
     let lld_link = reference_lld_path(Flavor::LldLink);
-    if !lld_link.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld_link.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-pc-windows-msvc";
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {

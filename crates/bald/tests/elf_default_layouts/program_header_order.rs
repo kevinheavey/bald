@@ -11,6 +11,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_elf::elf_script::system_ld;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -40,9 +41,7 @@ fn gcc(gcc: &str, tools: &str, fuse: &str, args: &[&str], out: &Path) {
 
 #[test]
 fn program_headers_follow_the_reference_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let Some(gnu) = system_ld() else {
         return;
     };
@@ -125,9 +124,7 @@ fn segments(image: &Path) -> Vec<(String, Vec<String>)> {
 /// libraries still load, without PT_PHDR.
 #[test]
 fn program_header_and_note_headers_match_the_reference() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let Some(gnu) = system_ld() else {
         return;
     };

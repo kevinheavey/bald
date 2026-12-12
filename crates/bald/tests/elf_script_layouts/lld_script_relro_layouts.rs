@@ -363,9 +363,7 @@ fn lld_data_segment_scripts_pad_relro_to_the_page() {
 /// without DATA_SEGMENT_RELRO_END, and with it one that ends on a page.
 #[test]
 fn gnu_script_relro_needs_data_segment_relro_end() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let Some(_) = system_ld() else {
         return;
     };

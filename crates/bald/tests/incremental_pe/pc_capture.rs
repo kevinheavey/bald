@@ -1,12 +1,11 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, assert_ok, export_rva, read_at_rva, stderr, tools};
 use std::process::Command;
 
 #[test]
 fn self_addresses_do_not_return_a_function_entry_thunk() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, code) in [
         ("x86_64-pc-windows-msvc", "call 1f\n1: popq %rax\nsubq $5,%rax\nretq"),
         ("x86_64-pc-windows-msvc", "call 1f\n.quad 0\n1: popq %rax\nsubq $5,%rax\nretq"),
@@ -24,9 +23,7 @@ fn self_addresses_do_not_return_a_function_entry_thunk() {
 
 #[test]
 fn stack_loads_of_local_return_addresses_follow_physical_bodies() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for (target, code) in [
         ("x86_64-pc-windows-msvc", "call 1f\n1: movq (%rsp),%rax\naddq $8,%rsp\nsubq $5,%rax\nretq"),
         ("i686-pc-windows-msvc", "call 1f\n1: movl (%esp),%eax\naddl $4,%esp\nsubl $5,%eax\nretl"),
@@ -39,9 +36,7 @@ fn stack_loads_of_local_return_addresses_follow_physical_bodies() {
 
 #[test]
 fn arm64_page_addresses_follow_physical_bodies() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for introduce in [false, true] {
         exercise("aarch64-pc-windows-msvc", "adrp x0,0\nret", introduce);
     }
@@ -49,9 +44,7 @@ fn arm64_page_addresses_follow_physical_bodies() {
 
 #[test]
 fn arm64_local_link_register_captures_follow_physical_bodies() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for introduce in [false, true] {
         exercise("aarch64-pc-windows-msvc", "mov x9,x30\nbl 1f\n1: sub x0,x30,#8\nmov x30,x9\nret", introduce);
     }

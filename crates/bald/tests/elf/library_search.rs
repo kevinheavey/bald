@@ -1,5 +1,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::{available, readelf};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use std::{path::Path, process::Command};
 
@@ -11,10 +12,7 @@ fn success(command: &mut Command) -> String {
 
 #[test]
 fn indirect_search_paths_and_dynamic_tags() {
-    if !["clang", readelf()].into_iter().all(available) {
-        eprintln!("skipping: ELF LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(["clang", readelf()].into_iter().all(available), "skipping: ELF LLVM tools unavailable");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     for directory in ["good", "bad"] {
@@ -119,10 +117,7 @@ fn indirect_search_paths_and_dynamic_tags() {
 /// archive by its first object) and keeps searching.
 #[test]
 fn search_skips_incompatible_libraries() {
-    if !["clang", "llvm-ar"].into_iter().all(available) {
-        eprintln!("skipping: ELF LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(["clang", "llvm-ar"].into_iter().all(available), "skipping: ELF LLVM tools unavailable");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let compile = |name: &str, target: &str, source: &str| {
@@ -183,10 +178,7 @@ fn search_skips_incompatible_libraries() {
 /// `-Bstatic` is refused as GNU ld and lld refuse it, not linked dynamically.
 #[test]
 fn bstatic_refuses_a_named_shared_library() {
-    if !["clang", readelf()].into_iter().all(available) {
-        eprintln!("skipping: ELF LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(["clang", readelf()].into_iter().all(available), "skipping: ELF LLVM tools unavailable");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let compile = |name: &str, source: &str| compile_pic(root, name, source);
@@ -247,10 +239,7 @@ fn bstatic_refuses_a_named_shared_library() {
 /// records it, not by the path the search found.
 #[test]
 fn script_library_follows_bstatic_and_records_its_name() {
-    if !["clang", "llvm-ar", readelf()].into_iter().all(available) {
-        eprintln!("skipping: ELF LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(["clang", "llvm-ar", readelf()].into_iter().all(available), "skipping: ELF LLVM tools unavailable");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let lib = root.join("lib");
@@ -295,10 +284,7 @@ fn compile_pic(root: &Path, name: &str, source: &str) -> std::path::PathBuf {
 /// A cached relink under another value sees the change.
 #[test]
 fn ld_run_path_is_the_run_path_without_rpath() {
-    if !["clang", readelf()].into_iter().all(available) {
-        eprintln!("skipping: ELF LLVM tools unavailable");
-        return;
-    }
+    skip_unless!(["clang", readelf()].into_iter().all(available), "skipping: ELF LLVM tools unavailable");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let object = compile_pic(root, "f", "int f(void) { return 1; }");

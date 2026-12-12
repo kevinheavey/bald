@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_host_tools::skip_unless;
 
 fn gcc_lto_host() -> bool {
     bald_test_support_dynamic::prerequisites::runtime_host(
@@ -127,9 +128,7 @@ fn exclude_libs_hides_symver_aliases_of_gcc_ir() {
 
 #[test]
 fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     // f1 is extracted first (for file1), then f0 (for dep): f1's pick wins,
     // although f0 comes first in the archive.
     let t = TestDir::new();
@@ -162,9 +161,7 @@ fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
 
 #[test]
 fn ld_lld_defsym_and_script_assignments_preempt_ir_definitions() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     let t = TestDir::new();
     let ir = |name: &str, src: &str| compile_with(&t, "clang", &["-O2", "-flto"], name, src);
     let f = ir("f.c", "int foo(void) { return 1; }\nint bar(void) { return 2; }\n");

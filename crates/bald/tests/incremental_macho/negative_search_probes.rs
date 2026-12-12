@@ -29,9 +29,7 @@ fn compare(t: &AsmLinks, arch: &str, flags: &[&str], success: bool) -> String {
 /// invalidate it.
 #[test]
 fn negative_library_and_sdk_probes_invalidate_warm_links() {
-    if !have(&["clang"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["clang"]));
     for arch in ["x86_64", "arm64"] {
         let t = AsmLinks::new();
         let path = |name: &str| t.path(name);

@@ -2,6 +2,7 @@
 
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 use crate::support::{Target, bald_bin};
@@ -69,9 +70,7 @@ fn arm_pie_ifunc_word_and_got(lld: bool) -> (String, bool) {
 /// is compared with its own GOT load.
 #[test]
 fn arm_pie_ifunc_data_word_and_got_slot_hold_the_same_address() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     for lld in [false, true] {
         let (stdout, ok) = arm_pie_ifunc_word_and_got(lld);
         assert!(
@@ -91,9 +90,7 @@ fn arm_pie_ifunc_data_word_and_got_slot_hold_the_same_address() {
 /// so the ld.lld personality is not affected.)
 #[test]
 fn x86_64_gnu_non_pie_called_ifunc_is_exported_at_its_plt_entry() {
-    if !X86_64.usable() {
-        return;
-    }
+    skip_unless!(X86_64.usable());
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_bin(dir.path());
     std::fs::write(
@@ -132,9 +129,7 @@ fn x86_64_gnu_non_pie_called_ifunc_is_exported_at_its_plt_entry() {
 /// (prints `1`).
 #[test]
 fn ppc64le_gnu_exported_local_ifunc_data_word_matches_its_export() {
-    if !PPC64LE.usable() {
-        return;
-    }
+    skip_unless!(PPC64LE.usable());
     let main =
         "#include <stdio.h>\nint lib_check(void);\nint main(void) { printf(\"%d\\n\", lib_check()); return 0; }\n";
     let protected = ppc64le_library_program(
@@ -174,9 +169,7 @@ fn ppc64le_gnu_exported_local_ifunc_data_word_matches_its_export() {
 /// word and the GOT slot are `R_PPC64_IRELATIVE`, giving `tab=2 code=2`.
 #[test]
 fn ppc64le_gnu_bsymbolic_functions_keeps_called_ifunc_address_local() {
-    if !PPC64LE.usable() {
-        return;
-    }
+    skip_unless!(PPC64LE.usable());
     let out = ppc64le_library_program(
         "static int impl(void) { return 2; }\n\
          static int (*res(void))(void) { return impl; }\n\
@@ -206,9 +199,7 @@ fn ppc64le_gnu_bsymbolic_functions_keeps_called_ifunc_address_local() {
 /// `42`.
 #[test]
 fn ppc64le_gnu_ifunc_slot_stays_in_relro_under_the_default_now_script() {
-    if !PPC64LE.usable() || !tools_available(&["powerpc64le-linux-gnu-ld", "readelf"]) {
-        return;
-    }
+    skip_unless!(PPC64LE.usable() && tools_available(&["powerpc64le-linux-gnu-ld", "readelf"]));
     let verbose = Command::new("powerpc64le-linux-gnu-ld").args(["--verbose", "-pie", "-z", "now"]).output();
     let Ok(verbose) = verbose else {
         eprintln!("skipping: powerpc64le-linux-gnu-ld --verbose failed");

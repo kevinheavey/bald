@@ -2,6 +2,7 @@
 #![cfg(not(target_os = "macos"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -112,9 +113,7 @@ impl Case {
 /// /merge:mycode=zz`: `zz` first, SizeOfCode 1024).
 #[test]
 fn lld_link_merge_renaming_text_keeps_it_the_code_section() {
-    if !available("llvm-mc") || !available("llvm-readobj") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readobj"));
     let case = Case::new();
     case.write(
         "code.s",
@@ -142,9 +141,7 @@ fn lld_link_merge_renaming_text_keeps_it_the_code_section() {
 /// `slow_fn` first in `.text`.
 #[test]
 fn gnu_section_ordering_fragment_keeps_text_ahead_of_writable_data() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"));
     let case = Case::new();
     let obj = case.asm(
         "x86_64-linux-gnu",
@@ -164,9 +161,7 @@ fn gnu_section_ordering_fragment_keeps_text_ahead_of_writable_data() {
 
 #[test]
 fn gnu_pe_auto_import_fixup_descriptors_precede_the_null_descriptor() {
-    if !available("llvm-mc") || !available("llvm-readobj") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readobj"));
     let case = Case::new();
     let dll = case.asm(
         "i686-w64-mingw32",
@@ -190,9 +185,7 @@ fn gnu_pe_auto_import_fixup_descriptors_precede_the_null_descriptor() {
 /// GNU ld 2.42/2.44 and LLD 23 keep such a word in `.rela.dyn` (`R_X86_64_RELATIVE` at 0x3009).
 #[test]
 fn relr_keeps_words_that_land_on_odd_addresses_out() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"));
     let case = Case::new();
     let obj = case.asm(
         "x86_64-linux-gnu",
@@ -220,9 +213,7 @@ fn relr_keeps_words_that_land_on_odd_addresses_out() {
 /// (`R_PPC64_RELATIVE` expected, as LLD 23 writes; passed before).
 #[test]
 fn gnu_aligned_words_in_byte_aligned_sections_stay_relative() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"));
     let case = Case::new();
     let obj = case.asm(
         "powerpc64le-linux-gnu",
@@ -263,9 +254,7 @@ fn gnu_aligned_words_in_byte_aligned_sections_stay_relative() {
 
 #[test]
 fn gnu_assignment_after_a_removed_addressed_section_keeps_the_old_dot() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"));
     let case = Case::new();
     let obj = case.asm(
         "x86_64-linux-gnu",
@@ -284,9 +273,7 @@ fn gnu_assignment_after_a_removed_addressed_section_keeps_the_old_dot() {
 
 #[test]
 fn gnu_pe_export_all_keeps_bfd_prefix_filters_and_i386_cdecl_entry_names() {
-    if !available("llvm-mc") || !available("llvm-readobj") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-readobj"));
     let case = Case::new();
     bald_as(&case.dir, "x86_64-w64-mingw32-ld");
     let exports = |dll: &str| -> Vec<String> {

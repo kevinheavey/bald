@@ -32,9 +32,7 @@ fn needed(path: &Path) -> Vec<String> {
 /// -l:plugins/libhelper.so`.
 #[test]
 fn lld_exact_library_with_directory_is_needed_by_file_name() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["gcc", "readelf"]));
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
     write(dir, "bar.c", "int bar(void) { return 1; }\n");

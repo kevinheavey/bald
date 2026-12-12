@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,9 +34,7 @@ fn records(image: &Path, kind: &str) -> usize {
 
 #[test]
 fn partial_zero_fdes_follow_personality_and_keep_relinkable_cie_offsets() {
-    if !available("llvm-mc") {
-        return;
-    }
+    skip_unless!(available("llvm-mc"));
     for triple in ["x86_64-linux-gnu", "aarch64-linux-gnu", "sparc64-linux-gnu"] {
         for all_empty in [false, true] {
             let t = TestDir::new();
@@ -105,9 +104,7 @@ fn partial_cie_compaction_keeps_later_personality_relocations() {
 
 #[test]
 fn gnu_partial_preserves_opaque_zero_cfi_formats() {
-    if !available("llvm-mc") {
-        return;
-    }
+    skip_unless!(available("llvm-mc"));
     for (wide, wide_fde, encoding, pointer, range) in [
         (true, true, 0x1b, ".long _start-.", ".long 0"),
         (false, true, 0x1b, ".long _start-.", ".long 0"),
@@ -135,9 +132,7 @@ fn gnu_partial_preserves_opaque_zero_cfi_formats() {
 
 #[test]
 fn gnu_partial_aligned_ranges_skip_pointer_padding() {
-    if !available("llvm-mc") {
-        return;
-    }
+    skip_unless!(available("llvm-mc"));
     for padding in [false, true] {
         let t = TestDir::new();
         let align = if padding { ".p2align 2" } else { ".p2align 3" };

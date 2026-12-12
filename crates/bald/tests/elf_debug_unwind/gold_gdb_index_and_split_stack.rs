@@ -3,13 +3,12 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn gdb_index_preserves_lookup_when_only_some_units_have_pubnames() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for reverse in [false, true] {
         let mut t = TestDir::new();
         let indexed = t.compile(
@@ -102,14 +101,9 @@ fn split_stack_objects_link_in_both_personalities() {
 /// grow in segments) links in the GNU personality and runs, as with GNU ld.
 #[test]
 fn gcc_split_stack_program_runs_when_linked_by_the_gnu_personality() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let probe = Command::new("gcc").args(["-fsplit-stack", "-x", "c", "-c", "-o", "/dev/null", "-"]).output();
-    if !probe.is_ok_and(|output| output.status.success()) {
-        eprintln!("skipping: gcc -fsplit-stack unavailable");
-        return;
-    }
+    skip_unless!(probe.is_ok_and(|output| output.status.success()), "skipping: gcc -fsplit-stack unavailable");
     let t = TestDir::new();
     let source = t.path("deep.c");
     std::fs::write(

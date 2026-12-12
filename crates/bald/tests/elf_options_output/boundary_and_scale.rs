@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -131,10 +132,7 @@ fn fastest(dir: &Path, personality: &str, envs: &[(&str, &str)], args: &[&str], 
 /// functions: 0.8 s; 160,000: 4.3 s).
 #[test]
 fn a34_scale_01_unique_output_sections_code_fill_is_linear() {
-    if !available("as") {
-        eprintln!("skipping: GNU as is missing");
-        return;
-    }
+    skip_unless!(available("as"), "skipping: GNU as is missing");
     let dir = scratch("unique");
     for (count, name) in [(5_000, "small"), (40_000, "large")] {
         std::fs::write(dir.join(format!("{name}.s")), many_sections_source(count)).unwrap();
@@ -154,10 +152,7 @@ fn a34_scale_01_unique_output_sections_code_fill_is_linear() {
 /// s).
 #[test]
 fn a34_scale_02_script_output_section_lookup_is_linear() {
-    if !available("as") {
-        eprintln!("skipping: GNU as is missing");
-        return;
-    }
+    skip_unless!(available("as"), "skipping: GNU as is missing");
     let dir = scratch("script");
     for (count, name) in [(2_500, "small"), (10_000, "large")] {
         std::fs::write(dir.join(format!("{name}.s")), many_sections_source(count)).unwrap();
@@ -209,10 +204,7 @@ fn macho_sdk(dir: &Path) -> PathBuf {
 /// instead of truncating its section ordinal back to a different section.
 #[test]
 fn a34_scale_03_macho_section_order_keeps_symbols_below_256() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc is missing");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
     let dir = scratch("macho256");
     let root = macho_sdk(&dir);
     let bald = bald_as(&dir, "ld64.lld");
@@ -269,10 +261,7 @@ fn a34_scale_03_macho_section_order_keeps_symbols_below_256() {
 /// reject the link.
 #[test]
 fn a34_scale_04_riscv32_jal_across_the_address_space_top_is_out_of_range() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc is missing");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
     let dir = scratch("rv32wrap");
     assemble(
         &dir,
@@ -307,10 +296,7 @@ fn a34_scale_04_riscv32_jal_across_the_address_space_top_is_out_of_range() {
 /// `.data`).
 #[test]
 fn a34_scale_05_elf_object_larger_than_4_gib_links() {
-    if !available("as") {
-        eprintln!("skipping: GNU as is missing");
-        return;
-    }
+    skip_unless!(available("as"), "skipping: GNU as is missing");
     let dir = scratch("huge");
     std::fs::write(
         dir.join("small.s"),
@@ -370,10 +356,7 @@ fn move_past_4_gib(object: &[u8], to: &Path) {
 /// `.dynsym` its table.
 #[test]
 fn a34_scale_06_gnu_shared_output_with_xindex_dynamic_symbols() {
-    if !available("as") || !available("readelf") {
-        eprintln!("skipping: GNU as/readelf are missing");
-        return;
-    }
+    skip_unless!(available("as") && available("readelf"), "skipping: GNU as/readelf are missing");
     let dir = scratch("dynxindex");
     std::fs::write(dir.join("many.s"), many_sections_source(33_000)).unwrap();
     ok(&run(&dir, "as", &["many.s", "-o", "many.o"]), "as");

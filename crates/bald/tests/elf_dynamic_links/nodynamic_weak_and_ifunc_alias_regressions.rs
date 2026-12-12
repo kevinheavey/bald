@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -48,10 +49,10 @@ fn a34_fixregress11_01_riscv_ignores_nodynamic_undefined_weak() {
     let sysroot = std::env::var_os("BALD_TEST_RISCV64_SYSROOT")
         .or_else(|| std::env::var_os("BALD_A34_RISCV_SYSROOT"))
         .map_or_else(|| PathBuf::from("/usr/riscv64-linux-gnu"), PathBuf::from);
-    if !available("llvm-mc") || !available("qemu-riscv64-static") || !sysroot.join("lib/libc.so.6").exists() {
-        eprintln!("skipping: llvm-mc, qemu-riscv64-static or the RISC-V sysroot not found");
-        return;
-    }
+    skip_unless!(
+        available("llvm-mc") && available("qemu-riscv64-static") && sysroot.join("lib/libc.so.6").exists(),
+        "skipping: llvm-mc, qemu-riscv64-static or the RISC-V sysroot not found"
+    );
     let case = Case::with_links(&["ld"]);
     let attrs = ["-mattr=+d"];
     let o = case.asm_with("riscv64", &attrs, "o", ".globl other\n.type other,@function\nother: ret\n");
@@ -135,10 +136,7 @@ zero:\t.zero 4
 /// `__bss_start` ahead of `.sbss` and so of the inserted section).
 #[test]
 fn a34_fixregress11_02_insert_before_bss_stays_below_bss_start() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::with_links(&["ld"]);
     std::fs::write(case.path("keep.ld"), "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT BEFORE .bss;\n").unwrap();
     let combined = X86_64_CLEAR_BSS
@@ -217,10 +215,7 @@ int main(void) {
 /// and LoongArch64 under qemu).
 #[test]
 fn a34_fixregress11_03_lld_ifunc_alias_beside_other_assignments_shares_its_address() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc not found");
-        return;
-    }
+    skip_unless!(available("gcc"), "skipping: gcc not found");
     let case = Case::with_links(&["ld"]);
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), case.path("ld.lld")).unwrap();
     std::fs::write(case.path("prog.c"), IFUNC_ALIAS_PROGRAM).unwrap();

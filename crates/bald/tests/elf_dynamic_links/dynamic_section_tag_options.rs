@@ -34,9 +34,7 @@ fn dynamic_entry(file: &Path, tag: &str) -> Option<String> {
 
 #[test]
 fn depaudit_inherits_only_command_line_libraries_audits() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("depaudit");
     std::fs::write(dir.join("b.c"), "int bfn(void) { return 5; }\n").unwrap();
     std::fs::write(dir.join("a.c"), "extern int bfn(void);\nint afn(void) { return bfn(); }\n").unwrap();

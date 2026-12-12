@@ -572,10 +572,10 @@ fn explicit_manifest_resource_id_overrides_exe_and_dll_defaults() {
 #[test]
 fn resource_inputs_merge_and_manifests_are_embedded() {
     let cvtres = if cfg!(windows) { "cvtres.exe" } else { "llvm-cvtres" };
-    if !tools() || !has("llvm-rc") || !has(cvtres) {
-        eprintln!("skipping: LLVM resource tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools() && has("llvm-rc") && has(cvtres),
+        "skipping: LLVM resource tools unavailable"
+    );
     let t = P::new();
     let obj = t.cc("resource-entry.c", "int mainCRTStartup(void) { return 42; }");
     for (name, id, value) in [("first", 101, 171), ("second", 102, 187)] {

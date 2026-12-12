@@ -3,6 +3,7 @@ use crate::support::have;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -54,9 +55,7 @@ fn mingw_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
 /// of the corpus failed the same way.
 #[test]
 fn gnu_icf_and_gc_sections_accept_gcc_lto_early_debug_objects() {
-    if !have("gcc") || !have("ld.gold") {
-        return;
-    }
+    skip_unless!(have("gcc") && have("ld.gold"));
     let t = TestDir::new();
     let src = t.path("a.c");
     std::fs::write(
@@ -105,16 +104,13 @@ fn pdb_bytes(path: &Path) -> Vec<u8> {
 /// references two identical builds produce identical PDBs.
 #[test]
 fn gnu_pe_pdb_does_not_record_the_gcc_resolution_temp_file() {
-    if !have("x86_64-w64-mingw32-gcc") || !gnu_pe_ld().exists() {
-        eprintln!("skipping: MinGW gcc or {GNU_PE_LD} unavailable");
-        return;
-    }
+    skip_unless!(
+        have("x86_64-w64-mingw32-gcc") && gnu_pe_ld().exists(),
+        "skipping: MinGW gcc or {GNU_PE_LD} unavailable"
+    );
     let plugin = mingw_gcc_lib().join("liblto_plugin.so");
     let wrapper = mingw_gcc_lib().join("lto-wrapper");
-    if !plugin.exists() || !wrapper.exists() {
-        eprintln!("skipping: MinGW LTO plugin unavailable");
-        return;
-    }
+    skip_unless!(plugin.exists() && wrapper.exists(), "skipping: MinGW LTO plugin unavailable");
     let t = TestDir::new();
     let object = mingw_object(&t, "m", "int start(void) { return 0; }\n");
     let link = |linker: &Path, resolution: &str| {
@@ -147,10 +143,10 @@ fn gnu_pe_pdb_does_not_record_the_gcc_resolution_temp_file() {
 /// differed across working directories.
 #[test]
 fn gnu_pe_pdb_guid_does_not_depend_on_the_working_directory_with_a_defsym() {
-    if !have("x86_64-w64-mingw32-gcc") || !gnu_pe_ld().exists() {
-        eprintln!("skipping: MinGW gcc or {GNU_PE_LD} unavailable");
-        return;
-    }
+    skip_unless!(
+        have("x86_64-w64-mingw32-gcc") && gnu_pe_ld().exists(),
+        "skipping: MinGW gcc or {GNU_PE_LD} unavailable"
+    );
     let t = TestDir::new();
     let object = mingw_object(&t, "m", "int start(void) { return 0; }\n");
     let link = |linker: &Path, dir: &str| {

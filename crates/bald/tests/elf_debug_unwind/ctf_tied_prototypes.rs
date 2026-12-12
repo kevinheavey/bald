@@ -66,10 +66,7 @@ fn tied_function_prototypes_prefer_the_type_seen_first_in_any_input() {
     assert!(out.status.success(), "bald ld -r failed: {}", String::from_utf8_lossy(&out.stderr));
     let dump = Command::new("objdump").current_dir(d).args(["--ctf=.ctf", "all.o"]).output().unwrap();
     let text = String::from_utf8_lossy(&dump.stdout).into_owned();
-    if !text.contains("Function objects") {
-        eprintln!("skipping: objdump cannot read CTF");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(text.contains("Function objects"), "skipping: objdump cannot read CTF");
     let parent = text.split("CTF archive member:").next().unwrap_or("");
     let found = (
         binding(parent, "lookup"),

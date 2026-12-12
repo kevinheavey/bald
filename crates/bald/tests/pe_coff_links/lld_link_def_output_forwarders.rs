@@ -7,9 +7,7 @@ use std::process::Command;
 
 #[test]
 fn forwarders_are_not_data_and_directives_are_named() {
-    if !available("clang") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("clang"));
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);
     std::fs::write(path("d.c"), "int f1(void) { return 1; }\n").unwrap();

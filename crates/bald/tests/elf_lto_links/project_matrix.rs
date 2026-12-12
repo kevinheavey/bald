@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -141,9 +142,7 @@ fn gnu_archive_member_for_a_shared_library_reference_keeps_index_order() {
 #[test]
 fn gnu_lto_reload_extracts_a_member_for_a_name_a_dt_needed_library_on_the_line_defines() {
     let Some(case) = Case::new() else { return };
-    if !case.gcc_lto() {
-        return;
-    }
+    skip_unless!(case.gcc_lto());
     case.write("s.c", "int f(void) { return 1; }\n");
     case.write("b.c", "int f(void);\nint g(void) { return f() + 10; }\n");
     case.write("a.c", "int f(void) { return 2; }\n");
@@ -177,9 +176,7 @@ fn gnu_lto_reload_extracts_a_member_for_a_name_a_dt_needed_library_on_the_line_d
 #[test]
 fn gnu_lto_ir_definition_only_a_dt_needed_library_defines_is_not_exported() {
     let Some(case) = Case::new() else { return };
-    if !case.gcc_lto() {
-        return;
-    }
+    skip_unless!(case.gcc_lto());
     case.write("u.c", "int z(void) { return 5; }\nint u_call(void) { return z(); }\n");
     case.write("n.c", "int u_call(void);\nint n(void) { return u_call() * 10; }\n");
     case.write("m.c", "int x(void) { return 1; }\nint z(void) { return 2; }\n");

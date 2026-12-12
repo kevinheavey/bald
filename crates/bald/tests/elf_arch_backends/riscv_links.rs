@@ -49,9 +49,7 @@ SECTIONS
 /// multilib `riscv64-unknown-elf-ld` directly with such a script cannot link.
 #[test]
 fn gnu_triple_default_emulation_yields_to_script_output_format() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&["clang"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let obj = clang_object(dir.path(), "start.s", RV32_EXIT, &["--target=riscv32-unknown-elf", "-march=rv32imac"]);
     std::fs::write(dir.path().join("rv32.ld"), RV32_FORMAT_SCRIPT).expect("write script");

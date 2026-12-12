@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::{Command, Output};
@@ -64,9 +65,7 @@ fn loader(t: &AsmLinks) -> String {
 
 #[test]
 fn protected_relative_words_stay_local_and_absolute_words_symbolic() {
-    if !elf_x86_64_host() || !have(&["clang", "gcc"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang", "gcc"]));
     let t = AsmLinks::new();
     let loader = loader(&t);
     let source = "int pf(void){return 7;} void *getpf(void){return (void*)pf;}\nvoid *absolute_word = (void*)pf;\n";
@@ -125,9 +124,7 @@ fn protected_relative_words_stay_local_and_absolute_words_symbolic() {
 
 #[test]
 fn a_default_visibility_function_still_needs_symbolic_binding() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let object = t.obj(
         "default",
@@ -165,9 +162,7 @@ fn s390x_protected_pc64_word_is_local() {
 
 #[test]
 fn x86_64_full_scanner_keeps_protected_relative_words_local() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let object = t.obj(
         "full",
@@ -187,9 +182,7 @@ fn x86_64_full_scanner_keeps_protected_relative_words_local() {
 /// absolute pointer symbolic, Bald makes it RELATIVE too (PR 33260).
 #[test]
 fn x86_64_protected_got_and_absolute_word_bind_locally() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let object = t.obj(
         "got",

@@ -110,10 +110,10 @@ fn all_long_displacements_obey_signed_boundaries() {
 #[test]
 fn negative_absolute_and_got_displacements_execute() {
     let Some(t) = Fixture::new() else { return };
-    if !Command::new("qemu-s390x-static").arg("--version").output().is_ok_and(|out| out.status.success()) {
-        eprintln!("skip: qemu-s390x-static unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        Command::new("qemu-s390x-static").arg("--version").output().is_ok_and(|out| out.status.success()),
+        "skip: qemu-s390x-static unavailable"
+    );
     for (code, relocation) in [
         ("lghi %r3,84\nfield: lay %r2,0(%r3)\n", "R_390_20,-42"),
         (

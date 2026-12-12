@@ -347,10 +347,10 @@ fn i386_linker_script_places_a_fixed_image() {
 
 #[test]
 fn i386_script_symbols_wrap_to_32_bits() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     // The vDSO's idiom: pages below the image, from `.` at address 0. ld
     // computes in 64 bits and writes the ELF32 value truncated.
     let mut t = T::new();
@@ -388,10 +388,10 @@ fn glibc32() -> Option<(String, String)> {
 /// program runs and prints.
 #[test]
 fn i386_dynamic_executable_runs_against_glibc() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -429,10 +429,10 @@ fn i386_dynamic_executable_runs_against_glibc() {
 /// `-z notext`.
 #[test]
 fn i386_text_relocations_need_z_notext() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -469,10 +469,10 @@ fn i386_text_relocations_need_z_notext() {
 /// program, so both halves of the chain are its own.
 #[test]
 fn i386_shared_library_is_usable_by_both_linkers() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -562,10 +562,10 @@ fn i386_symbolic_words_in_a_shared_library_hold_only_their_addends() {
 /// where there should be several.
 #[test]
 fn i386_unwinder_walks_the_stack() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -597,10 +597,10 @@ fn i386_unwinder_walks_the_stack() {
 /// in a static link, glibc's own startup) processes. Both link kinds run.
 #[test]
 fn i386_ifunc_resolves_at_startup() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -902,10 +902,7 @@ fn i386_tls_descriptors_relax_in_executables_and_stay_in_libraries() {
 /// eight-byte R_X86_64_64 over the word after it.
 #[test]
 fn i386_absolute_words_into_many_merged_strings_keep_their_neighbours() {
-    if !tools() {
-        eprintln!("skipping: host cannot build and run 32-bit x86 programs");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools(), "skipping: host cannot build and run 32-bit x86 programs");
     let t = T::new();
     let mut asm = String::from(".section .rodata.str1.1,\"aMS\",@progbits,1\n");
     for i in 0..70_000 {
@@ -956,10 +953,10 @@ fn i386_absolute_words_into_many_merged_strings_keep_their_neighbours() {
 /// executable are fine.
 #[test]
 fn i386_pc_relative_references_to_absolute_symbols_are_refused_in_pic_output() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let source =
         |body: &str| format!(".text\n.globl _start\n_start:\n{body}\nret\n.globl abs1\n.hidden abs1\nabs1 = 0x5000\n");
     for (name, body, rtype) in [
@@ -1022,10 +1019,10 @@ fn i386_pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libr
 /// and GNU ld both do.
 #[test]
 fn i386_size32_and_got32_without_a_base_register_run_like_ld() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -1804,10 +1801,10 @@ fn i386_gotoff_references_to_ifuncs_agree_with_data_or_are_refused() {
 /// answer: refused there, as by GNU ld, for every width.
 #[test]
 fn i386_pc_relative_references_to_ifuncs_are_refused_in_pic() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     for (rtype, word) in [("R_386_PC32", ".long"), ("R_386_PC16", ".word"), ("R_386_PC8", ".byte")] {
         let mut t = T::new();
         t.cc(
@@ -1843,10 +1840,10 @@ fn i386_pc_relative_references_to_ifuncs_are_refused_in_pic() {
 /// a position-dependent executable, and -fPIE code as a PIE.
 #[test]
 fn i386_non_pic_calls_into_a_shared_library_are_text_relocations_in_a_pie() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     let Some(glibc) = glibc32() else {
         eprintln!("skipping: no 32-bit glibc runtime on this host");
         return;
@@ -1886,10 +1883,10 @@ fn i386_non_pic_calls_into_a_shared_library_are_text_relocations_in_a_pie() {
 /// cannot point one at its own data: refused, as by lld.
 #[test]
 fn i386_narrow_absolute_fields_are_refused_in_pic_output() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools(),
+        "skipping: no 32-bit toolchain or no ia32 emulation on this host"
+    );
     for (name, insn, rtype) in [("abs16", "movw $foo, %ax", "R_386_16"), ("abs8", "movb $foo, %al", "R_386_8")] {
         let mut t = T::new();
         t.cc(
@@ -1921,10 +1918,10 @@ fn i386_narrow_absolute_fields_are_refused_in_pic_output() {
 /// back, for i386 and 32-bit Arm alike.
 #[test]
 fn elf32_compressed_debug_sections_are_read() {
-    if !bald_test_support_base::elf_tools::available("clang") {
-        eprintln!("skipping: no clang");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        bald_test_support_base::elf_tools::available("clang"),
+        "skipping: no clang"
+    );
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("m.c");
     // Enough DWARF that compressing it pays: bald keeps a section whose
@@ -1976,10 +1973,7 @@ fn elf32_compressed_debug_sections_are_read() {
 
 #[test]
 fn icf_size32_uses_symbol_sizes_even_for_address_aliases() {
-    if !tools() {
-        eprintln!("skipping: host cannot build/run i386 ELF");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools(), "skipping: host cannot build/run i386 ELF");
     let mut t = T::new();
     t.cc(
         "sizes.s",
@@ -2118,10 +2112,10 @@ fn run_in(t: &T, exe: &Path) -> Option<i32> {
 /// resolver itself.
 #[test]
 fn i386_pic_ifuncs_are_exported_at_their_resolvers() {
-    if !tools() || !i386::loader().exists() {
-        eprintln!("skipping: no 32-bit toolchain, ia32 emulation or loader on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools() && i386::loader().exists(),
+        "skipping: no 32-bit toolchain, ia32 emulation or loader on this host"
+    );
     let t = T::new();
     let ifunc = |visibility: &str, user: &str| {
         format!(
@@ -2205,10 +2199,10 @@ fn i386_pic_ifuncs_are_exported_at_their_resolvers() {
 /// unresolved value for the call's GOT slot).
 #[test]
 fn i386_executables_relax_imported_general_dynamic_tls_to_initial_exec() {
-    if !tools() || !i386::loader().exists() {
-        eprintln!("skipping: no 32-bit toolchain, ia32 emulation or loader on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools() && i386::loader().exists(),
+        "skipping: no 32-bit toolchain, ia32 emulation or loader on this host"
+    );
     let t = T::new();
     let lib = t.path("libtls.so");
     asm_link_ok(
@@ -2269,10 +2263,10 @@ fn i386_executables_relax_imported_general_dynamic_tls_to_initial_exec() {
 /// relocation, refused under `-z text` (lld's default).
 #[test]
 fn i386_shared_library_pc32_to_a_preemptible_symbol_is_a_dynamic_record() {
-    if !tools() || !i386::loader().exists() {
-        eprintln!("skipping: no 32-bit toolchain, ia32 emulation or loader on this host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools() && i386::loader().exists(),
+        "skipping: no 32-bit toolchain, ia32 emulation or loader on this host"
+    );
     let t = T::new();
     // check() is 0 when the word plus its own address is `dat`'s GOT value.
     let library = |section: &str| {
@@ -2318,10 +2312,7 @@ fn i386_shared_library_pc32_to_a_preemptible_symbol_is_a_dynamic_record() {
 /// error.
 #[test]
 fn a_pc_relative_personality_from_a_shared_library_gets_a_plt_entry() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit x86 toolchain");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools(), "skipping: no 32-bit x86 toolchain");
     let t = T::new();
     let (source, object) = (t.path("p.s"), t.path("p.o"));
     std::fs::write(

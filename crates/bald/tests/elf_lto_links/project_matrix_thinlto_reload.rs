@@ -1,4 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -112,17 +113,14 @@ fn gnu_thinlto_reload_needs_an_as_needed_library_defining_a_weak_ir_default() {
         "main.c",
         "#include <stdio.h>\nint api(int);\nint main(void) { printf(\"api %d\\n\", api(1)); return 0; }\n",
     );
-    if !case.run("clang", &["-O2", "-fPIC", "-shared", "s.c", "-o", "libS.so"])
-        || !case.run("clang", &["-O2", "-flto=thin", "-c", "main.c", "caller.c", "hooks.c"])
-        || !case.run("llvm-ar", &["rcs", "libA.a", "caller.o", "hooks.o"])
-    {
-        return;
-    }
+    skip_unless!(
+        case.run("clang", &["-O2", "-fPIC", "-shared", "s.c", "-o", "libS.so"])
+            && case.run("clang", &["-O2", "-flto=thin", "-c", "main.c", "caller.c", "hooks.c"])
+            && case.run("llvm-ar", &["rcs", "libA.a", "caller.o", "hooks.o"])
+    );
     // Skip when clang's GNU-ld driver cannot load LLVMgold here.
     case.write("probe.c", "int main(void) { return 0; }\n");
-    if !case.run("clang", &["-fuse-ld=bfd", "-flto=thin", "probe.c", "-o", "probe"]) {
-        return;
-    }
+    skip_unless!(case.run("clang", &["-fuse-ld=bfd", "-flto=thin", "probe.c", "-o", "probe"]));
     let args = ["-O2", "-flto=thin", "main.o", "-Wl,--as-needed", "-lS", "-lA"];
     let expected = "libS loaded\napi 4\nneeded: libS.so libc.so.6\n";
     let bald = case.reference_then_bald("app", &args, expected);
@@ -158,10 +156,7 @@ fn gcc_link_and_run(dir: &Path, linker: &str, out: &str, args: &[&str]) -> Strin
 /// undefined.)
 #[test]
 fn gnu_backward_archive_reference_only_from_garbage_collected_code_extracts_nothing() {
-    if !works("gcc", &["--version"]) || !works("ar", &["--version"]) {
-        eprintln!("skipping: gcc or ar unavailable");
-        return;
-    }
+    skip_unless!(works("gcc", &["--version"]) && works("ar", &["--version"]), "skipping: gcc or ar unavailable");
     let tmp = tempfile::tempdir().expect("temp dir");
     let dir = tmp.path();
     for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", PathBuf::from(GNU_LD))] {

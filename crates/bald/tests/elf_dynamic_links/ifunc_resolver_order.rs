@@ -147,9 +147,7 @@ fn ifunc_binding_aliases_and_slot_order() {
 
 #[test]
 fn lld_resolvers_observe_previously_bound_symbols() {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(cfg!(all(target_os = "linux", target_arch = "x86_64")));
     let dir = tempfile::tempdir().unwrap();
     let linker = dir.path().join("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();

@@ -100,9 +100,7 @@ fn xlink_options_come_after_translated_mingw_options() {
 /// keeps only the last `.def` file's exports.
 #[test]
 fn every_def_file_exports_in_gnu_ld_and_only_the_last_in_lld() {
-    if !clang_tools(&[]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(clang_tools(&[]));
     let Some(gnu) = reference_mingw_ld() else {
         eprintln!("skipping: no MinGW GNU ld");
         return;

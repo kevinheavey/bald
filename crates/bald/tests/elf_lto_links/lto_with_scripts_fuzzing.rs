@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -99,10 +100,7 @@ fn ok(out: &Output, what: &str) {
 /// strong `hook` as `GLOBAL`, as they do for the same object compiled natively.
 #[test]
 fn lld_provide_default_keeps_strong_binding_of_lto_definition() {
-    if !have_lto() || !available("llvm-readelf") {
-        eprintln!("skipping: clang/LLVMgold/llvm-readelf missing");
-        return;
-    }
+    skip_unless!(have_lto() && available("llvm-readelf"), "skipping: clang/LLVMgold/llvm-readelf missing");
     let case = Case::new();
     case.cc("hook", "int hook(int x) { return 7000 + x; }\n", &["-flto", "-fPIC"]);
     case.write("defaults.ld", "PROVIDE(hook = default_hook);\n");
@@ -130,10 +128,7 @@ fn lld_provide_default_keeps_strong_binding_of_lto_definition() {
 /// `__ehdr_start` also referenced, or in PIEs, the value agrees.
 #[test]
 fn lld_non_pie_executable_start_is_the_image_base_without_ehdr_start() {
-    if !available("clang") || !available("llvm-readelf") {
-        eprintln!("skipping: clang/llvm-readelf missing");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-readelf"), "skipping: clang/llvm-readelf missing");
     let case = Case::new();
     case.write(
         "start.c",
@@ -160,10 +155,7 @@ const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 /// comes from a native object (bald agrees there).
 #[test]
 fn gnu_self_defaulting_assignment_keeps_the_lto_override() {
-    if !have_lto() || !Path::new(GNU_LD).exists() {
-        eprintln!("skipping: clang/LLVMgold or GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(have_lto() && Path::new(GNU_LD).exists(), "skipping: clang/LLVMgold or GNU ld 2.44 missing");
     let case = Case::new();
     for (dir, target) in [("gnu-ref", PathBuf::from(GNU_LD)), ("gnu-bald", bald_bfd_executable())] {
         std::fs::create_dir_all(case.dir.join(dir)).unwrap();

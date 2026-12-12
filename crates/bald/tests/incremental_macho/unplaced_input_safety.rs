@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::section;
 use bald_test_support_macho::macho::have_arm64_clang;
 use std::path::Path;
@@ -79,9 +80,7 @@ fn unwind(encoding: u32, value: u32) -> String {
 
 #[test]
 fn compact_unwind_edits_refresh_generated_tables() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for incremental in [false, true] {
         let t = Project::new();
         for encoding in [0x0200_0000, 0x0400_0000, 0x0200_0000] {
@@ -97,9 +96,7 @@ fn compact_unwind_edits_refresh_generated_tables() {
 
 #[test]
 fn compact_unwind_edits_do_not_hide_current_errors() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for incremental in [false, true] {
         let t = Project::new();
         t.compile("a", &unwind(0x0200_0000, 42));
@@ -116,9 +113,7 @@ fn compact_unwind_edits_do_not_hide_current_errors() {
 
 #[test]
 fn coalesced_objc_records_refresh_flags_and_validate_swift_versions() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let source = |flags| format!(".section __DATA,__objc_imageinfo,regular,no_dead_strip\n.long 0\n.long {flags}\n");
     for incremental in [false, true] {
         let t = Project::new();
@@ -141,9 +136,7 @@ fn coalesced_objc_records_refresh_flags_and_validate_swift_versions() {
 
 #[test]
 fn repeated_objects_update_every_contribution() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for incremental in [false, true] {
         let t = Project::new();
         for value in [42u64, 43, 44] {

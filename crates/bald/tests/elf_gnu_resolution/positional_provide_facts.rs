@@ -2,6 +2,7 @@
 
 use crate::support::ProvideCase;
 use crate::support::full_script;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -15,10 +16,7 @@ use std::process::Command;
 #[test]
 fn gnu_full_t_script_provide_is_folded_at_its_command_line_position() {
     let Some(case) = have(&["gcc", "ar", "readelf"]).then(ProvideCase::new) else { return };
-    if !case.reference_gnu() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
     case.provide_default(&[]);
     case.write("full.ld", &full_script("PROVIDE(f0 = m_a13);"));
     let args = ["main.o", "-Wl,-T,full.ld", "m.o", "libz.a"];
@@ -85,13 +83,8 @@ fn have_gcc_lto(case: &ProvideCase) -> bool {
 #[test]
 fn gnu_provide_read_from_an_archive_keeps_its_value_over_a_later_ir_member() {
     let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
-    if !case.reference_gnu() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
-    if !have_gcc_lto(&case) {
-        return;
-    }
+    skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
+    skip_unless!(have_gcc_lto(&case));
     case.compile(
         "gcc",
         &[],
@@ -138,10 +131,7 @@ fn gnu_provide_read_from_an_archive_keeps_its_value_over_a_later_ir_member() {
 #[test]
 fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneeded() {
     let Some(case) = have(&["gcc", "readelf"]).then(ProvideCase::new) else { return };
-    if !case.reference_gnu() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
     case.compile(
         "gcc",
         &[],
@@ -184,10 +174,7 @@ fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneede
 #[test]
 fn gnu_insert_script_provide_keeps_its_value_in_a_static_link() {
     let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
-    if !case.reference_gnu() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
     case.compile(
         "gcc",
         &[],
@@ -225,10 +212,7 @@ fn gnu_insert_script_provide_keeps_its_value_in_a_static_link() {
 #[test]
 fn gnu_self_defined_provide_before_a_defining_library_takes_its_default() {
     let Some(case) = have(&["gcc"]).then(ProvideCase::new) else { return };
-    if !case.reference_gnu() {
-        eprintln!("skipping: GNU ld 2.44 missing");
-        return;
-    }
+    skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
     case.compile(
         "gcc",
         &[],

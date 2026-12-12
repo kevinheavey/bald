@@ -440,9 +440,7 @@ fn lld_98290_thin_archive_nesting_a_regular_archive_links() {
 #[test]
 fn lld_107749_nostdlib_executable_with_dynamic_linker_runs() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
-    if !ready(&["llvm-mc"]) || !Path::new(interpreter).exists() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(ready(&["llvm-mc"]) && Path::new(interpreter).exists());
     let t = TestDir::new();
     asm(&t, "start", ".globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n");
     lld_ok(&t, &["-dynamic-linker", interpreter, "start.o", "-o", "a.out"]);

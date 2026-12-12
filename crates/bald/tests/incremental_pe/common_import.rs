@@ -3,9 +3,7 @@ use bald_pe_incr_state::state::State;
 use bald_test_support_pe::pe::{has, tools};
 #[test]
 fn common_providers_coalesce_grow_align_retire_and_restore_imports() {
-    if !tools() || !has("llvm-dlltool") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-dlltool"));
     for target in &TARGETS {
         let inputs = FixtureInputs::new(target);
         for (derived, pdb) in [(false, false), (true, false), (false, true), (true, true)] {

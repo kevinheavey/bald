@@ -81,9 +81,7 @@ fn page_operands(image: &[u8], name: &str) -> (Vec<u64>, Vec<u64>) {
 
 #[test]
 fn patched_loads_relax_local_definitions_and_keep_weak_thread_cells() {
-    if !have_tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools());
     // The stand-in libSystem exports `__tlv_bootstrap`; only a Mach-O host
     // runs the results.
     let sdk = Sdk::or_stand_in();

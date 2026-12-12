@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -90,9 +91,7 @@ fn gnu_discarding_all_dynamic_tables_together_still_links() {
 /// same cases against the system GNU ld and passed before).
 #[test]
 fn gnu_positional_insert_scripts_beside_a_t_script_still_link() {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("llvm-nm"));
     let case = Case::new();
     let obj = case.asm(
         "x86_64-linux-gnu",
@@ -116,9 +115,7 @@ fn gnu_positional_insert_scripts_beside_a_t_script_still_link() {
 /// `-r`.
 #[test]
 fn gnu_partial_link_drops_zero_length_fdes() {
-    if !available("llvm-mc") || !available("readelf") {
-        return;
-    }
+    skip_unless!(available("llvm-mc") && available("readelf"));
     let case = Case::new();
     let obj = case.asm(
         "x86_64-linux-gnu",

@@ -7,9 +7,7 @@ use std::process::Command;
 
 #[test]
 fn whole_section_aliases_respect_string_eligibility() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for terminated in [true, false] {
         let mut t = TestDir::new();
         let main = t.obj("main.s", ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n", &[]);

@@ -6,6 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{
     compile_with, dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
 };
+use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -19,10 +20,7 @@ fn lto_object(t: &TestDir, name: &str, src: &str) -> PathBuf {
 
 #[test]
 fn gnu_extensions_claim_the_gnu_osabi() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // IFUNC is only decodable under the GNU OS/ABI, which a program using no
     // GNU extension must not claim.
     let t = TestDir::new();
@@ -77,10 +75,7 @@ fn force_group_allocation_writes_no_groups() {
 
 #[test]
 fn relocatable_output_keeps_merge_flags() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // A -r output must keep SHF_MERGE|SHF_STRINGS so the final link can
     // deduplicate what the partial link bundled.
     let t = TestDir::new();
@@ -140,10 +135,7 @@ fn relocatable_output_drops_merge_flags_its_inputs_disagree_on() {
 
 #[test]
 fn relocatable_output_keeps_function_section_granularity() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // A -r output that fuses function sections leaves a final --gc-sections
     // nothing to collect.
     let t = TestDir::new();
@@ -180,10 +172,7 @@ fn relocatable_output_keeps_function_section_granularity() {
 
 #[test]
 fn relocatable_output_past_65k_sections_uses_extended_indices() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // Past SHN_LORESERVE, e_shnum, e_shstrndx and st_shndx escape into
     // section header 0 and .symtab_shndx.
     let t = TestDir::new();
@@ -310,10 +299,7 @@ fn final_link_past_65k_sections_uses_extended_symbol_indices() {
 
 #[test]
 fn relocatable_output_keeps_init_priority_section_names() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // `.init_array.NNNNN` is the final link's sort key, so -r must keep it.
     let t = TestDir::new();
     std::fs::write(
@@ -350,10 +336,7 @@ fn relocatable_output_keeps_init_priority_section_names() {
 
 #[test]
 fn no_eh_frame_hdr_drops_the_index_and_its_segment() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // --no-eh-frame-hdr drops .eh_frame_hdr and PT_GNU_EH_FRAME but keeps
     // .eh_frame, and the output is still a valid ELF file.
     let t = TestDir::new();
@@ -390,10 +373,10 @@ fn no_eh_frame_hdr_drops_the_index_and_its_segment() {
 fn section_start_places_a_section_without_padding_the_file() {
     // Like GNU ld, an explicitly placed section gets a LOAD segment of its
     // own instead of the gap being written to the file.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("placed.c");
     std::fs::write(
@@ -436,10 +419,10 @@ fn section_start_places_a_section_without_padding_the_file() {
 
 #[test]
 fn spare_dynamic_tags_reserves_room_past_the_terminator() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("spare.c");
     std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
@@ -472,10 +455,10 @@ fn spare_dynamic_tags_reserves_room_past_the_terminator() {
 fn unresolved_symbols_modes_match_gnu() {
     // As in GNU ld, report-all and ignore-in-shared-libs both reject an
     // object's undefined reference even when linking a shared library.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("undef.c");
     std::fs::write(&src, "extern int nowhere(void);\nint main(void) { return nowhere(); }\n").unwrap();
@@ -512,10 +495,10 @@ fn unresolved_symbols_modes_match_gnu() {
 fn gc_sections_keeps_the_personality_reference_alive() {
     // The `DW.ref.*` personality pointer is referenced only from a CIE, and
     // --gc-sections must still treat that as an edge.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("unwind.cc");
     std::fs::write(
@@ -546,10 +529,10 @@ fn gc_sections_keeps_the_personality_reference_alive() {
 fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
     // GCC's gnu2 dialect may load the descriptor into any register before
     // moving it to %rax, and local-dynamic code names `_TLS_MODULE_BASE_`.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("tlsdesc.c");
     std::fs::write(
@@ -582,10 +565,10 @@ fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
 fn driver_run_relocatable_lto_link_survives_pass_through_libraries() {
     // GCC's `-flto -r` passes -plugin-opt=-pass-through=-lgcc_s, which a
     // relocatable link must not materialize as a shared-object input.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let a = lto_object(&t, "rel_a", "int part_a(void) { return 4; }\n");
     let b = lto_object(&t, "rel_b", "int part_a(void);\nint part_b(void) { return part_a() + 3; }\n");
@@ -606,10 +589,10 @@ fn driver_run_relocatable_lto_link_survives_pass_through_libraries() {
 fn wrap_reaches_definitions_the_plugin_owns() {
     // --wrap renames after LTO resolution: `__wrap_X` and the real `X` must
     // stay plugin roots, and an archive member defining `X` must be extracted.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let wrapper = lto_object(
         &t,
@@ -646,10 +629,10 @@ fn wrap_reaches_definitions_the_plugin_owns() {
 fn lto_keeps_definitions_that_shadow_a_library_export() {
     // An executable definition shadowing a library export is referenced only
     // by the library, so it must be an LTO root and stay exported.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let libsrc = t.path("shadowlib.c");
     std::fs::write(
@@ -693,12 +676,10 @@ fn lto_keeps_definitions_that_shadow_a_library_export() {
 fn dynamic_list_symbols_survive_lto_internalization() {
     // Symbols a dynamic list names must be LTO roots even when nothing in the
     // link references them.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = t.path("ltolist.c");
     std::fs::write(
@@ -733,10 +714,10 @@ fn dynamic_list_symbols_survive_lto_internalization() {
 fn dynamic_list_selectively_exports_from_an_executable() {
     // On an executable the list is a selective --export-dynamic: exactly the
     // named symbols join .dynsym, and --dynamic-list-data names all data.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = t.path("exports.c");
     std::fs::write(
@@ -781,10 +762,10 @@ fn canonical_plt_is_published_only_for_address_taken_imports() {
     // A non-zero st_value on an undefined dynsym publishes a canonical PLT:
     // only address-taken imports need one, and the loader must be able to
     // find it through .gnu.hash.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     fn undefined_dynsym_value(exe: &Path, name: &str) -> Option<u64> {
         readelf_stdout(&["--dyn-syms", "-W"], exe)
             .lines()
@@ -873,10 +854,7 @@ fn relocatable_output_over_an_old_file_is_deterministic() {
 
 #[test]
 fn relocatable_output_compresses_every_debug_section() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // GNU ld and lld compress -r output's debug sections too. Each must
     // decompress to exactly what an uncompressed -r writes, and the object
     // must still link and run.
@@ -923,10 +901,7 @@ fn relocatable_output_compresses_every_debug_section() {
 
 #[test]
 fn relocatable_links_decompress_compressed_debug_inputs() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        eprintln!("skipping: host cannot build/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // `-gz` inputs: relocation offsets are into the decompressed contents,
     // and the output holds those contents uncompressed unless
     // --compress-debug-sections asks, as with GNU ld and lld. The input
@@ -987,10 +962,7 @@ fn partial_symbols(t: &TestDir, extra: &[&str], names: &[&str]) -> Vec<String> {
 
 #[test]
 fn relocatable_output_keeps_weak_references_to_linker_defined_names() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF assembler unavailable");
     // A later final link defines these; a weak reference must stay weak
     // there (as with ld -r and ld.lld -r), and a strong one strong.
     let mut t = TestDir::new();
@@ -1009,10 +981,7 @@ fn relocatable_output_keeps_weak_references_to_linker_defined_names() {
 
 #[test]
 fn relocatable_script_aliases_keep_their_targets_type() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: x86-64 ELF assembler unavailable");
     // `alias = f;` in a -r script is a function, as ld -r and ld.lld -r say.
     let mut t = TestDir::new();
     t.compile("f.s", ".text\n.globl f\n.type f,@function\nf: ret\n.size f,1\n", &[]);

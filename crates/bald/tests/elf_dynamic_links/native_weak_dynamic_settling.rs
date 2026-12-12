@@ -14,9 +14,7 @@ fn reference_gnu_ld() -> Option<PathBuf> {
 
 #[test]
 fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
-    if !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&["gcc", "readelf"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;

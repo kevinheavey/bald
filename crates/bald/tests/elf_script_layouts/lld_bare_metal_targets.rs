@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,9 +85,7 @@ fn elf32_moved(from: &Path, to: &Path, delta: u32) {
 /// move by one header. GNU mode does the same.
 #[test]
 fn arm_phdrs_script_gets_no_riscv_attributes_header() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let Some(object) = clang(
@@ -128,9 +127,7 @@ fn arm_phdrs_script_gets_no_riscv_attributes_header() {
 /// PIC veneers for v6-M and v7-M there).
 #[test]
 fn thumb_pic_veneer_thunks_are_position_independent() {
-    if !tools_available(&["clang", "qemu-arm-static"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "qemu-arm-static"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let flags = ["-O2", "-fomit-frame-pointer", "-fno-unwind-tables", "-ffreestanding"];
@@ -196,9 +193,7 @@ fn thumb_pic_veneer_thunks_are_position_independent() {
 /// qemu-aarch64).
 #[test]
 fn text_at_the_image_base_links_as_lld_does() {
-    if !tools_available(&["clang", "qemu-aarch64-static"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "qemu-aarch64-static"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let Some(object) = clang(
@@ -250,9 +245,7 @@ fn elf64_load_flags(file: &Path) -> Vec<u32> {
 /// without a linker script, the text PT_LOAD has `p_flags == PF_X`.
 #[test]
 fn aarch64_execute_only_text_stays_unreadable_under_a_script() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let Some(object) = clang(

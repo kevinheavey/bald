@@ -78,10 +78,10 @@ fn ppc32_kernel_orphan_error_ignores_got_sections_gnu_never_makes() {
         .args(["-fno-asynchronous-unwind-tables", "-c", "kernel.c", "-o", "kernel.o"])
         .output()
         .expect("run clang");
-    if !compiled.status.success() {
-        eprintln!("skipping: clang cannot target powerpc-linux-gnu");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        compiled.status.success(),
+        "skipping: clang cannot target powerpc-linux-gnu"
+    );
     let args = ["-m", "elf32ppc", "--orphan-handling=error", "-T", "vmlinux.lds", "kernel.o"];
     let reference = "/usr/bin/powerpc64-linux-gnu-ld";
     if Path::new(reference).exists() {

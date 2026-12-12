@@ -1,3 +1,4 @@
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -678,10 +679,7 @@ fn elfv1_flags_follow_the_frontend_policy() {
 #[test]
 fn power10_programs_run_static_and_dynamic() {
     let Some(p) = setup() else { return };
-    if !p.power10 {
-        eprintln!("skipping: {} has no Power10 model", p.qemu);
-        return;
-    }
+    skip_unless!(p.power10, "skipping: {} has no Power10 model", p.qemu);
     let hello = p.write("hello.c", HELLO);
     let lib_src = p.write("tlslib.c", TLS_LIB);
     let main_src = p.write("tlsmain.c", TLS_MAIN);
@@ -714,10 +712,7 @@ fn power10_programs_run_static_and_dynamic() {
 #[test]
 fn power10_and_toc_code_interwork() {
     let Some(p) = setup() else { return };
-    if !p.power10 {
-        eprintln!("skipping: {} has no Power10 model", p.qemu);
-        return;
-    }
+    skip_unless!(p.power10, "skipping: {} has no Power10 model", p.qemu);
     let compile = |name: &str, source: &str, flags: &[&str]| p.object(&p.write(name, source), flags);
     let p10 = compile(
         "p10part.c",
@@ -764,10 +759,7 @@ int main(void) {
 #[test]
 fn power10_calls_through_the_plt_bind_to_the_global_entry() {
     let Some(p) = setup() else { return };
-    if !p.power10 {
-        eprintln!("skipping: {} has no Power10 model", p.qemu);
-        return;
-    }
+    skip_unless!(p.power10, "skipping: {} has no Power10 model", p.qemu);
     let compile =
         |name: &str, source: &str, flags: &[&str]| p.object(&p.write(name, source), &[&["-fPIC"], flags].concat());
     let p10 = compile(
@@ -805,10 +797,7 @@ fn power10_calls_through_the_plt_bind_to_the_global_entry() {
 #[test]
 fn power10_and_toc_code_interwork_across_forty_megabytes() {
     let Some(p) = setup() else { return };
-    if !p.power10 {
-        eprintln!("skipping: {} has no Power10 model", p.qemu);
-        return;
-    }
+    skip_unless!(p.power10, "skipping: {} has no Power10 model", p.qemu);
     let compile = |name: &str, source: &str, flags: &[&str]| p.object(&p.write(name, source), flags);
     let p10 = compile(
         "p10far.c",

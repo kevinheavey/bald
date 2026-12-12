@@ -188,9 +188,7 @@ fn pr_12131_arm_got_relative_word_and_movw_movt_agree() {
 #[test]
 fn pr_12246_lto_common_symbols_give_no_alignment_warning() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    if !b11_have_m32(&t) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(b11_have_m32(&t));
     let a_source = "int dconst0[6];\nint dconst1[6];\n";
     let b_source = "extern int dconst0[6];\nint dconst1[6];\n\
                     int main (void) { dconst0[1] = 3; dconst1[2] = 4; return dconst0[1] + dconst1[2] - 7; }\n";

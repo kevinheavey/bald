@@ -1,4 +1,5 @@
 use super::support::{Case, combined_output, line_count};
+use bald_test_support_host_tools::skip_unless;
 
 const WHOLE_PROGRAM: &str = "--plugin-opt=whole-program-visibility";
 const REMARKS: &str = "--plugin-opt=-pass-remarks=.";
@@ -125,9 +126,7 @@ fn devirt_vcall_vis_shared_def() {
 #[test]
 fn disable_verify() {
     let Some(t) = Case::new("X86/disable-verify.ll", &["FileCheck", "llvm-as"]) else { return };
-    if !t.llvm_assertions_enabled() {
-        return;
-    }
+    skip_unless!(t.llvm_assertions_enabled());
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.check(
         &combined_output(t.link(&[
@@ -174,9 +173,7 @@ fn drop_debug() {
 #[test]
 fn merge_functions() {
     let Some(t) = Case::new("X86/merge-functions.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
-    if !t.llvm_at_least(20) {
-        return;
-    }
+    skip_unless!(t.llvm_at_least(20));
     t.tool("llvm-as", &[t.source(), "-o", "tmp.bc"]);
     t.tool("llvm-as", &[&t.fixture("Inputs/merge-functions-foo.ll"), "-o", "tmp-foo.bc"]);
     t.link(&[
@@ -436,9 +433,7 @@ fn slp_vectorize() {
 #[test]
 fn stats_file_option() {
     let Some(t) = Case::new("X86/stats-file-option.ll", &["FileCheck", "llvm-as"]) else { return };
-    if !t.llvm_assertions_enabled() {
-        return;
-    }
+    skip_unless!(t.llvm_assertions_enabled());
     t.tool("llvm-as", &["-o", "tmp.bc", t.source()]);
     t.link(&["-plugin-opt=stats-file=tmp2.stats", "-m", "elf_x86_64", "-r", "-o", "tmp.o", "tmp.bc"]);
     t.check_file("tmp2.stats", &[t.source()]);
@@ -459,9 +454,7 @@ fn stats_file_option() {
 #[test]
 fn stats() {
     let Some(t) = Case::new("X86/stats.ll", &["FileCheck", "llvm-as"]) else { return };
-    if !t.llvm_assertions_enabled() {
-        return;
-    }
+    skip_unless!(t.llvm_assertions_enabled());
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.check(
         &combined_output(t.link(&["-shared", "-m", "elf_x86_64", "-plugin-opt=-stats", "tmp.o", "-o", "tmp2"])),

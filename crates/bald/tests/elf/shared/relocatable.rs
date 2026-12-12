@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// `bald -r -o <output> <inputs>`, asserting success.
 fn bald_relocatable(output: &Path, inputs: &[PathBuf]) {
@@ -12,10 +13,10 @@ fn bald_relocatable(output: &Path, inputs: &[PathBuf]) {
 fn relocatable_link_merges_objects() {
     // A bald -r merge keeps relocations and undefined symbols for the system
     // linker's final link.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let mut t = TestDir::new();
     t.compile(
         "a.c",
@@ -90,16 +91,13 @@ void _start(void) { exit(two() + 20); }
 
 #[test]
 fn static_pie_executable() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     // gcc -static-pie: ET_DYN with .dynamic + RELATIVE records but no
     // PT_INTERP; glibc's rcrt1.o self-relocates via _DYNAMIC.
-    if !glibc_static_available() || !Path::new(GLIBC_DIR).join("rcrt1.o").exists() {
-        eprintln!("skipping: glibc static-pie startup not installed");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available() && Path::new(GLIBC_DIR).join("rcrt1.o").exists(),
+        "skipping: glibc static-pie startup not installed"
+    );
     let t = TestDir::new();
     let exe = link_via_gcc(
         &t,
@@ -125,10 +123,10 @@ int main(void) { printf("static pie %d\n", answer()); return answer(); }
 fn relocatable_link_preserves_comdat_groups() {
     // bald -r deduplicates an inline function and keeps the survivor in a
     // SHT_GROUP, so a later link with another copy still deduplicates.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let header = r"
 inline int shared_inline(int x) { return x * 2 + 1; }

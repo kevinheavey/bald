@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::section;
 use bald_test_support_macho::macho::have_arm64_clang;
 use std::path::Path;
@@ -69,9 +70,7 @@ impl Project {
 
 #[test]
 fn unused_archive_members_can_become_objc_roots() {
-    if !have_arm64_clang() {
-        return;
-    }
+    skip_unless!(have_arm64_clang());
     for incremental in [false, true] {
         let t = Project::new();
         t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n");
@@ -85,9 +84,7 @@ fn unused_archive_members_can_become_objc_roots() {
 
 #[test]
 fn unused_archive_members_can_change_autolink_libraries() {
-    if !have_arm64_clang() {
-        return;
-    }
+    skip_unless!(have_arm64_clang());
     for incremental in [false, true] {
         let t = Project::new();
         t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: b _value\n");
@@ -109,9 +106,7 @@ fn unused_archive_members_can_change_autolink_libraries() {
 
 #[test]
 fn foreign_loose_objects_can_become_native_inputs() {
-    if !have_arm64_clang() {
-        return;
-    }
+    skip_unless!(have_arm64_clang());
     for incremental in [false, true] {
         let t = Project::new();
         t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n");
@@ -141,9 +136,7 @@ fn linked_objects_can_change_autolink_libraries() {
 
 #[test]
 fn new_calls_prefer_unchanged_archive_members_over_dylibs() {
-    if !have_arm64_clang() {
-        return;
-    }
+    skip_unless!(have_arm64_clang());
     for kind in ["regular", "thin", "autolink"] {
         let t = Project::new();
         t.compile("provider", "arm64", ".text\n.globl _value,_keep\n_value: ret\n_keep: ret\n");
@@ -200,9 +193,7 @@ fn removing_an_unused_autolink_member_does_not_keep_its_library() {
 
 #[test]
 fn body_edits_with_unchanged_loading_facts_keep_fast_paths() {
-    if !have_arm64_clang() {
-        return;
-    }
+    skip_unless!(have_arm64_clang());
     for incremental in [false, true] {
         let t = Project::new();
         for value in [42, 43, 44] {
@@ -230,9 +221,7 @@ fn body_edits_with_unchanged_loading_facts_keep_fast_paths() {
 
 #[test]
 fn moving_a_thin_archive_rechecks_its_relative_members() {
-    if !have_arm64_clang() {
-        return;
-    }
+    skip_unless!(have_arm64_clang());
     for incremental in [false, true] {
         let t = Project::new();
         t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: b _value\n");

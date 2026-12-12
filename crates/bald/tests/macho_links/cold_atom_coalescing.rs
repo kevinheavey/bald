@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, section, segments};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, ld64, sym_addr};
 use std::path::{Path, PathBuf};
@@ -9,10 +10,7 @@ const TARGETS: [(&str, &str); 2] = [("arm64", "arm64-apple-macos11"), ("x86_64",
 
 #[test]
 fn pruned_frames_keep_their_cies_and_function_pointers() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O cross tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O cross tools unavailable");
     for (arch, target) in TARGETS {
         let t = Md::new();
         let mut source = String::from(".text\n.globl _main\n_main:\n");
@@ -83,10 +81,7 @@ fn link(t: &Md, arch: &str, objects: &[&Path], options: &[&str], threads: usize)
 
 #[test]
 fn coalescing_redirects_local_references_to_the_selected_weak_definition() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O cross tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O cross tools unavailable");
     for (arch, target) in TARGETS {
         let t = Md::new();
         let chosen = t.cc_for(
@@ -129,10 +124,7 @@ fn coalescing_redirects_local_references_to_the_selected_weak_definition() {
 
 #[test]
 fn literal_folding_canonicalizes_cstrings_but_keeps_objc_names_distinct() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O cross tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O cross tools unavailable");
     for (arch, target) in TARGETS {
         let t = Md::new();
         let object = t.cc_for(
@@ -183,10 +175,7 @@ fn literal_folding_canonicalizes_cstrings_but_keeps_objc_names_distinct() {
 
 #[test]
 fn interior_symbols_do_not_split_c_string_fragments() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O cross tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O cross tools unavailable");
     for (arch, target) in TARGETS {
         let t = Md::new();
         let object = t.cc_for(

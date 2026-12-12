@@ -11,10 +11,7 @@ use {
 /// .text RVA>`, for both bald and (when available) lld-link.
 #[test]
 fn addr64_function_pointer_resolves_into_text() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools(), "skipping: tools unavailable");
     let check = |exe: &Path| {
         let image_base = 0x1_4000_0000u64;
         let text_rva = hex(&header_field(exe, "BaseOfCode"));
@@ -49,15 +46,12 @@ int entry(void){ return pick(1) + pfn(2) + table[0]; }
 fn rust_gnullvm_standard_library_program_links_and_runs() {
     let version = Command::new("rustc").args(["--version", "--verbose"]).output().expect("run rustc --version");
     let version = String::from_utf8_lossy(&version.stdout);
-    if !version.contains("host: x86_64-pc-windows-gnullvm") {
-        eprintln!("skipping: rustc host is not x86_64-pc-windows-gnullvm");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        version.contains("host: x86_64-pc-windows-gnullvm"),
+        "skipping: rustc host is not x86_64-pc-windows-gnullvm"
+    );
 
-    if !available("clang") {
-        eprintln!("skipping: clang is unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("clang"), "skipping: clang is unavailable");
 
     let t = P::new();
     // clang stays the driver (it supplies the CRT and libraries); bald is its linker.

@@ -4,6 +4,7 @@ use crate::support::{bald_dir, ok, output};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_elf::elf_script::system_ld_path;
+use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 /// A generated C++ program built with `g++ -flto -O2` divides two `unsigned __int128`
@@ -36,10 +37,7 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
     .unwrap();
     let obj = t.path("d.o");
     let compiled = output(Command::new("g++").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj));
-    if !compiled.status.success() {
-        eprintln!("skipping: g++ -flto unavailable");
-        return;
-    }
+    skip_unless!(compiled.status.success(), "skipping: g++ -flto unavailable");
     let dir = bald_dir(&t, "ld");
     let exe = t.path("prog");
     ok(
@@ -103,10 +101,7 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
 #[test]
 fn gnu_aarch64_lto_exported_ifunc_without_gnu_osabi() {
     let gcc = "aarch64-linux-gnu-gcc";
-    if !available(gcc) {
-        eprintln!("skipping: {gcc} missing");
-        return;
-    }
+    skip_unless!(available(gcc), "skipping: {gcc} missing");
     let t = TestDir::new();
     let lib = t.path("l.c");
     std::fs::write(&lib, "extern int fn(int);\nint lib_call(int x) { return fn(x); }\n").unwrap();
@@ -128,10 +123,7 @@ fn gnu_aarch64_lto_exported_ifunc_without_gnu_osabi() {
     ok(Command::new(gcc).arg(&b).args(["-O2", "-fPIC", "-shared"]).arg(&lib).arg("-o").arg(&so), "link lib");
     let exe = t.path("m");
     let probe = output(Command::new(gcc).args(["-O2", "-flto", "-c"]).arg(&main).arg("-o").arg(t.path("probe.o")));
-    if !probe.status.success() {
-        eprintln!("skipping: {gcc} -flto unavailable");
-        return;
-    }
+    skip_unless!(probe.status.success(), "skipping: {gcc} -flto unavailable");
     ok(
         Command::new(gcc).arg(&b).args(["-O2", "-flto", "-fno-pic", "-no-pie"]).arg(&main).arg(&so).arg("-o").arg(&exe),
         "link exe",

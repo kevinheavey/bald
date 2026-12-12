@@ -352,10 +352,10 @@ fn compact_unwind_symbol_fields_keep_their_addends() {
 /// defined there, through a slot holding that global's address, as with lld.
 #[test]
 fn compact_unwind_personality_named_by_section() {
-    if !have_tools() || !have_clangxx() {
-        eprintln!("skipping: arm64 cross toolchain or clang++ unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        have_tools() && have_clangxx(),
+        "skipping: arm64 cross toolchain or clang++ unavailable"
+    );
     let t = Md::new();
     for arch in ["arm64", "x86_64"] {
         let o = t.compile(

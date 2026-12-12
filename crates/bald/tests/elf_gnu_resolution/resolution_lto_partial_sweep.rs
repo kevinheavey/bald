@@ -4,6 +4,7 @@ use crate::support::cc;
 use crate::support::{gcc_link_and_run, have_gcc_lto, run_ok};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_host_tools::have;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -52,9 +53,7 @@ fn scratch(name: &str) -> PathBuf {
 /// the objects, bald agrees).
 #[test]
 fn expression_read_does_not_settle_on_a_dropped_as_needed_library() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("expr-asneeded");
     cc(
         &dir,
@@ -90,9 +89,7 @@ fn expression_read_does_not_settle_on_a_dropped_as_needed_library() {
 /// partial object without any `f2` succeeds (the hook is null).
 #[test]
 fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("r-u-weak");
     cc(&dir, "part", &[], "extern int f2(void) __attribute__((weak));\nint f1(void) { return f2 ? f2() : 41; }\n");
     cc(&dir, "main", &[], "#include <stdio.h>\nint f1(void);\nint main(void) { printf(\"%d\\n\", f1()); return 0; }\n");
@@ -137,9 +134,7 @@ fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
 /// both linkers.
 #[test]
 fn post_plugin_rescan_loads_a_fat_lto_member() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("fat-rescan");
     cc(
         &dir,
@@ -186,9 +181,7 @@ fn check_fat_rescan(dir: &Path, message: &str) {
 /// retains it in the archive index, so GNU's native rescan can discover it.
 #[test]
 fn post_plugin_rescan_keeps_native_only_fat_exports() {
-    if !have(&["gcc", "llvm-ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "llvm-ar"]) && have_gcc_lto());
     let dir = fat_rescan_fixture(
         "fat-native-export",
         "int placeholder(void) { return 1; }\n__asm__(\".globl f3\\n.set f3,placeholder\\n\");\n",
@@ -201,9 +194,7 @@ fn post_plugin_rescan_keeps_native_only_fat_exports() {
 /// provider, including when its machine-code definition is weak.
 #[test]
 fn post_plugin_rescan_prefers_an_earlier_weak_fat_member() {
-    if !have(&["gcc", "llvm-ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "llvm-ar"]) && have_gcc_lto());
     let dir = fat_rescan_fixture("fat-weak-first", "__attribute__((weak)) int f3(void) { return 1; }\n");
     cc(&dir, "later", &[], "int f3(void) { return 2; }\n");
     run_ok(Command::new("llvm-ar").args(["rcs", "libfat.a", "fat.o", "later.o"]).current_dir(&dir), "llvm-ar");
@@ -214,9 +205,7 @@ fn post_plugin_rescan_prefers_an_earlier_weak_fat_member() {
 /// selected, so the plugin path returns without generating an object.
 #[test]
 fn unclaimed_fat_native_export_satisfies_a_forced_root() {
-    if !have(&["gcc", "llvm-ar", "readelf"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "llvm-ar", "readelf"]) && have_gcc_lto());
     let dir = fat_rescan_fixture(
         "fat-forced-native-export",
         "int placeholder(void) { return 1; }\n__asm__(\".globl f3\\n.set f3,placeholder\\n\");\n",
@@ -253,9 +242,7 @@ fn unclaimed_fat_native_export_satisfies_a_forced_root() {
 /// GNU ld.
 #[test]
 fn ir_common_extraction_continues_the_archive_walk() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("ir-common-walk");
     cc(
         &dir,
@@ -294,9 +281,7 @@ fn ir_common_extraction_continues_the_archive_walk() {
 /// neither does.
 #[test]
 fn post_plugin_rescan_counts_references_of_a_claimed_member() {
-    if !have(&["gcc", "ar"]) || !have_gcc_lto() {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("rescan-ir-refs");
     cc(
         &dir,

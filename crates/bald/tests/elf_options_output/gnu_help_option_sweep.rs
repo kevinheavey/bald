@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -39,10 +40,7 @@ fn addresses(exe: &Path, names: &[&str]) -> Vec<u64> {
 /// "syntax error in section-ordering-file script").
 #[test]
 fn gnu_section_ordering_file_is_a_script_fragment() {
-    if !runs("gcc", "--version") || !runs("nm", "--version") {
-        eprintln!("skipping: gcc/nm not available");
-        return;
-    }
+    skip_unless!(runs("gcc", "--version") && runs("nm", "--version"), "skipping: gcc/nm not available");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     std::fs::write(
@@ -76,10 +74,7 @@ fn gnu_section_ordering_file_is_a_script_fragment() {
 /// `struct s` once, and `struct t` from the second file.
 #[test]
 fn ctf_sections_are_merged_into_one_dictionary() {
-    if !runs("gcc", "--version") || !runs("objdump", "--version") {
-        eprintln!("skipping: gcc/objdump not available");
-        return;
-    }
+    skip_unless!(runs("gcc", "--version") && runs("objdump", "--version"), "skipping: gcc/objdump not available");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     std::fs::write(d.join("c1.c"), "struct s { int a; };\nstruct s g1;\nint f(void) { return g1.a; }\n").unwrap();
@@ -98,10 +93,11 @@ fn ctf_sections_are_merged_into_one_dictionary() {
         }
     }
     let probe = run(Command::new("objdump").args(["--ctf=.ctf", "c2.o"]).current_dir(d));
-    if !String::from_utf8_lossy(&probe.stdout).contains("struct t") {
-        eprintln!("skipping: objdump cannot read CTF:\n{}", show(&probe));
-        return;
-    }
+    skip_unless!(
+        String::from_utf8_lossy(&probe.stdout).contains("struct t"),
+        "skipping: objdump cannot read CTF:\n{}",
+        show(&probe)
+    );
     let ld = gnu_ld(d);
     ok(Command::new(&ld).args(["-r", "c1.o", "c2.o", "-o", "both.o"]).current_dir(d), "bald -r link");
     let out = ok(Command::new("objdump").args(["--ctf=.ctf", "both.o"]).current_dir(d), "objdump --ctf");

@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -129,10 +130,7 @@ big_bss:\t.zero 16
 /// zero-initialised state" routine walks.
 #[test]
 fn a34_defscriptt_01_builtin_bss_start_precedes_sbss_on_loongarch_and_ppc32() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::new();
     for (triple, qemu, source) in [
         ("loongarch64", "qemu-loongarch64-static", LOONGARCH_SBSS_IN_BSS_RANGE),
@@ -226,10 +224,7 @@ big_bss:\t.zero 16
 /// before `.sdata` and `__bss_start` after `.sbss`.
 #[test]
 fn a34_defscriptt_02_insert_moves_edata_before_sdata_and_bss_start_after_sbss() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc not found");
-        return;
-    }
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::new();
     let obj = case.asm("x86_64", "start", X86_64_SMALL_DATA_RANGES);
     std::fs::write(case.path("insert.ld"), "SECTIONS { .tab : { KEEP(*(.rodata.tab)) } } INSERT AFTER .rodata;\n")

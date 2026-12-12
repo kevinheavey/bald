@@ -175,9 +175,7 @@ fn start_stop_defines_markers_for_sections_that_are_not_identifiers() {
 
 #[test]
 fn execstack_if_needed_follows_the_inputs_quietly() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let stack = |objects: &[&Path], flags: &[&str]| -> (String, String) {
         let t = TestDir::new();
         let exe = t.path("out");

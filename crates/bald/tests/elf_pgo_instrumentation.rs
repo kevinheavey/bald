@@ -26,10 +26,10 @@ fn check_instrumented_links(instrumentation: &str) {
             output_ok(Command::new("clang").arg(format!("-print-file-name={archive}")), "locate profile runtime");
         Path::new(String::from_utf8_lossy(&output.stdout).trim()).is_file()
     });
-    if !has_runtime {
-        eprintln!("skipping: clang's compiler-rt profiling library is required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has_runtime,
+        "skipping: clang's compiler-rt profiling library is required"
+    );
     let dir = TestDir::new();
     let main = write_file(
         &dir,

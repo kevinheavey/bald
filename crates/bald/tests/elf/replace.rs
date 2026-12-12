@@ -273,9 +273,7 @@ fn what_no_patch_moved_is_still_patched_in_place() {
 /// leaves them is re-placed.
 #[test]
 fn an_edit_of_a_jump_other_code_was_sent_through_links_in_full() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let flags = ["-O2", "-fPIE", "-fno-inline"];
     let mut t = TestDir::new();
     let main =
@@ -316,9 +314,7 @@ fn an_edit_of_a_jump_other_code_was_sent_through_links_in_full() {
 /// so does one that sends the jump elsewhere through the same symbol slot.
 #[test]
 fn calls_sent_on_through_a_jump_follow_its_destination_after_an_edit() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let flags = ["-O2", "-fPIE", "-fcf-protection=none", "-ffunction-sections"];
     let static_target = |body: &str| {
         format!(
@@ -365,9 +361,7 @@ fn calls_sent_on_through_a_jump_follow_its_destination_after_an_edit() {
 /// link would have it: an indirect call there must land.
 #[test]
 fn a_function_whose_address_an_edit_takes_gets_its_landing_pad_back() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let flags = ["-O0", "-fcf-protection=full"];
     let mut t = TestDir::new();
     let main = "#include <stdio.h>\nint fa(void);\nint h(void);\n\
@@ -458,9 +452,7 @@ fn a_quiet_edit_of_an_object_a_patch_moved_is_written_where_it_is() {
 /// editing back gives the very image that patch made.
 #[test]
 fn a_quiet_edit_writes_the_debug_sections_where_they_are() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let flags: Vec<&str> = FLAGS.iter().copied().chain(["-g"]).collect();
     let mut t = TestDir::new();
     let value = |line: u32, body: &str| format!("#line {line}\nint value(int x) {{ return {body}; }}\n");
@@ -608,9 +600,7 @@ fn the_first_patch_leaves_the_unwind_records_where_they_are() {
 /// never patched before.
 #[test]
 fn packed_relative_relocations_are_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     // Under each behaviour: LLD marks the versions only weak imports need,
     // and the one a link requires of the loader for its packed table
     // (`GLIBC_ABI_DT_RELR`) is no import's. An edit that adds an import
@@ -673,9 +663,7 @@ fn packed_relocations(behaviour: &str) {
 /// after patch, and adds one for an address the table lacks.
 #[test]
 fn a_load_through_the_table_reads_the_slot_the_image_has() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let probe = |more: &str, after: &str| {
         format!(
             ".text\n.globl probe\n.type probe,@function\nprobe:\n leaq value(%rip), %rax\n{more}\
@@ -1572,9 +1560,7 @@ fn a_member_with_an_earlier_copy_of_another_name_stays_selected() {
 fn refused_restored_output_is_written_over_and_rearms() {
     use std::os::unix::fs::MetadataExt as _;
 
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for unlink in [false, true] {
         let mut t = TestDir::new();
         deletes_outputs(&t);
@@ -1862,9 +1848,7 @@ fn a_name_two_archives_define_is_the_first_archives_on_the_command_line() {
 /// patched, or linked in full, to what a full link of each makes.
 #[test]
 fn each_dialects_choice_between_two_archives_survives_an_edit() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for (dialect, verdict) in [("lld", "replace"), ("gnu", "full")] {
         let mut t = TestDir::new();
         let main = t.obj(
@@ -1902,9 +1886,7 @@ fn each_dialects_choice_between_two_archives_survives_an_edit() {
 /// either way.
 #[test]
 fn the_copy_of_a_member_two_archives_hold_follows_who_asks_for_it() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for dialect in ["gnu", "lld"] {
         let mut t = TestDir::new();
         let main = t.obj(
@@ -1988,9 +1970,7 @@ fn a_shuffled_table_keeps_its_order_when_another_object_changes() {
 /// values. A new variable would change the template, so links in full.
 #[test]
 fn thread_local_accesses_are_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let main = r#"
 #include <pthread.h>
 #include <stdio.h>
@@ -2072,9 +2052,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn replaced_bss_and_tls_symbols_describe_current_storage() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for mode in 0..3 {
         let tls = mode != 0;
         let initializer = if mode == 2 { "={1}" } else { "" };
@@ -2157,9 +2135,7 @@ fn first_null_proof_fixture() -> (TestDir, Vec<std::path::PathBuf>) {
 
 #[test]
 fn first_null_member_proofs_survive_without_activating_replacement_geometry() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let (mut t, inputs) = first_null_proof_fixture();
     t.obj("value.c", "int value(int x) { return x * 9 + 2; }\n", FLAGS);
     repack_null_proof_archive(&t, 3);
@@ -2171,9 +2147,7 @@ fn first_null_member_proofs_survive_without_activating_replacement_geometry() {
 
 #[test]
 fn ordinary_nulls_preserve_member_proofs_with_and_without_output_restoration() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for restore in [false, true] {
         let (mut t, inputs) = first_null_proof_fixture();
         for _ in 0..2 {
@@ -2195,9 +2169,7 @@ fn ordinary_nulls_preserve_member_proofs_with_and_without_output_restoration() {
 
 #[test]
 fn ordinary_null_after_a_patch_does_not_revive_stale_member_proofs() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let (mut t, inputs) = first_null_proof_fixture();
     // An edit that keeps every size: only that is patched in place.
     let main = t.obj("main.c", &MAIN.replace("argc > 5", "argc > 6"), FLAGS);
@@ -2213,9 +2185,7 @@ fn ordinary_null_after_a_patch_does_not_revive_stale_member_proofs() {
 
 #[test]
 fn damaged_and_stale_first_null_ledgers_reprove_members() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for damage in ["checksum", "generation", "oversized"] {
         let (t, inputs) = first_null_proof_fixture();
         if damage == "generation" {
@@ -2246,9 +2216,7 @@ fn damaged_and_stale_first_null_ledgers_reprove_members() {
 
 #[test]
 fn unavailable_first_null_ledger_keeps_the_successful_null_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let (t, inputs) = first_null_proof_fixture();
     let ledger = t.path("cache.elf-verified");
     std::fs::remove_file(&ledger).unwrap();
@@ -2262,9 +2230,7 @@ fn unavailable_first_null_ledger_keeps_the_successful_null_link() {
 
 #[test]
 fn shared_mapping_aliases_defer_occurrence_sensitive_replacement_proofs() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for padding in [0, 65536] {
         let mut t = TestDir::new();
         let main = t.obj(
@@ -2295,9 +2261,7 @@ fn shared_mapping_aliases_defer_occurrence_sensitive_replacement_proofs() {
 /// makes previously dropped writable data live or only changes code.
 #[test]
 fn writable_additions_do_not_bypass_new_binding_checks() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for writable in [true, false] {
         let mut t = TestDir::new();
         let main = t.obj("main.c", MAIN, FLAGS);
@@ -2331,9 +2295,7 @@ fn writable_additions_do_not_bypass_new_binding_checks() {
 /// default definition would hide it, and one that goes may export it.
 #[test]
 fn hidden_references_come_and_go_without_a_full_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for exported in [false, true] {
         let mut t = TestDir::new();
         let main = t.obj("main.c", MAIN, FLAGS);
@@ -2415,9 +2377,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn exported_functions_come_and_go_without_a_full_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for gc in [false, true] {
         let mut t = TestDir::new();
         let main = t.obj("main.c", LOOKUP, FLAGS);
@@ -2475,9 +2435,7 @@ fn exported_functions_come_and_go_without_a_full_link() {
 
 #[test]
 fn a_patch_changes_only_the_exports_its_link_says_it_may() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let lib = |names: &[&str]| {
         let mut source = "int value(int x) { return x + 1; }\n".to_owned();
         for name in names {
@@ -2578,9 +2536,7 @@ fn an_object_with_an_export_gains_definitions_no_library_names() {
 
 #[test]
 fn a_shared_librarys_thread_local_is_read_through_a_slot() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     // Initial-exec as a PIE's code reads it; general-dynamic, as a static
     // library built for shared use does, is a full link's.
     for model in ["-fPIE", "-fPIC"] {
@@ -2679,9 +2635,7 @@ fn objects_built_without_function_sections_or_unwind_tables_are_re_placed() {
 
 #[test]
 fn an_objects_initializers_keep_their_place_among_the_others() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for pie in ["-pie", "-no-pie"] {
         let model = if pie == "-pie" { "-fPIE" } else { "-fno-pie" };
         let flags = ["-O0", model, "-fasynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections"];
@@ -2742,9 +2696,7 @@ fn an_objects_initializers_keep_their_place_among_the_others() {
 /// without: a patch that adds one names it as the image's link would.
 #[test]
 fn a_patch_names_a_new_import_as_the_images_linker_does() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for lld in [false, true] {
         let mut t = TestDir::new();
         let main = "int value(int);\nint main(int argc, char **argv) { (void)argv; return value(argc); }\n";
@@ -2781,9 +2733,7 @@ fn a_patch_names_a_new_import_as_the_images_linker_does() {
 
 #[test]
 fn a_patch_imports_what_its_objects_newly_use() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let main = "int value(int);\nint main(int argc, char **argv) { (void)argv; return value(argc); }\n";
     // Position-independent, so that data a library defines is read
     // through the GOT and not copied into the image.
@@ -2887,9 +2837,7 @@ fn a_patch_imports_what_its_objects_newly_use() {
 
 #[test]
 fn assembly_that_may_read_where_it_runs_leaves_no_jump_behind() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     // `value` calls a local routine the assembler binds without a
     // relocation. Compiled code may do that and leave a jump where it was;
     // assembly may be using the return address, so its section moves whole
@@ -3224,9 +3172,7 @@ fn grown_data_moves_with_the_objects_that_read_it() {
 /// the name again; while another object still hides it, nothing changes.
 #[test]
 fn a_dropped_hidden_definition_no_longer_hides_the_name() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for still_hidden in [false, true] {
         let mut t = TestDir::new();
         let main = t.obj("main.c", MAIN, FLAGS);
@@ -3261,9 +3207,7 @@ fn a_dropped_hidden_definition_no_longer_hides_the_name() {
 /// writes the rest local again.
 #[test]
 fn a_version_scripts_local_names_are_found_and_stay_local() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for flavour in ["ld", "ld.lld"] {
         let clang = available("clang");
         if flavour == "ld.lld" && !clang {
@@ -3370,9 +3314,7 @@ fn an_unchanged_property_note_merges_as_it_did() {
 /// that hid it, the name is global and exported again, in a full link.
 #[test]
 fn a_dropped_hidden_reference_is_judged_by_the_other_views() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for hidden_definition in [true, false] {
         let mut t = TestDir::new();
         let main = t.obj("main.c", MAIN, FLAGS);
@@ -3940,9 +3882,7 @@ fn a_folding_link_is_re_placed_around_what_it_folded() {
 /// relocations at all, its code would be placed as the assembler left it.
 #[test]
 fn an_object_with_compact_relocation_tables_is_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let lib = |extra: &str, body: &str| {
         format!(
             "extern int printf(const char *, ...);\nstatic int twice(int x) {{ return x * 2; }}\n{extra}\n\
@@ -4245,9 +4185,7 @@ fn a_lazily_loaded_objects_uses_are_known_to_a_patch() {
 /// in full.
 #[test]
 fn a_collecting_links_imports_follow_the_sections_it_keeps() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     const PLAIN: &str = "int value(int x) { return x * 3 + 1; }\nint more(int x) { return x + 9; }\n";
     const OTHER: &str = "int other(void) { return 1; }\n";
     let cases = [
@@ -4374,9 +4312,7 @@ fn an_edit_that_drops_unwound_code_and_relocated_data_is_laid_out_as_a_full_link
 /// without it, and the image has what a full link's has.
 #[test]
 fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     const CALLS: &str = "int deep(void);\nint value(int x) { return x * 3 + deep(); }\n";
     const GROWN: &str =
         "int deep(void);\nint value(int x) { return x * 3 + deep(); }\nint more(int x) { return x + 9; }\n";
@@ -4415,9 +4351,9 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
 /// exception unwinds through the code a patch laid out.
 #[test]
 fn a_static_program_is_re_placed_with_its_unwind_records() {
-    if !elf_x86_64_host() || !bald_test_support_base::elf_libc::glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && bald_test_support_base::elf_libc::glibc_static_available()
+    );
     let Some(t) = TestDir::with_tools_quiet(&["g++"]) else { return };
     let compile = |t: &TestDir, name: &str, text: &str| {
         std::fs::write(t.path(name), text).unwrap();
@@ -4481,9 +4417,7 @@ fn sections_that_keep_only_each_other_are_no_use() {
 /// and is re-placed; one that asks them in another order links in full.
 #[test]
 fn asking_more_of_a_member_with_constructors_keeps_its_place() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let member = |n: u32| {
         format!(
             "#include <stdio.h>\nint f{n}(int x) {{ return x + {n}; }}\nint g{n}(int x) {{ return x * {n}; }}\n\
@@ -4527,9 +4461,7 @@ fn asking_more_of_a_member_with_constructors_keeps_its_place() {
 /// and the second or the sixth such edit linked in full.
 #[test]
 fn unnamed_tables_go_where_they_were_patch_after_patch() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let lib = |n: usize| {
         let count = 25_000 - 8 * n;
         format!(
@@ -4559,9 +4491,7 @@ fn unnamed_tables_go_where_they_were_patch_after_patch() {
 /// full link decides what the name is without that view.
 #[test]
 fn a_hidden_reference_that_goes_with_its_last_use_is_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let helper = "int helper(void) { return 1; }\n";
     let other = "int other(void) { return 2; }\n";
     let unused = "extern int helper(void) __attribute__((visibility(\"hidden\")));\n\
@@ -4598,9 +4528,7 @@ fn a_hidden_reference_that_goes_with_its_last_use_is_re_placed() {
 /// object's reference.
 #[test]
 fn a_hidden_reference_that_goes_leaves_a_name_another_view_hides() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let hidden = "__attribute__((visibility(\"hidden\")))";
     let unused = format!("extern int helper(void) {hidden};\nint unused(void) {{ return helper(); }}\n");
     let value = "int value(void) { return 3; }\n";
@@ -4702,9 +4630,7 @@ fn an_object_placed_in_part_is_laid_out_again_when_it_changes() {
 /// initializer) is one whose loading the request could move.
 #[test]
 fn asking_more_of_a_member_a_patch_has_placed_is_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for (constructor, verdict) in
         [("", "replace"), ("__attribute__((constructor)) static void init(void) {}\n", "full")]
     {
@@ -4739,9 +4665,7 @@ fn asking_more_of_a_member_a_patch_has_placed_is_re_placed() {
 /// out again whole.
 #[test]
 fn what_moves_takes_an_object_placed_in_part_with_it() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for together in [false, true] {
         let mut t = TestDir::new();
         let main = t.obj("main.c", MAIN, FLAGS);
@@ -4770,9 +4694,7 @@ fn what_moves_takes_an_object_placed_in_part_with_it() {
 /// and bind to it.
 #[test]
 fn a_new_reference_to_a_weak_definition_minds_what_a_link_could_load() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for (provider, verdict, printed) in [(false, "replace", "6 1\n"), (true, "full", "105 100\n")] {
         let mut t = TestDir::new();
         let main = "#include <stdio.h>\nint value(void), g(void);\n\
@@ -4854,9 +4776,7 @@ fn relocated_data_a_patch_moves_stays_protected() {
 /// import of the library stays.
 #[test]
 fn an_edit_that_changes_the_libraries_a_link_needs_links_in_full() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for (other, verdict) in [("0", "full"), ("xother()", "replace")] {
         let mut t = TestDir::new();
         let library = t.obj("x.c", "int xvalue(void) { return 40; }\nint xother(void) { return 2; }\n", &["-fPIC"]);
@@ -4922,9 +4842,7 @@ fn a_member_whose_selecting_name_is_removed_is_selected_no_longer() {
 /// the one before it had among the program's initializers, in turn.
 #[test]
 fn an_object_with_several_initializer_sections_is_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let lib = |n: u32, more: &str| {
         format!(
             "#include <stdio.h>\nvoid second(void) {{ printf(\"second {n}\\n\"); }}\n\
@@ -4956,9 +4874,7 @@ fn an_object_with_several_initializer_sections_is_re_placed() {
 /// object's view, and did before.
 #[test]
 fn a_name_another_object_hides_does_not_stop_an_edit() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let shared = |how: &str| format!("{how} __attribute__((weak, noinline)) int inlined(int x) {{ return x + 1; }}\n");
     let lib = |body: &str| format!("{}int value(int x) {{ return {body}; }}\n", shared(""));
     let hider =
@@ -5025,9 +4941,7 @@ fn a_name_another_object_hides_does_not_stop_an_edit() {
 /// re-placed, as one that only calls it is, and loads as a full link does.
 #[test]
 fn the_address_of_a_protected_export_is_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let pic = [FLAGS, &["-fPIC"]].concat();
     let guarded = "__attribute__((visibility(\"protected\")))";
     let lib = |taken: bool, body: &str| {
@@ -5056,9 +4970,7 @@ fn the_address_of_a_protected_export_is_re_placed() {
 /// does not read the name leaves the others' references, and is re-placed.
 #[test]
 fn an_object_that_defines_a_name_refers_to_it_too() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let pic = [FLAGS, &["-fPIC"]].concat();
     let mut t = TestDir::new();
     let table = "__attribute__((weak)) int table[2] = { 40, 2 };\n";
@@ -5087,9 +4999,7 @@ fn an_object_that_defines_a_name_refers_to_it_too() {
 /// slots.
 #[test]
 fn a_shared_librarys_code_reads_thread_locals_through_the_slots_its_link_made() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let pic = [FLAGS, &["-fPIC"]].concat();
     let mut t = TestDir::new();
     let main = t.obj(
@@ -5199,9 +5109,7 @@ fn a_shared_librarys_code_reads_thread_locals_through_the_slots_its_link_made() 
 /// have; so it links in full, though every slot the edit reads is there.
 #[test]
 fn a_local_thread_local_no_longer_read_through_the_loader_takes_a_full_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let pic = ["-O0", "-fPIC"];
     let unit = |both: bool, add: i32| {
         let reads = if both { "one + two" } else { "one" };
@@ -5241,9 +5149,7 @@ fn a_local_thread_local_no_longer_read_through_the_loader_takes_a_full_link() {
 /// of the object's code finds its thread-local data where it was.
 #[test]
 fn zero_filled_thread_locals_in_one_section_stay_where_they_are() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let unit = |add: i32| {
         format!(
             "static __thread long tally;\nstatic __thread char started;\n__thread long shown[4];\n\
@@ -5297,9 +5203,7 @@ fn zero_filled_thread_locals_in_one_section_stay_where_they_are() {
 /// image does not export it yet.
 #[test]
 fn the_address_of_a_protected_export_an_edit_adds_is_re_placed() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let pic = [FLAGS, &["-fPIC"]].concat();
     let def = |added: bool| {
         let more = "__attribute__((visibility(\"protected\"))) int added(int x) { return x * 3; }\n";
@@ -5365,9 +5269,7 @@ fn renamed_and_removed_static_functions_leave_the_symbol_table() {
 
 #[test]
 fn removed_thread_locals_leave_the_geometry_of_a_cold_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for keep_template in [true, false] {
         let mut t = TestDir::new();
         let main = if keep_template {
@@ -5644,9 +5546,7 @@ fn a_re_placed_unit_describes_its_folded_function_at_its_twin() {
 /// has: the function is still named, and the program runs as a fresh link.
 #[test]
 fn an_inline_function_whose_kept_copy_goes_stays_for_its_spare_copy() {
-    if !elf_x86_64_host() || !available("g++") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && available("g++"));
     let t = TestDir::new();
     let compile = |name: &str, source: &str| {
         std::fs::write(t.path(&format!("{name}.cpp")), source).unwrap();

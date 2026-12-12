@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -49,15 +50,9 @@ fn clang_link_and_run(dir: &Path, linker: &Path, out: &str, args: &[&str]) -> St
 /// constructor registers first.
 #[test]
 fn lld_undefined_glob_keeps_weak_reference_insertion_of_a_member_extracted_while_reading() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang/llvm-ar missing");
-        return;
-    }
+    skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang/llvm-ar missing");
     let reference = reference_lld_path(Flavor::LdLld);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference ld.lld");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     cc(

@@ -1,5 +1,6 @@
 use crate::support::bald_as;
 use crate::support::{cc_for, lld_link};
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, run, stderr};
 use std::path::{Path, PathBuf};
@@ -19,15 +20,9 @@ const MSVC: &str = "x86_64-pc-windows-msvc";
 /// from an archive.
 #[test]
 fn lld_link_lto_selectany_data_yields_to_a_native_definition() {
-    if !has("clang") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
     let lld = reference_lld_path(Flavor::LldLink);
-    if !lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool missing");
@@ -83,15 +78,9 @@ fn lld_link_lto_selectany_data_yields_to_a_native_definition() {
 /// both bitcode both take the weak definition.
 #[test]
 fn lld_lto_weak_data_definition_replaces_a_native_common() {
-    if !has("clang") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
     let lld = reference_lld_path(Flavor::LldLink);
-    if !lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool missing");
@@ -152,15 +141,9 @@ fn dll_exporting_t(t: &P, lld: &Path) -> PathBuf {
 /// calls the DLL (the program exits 7).
 #[test]
 fn lld_weak_reference_binds_to_an_import_thunk_another_object_loads() {
-    if !has("clang") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
     let lld = reference_lld_path(Flavor::LldLink);
-    if !lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool missing");
@@ -199,15 +182,12 @@ fn lld_weak_reference_binds_to_an_import_thunk_another_object_loads() {
 /// exits 77).
 #[test]
 fn lld_archive_weak_definition_does_not_replace_an_import_thunk() {
-    if !has("clang") || !has("llvm-dlltool") || !has("llvm-ar") {
-        eprintln!("skipping: clang, llvm-ar or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-dlltool") && has("llvm-ar"),
+        "skipping: clang, llvm-ar or llvm-dlltool missing"
+    );
     let lld = reference_lld_path(Flavor::LldLink);
-    if !lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
         eprintln!("skipping: llvm-dlltool missing");
@@ -248,15 +228,12 @@ fn lld_archive_weak_definition_does_not_replace_an_import_thunk() {
 /// `libsel.a`'s member stays lazy: `t()` returns 103.
 #[test]
 fn lld_mingw_weak_definition_keeps_a_selectany_archive_member_lazy() {
-    if !has("clang") || !has("llvm-ar") || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: clang, llvm-ar or the MinGW toolchain missing");
-        return;
-    }
+    skip_unless!(
+        has("clang") && has("llvm-ar") && has("x86_64-w64-mingw32-gcc"),
+        "skipping: clang, llvm-ar or the MinGW toolchain missing"
+    );
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let target = "x86_64-w64-mingw32";
     let main = cc_for(&t, target, "main.c", "int t(void);\nint main(void) { return t(); }\n", &[]);

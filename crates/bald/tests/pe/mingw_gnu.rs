@@ -36,9 +36,7 @@ fn output(t: &P, image: &str) -> String {
 /// GNU-style link merges the two rather than refusing the mix.
 #[test]
 fn gcc_and_clang_typeinfo_comdats_merge() {
-    if !have("x86_64-w64-mingw32-g++") || !have("clang++") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have("x86_64-w64-mingw32-g++") && have("clang++"));
     let t = P::new();
     let header = "#include <typeinfo>\n\
         struct Poly { virtual ~Poly() {} virtual int f() { return 1; } };\n\
@@ -102,9 +100,7 @@ fn dlltool_delay_import_libraries_keep_their_tables_in_order() {
 fn resource_objects_merge_into_one_directory() {
     let gcc = "x86_64-w64-mingw32-gcc";
     let windres = mingw_tool("x86_64", "windres");
-    if !have(gcc) || !have(&windres) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have(&windres));
     let t = P::new();
     for (name, text) in [("a", "1 \"one\""), ("b", "33 \"thirty-three\"")] {
         std::fs::write(t.path(&format!("{name}.rc")), format!("STRINGTABLE {{ {text} }}\n")).unwrap();
@@ -277,9 +273,7 @@ fn gcc_lto_objects_are_reported() {
 #[test]
 fn weak_externals_do_not_keep_archive_members_out() {
     let (gcc, ar) = ("x86_64-w64-mingw32-gcc", mingw_tool("x86_64", "ar"));
-    if !have(gcc) || !have(&ar) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have(&ar));
     let t = P::new();
     compile(&t, gcc, "mem.c", "int chosen(void) { return 7; }\n", &[]);
     run(Command::new(&ar).current_dir(t.dir.path()).args(["rc", "libchosen.a", "mem.o"]));
@@ -324,9 +318,7 @@ fn weak_externals_do_not_keep_archive_members_out() {
 #[test]
 fn archive_members_load_in_index_order() {
     let (gcc, ar) = ("x86_64-w64-mingw32-gcc", mingw_tool("x86_64", "ar"));
-    if !have(gcc) || !have(&ar) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have(&ar));
     let t = P::new();
     for (name, value, function) in [("ga.c", 111, "fa"), ("gb.c", 222, "fb")] {
         let source = format!(
@@ -443,9 +435,7 @@ fn default_entries_are_gnu_lds() {
 #[test]
 fn ld_lld_mingw_options_apply() {
     let gcc = "x86_64-w64-mingw32-gcc";
-    if !have(gcc) || !has("llvm-dlltool") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(gcc) && has("llvm-dlltool"));
     let t = P::new();
     // A DLL of ours, delay-loaded through mingwex's __delayLoadHelper2. As
     // in lld, only short import members (llvm-dlltool's, not GNU ld's) can
@@ -564,10 +554,10 @@ fn ld_lld_mingw_options_apply() {
 fn gnu_long_section_names_and_duplicate_export_warnings() {
     let gcc = "x86_64-w64-mingw32-gcc";
     let ld = "x86_64-w64-mingw32-ld";
-    if !has(gcc) || !has(ld) || !has(&mingw_tool("x86_64", "objdump")) {
-        eprintln!("skipping: MinGW binutils unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has(gcc) && has(ld) && has(&mingw_tool("x86_64", "objdump")),
+        "skipping: MinGW binutils unavailable"
+    );
     let t = P::new();
     compile(
         &t,
@@ -631,10 +621,10 @@ fn gnu_long_section_names_and_duplicate_export_warnings() {
 #[test]
 fn leading_underscore_options_match_the_default_or_are_refused() {
     let gcc = "x86_64-w64-mingw32-gcc";
-    if !has(gcc) || !has("i686-w64-mingw32-gcc") {
-        eprintln!("skipping: MinGW gcc unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has(gcc) && has("i686-w64-mingw32-gcc"),
+        "skipping: MinGW gcc unavailable"
+    );
     let t = P::new();
     let source = "int mainCRTStartup(void){ return 42; }\n";
     compile(&t, gcc, "x.c", source, &["-o", "x.o"]);
@@ -685,9 +675,7 @@ fn leading_underscore_options_match_the_default_or_are_refused() {
 fn exclude_modules_for_implib_ship_the_objects_in_the_import_library() {
     let gcc = "x86_64-w64-mingw32-gcc";
     let ld = "x86_64-w64-mingw32-ld";
-    if !have(gcc) || !has(ld) || !has(&mingw_tool("x86_64", "ar")) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(gcc) && has(ld) && has(&mingw_tool("x86_64", "ar")));
     let t = P::new();
     compile(&t, gcc, "d.c", "int foo(void){ return 1; }\n", &[]);
     compile(&t, gcc, "hm.c", "int helper(void){ return 7; }\n", &[]);
@@ -761,10 +749,7 @@ fn definition_imports_import_as_gnu_ld_does() {
 #[test]
 fn gnu_refuses_truncated_absolute_relocations() {
     let gas = mingw_tool("x86_64", "as");
-    if !has(&gas) {
-        eprintln!("skipping: MinGW binutils unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has(&gas), "skipping: MinGW binutils unavailable");
     let t = P::new();
     let assemble = |name: &str, source: &str| {
         std::fs::write(t.path(name), source).unwrap();
@@ -905,10 +890,10 @@ fn gnu_relocation_reach_follows_bfd() {
 #[test]
 fn gnu_pe_option_semantics() {
     let (gcc, gcc32, objdump) = ("x86_64-w64-mingw32-gcc", "i686-w64-mingw32-gcc", mingw_tool("x86_64", "objdump"));
-    if !has(gcc) || !has(gcc32) || !has(&objdump) {
-        eprintln!("skipping: MinGW toolchains unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has(gcc) && has(gcc32) && has(&objdump),
+        "skipping: MinGW toolchains unavailable"
+    );
     let t = P::new();
     let dump = |image: &str| run(Command::new(&objdump).arg("-p").arg(t.path(image)));
     let exports = |image: &str| {
@@ -1325,10 +1310,7 @@ fn gnu_export_all_symbols_skips_defsym_symbols() {
     else {
         return;
     };
-    if !available("llvm-readobj") {
-        eprintln!("skipping: llvm-readobj not installed");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-readobj"), "skipping: llvm-readobj not installed");
     for value in ["0x180001234", "0x1234"] {
         let defsym = format!("--defsym=zz={value}");
         let out = mingw_gnu_link(&t, &["--dll", "m.o", "-o", "a.dll", "-e", "start", &defsym, "--export-all-symbols"]);
@@ -1402,9 +1384,7 @@ fn gnu_import_library_link(t: &P, linker: &str) -> std::process::Output {
 #[test]
 fn gnu_relinks_with_binutils_import_libraries_re_place_grown_code() {
     let gcc = "x86_64-w64-mingw32-gcc";
-    if !have(gcc) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have(gcc));
     let Some(t) = gnu_import_library_case("int f(int x) { return x * 2; }\n") else { return };
     let ld = "x86_64-w64-mingw32-ld";
     gnu_import_library_link(&t, ld);

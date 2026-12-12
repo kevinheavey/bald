@@ -396,9 +396,7 @@ fn loongarch_align_with_a_maximum_skip() {
     let Some(t) = T::new("loongarch64-linux-gnu") else {
         return;
     };
-    if !available("llvm-mc") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc"));
     for (nops, text_size) in [(1, 0xc), (2, 0x18)] {
         let source = t.path(&format!("align{nops}.s"));
         let object = source.with_extension("o");

@@ -1,6 +1,7 @@
 //! Batch b44: GNU ld PRs 34003-34227.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// The value of the symbol `name` in `readelf -sW` output.
 fn b44_symbol(image: &Path, name: &str) -> u64 {
@@ -36,9 +37,7 @@ fn b44_riscv_disassembly(image: &Path) -> String {
 /// using a builtin (`feclearexcept`) from such a group runs.
 #[test]
 fn pr_34088_lto_rescan_member_from_script_group_keeps_input_order() {
-    if !elf_x86_64_host() || !glibc_static_available() || !have(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && glibc_static_available() && have(&["gcc", "ar"]));
     let t = TestDir::new();
     let member = cc(&t, "gcc", &["-O1"], "fe.c", "int feclearexcept(int e) { return e & 0; }\n");
     let real = t.path("libfereal.a");
@@ -383,9 +382,7 @@ fn pr_34024_script_filled_rodata_is_not_writable() {
 /// 32-bit instruction.
 #[test]
 fn pr_34174_relaxation_respects_local_norvc() {
-    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
-        return;
-    }
+    skip_unless!(have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]));
     const HEAD: &str = ".option rvc\n.globl _start\n_start:\n  add a0, a0, a1\n  add a1, a1, a2\n  .balign 4\n\
                         .option norvc\n  add a0, a1, a2\n  tail foo\n";
     const TAIL: &str = "  .balign 8\nfoo:\n  ret\n";

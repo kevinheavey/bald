@@ -4,6 +4,7 @@
 
 use super::*;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
+use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
     Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success())
@@ -73,9 +74,7 @@ fn wild_2240_large_tbss_does_not_overlap_init_array() {
 /// relocations in a large object ("Failed to find merge-string").
 #[test]
 fn wild_2113_compress_debug_sections_with_many_strings() {
-    if !elf_x86_64_host() || !tool_available("clang") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("clang"));
     let t = TestDir::new();
     let mut source: String = (0..10000).map(|i| format!("int f{i}(int x) {{ return x + {i}; }}\n")).collect();
     source.push_str("int main(void) { return 0; }\n");
@@ -95,9 +94,7 @@ fn wild_2113_compress_debug_sections_with_many_strings() {
 /// allocated `.debug_gdb_scripts`.
 #[test]
 fn wild_2112_compressed_debug_link_with_gdb_scripts_section() {
-    if !elf_x86_64_host() || !tool_available("rustc") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("rustc"));
     let t = TestDir::new();
     write(&t, "viz.gdb", "x\n");
     write(&t, "viz.rs", "#![debugger_visualizer(gdb_script_file = \"viz.gdb\")]\nfn main() {}\n");
@@ -139,9 +136,7 @@ fn wild_1457_version_option_stops_the_link() {
 /// Wild #1405: `--version > /dev/full` panicked on the write error.
 #[test]
 fn wild_1405_write_error_on_stdout_does_not_panic() {
-    if !elf_x86_64_host() || !Path::new("/dev/full").exists() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && Path::new("/dev/full").exists());
     for option in ["--version", "--help"] {
         let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
         let out = Command::new(bald_bfd_executable()).arg(option).stdout(full).output().unwrap();
@@ -154,9 +149,7 @@ fn wild_1405_write_error_on_stdout_does_not_panic() {
 /// allocated in their segment.
 #[test]
 fn wild_1356_objcopy_only_keep_debug_accepts_note_layout() {
-    if !elf_x86_64_host() || !tool_available("objcopy") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("objcopy"));
     let t = TestDir::new();
     write(&t, "a.c", "int main(void) { return 0; }\n");
     with_bald_in_dir(&t, "gcc", &["a.c", "-o", "program"]);
@@ -421,9 +414,7 @@ fn wild_448_call_once_with_mixed_tls_dialects() {
 /// records of live functions.
 #[test]
 fn wild_3124_gc_keeps_patchable_function_entries_of_live_code() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     let source = "static __attribute__((noinline, used)) int dead(void) { return 7; }\n__attribute__((noinline, used)) int live(void) { return 42; }\nint _start(void) { return live() == 42 ? 0 : 1; }\n";
     for compiler in ["gcc", "clang"] {
         if !tool_available(compiler) {
@@ -546,9 +537,7 @@ fn wild_2997_ctors_markers_stay_out_of_init_array() {
     let inputs = ["-pie", "crt/crtbegin.o", "main.o", "legacy.o", "crt/crtend.o"];
     let (code, stdout) = link_and_run(&t, "cc", &inputs);
     assert_eq!((code, stdout.as_str()), (Some(0), "legacy ctor ran\nmain ran\n"));
-    if !tool_available("clang") {
-        return;
-    }
+    skip_unless!(tool_available("clang"));
     let linker = bald_as(t.dir.path(), "ld.lld");
     checked(
         Command::new("clang")
@@ -563,9 +552,7 @@ fn wild_2997_ctors_markers_stay_out_of_init_array() {
 /// Wild #2917: a native weak definition overrode a strong LTO definition.
 #[test]
 fn wild_2917_strong_lto_definition_beats_native_weak() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     let t = TestDir::new();
     compile_with(
         &t,
@@ -593,9 +580,7 @@ fn wild_2917_strong_lto_definition_beats_native_weak() {
 /// the link exited 0 with an output.
 #[test]
 fn wild_3006_thinlto_backend_error_fails_the_link() {
-    if !elf_x86_64_host() || !clang_llvmgold_available() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     let t = TestDir::new();
     let mut objects = Vec::new();
     for i in 0..8 {
@@ -708,9 +693,7 @@ fn wild_2579_copy_relocation_for_data_reference() {
 /// group of inputs, producing ELF that elfutils rejects.
 #[test]
 fn wild_2810_rodata_entsize_is_consistent() {
-    if !elf_x86_64_host() || !tool_available("eu-elflint") || !tool_available("eu-strip") {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && tool_available("eu-elflint") && tool_available("eu-strip"));
     let t = TestDir::new();
     write(
         &t,

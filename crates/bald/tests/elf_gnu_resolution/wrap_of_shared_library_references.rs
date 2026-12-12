@@ -12,10 +12,10 @@ use std::process::Command;
 
 #[test]
 fn gnu_wrap_renames_the_dynamic_exports_a_library_references() {
-    if !elf_x86_64_host() || !have(&["gcc", "nm"]) {
-        eprintln!("skipping: needs gcc and nm on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["gcc", "nm"]),
+        "skipping: needs gcc and nm on an x86-64 Linux ELF host"
+    );
     let t = GccLinks::new();
     let modes = [(t.linker_dir("gnu", "ld.bfd", None), "bfd", 0), (t.linker_dir("lld", "ld.lld", None), "lld", 1)];
     t.write("main.c", "long s1=5, __wrap_s1=9, __real_s1=7; long *lib_s1(void); int main(){return lib_s1()!=0;}");

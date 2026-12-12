@@ -60,9 +60,9 @@ fn pr_22832_sparc64_tls_call_without_tls_get_addr_symbol_is_diagnosed() {
 /// headers and runs.
 #[test]
 fn pr_22845_i386_static_separate_code_maps_program_headers() {
-    if !elf_x86_64_host() || !have(&["gcc"]) || !Path::new("/usr/lib32/libc.a").exists() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["gcc"]) && Path::new("/usr/lib32/libc.a").exists()
+    );
     let t = TestDir::new();
     write(&t, "s.c", "#include <stdio.h>\n__thread int t = 5;\nint main(void) { printf(\"%d\\n\", t); return 0; }\n");
     let exe = t.path("s");

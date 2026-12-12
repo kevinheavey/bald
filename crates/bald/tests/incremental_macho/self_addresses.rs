@@ -92,10 +92,7 @@ impl Project {
 }
 
 fn exercise(auth: bool, adr: bool, introduce_adr: bool) {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     for chained in [false, true] {
         if auth && !chained {
             continue;

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -52,9 +53,7 @@ fn branch_target(insn: &str) -> Option<u64> {
 /// taken branch jumps to address 0 rather than spinning in place.
 #[test]
 fn ppc64_conditional_branch_to_unresolved_weak_branches_to_itself() {
-    if !tools_available(&["clang", "llvm-objdump"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-objdump"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let source = ".abiversion 2\n.text\n.globl _start\n.type _start,@function\n_start:\n\
                   0: addis 2,12,.TOC.-0b@ha\n addi 2,2,.TOC.-0b@l\n .localentry _start,.-0b\n\
@@ -81,9 +80,7 @@ fn ppc64_conditional_branch_to_unresolved_weak_branches_to_itself() {
 /// the place for EM_PPC), conditional `R_PPC_REL14` forms included.
 #[test]
 fn ppc32_conditional_branch_to_unresolved_weak_branches_to_itself() {
-    if !tools_available(&["clang", "llvm-objdump"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-objdump"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let source = ".text\n.globl _start\n.type _start,@function\n_start:\n nop\n nop\n beq wk\n bdnz wk\n\
                   bne+ wk\n blr\n.size _start, .-_start\n.weak wk\n";
@@ -122,9 +119,7 @@ fn ppc32_conditional_branch_to_unresolved_weak_branches_to_itself() {
 ///   which LLD refuses.
 #[test]
 fn ppc64_conditional_branch_through_plt_stub_follows_the_nop_rule() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let triple = "powerpc64le-linux-gnu";
     let caller = |nop: &str, name: &str| {
@@ -184,9 +179,7 @@ fn ppc64_conditional_branch_through_plt_stub_follows_the_nop_rule() {
 /// `g` calls its own preemptible `f` with a bare `bl f` links.
 #[test]
 fn ppc64_nopless_call_to_same_file_preemptible_function_links() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let source = ".abiversion 2\n.text\n.globl f\n.type f, @function\nf:\n0: addis 2,12,.TOC.-0b@ha\n\
                   addi 2,2,.TOC.-0b@l\n.localentry f, .-f\ncmpdi 3, 0\nblr\n.size f, .-f\n\
@@ -213,9 +206,7 @@ fn ppc64_nopless_call_to_same_file_preemptible_function_links() {
 /// writes the wrapped value).
 #[test]
 fn elf32_thread_local_label_below_the_tls_segment_is_written_wrapped() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["clang", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let src = dir.path().join("desc.c");
     std::fs::write(&src, "__thread int tl = 4;\nint f(void) { return tl; }\n").expect("write source");
@@ -227,10 +218,11 @@ fn elf32_thread_local_label_below_the_tls_segment_is_written_wrapped() {
         .arg(&obj)
         .output()
         .expect("run clang");
-    if !out.status.success() {
-        eprintln!("skipping: clang cannot build riscv32 TLS descriptors: {}", String::from_utf8_lossy(&out.stderr));
-        return;
-    }
+    skip_unless!(
+        out.status.success(),
+        "skipping: clang cannot build riscv32 TLS descriptors: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let image = dir.path().join("desc.out");
     for mode in [&["-shared"][..], &["-pie", "-e", "f"][..], &["-static", "-e", "f"][..]] {
         let out = link(dir.path(), mode, &[&obj], &image);

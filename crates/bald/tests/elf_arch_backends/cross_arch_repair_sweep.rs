@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -42,9 +43,7 @@ fn ppc64_elfv1_lazy_glink_resolver_has_an_unwind_fde() {
         eprintln!("skipping: no powerpc64-linux-gnu-gcc");
         return;
     };
-    if !tools_available(&["powerpc64-linux-gnu-nm"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["powerpc64-linux-gnu-nm"]));
     let nm = "powerpc64-linux-gnu-nm";
     let dir = tempfile::tempdir().expect("temp dir");
     let obj =
@@ -126,9 +125,7 @@ const IFUNC_SOURCE: &str = "static int impl(int x) { return x + 1; }\n\
 #[test]
 fn ppc64le_long_branch_and_ifunc_call_stubs_are_named_for_their_targets() {
     let (gcc, objdump) = ("powerpc64le-linux-gnu-gcc", "powerpc64le-linux-gnu-objdump");
-    if !tools_available(&[gcc, objdump]) {
-        return;
-    }
+    skip_unless!(tools_available(&[gcc, objdump]));
     let dir = tempfile::tempdir().expect("temp dir");
     let far = compile(dir.path(), gcc, "far.c", FAR_SOURCE, &["-O2", "-fno-pie"]);
     let ifunc = compile(dir.path(), gcc, "ifunc.c", IFUNC_SOURCE, &["-O2", "-fPIC"]);

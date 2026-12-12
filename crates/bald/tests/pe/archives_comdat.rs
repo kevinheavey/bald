@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
     P, assert_runs_42, assert_windows_exit, bald_as_lld_link, bald_msvc, contains_bytes, file_has_u64, has,
@@ -728,10 +729,7 @@ mainCRTStartup:
 /// when the application entry is itself lazy.
 #[test]
 fn infer_wide_crt_startup_before_archive_extraction() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools() && has("llvm-lib"), "skipping: tools unavailable");
     for (subsystem, user_entry, crt_entry) in
         [("console", "wmain", "wmainCRTStartup"), ("windows", "wWinMain", "wWinMainCRTStartup")]
     {
@@ -772,9 +770,7 @@ fn infer_wide_crt_startup_before_archive_extraction() {
 #[test]
 fn entry_inference_ignores_libraries_only_the_entry_names() {
     let t = P::new();
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let Some(imports) = t.import_lib("kernel32", &["GetTickCount", "GetCurrentProcessId"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;

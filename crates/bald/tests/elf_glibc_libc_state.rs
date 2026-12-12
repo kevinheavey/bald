@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -76,10 +77,10 @@ int main(void) {
 }
 
 fn static_state_check(dlopen: bool) {
-    if !glibc_static_available() {
-        eprintln!("skipping static glibc process state check: static development files unavailable");
-        return;
-    }
+    skip_unless!(
+        glibc_static_available(),
+        "skipping static glibc process state check: static development files unavailable"
+    );
     let mut t = TestDir::new();
     let source = if dlopen {
         module(&mut t, "ordinary.so", SINGLE_MODULE);
@@ -254,10 +255,7 @@ int main(void) {
 
 #[test]
 fn tst_getauxval_static() {
-    if !glibc_static_available() {
-        eprintln!("skipping static getauxval: static glibc development files unavailable");
-        return;
-    }
+    skip_unless!(glibc_static_available(), "skipping static getauxval: static glibc development files unavailable");
     let mut t = TestDir::new();
     module(
         &mut t,

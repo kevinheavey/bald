@@ -19,10 +19,10 @@ const SCRIPTS: [&str; 6] = [
 
 #[test]
 fn empty_section_queries_and_the_counter_after_them_match_the_references() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs GNU ld 2.44 on an x86-64 Linux ELF host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && gnu_ld().is_file(),
+        "skipping: needs GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
     let t = AsmLinks::new();
     let object = t.obj("empty", ".text\n.globl _start\n_start: ret\n.data\n.long 7\n");
     let [gnu, lld, bald_gnu, bald_lld] = t.gnu_lld_and_bald();

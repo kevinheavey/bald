@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -81,10 +82,7 @@ fn tst_ldconfig_x() {
 fn tst_ldconfig_p() {
     let Some(mut cmd) = ldconfig() else { return };
     let cache = "/etc/ld.so.cache";
-    if !Path::new(cache).is_file() {
-        eprintln!("skipping ldconfig -p: system cache unavailable");
-        return;
-    }
+    skip_unless!(Path::new(cache).is_file(), "skipping ldconfig -p: system cache unavailable");
     let out = output_ok(cmd.args(["-p", "-C", cache]), "print system cache");
     let listing = String::from_utf8(out.stdout).unwrap();
     let mut lines = listing.lines();
@@ -336,10 +334,7 @@ int main(int argc, char **argv) {
 fn tst_dlopen_tlsmodid_container() {
     let Some(mut root) = Root::new() else { return };
     let tool = Path::new("/usr/bin/iconv");
-    if !tool.is_file() {
-        eprintln!("skipping container TLS module ID check: iconv unavailable");
-        return;
-    }
+    skip_unless!(tool.is_file(), "skipping container TLS module ID check: iconv unavailable");
     fs::copy(tool, root.root.join("iconv")).unwrap();
     root_program(
         &mut root,
@@ -396,10 +391,7 @@ fn tst_preload_pthread_libc() {
 
 #[test]
 fn tst_pldd() {
-    if !Path::new("/usr/bin/pldd").is_file() {
-        eprintln!("skipping pldd case: pldd unavailable");
-        return;
-    }
+    skip_unless!(Path::new("/usr/bin/pldd").is_file(), "skipping pldd case: pldd unavailable");
     let scope = fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").unwrap_or_default();
     if matches!(scope.trim().parse::<u8>(), Ok(2..)) {
         eprintln!("skipping pldd case: ptrace of a child is disabled");

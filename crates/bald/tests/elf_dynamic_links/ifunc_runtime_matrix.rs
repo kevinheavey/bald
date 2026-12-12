@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -80,10 +81,10 @@ impl: .quad .Limpl, .TOC.@tocbase, 0
 /// indirect function unsupported`).
 #[test]
 fn a34_ifuncrun_01_ppc64_elfv1_call_of_address_taken_ifunc_enters_its_stub() {
-    if !available("llvm-mc") || !available("qemu-ppc64-static") {
-        eprintln!("skipping: llvm-mc/qemu-ppc64-static not found");
-        return;
-    }
+    skip_unless!(
+        available("llvm-mc") && available("qemu-ppc64-static"),
+        "skipping: llvm-mc/qemu-ppc64-static not found"
+    );
     let case = Case::new();
     let plain = case.asm("powerpc64-linux-gnu", "plain", PPC64_V1_IFUNC_CALL);
     let taken = case.asm("powerpc64-linux-gnu", "taken", &format!(".set TAKE, 1\n{PPC64_V1_IFUNC_CALL}"));
@@ -174,10 +175,7 @@ fn a34_ifuncrun_02_i386_lld_shared_defsym_alias_keeps_exported_ifunc_callable() 
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/lib/ld-linux.so.2"));
     let emulator = std::env::var_os("BALD_TEST_I386_EMULATOR");
-    if !available("clang") || !loader.is_file() {
-        eprintln!("skipping: clang or the i386 glibc loader not found");
-        return;
-    }
+    skip_unless!(available("clang") && loader.is_file(), "skipping: clang or the i386 glibc loader not found");
     let case = Case::new();
     for (name, src, pic) in [("l", I386_LIB, "-fPIC"), ("m", I386_MAIN, "-fno-pie")] {
         std::fs::write(case.path(&format!("{name}.c")), src).unwrap();
@@ -275,10 +273,7 @@ int g_ifunc(void) __attribute__((ifunc("resolve")));
 /// give one address (exit 0).
 #[test]
 fn a34_ifuncrun_03_s390x_lld_static_pie_defsym_alias_shares_the_canonical_ifunc_address() {
-    if !available("clang") || !available("qemu-s390x-static") {
-        eprintln!("skipping: clang/qemu-s390x-static not found");
-        return;
-    }
+    skip_unless!(available("clang") && available("qemu-s390x-static"), "skipping: clang/qemu-s390x-static not found");
     let case = Case::new();
     for (name, src) in [("m", S390X_ALIAS_MAIN), ("d", S390X_IFUNC)] {
         std::fs::write(case.path(&format!("{name}.c")), src).unwrap();

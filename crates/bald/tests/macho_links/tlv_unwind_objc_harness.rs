@@ -60,10 +60,10 @@ fn weak_bound(image: &Path) -> (bool, bool) {
 #[test]
 fn ld64_flat_or_bundle_loader_import_takes_weakness_only_from_its_provider() {
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    if !have_tools() || !reference.is_file() {
-        eprintln!("skipping: clang/llvm tools or ld64.lld 23 missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        have_tools() && reference.is_file(),
+        "skipping: clang/llvm tools or ld64.lld 23 missing"
+    );
     let t = Md::new();
     let system = system_tbd(&t);
     let strong = tbd_exporting_s(&t, "strong", false);

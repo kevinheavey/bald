@@ -6,9 +6,7 @@ use std::process::Command;
 /// proofs: a restored older `.pe-incr` cannot follow a newer full record.
 #[test]
 fn restored_old_state_cannot_follow_a_new_full_record() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in ["i686", "x86_64"] {
         let t = P::new();
         let compile = |name: &str, code: &str| {

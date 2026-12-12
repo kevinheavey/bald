@@ -130,9 +130,7 @@ fn incremental_pdbs_keep_one_global_record_per_variable() {
 /// fresh link.
 #[test]
 fn alias_publics_follow_the_references_to_the_alias() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-pdbutil"));
     let target = "x86_64-pc-windows-msvc";
     // Add or remove the references, with a retained or newly typed provider.
     for (referenced_before, edit_provider) in [(false, false), (true, false), (false, true)] {

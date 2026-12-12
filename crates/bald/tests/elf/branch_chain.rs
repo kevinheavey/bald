@@ -21,9 +21,7 @@ fn python_check(script: &str, image: &Path) {
 
 #[test]
 fn branch_chains_preserve_addresses_and_collapse_without_a_depth_limit() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for aarch64 in [false, true] {
         let (jump, answer, start) = if aarch64 {
             ("b", "mov w0, #42\nret\n", "bl chain_0\nmov x8, #93\nsvc #0\n")

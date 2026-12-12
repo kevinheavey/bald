@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
 use bald_test_support_host_tools::gcc_links::GccLinks;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::process::Command;
 
@@ -150,9 +151,7 @@ fn object_binding(t: &GccLinks, program: &str, name: &str) -> String {
 /// GNU copy definitions keep the DSO binding: a copied weak alias stays WEAK.
 #[test]
 fn gnu_copy_definitions_keep_the_library_binding() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]));
     let t = GccLinks::new();
     copy_library(&t);
     let rpath = format!("-Wl,-rpath,{}", t.path("").display());
@@ -176,9 +175,7 @@ fn gnu_copy_definitions_keep_the_library_binding() {
 /// LLD retains GLOBAL for the copy of a weak alias.
 #[test]
 fn lld_copy_of_a_weak_alias_is_global() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]));
     let t = GccLinks::new();
     copy_library(&t);
     t.write("main.c", "extern int w; int main(void){return w;}");

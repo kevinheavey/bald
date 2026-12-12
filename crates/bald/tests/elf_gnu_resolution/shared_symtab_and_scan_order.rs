@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -76,10 +77,7 @@ impl Case {
 /// GNU ld 2.44 prints `2 2`.
 #[test]
 fn needed_as_needed_definition_settles_a_later_reference_without_an_earlier_archive() {
-    if !available("gcc") || !available("ar") {
-        eprintln!("skipping: needs gcc and ar");
-        return;
-    }
+    skip_unless!(available("gcc") && available("ar"), "skipping: needs gcc and ar");
     let t = Case::new();
     t.cc("m0", "int g0(void) { return 0; }\n");
     t.cc(
@@ -115,10 +113,7 @@ fn needed_as_needed_definition_settles_a_later_reference_without_an_earlier_arch
 /// `f4'", seed 7154) and with a script `GROUP(libgrp.a libuser.so)`.
 #[test]
 fn dropped_as_needed_library_does_not_stop_a_group_rescan_for_a_shared_reference() {
-    if !available("gcc") || !available("ar") {
-        eprintln!("skipping: needs gcc and ar");
-        return;
-    }
+    skip_unless!(available("gcc") && available("ar"), "skipping: needs gcc and ar");
     let t = Case::new();
     t.shared(
         "early",
@@ -165,10 +160,7 @@ fn dropped_as_needed_library_does_not_stop_a_group_rescan_for_a_shared_reference
 /// `1` (the regular `f2`).
 #[test]
 fn group_rescan_member_beats_an_as_needed_library_needed_only_later() {
-    if !available("gcc") || !available("ar") {
-        eprintln!("skipping: needs gcc and ar");
-        return;
-    }
+    skip_unless!(available("gcc") && available("ar"), "skipping: needs gcc and ar");
     let t = Case::new();
     t.cc(
         "m3",

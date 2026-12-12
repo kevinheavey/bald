@@ -117,9 +117,7 @@ fn pr_16773_tpoff32_against_tdata_section_symbol() {
 #[test]
 fn pr_16794_i386_gotoff_addend_into_merged_strings() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    if !f.m32("gcc") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(f.m32("gcc"));
     let prologue = "\tpushl %ebp\n\tmovl %esp, %ebp\n\tpushl %ebx\n\tsubl $20, %esp\n\tcalll .L1$pb\n.L1$pb:\n\
                     \tpopl %ebx\n.Ltmp1:\n\taddl $_GLOBAL_OFFSET_TABLE_+(.Ltmp1-.L1$pb), %ebx\n";
     let put = |offset: u32| {

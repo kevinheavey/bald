@@ -10,10 +10,10 @@ use bald_test_support_host_tools::gnu_ld;
 
 #[test]
 fn a_forced_reference_keeps_the_as_needed_library_that_defines_it() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and GNU ld");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && gnu_ld().is_file(),
+        "skipping: needs an x86-64 Linux ELF host and GNU ld"
+    );
     let t = AsmLinks::new();
     t.dso(&gnu_ld(), "libqux", ".text\n.globl qux\n.type qux,@function\nqux: ret\n");
     let weak = t.obj("weak", ".weak qux\n.text\n.globl g\ng: call qux@PLT\nret\n");

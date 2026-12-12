@@ -9,9 +9,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn tls_vma_overlap_keeps_lma_overlap_checks() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let t = AsmLinks::new();
     let object = t.obj(
         "tls",

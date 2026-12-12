@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::export_rva as export;
 use bald_test_support_pe::pe::{P, assert_ok, header_field, pe_section_bytes, read_at_rva, stderr, tools};
 use std::path::{Path, PathBuf};
@@ -82,9 +83,7 @@ fn check_target(t: &P, arm: bool) {
 
 #[test]
 fn unchanged_interior_references_prevent_function_entry_thunks() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         for pointer in [false, true] {
             let t = P::new();
@@ -128,9 +127,7 @@ fn unchanged_interior_references_prevent_function_entry_thunks() {
 
 #[test]
 fn adding_an_interior_reference_after_a_function_moved_relinks() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let caller = entry(&t, arm, 0);
@@ -148,9 +145,7 @@ fn adding_an_interior_reference_after_a_function_moved_relinks() {
 
 #[test]
 fn a_moved_objects_own_interior_reference_keeps_the_body_address() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let caller = entry(&t, arm, 0);
@@ -176,9 +171,7 @@ fn a_moved_objects_own_interior_reference_keeps_the_body_address() {
 
 #[test]
 fn retained_comdat_references_to_a_section_keep_the_function_body() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let caller = entry(&t, arm, 0);
@@ -224,9 +217,7 @@ fn retained_comdat_references_to_a_section_keep_the_function_body() {
 
 #[test]
 fn private_section_addresses_relocate_with_their_object() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let caller = entry(&t, arm, 0);
@@ -249,9 +240,7 @@ fn private_section_addresses_relocate_with_their_object() {
 
 #[test]
 fn retained_private_code_dependencies_survive_an_earlier_move() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for arm in [false, true] {
         let t = P::new();
         let caller = entry(&t, arm, 0);

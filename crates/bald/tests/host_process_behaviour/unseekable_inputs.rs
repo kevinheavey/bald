@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -69,9 +70,7 @@ fn assert_linked(what: &str, out: Option<Output>) {
 /// removes that.)
 #[test]
 fn fifo_and_pipe_objects_are_read_once() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "x86_64-linux-gnu", "start.o", ".globl _start\n_start: call f\nret\n");
@@ -116,9 +115,7 @@ fn fifo_and_pipe_objects_are_read_once() {
 /// seek". (`BALD_INCREMENTAL=0` keeps the incremental probe above out of it.)
 #[test]
 fn pipe_inputs_link_in_every_driver() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     let coff = assemble(dir, "x86_64-pc-windows-msvc", "c.obj", ".globl main\nmain: ret\n");
@@ -146,9 +143,7 @@ fn pipe_inputs_link_in_every_driver() {
 /// /dev/stdin: No such file or directory").
 #[test]
 fn implicit_script_from_a_pipe() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "x86_64-linux-gnu", "start.o", ".globl _start\n_start: ret\n");
@@ -162,9 +157,7 @@ fn implicit_script_from_a_pipe() {
 /// standard error. GNU ld writes them to standard error, as Bald does.
 #[test]
 fn lld_trace_symbol_goes_to_standard_output() {
-    if !have_llvm_mc() {
-        return;
-    }
+    skip_unless!(have_llvm_mc());
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
     assemble(dir, "x86_64-linux-gnu", "start.o", ".globl _start\n_start: ret\n");

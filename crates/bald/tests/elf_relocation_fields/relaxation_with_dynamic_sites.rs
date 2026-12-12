@@ -109,10 +109,7 @@ fn assert_call_bytes(image: &Path, count: usize, relaxed: bool) {
 }
 
 fn link_riscv(t: &TestDir, source: &str, check: impl Fn(&Path, bool, bool)) {
-    if !available("clang") {
-        eprintln!("skipping: clang RISC-V assembler required");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("clang"), "skipping: clang RISC-V assembler required");
     let object = clang_object(&t.path("input.s"), source, &["--target=riscv64-linux-gnu"]);
     // A shared object needs a dependency advertising glibc's RELR ABI.
     let provider =

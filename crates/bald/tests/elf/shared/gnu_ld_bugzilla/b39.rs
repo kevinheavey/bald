@@ -1,6 +1,7 @@
 //! Batch b39: GNU ld bugzilla PRs 31848-32367 (GOT/TLS checks, LTO wrapping, PLT SFrame, note placement).
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// `(name, address, file offset, size, flags)` of each section in `readelf -SW` order (index 0 left out).
 fn b39_sections(image: &Path) -> Vec<(String, u64, u64, u64, String)> {
@@ -280,10 +281,10 @@ fn pr_32017_invalid_tls_transition_sequences_are_rejected() {
          .section .tdata,\"awT\",@progbits\n.align 4\n.type foo, @object\n.size foo, 4\nfoo: .long 100\n",
     );
     let obj = t.path("tlsie5.o");
-    if !Command::new("as").arg(t.path("tlsie5.s")).arg("-o").arg(&obj).output().unwrap().status.success() {
-        eprintln!("skipping the APX case: the assembler lacks R_X86_64_CODE_6_GOTTPOFF");
-        return;
-    }
+    skip_unless!(
+        Command::new("as").arg(t.path("tlsie5.s")).arg("-o").arg(&obj).output().unwrap().status.success(),
+        "skipping the APX case: the assembler lacks R_X86_64_CODE_6_GOTTPOFF"
+    );
     let out = t.path("tlsie5");
     let result = ld(&["-melf_x86_64"], &[&obj], &out);
     no_crash(&result);
@@ -344,15 +345,10 @@ fn pr_32083_lto_common_with_archive_listed_twice_links() {
 /// Checks the gcc-driven link of a clang `-flto=thin` object succeeds and runs.
 #[test]
 fn pr_32153_thinlto_object_with_llvmgold_beside_gcc_plugin() {
-    if !elf_x86_64_host() || !have(&["clang"]) {
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
     let out = Command::new("clang").arg("-print-file-name=LLVMgold.so").output().unwrap();
     let plugin = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-    if !plugin.is_absolute() || !plugin.exists() {
-        eprintln!("skipping: clang's LLVMgold.so is not available");
-        return;
-    }
+    skip_unless!(plugin.is_absolute() && plugin.exists(), "skipping: clang's LLVMgold.so is not available");
     let t = TestDir::new();
     let obj = cc(&t, "clang", &["-flto=thin"], "a.c", "int main (void) { return 0; }\n");
     let exe = t.path("a");
@@ -423,9 +419,7 @@ fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
 #[test]
 fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b39_sframe_tools(&t) {
-        return;
-    }
+    skip_unless!(b39_sframe_tools(&t));
     let foo_object = gas(
         &t,
         "as",
@@ -462,9 +456,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
 #[test]
 fn pr_32297_sframe_ibtplt_with_address_taken_function() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b39_sframe_tools(&t) {
-        return;
-    }
+    skip_unless!(b39_sframe_tools(&t));
     let (foo_object, bar) = b39_plt_objects(&t);
     let out = t.path("pltsec.so");
     assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
@@ -476,9 +468,7 @@ fn pr_32297_sframe_ibtplt_with_address_taken_function() {
 #[test]
 fn pr_32298_sframe_covers_every_plt_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b39_sframe_tools(&t) {
-        return;
-    }
+    skip_unless!(b39_sframe_tools(&t));
     let (foo_object, bar) = b39_plt_objects(&t);
     for bind in ["now", "lazy"] {
         let out = t.path(&format!("plt-{bind}.so"));
@@ -634,10 +624,10 @@ fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
     .unwrap();
     let probe = t.path("probe.c");
     std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
-    if !link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success() {
-        eprintln!("skipping: no i386 C library");
-        return;
-    }
+    skip_unless!(
+        link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
+        "skipping: no i386 C library"
+    );
     let gd = gas(
         &t,
         "as",

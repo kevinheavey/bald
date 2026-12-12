@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -132,9 +133,7 @@ fn ppc32_glink_has_an_unwind_fde() {
         eprintln!("skipping: no 32-bit PowerPC gcc");
         return;
     };
-    if !tools_available(&[bald_test_support_base::elf_tools::readelf()]) {
-        return;
-    }
+    skip_unless!(tools_available(&[bald_test_support_base::elf_tools::readelf()]));
     let dir = tempfile::tempdir().expect("temp dir");
     let obj = compile(
         dir.path(),
@@ -178,10 +177,7 @@ fn ppc32_rel16_distance_wraps_across_the_address_space_as_gnu_ld() {
         eprintln!("skipping: no PowerPC GNU as");
         return;
     };
-    if !available("llvm-objdump") {
-        eprintln!("skipping: no llvm-objdump");
-        return;
-    }
+    skip_unless!(available("llvm-objdump"), "skipping: no llvm-objdump");
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("a.s"), ".globl _start\n.text\n_start:\n.short target-.\n").unwrap();
     let assembler = format!("{prefix}as");

@@ -10,10 +10,7 @@ use bald_test_support_macho::macho::have_tools;
 /// imports use the flat-lookup ordinal (-2).
 #[test]
 fn chained_imports_coalesce_weak_providers_under_flat_lookup() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: clang/llvm tools for Mach-O are missing");
     let t = LldPairs::new();
     for arch in ["arm64", "x86_64"] {
         let object = t.cc(arch, "long weakfn(long); long use(long x){return weakfn(x);}", &["-O1"], "c");

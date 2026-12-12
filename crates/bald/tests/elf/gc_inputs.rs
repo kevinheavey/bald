@@ -7,6 +7,7 @@ use bald_test_support_elf::elf_cache::GC_FODDER;
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
 use bald_test_support_elf::elf_harness::link_lld_ok;
 use bald_test_support_elf::elf_harness::{driver, plain_with, write_file, x86_64_host};
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -89,9 +90,7 @@ fn assert_rejected(t: &TestDir, label: &str, out_name: &str, inputs: &[&Path], d
 
 #[test]
 fn gc_sections_drops_unused_code() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     let flags = plain_with(&["-ffunction-sections", "-fdata-sections"]);
     let src = format!("{EXIT_HELPERS}{GC_FODDER}\nvoid _start(void) {{ exit(used(41)); }}");
 
@@ -110,9 +109,7 @@ fn gc_sections_drops_unused_code() {
 
 #[test]
 fn gc_sections_collects_merge_sections_and_keeps_live_section_fragments() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     const SOURCE: &str = r#"
 .section .rodata.str1.1,"aMS",@progbits,1
 .Ldead_duplicate:
@@ -175,9 +172,7 @@ _start:
 
 #[test]
 fn merge_gc_keeps_live_sections_across_fragment_count_boundaries() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for retained in [0, 1, 63, 64, 65, 129, 1025] {
         let mut t = TestDir::new();
         let mut expected = Vec::new();
@@ -250,12 +245,10 @@ _start:
 
 #[test]
 fn gc_sections_glibc_static_still_runs() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc static not installed",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = write_file(&t, "g.c", "#include <stdio.h>\nint main(void){puts(\"gc ok\");return 4;}\n");
     let exe = t.path("g.out");
@@ -269,10 +262,10 @@ fn gc_sections_glibc_static_still_runs() {
 fn rodata_gets_its_own_readonly_segment_after_text() {
     // .rodata in the leading metadata segment is legal, but valgrind and gdb
     // reject that mapping; it gets its own read-only PT_LOAD after .text.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -313,10 +306,10 @@ fn rodata_gets_its_own_readonly_segment_after_text() {
 fn dynamic_link_against_libc_so() {
     // PT_INTERP, DT_NEEDED, lazy PLT, COPY relocations (with glibc's
     // environ/__environ aliases), GLOB_DAT and canonical PLT identity.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -351,12 +344,10 @@ int main(void) {
 fn dynamic_nopie_cxx_exceptions() {
     // In a -no-pie link the CIE's absolute relocation in .eh_frame may be the
     // only reference to the personality routine, which must still be imported.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/g++ not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -384,12 +375,10 @@ int main() {
 fn export_dynamic_dlopen_callback() {
     // With -E a dlopened plugin (built by the system linker) resolves an
     // undefined symbol against the executable's .dynsym and .gnu.hash.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let plugin_src = write_file(
         &t,
@@ -634,9 +623,7 @@ fn bad_relocation_offsets_targets_and_alignments_are_rejected() {
 
 #[test]
 fn huge_section_size_is_rejected_without_crashing() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
     // A fuzzer's object with a PROGBITS sh_size of 0xffff_ffff_ffff_ffff.
     let obj = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/malformed_huge_section.o");
     let t = TestDir::new();
@@ -656,12 +643,10 @@ fn huge_section_size_is_rejected_without_crashing() {
 fn malformed_shared_object_is_rejected_without_crashing() {
     // The DSO reader indexes string tables and version records by fields a
     // corrupt file controls.
-    if !bald_test_support_dynamic::prerequisites::runtime_host(
+    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
         glibc_static_available,
         "skipping: glibc/gcc not available",
-    ) {
-        return;
-    }
+    ));
     let t = TestDir::new();
     let libsrc = write_file(&t, "vd.c", "int pub(int x){return x+1;}\nint priv(int x){return x*2;}\n");
     let script = write_file(&t, "vd.map", "V_1 {\n global: pub;\n local: *;\n};\n");
@@ -701,9 +686,7 @@ fn malformed_shared_object_is_rejected_without_crashing() {
 
 #[test]
 fn elf_table_contract_violations_are_rejected() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
 
     let mut t = TestDir::new();
     let consumer = t.obj(
@@ -885,9 +868,7 @@ fn elf_table_contract_violations_are_rejected() {
 
 #[test]
 fn elf_version_graph_contract_violations_are_rejected() {
-    if !x86_64_host() {
-        return;
-    }
+    skip_unless!(x86_64_host());
 
     let mut t = TestDir::new();
     let consumer = t.obj(
@@ -977,9 +958,7 @@ fn elf_version_graph_contract_violations_are_rejected() {
 
 #[test]
 fn merge_gc_preserves_named_roots_and_deduplicates_dense_and_sparse_strings() {
-    if !elf_x86_64_host() {
-        return;
-    }
+    skip_unless!(elf_x86_64_host());
     for length in [16, 4096] {
         let mut t = TestDir::new();
         let live = "A".repeat(length);

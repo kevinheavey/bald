@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -89,10 +90,10 @@ fn tst_tunables_enable_secure() {
         &[],
     );
     let ld = loader(&image);
-    if !listing(&ld, "").contains("glibc.rtld.enable_secure:") {
-        eprintln!("skipping simulated secure startup: loader has no enable_secure tunable");
-        return;
-    }
+    skip_unless!(
+        listing(&ld, "").contains("glibc.rtld.enable_secure:"),
+        "skipping simulated secure startup: loader has no enable_secure tunable"
+    );
     for (input, expect_secure, expect_check) in [
         ("glibc.rtld.enable_secure=1:glibc.malloc.check=2", "1\n", 0),
         ("glibc.malloc.check=2:glibc.rtld.enable_secure=1", "1\n", 0),
@@ -128,10 +129,10 @@ int main(void) {
         &[],
     );
     let ld = loader(&image);
-    if !listing(&ld, "").contains("glibc.rtld.enable_secure:") {
-        eprintln!("skipping simulated secure environment: loader has no enable_secure tunable");
-        return;
-    }
+    skip_unless!(
+        listing(&ld, "").contains("glibc.rtld.enable_secure:"),
+        "skipping simulated secure environment: loader has no enable_secure tunable"
+    );
     let run = |value| {
         let output = output_ok(
             Command::new(&image).env_clear().env("GLIBC_TUNABLES", value).env("LD_BIND_NOW", "1"),
@@ -330,10 +331,10 @@ int main(void) {
         &["-pthread"],
     );
     let ld = loader(&image);
-    if !listing(&ld, "").contains("glibc.mem.decorate_maps:") {
-        eprintln!("skipping mapping decoration: loader lacks glibc.mem.decorate_maps");
-        return;
-    }
+    skip_unless!(
+        listing(&ld, "").contains("glibc.mem.decorate_maps:"),
+        "skipping mapping decoration: loader lacks glibc.mem.decorate_maps"
+    );
     let run = |enabled| {
         let out = output_ok(
             Command::new(&image).env_clear().env("GLIBC_TUNABLES", format!("glibc.mem.decorate_maps={enabled}")),
@@ -468,10 +469,10 @@ fn secure_environment(static_link: bool) {
     let mut t = TestDir::new();
     let host = program(&mut t, "int main(void) {return 0;}", None, &[]);
     let ld = loader(&host);
-    if !listing(&ld, "").contains("glibc.rtld.enable_secure:") {
-        eprintln!("skipping secure environment: loader lacks glibc.rtld.enable_secure");
-        return;
-    }
+    skip_unless!(
+        listing(&ld, "").contains("glibc.rtld.enable_secure:"),
+        "skipping secure environment: loader lacks glibc.rtld.enable_secure"
+    );
     let filtered = [
         "GLIBC_TUNABLES",
         "LD_AUDIT",
@@ -534,10 +535,10 @@ fn tst_env_setuid_tunables() {
     let image =
         program(&mut t, "#include <stdlib.h>\nint main(void) {return getenv(\"GLIBC_TUNABLES\") != NULL;}", None, &[]);
     let ld = loader(&image);
-    if !listing(&ld, "").contains("glibc.rtld.enable_secure:") {
-        eprintln!("skipping secure tunable parsing: loader lacks glibc.rtld.enable_secure");
-        return;
-    }
+    skip_unless!(
+        listing(&ld, "").contains("glibc.rtld.enable_secure:"),
+        "skipping secure tunable parsing: loader lacks glibc.rtld.enable_secure"
+    );
     for sample in [
         "glibc.malloc.check=2:glibc.malloc.mmap_threshold=4096",
         "glibc.malloc.check=1:glibc.malloc.check=2",
@@ -590,10 +591,10 @@ int main(void) {
         None,
         &[],
     );
-    if !listing(&loader(&image), "").contains("glibc.rtld.enable_secure:") {
-        eprintln!("skipping secure dlopen search: loader lacks glibc.rtld.enable_secure");
-        return;
-    }
+    skip_unless!(
+        listing(&loader(&image), "").contains("glibc.rtld.enable_secure:"),
+        "skipping secure dlopen search: loader lacks glibc.rtld.enable_secure"
+    );
     for (mode, expected) in [("0", &b"accessible\n"[..]), ("1", &b"blocked\n"[..])] {
         let output = output_ok(
             Command::new(&image)

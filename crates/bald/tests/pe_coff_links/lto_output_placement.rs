@@ -180,10 +180,7 @@ fn gnu_group_survives_command_line_symbol_objects() {
             return;
         }
     }
-    if !gnu_ld().exists() {
-        eprintln!("skipping: {} missing", gnu_ld().display());
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(gnu_ld().exists(), "skipping: {} missing", gnu_ld().display());
     let t = P::new();
     let start = mingw_cc(&t, "s.c", "int a1(void);\nint start(void) { return a1(); }\n");
     let a = mingw_cc(&t, "a.c", "int b1(void);\nint a1(void) { return b1(); }\n");

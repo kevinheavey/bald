@@ -179,10 +179,7 @@ fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols
 /// as in LLD.
 #[test]
 fn lld_insert_after_bss_of_an_empty_marker_section_ends_the_image_at_the_marker() {
-    if !available("clang") {
-        eprintln!("skipping: clang missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("clang"), "skipping: clang missing");
     let source = r#"#include <stdio.h>
 #include <stdint.h>
 __attribute__((section(".image_end"), used)) char image_end[0];

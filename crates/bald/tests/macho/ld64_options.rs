@@ -183,10 +183,7 @@ fn other_platform_version_min_options_set_the_platform() {
             "arm64-maccatalyst",
         ])
     };
-    if !have_tools() {
-        eprintln!("skipping: no arm64 clang or LLVM tools");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: no arm64 clang or LLVM tools");
     for (flags, expected, target) in cases {
         let sdk = sdk();
         let t = Md::new();
@@ -379,10 +376,7 @@ fn single_dynamic_lookup_name() {
 /// exports, which dyld resolves when the executable loads it.
 #[test]
 fn bundle_binds_to_its_loader() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let Some(sdk) = Sdk::find() else {
         return;
     };
@@ -529,10 +523,7 @@ fn archive_and_main(t: &Md) -> (PathBuf, PathBuf) {
 /// stripping, and fails when nothing defines it.
 #[test]
 fn entry_and_forced_undefined_names() {
-    if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let Some(sdk) = Sdk::find() else {
         return;
     };

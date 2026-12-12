@@ -3,6 +3,7 @@
 //! PIE GOTOFF copy relocations.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 /// Gold PR 17639: with LTO and `--gc-sections`, gold laid out the
 /// deferred `.eh_frame` sections before the LTO replacement objects, so
@@ -36,9 +37,7 @@ fn pr_17639_lto_gc_sections_eh_frame() {
 #[test]
 fn pr_18106_i386_gd_to_ie_non_sib_lea() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
-    if !bald_test_support_base::i386::toolchain("gcc") {
-        return;
-    }
+    skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
     f.cc("gcc", "tlsmod.c", "__thread int x = 42;\n", &["-m32", "-fPIC"]);
     f.driver_link_ok("gcc", &["-m32", "-shared", "-o", "libtlsmod.so", "tlsmod.o"]);
     f.gas(
@@ -107,9 +106,7 @@ fn pr_18288_stt_common_in_shared_library_is_data() {
 #[test]
 fn pr_18296_i386_pie_gotoff_to_shared_variable() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
-    if !bald_test_support_base::i386::toolchain("gcc") {
-        return;
-    }
+    skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
     f.cc(
         "gcc",
         "bar.c",

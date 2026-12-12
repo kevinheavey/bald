@@ -251,9 +251,7 @@ fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
 /// directory under the binary's hyphenated name, its PDB as rustc names it.
 #[test]
 fn a_rustc_output_patches_through_cargo_uplift() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     let layouts: [(&str, [(&str, &str); 2]); 2] = [
         ("deps/app", [("deps/app.exe", "app.exe"), ("deps/app.pdb", "app.pdb")]),
         (
@@ -504,9 +502,7 @@ fn data_that_controls_load_config_header_requires_full_relink() {
 
 #[test]
 fn codeview_edits_and_fallbacks_match_scratch() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in [X64, ARM64] {
         let t = P::new();
         let peer = t.cc_target(target, "peer.c", "int peer(void){return 39;}");
@@ -611,9 +607,7 @@ fn unwind_code_growth_updates_sorted_exception_records() {
 
 #[test]
 fn merged_data_uses_destination_code_padding_after_incremental_edits() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in [X64, ARM64] {
         for debug in [false, true] {
             let t = P::new();
@@ -638,9 +632,7 @@ fn merged_data_uses_destination_code_padding_after_incremental_edits() {
 
 #[test]
 fn fixed_codeview_lines_and_checksums_patch_without_rebuilding_pdb() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in [X64, ARM64] {
         let t = P::new();
         let compile = |n, lines| {
@@ -858,9 +850,7 @@ fn exact_match_debug_comdats_remain_protected() {
 
 #[test]
 fn function_growth_repairs_pdb_sizes_and_reuses_slots() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in [X64, ARM64] {
         let t = P::new();
         let compile = |n| {
@@ -1002,9 +992,7 @@ fn module_rebuild_and_direct_c13_edits_share_one_transaction() {
 
 #[test]
 fn additional_calls_reuse_retained_bindings_and_preserve_gc_edges() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for target in [X64, ARM64] {
         let t = P::new();
         let peer = t.cc_target(target, "peer.c", "int peer(void){return 42;}int other(void){return 3;}");
@@ -1127,9 +1115,7 @@ fn reproducible_links_say_why_they_link_in_full() {
 
 #[test]
 fn new_types_reuse_prefixes_and_reindex_later_modules() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for early in [false, true] {
         let t = P::new();
         let peer = cv(&t, "peer.c", "int peer(void){struct Peer {double d;};struct Peer *p=0;return p==0;}");
@@ -1212,9 +1198,7 @@ fn acquiring_prefix_types_retires_other_modules_private_type_proofs() {
 
 #[test]
 fn added_types_reindex_later_modules_and_restore_the_original_order() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for reuse_later in [false, true] {
         let t = P::new();
         let compile_entry =
@@ -3190,9 +3174,7 @@ fn patches_make_relative_source_names_absolute() {
 /// Incremental defaults retain unused functions; an explicit /OPT:REF disables patching.
 #[test]
 fn incremental_defaults_keep_unreferenced_sections_and_explicit_ref_rebuilds() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for reference in [false, true] {
         let t = P::new();
         let peer = t.cc_flags(
@@ -3229,9 +3211,7 @@ fn incremental_defaults_keep_unreferenced_sections_and_explicit_ref_rebuilds() {
 
 #[test]
 fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for (emulation, triple, mov, call, expected) in [
         ("i386pe", "i686-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
         ("i386pep", "x86_64-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
@@ -3446,9 +3426,7 @@ fn members_leaving_their_archive_are_removed() {
 /// and symbol keeps its geometry. Re-placement is forbidden even when enabled.
 #[test]
 fn link_maps_patch_only_with_fixed_contribution_and_symbol_geometry() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for styles in [vec!["lldmap"], vec!["map"], vec!["lldmap", "map"]] {
         let t = P::new();
         let object = t.cc("entry.c", "int entry(void){return 42;}");
@@ -3760,9 +3738,7 @@ fn a_hard_link_to_the_linker_keeps_its_patch_stores() {
 #[cfg(unix)]
 #[test]
 fn coarse_times_prove_the_image_by_the_digest_it_was_written_with() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     let Some(mount) = CoarseMount::new() else {
         return;
     };
@@ -3983,9 +3959,7 @@ fn type_edit_steps(
 /// patches reproduce a full link's PDB; re-placing ones grow no faster.
 #[test]
 fn cyclic_type_graphs_patch_like_acyclic_ones() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-pdbutil"));
     type Shape = fn(u32, u32) -> Vec<(u32, u32)>;
     // Four pointers (a ring of two, or a chain) with one record's
     // attributes, then `added` more.

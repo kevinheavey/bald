@@ -2,6 +2,7 @@
 use crate::support::{gcc, gnu_dir, write};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -40,10 +41,7 @@ fn wasm_link(out: &Path, cache: &str, inputs: &[PathBuf]) -> String {
 /// the CODE section, also with `--no-gc-sections` or `--export-all`.
 #[test]
 fn wasm_patch_counts_the_synthetic_constructor_body() {
-    if !available("clang") {
-        eprintln!("skipping: clang not available");
-        return;
-    }
+    skip_unless!(available("clang"), "skipping: clang not available");
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let start = wasm_compile(
@@ -106,10 +104,7 @@ fn gdb_break(program: &Path, function: &str) -> String {
 /// follow its body, not stay at the thunk.
 #[test]
 fn replaced_function_has_one_debugger_location() {
-    if !have_gnu_cc() {
-        eprintln!("skipping: gcc or gdb not available");
-        return;
-    }
+    skip_unless!(have_gnu_cc(), "skipping: gcc or gdb not available");
     let temp = gnu_dir();
     let dir = temp.path();
     write(

@@ -52,10 +52,7 @@ fn gnu_lto_ir_symver_default_definition_does_not_need_a_later_as_needed_library(
 #[test]
 fn gnu_gcc_lto_hidden_ir_common_resolves_to_an_ir_symver_default_definition() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    if !case.lto("gcc") {
-        eprintln!("skipping: no gcc -flto support");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(case.lto("gcc"), "skipping: no gcc -flto support");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern long s[];\nlong get(void);\n\

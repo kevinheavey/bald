@@ -1,13 +1,12 @@
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, pe_section_bytes, tools};
 use std::process::Command;
 
 #[test]
 fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
         let t = P::new();
         let fixed = t.cc_target(target, "fixed.s", ".text\n.globl entry\nentry: ret\n.section .tls$A,\"dw\"\n.fill 16,1,0xa1\n.section .tls$Z,\"dw\"\n.fill 512,1,0xc3\n.section .CRT$XLA,\"dr\"\n.quad 0\n.section .CRT$XLZ,\"dr\"\n.quad 0\n");
@@ -163,9 +162,7 @@ fn assert_bracketed(t: &P, context: &str, section: &[u8], start: u64, entries: &
 /// in a patch. A new namespace still needs a full link.
 #[test]
 fn markers_an_edit_adds_keep_their_suffix_order() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     const START: u64 = 0x5a5a_0000_0000_00a1;
     const ENTRY_A: u64 = 0x5a5a_0000_0000_00b2;
     const ENTRY_B: u64 = 0x5a5a_0000_0000_00b3;
@@ -208,9 +205,7 @@ fn markers_an_edit_adds_keep_their_suffix_order() {
 /// them, so it declines.
 #[test]
 fn a_growing_function_stays_inside_its_code_dollar_group() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     const START: u64 = 0x6b6b_0000_0000_00a1;
     const ENTRY_A: u64 = 0x6b6b_0000_0000_00b2;
     const ENTRY_B: u64 = 0x6b6b_0000_0000_00b3;
@@ -266,9 +261,7 @@ fn words_between(image: &std::path::Path, section: &[u8], start: u64, end: u64) 
 /// every other entry intact, as in a fresh link.
 #[test]
 fn initializers_keep_full_name_order_when_suffixes_hold_a_second_dollar() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     const START: u64 = 0x7c7c_0000_0000_00a0;
     const END: u64 = 0x7c7c_0000_0000_00ff;
     const A: u64 = 0x7c7c_0000_0000_00a1;
@@ -320,9 +313,7 @@ fn initializers_keep_full_name_order_when_suffixes_hold_a_second_dollar() {
 /// outgrows its slot stays between those markers, as in a fresh link.
 #[test]
 fn a_growing_entry_with_a_nested_dollar_suffix_stays_between_its_markers() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     const START: u64 = 0x3d3d_0000_0000_00a1;
     const ENTRY_1: u64 = 0x3d3d_0000_0000_00b1;
     const ENTRY_2: u64 = 0x3d3d_0000_0000_00b2;
@@ -364,9 +355,7 @@ fn a_growing_entry_with_a_nested_dollar_suffix_stays_between_its_markers() {
 /// that outgrows its slot stays between those markers, as in a fresh link.
 #[test]
 fn a_growing_entry_stays_between_markers_sharing_its_section_name() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     const START: u64 = 0x4e4e_0000_0000_00a1;
     const ENTRY_1: u64 = 0x4e4e_0000_0000_00b1;
     const ENTRY_2: u64 = 0x4e4e_0000_0000_00b2;

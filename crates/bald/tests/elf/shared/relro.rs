@@ -4,9 +4,7 @@ use bald_test_support_dynamic::loader_probe::{Lookup, check};
 
 #[test]
 fn terminal_relro_with_large_pages_can_be_loaded() {
-    if !prerequisites() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(prerequisites());
     let t = TestDir::new();
     let mut source = String::new();
     for i in 0..400 {

@@ -230,10 +230,7 @@ fn msvc_precompiled_types_survive_archive_relocation() {
 #[cfg(windows)]
 #[test]
 fn msvc_type_server_pdb_survives_archive_relocation() {
-    if !has("cl.exe") {
-        eprintln!("skipping: MSVC compiler unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("cl.exe"), "skipping: MSVC compiler unavailable");
     let t = P::new();
     fs::write(t.path("shared.h"), "struct ServerValue { int number; };\nextern int helper(ServerValue*);\n").unwrap();
     let first = "#include \"shared.h\"\nextern \"C\" int entry(){ServerValue local={41};return helper(&local);}\n";
@@ -298,10 +295,7 @@ fn msvc_type_server_pdb_survives_archive_relocation() {
 #[cfg(windows)]
 #[test]
 fn msvc_type_server_edits_patch() {
-    if !has("cl.exe") {
-        eprintln!("skipping: MSVC compiler unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("cl.exe"), "skipping: MSVC compiler unavailable");
     let t = P::new();
     fs::write(t.path("shared.h"), "struct ServerValue { int number; };\nextern int helper(ServerValue*);\n").unwrap();
     let compiler_pdb = t.path("compiler.pdb");
@@ -369,10 +363,7 @@ fn msvc_type_server_edits_patch() {
 #[cfg(windows)]
 #[test]
 fn uncached_links_still_reproduce_compiler_pdbs() {
-    if !has("cl.exe") {
-        eprintln!("skipping: MSVC compiler unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("cl.exe"), "skipping: MSVC compiler unavailable");
     let t = P::new();
     let cpp = t.path("entry.cpp");
     let obj = t.path("entry.obj");
@@ -783,10 +774,7 @@ fn explicit_image_base_reaches_pe_header() {
 /// refer to the same remapped complete record (including optimized inlinees).
 #[test]
 fn pdb_merges_types_and_remaps_module_symbols() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools(), "skipping: tools unavailable");
     for optimization in ["-O0", "-O2"] {
         let t = P::new();
         fs::write(
@@ -949,10 +937,10 @@ fn pdb_merges_types_and_remaps_module_symbols() {
 #[test]
 fn pdb_public_function_flags_follow_each_linker() {
     let kernel32 = Path::new("/usr/x86_64-w64-mingw32/lib/libkernel32.a");
-    if !tools() || !has("llvm-pdbutil") || !kernel32.exists() {
-        eprintln!("skipping: tools or MinGW libkernel32.a unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        tools() && has("llvm-pdbutil") && kernel32.exists(),
+        "skipping: tools or MinGW libkernel32.a unavailable"
+    );
     let t = P::new();
     // Public function flags come from COFF symbols, independently of CodeView.
     // GNU ld 2.44 can omit all publics for path-dependent CodeView records.
@@ -1639,10 +1627,7 @@ fn failed_image_or_pdb_write_cleans_up_both_outputs() {
 /// link patches: what it copied from that PDB is all still there.
 #[test]
 fn a_shared_compiler_pdb_another_link_grew_keeps_the_patch() {
-    if !has("cl.exe") {
-        eprintln!("skipping: MSVC compiler unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(has("cl.exe"), "skipping: MSVC compiler unavailable");
     let t = P::new();
     let compiler_pdb = t.path("shared.pdb");
     let compile = |name: &str, source: &str| {

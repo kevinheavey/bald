@@ -1,13 +1,12 @@
 #![cfg(unix)]
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use std::process::Command;
 
 #[test]
 fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for archive in [false, true] {
         let t = Md::new();
         std::fs::create_dir(t.path("fresh")).unwrap();
@@ -128,9 +127,7 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
 
 #[test]
 fn oversized_structural_growth_declines_before_patch_loading_but_small_growth_patches() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for size in [64 << 10, 17 << 20] {
         let t = Md::new();
         std::fs::create_dir(t.path("fresh")).unwrap();

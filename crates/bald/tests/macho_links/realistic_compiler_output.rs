@@ -52,10 +52,10 @@ const MH_WEAK_DEFINES: u32 = 0x8000;
 /// whatever mix of native and `-flto` objects holds the copies.
 #[test]
 fn native_and_bitcode_auto_hidden_copies_stay_hidden() {
-    if !have_tools() || !have_clangxx() {
-        eprintln!("skipping: clang++/llvm tools for Mach-O are missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        have_tools() && have_clangxx(),
+        "skipping: clang++/llvm tools for Mach-O are missing"
+    );
     let t = Md::new();
     let header = "extern \"C\" int puts(const char*);\n\
                   struct Logger { const char *tag; Logger(const char *t) : tag(t) {} ~Logger() { puts(tag); } };\n";

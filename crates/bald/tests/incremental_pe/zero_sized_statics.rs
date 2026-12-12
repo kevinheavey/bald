@@ -9,6 +9,7 @@ use crate::support::assemble;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, read_at_rva, tools};
 use std::process::Command;
 
@@ -74,18 +75,14 @@ fn edit_moves_rdata_residues(marker: &str) -> String {
 
 #[test]
 fn rust_zero_sized_statics_do_not_pin_rdata_topology() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     let log = edit_moves_rdata_residues("marker.cgu.0.rcgu.o");
     assert!(log.contains("patch-link:") && !log.contains("private boundary"), "{log}");
 }
 
 #[test]
 fn c_empty_markers_still_pin_rdata_topology() {
-    if !tools() {
-        return;
-    }
+    skip_unless!(tools());
     // The re-placing patch refuses; an in-place one may still apply, as the
     // marker keeps its place beside the slot it follows.
     let log = edit_moves_rdata_residues("marker.obj");

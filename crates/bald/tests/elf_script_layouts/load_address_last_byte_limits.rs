@@ -101,10 +101,7 @@ fn clear_caches(t: &AsmLinks) {
 fn last_byte_load_addresses_link_and_one_past_is_rejected() {
     let Some(t) = setup() else { return };
     let lld = reference_lld_path(Flavor::LdLld);
-    if !lld.is_file() {
-        eprintln!("skipping: the reference LLD is not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(lld.is_file(), "skipping: the reference LLD is not available");
     let bald = t.bald("ld.bfd");
     for bits in [32, 64] {
         for declared in [false, true] {

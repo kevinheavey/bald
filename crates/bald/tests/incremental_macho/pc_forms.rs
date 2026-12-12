@@ -3,6 +3,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use std::process::Command;
@@ -23,10 +24,7 @@ fn arm64_link_register_addresses_follow_physical_bodies() {
 }
 
 fn exercise(arch: &str, capture: &str) {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     for introduce in [false, true] {
         exercise_sequence(arch, capture, introduce);
     }
@@ -130,10 +128,7 @@ fn exercise_sequence(arch: &str, capture: &str, introduce: bool) {
 /// descriptor's thunk pointer and call through its code bytes.
 #[test]
 fn x86_64_patched_tlv_loads_of_defined_variables_become_leaq() {
-    if !have_tools() {
-        eprintln!("skipping: LLVM Mach-O tools unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
     let sdk = bald_test_support_macho::macho::Sdk::or_stand_in();
     let t = Md::new();
     let compile = |name, source: &str| t.cc_for("x86_64-apple-macos11", name, source);

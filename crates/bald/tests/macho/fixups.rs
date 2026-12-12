@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{
     LC_DYLD_CHAINED_FIXUPS, MachoSection, load_commands, macho_sections, read_at_vmaddr, section, segments,
     symbol_table,
@@ -31,10 +32,7 @@ fn local_pointer_relocation_is_not_treated_as_a_symbol() {
 /// encodes size = 00 with opc<1> = 1, so the size field alone gives no shift.
 #[test]
 fn arm64_simd_pageoff12_immediate_is_scaled() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // Padding keeps the constant off offset 0 of its section, so an unscaled
     // immediate lands elsewhere.
@@ -146,10 +144,7 @@ fn subtractor_pairs_apply_the_stored_addend() {
 /// either end; arm64 always names a symbol.
 #[test]
 fn subtractor_pairs_with_section_based_ends() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
     for target in [ARM64, "x86_64-apple-macos11"] {
         let t = Md::new();
         let o = t.cc_for(
@@ -305,10 +300,7 @@ fn aliases_export_what_their_targets_do() {
 /// is and whatever its width.
 #[test]
 fn pointers_dyld_cannot_fix_up_are_errors() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
     for target in [ARM64, "x86_64-apple-macos11"] {
         let t = Md::new();
         let link = |name: &str, body: &str| {
@@ -352,10 +344,7 @@ fn pointers_dyld_cannot_fix_up_are_errors() {
 /// pointer-to-GOT delta, which cannot be relaxed.
 #[test]
 fn got_slot_for_a_local_symbol_is_filled() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // `_lsym` is deliberately not .globl.
     let o = t.cc(
@@ -400,10 +389,7 @@ fn got_slot_for_a_local_symbol_is_filled() {
 /// __TEXT,__const once produced phantom rebases; it is now refused.
 #[test]
 fn chained_fixups_stay_in_writable_segments_and_point_somewhere_real() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
     let sdk = Sdk::or_stand_in();
     let t = Md::new();
     let text = ".section __TEXT,__text\n\
@@ -535,14 +521,11 @@ fn weak_definition_yields_to_strong_in_either_order() {
 /// `lipo`, x86_64 slice first, so taking slice 0 fails.
 #[test]
 fn universal_archive_input_resolves_through_the_targets_slice() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 cross toolchain unavailable");
-        return;
-    }
-    if !Command::new("lipo").arg("-info").output().is_ok_and(|o| o.status.code().is_some()) {
-        eprintln!("skipping: lipo unavailable — universal inputs NOT tested");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
+    skip_unless!(
+        Command::new("lipo").arg("-info").output().is_ok_and(|o| o.status.code().is_some()),
+        "skipping: lipo unavailable — universal inputs NOT tested"
+    );
     let t = Md::new();
     // Different return values per slice, so the exit code says which ran.
     let mk_a = |target: &str, tag: &str, ret: i32| -> PathBuf {
@@ -609,10 +592,7 @@ fn negative_arm64_addend_is_sign_extended() {
 /// lld do (Rust's and clang's profiling runtimes depend on both).
 #[test]
 fn section_boundary_symbols_resolve_and_create_missing_sections() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let object = t.cc(
         "bounds.s",
@@ -678,10 +658,7 @@ fn section_boundary_symbols_resolve_and_create_missing_sections() {
 /// miss (Rust's objects bring one).
 #[test]
 fn commons_join_an_input_common_section() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let given = t.cc("given.s", ".zerofill __DATA,__common,_given,24,4\n.globl _given\n");
     let tentative = t.cc_with(
@@ -711,10 +688,7 @@ fn commons_join_an_input_common_section() {
 /// as lld does. ld64.lld's values, where it is here, are the same.
 #[test]
 fn segment_boundary_symbols_resolve_and_create_missing_segments() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let object = t.cc(
         "segments.s",
@@ -770,10 +744,7 @@ fn segment_boundary_symbols_resolve_and_create_missing_segments() {
 /// `__mh_bundle_header`, as ld64 and lld do, and not the executable's.
 #[test]
 fn bundle_defines_its_own_header_symbol() {
-    if !have_arm64_clang() {
-        eprintln!("skipping: no arm64 Mach-O clang");
-        return;
-    }
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
     let t = Md::new();
     let base = ["--no-fork", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"];
     let bundle_ref = t.cc("bundle.c", "extern char _mh_bundle_header; char *h(void) { return &_mh_bundle_header; }");
@@ -822,9 +793,7 @@ fn weak_definition_slots_name_their_symbol() {
 /// visibility. Export lists then filter each name independently.
 #[test]
 fn aliases_inherit_definition_attributes() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for (target, arch) in [(ARM64, "arm64"), ("x86_64-apple-macos11", "x86_64")] {
         for (label, source, weak, tls, hidden) in [
             ("weak", "__attribute__((weak)) int value = 42;", true, false, false),
@@ -899,9 +868,7 @@ fn aliases_inherit_definition_attributes() {
 /// even when an export list hides the underlying definition's original name.
 #[test]
 fn weak_alias_references_use_weak_binding() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for reverse in [false, true] {
         let t = Md::new();
         let definition = t.cc("weak.c", "__attribute__((weak)) int value = 42;");
@@ -1077,9 +1044,7 @@ fn authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme() {
 /// symbol table from promising names that the loader cannot resolve.
 #[test]
 fn empty_dylib_export_commands_do_not_leak_symbol_table_definitions() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         let t = Md::new();
         let provider = t.cc_for(&format!("{arch}-apple-macos11"), "visible.c", "int hidden = 42;\n");
@@ -1142,9 +1107,7 @@ fn empty_dylib_export_commands_do_not_leak_symbol_table_definitions() {
 /// pointers must already work after rebasing, before any weak override.
 #[test]
 fn classic_weak_locations_rebase_their_default_definitions() {
-    if !have_tools() {
-        return;
-    }
+    skip_unless!(have_tools());
     for (arch, target) in [("arm64", ARM64), ("x86_64", "x86_64-apple-macos11")] {
         let t = Md::new();
         let object = t.cc_for(
@@ -1208,10 +1171,7 @@ fn classic_weak_locations_rebase_their_default_definitions() {
 /// even fail as out of range). The arm64 path already keeps the GOT slot.
 #[test]
 fn x86_64_got_load_of_absolute_symbol_is_not_relaxed() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O cross toolchain unavailable");
-        return;
-    }
+    skip_unless!(have_tools(), "skipping: Mach-O cross toolchain unavailable");
     for (binding, separate) in [(".globl _abs_sym", false), ("", false), (".globl _abs_sym", true)] {
         let t = Md::new();
         let definition = format!("{binding}\n_abs_sym = 0x321\n");

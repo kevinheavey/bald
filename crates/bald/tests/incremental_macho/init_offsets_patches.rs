@@ -73,10 +73,7 @@ fn verify(image: &Path, arch: &str, expected: u32) {
 
 #[test]
 fn chained_constructor_tables_keep_plain_body_patches() {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O compiler or LLVM tools unavailable");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O compiler or LLVM tools unavailable");
     for arch in ["arm64", "x86_64"] {
         for incremental in [false, true] {
             let t = Md::new();

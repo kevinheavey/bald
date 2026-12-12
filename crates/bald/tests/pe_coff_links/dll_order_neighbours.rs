@@ -119,9 +119,7 @@ fn lld_delayed_import_groups_follow_the_same_discovery_order() {
 
 #[test]
 fn lld_incremental_relinks_insert_an_earlier_discovered_dll() {
-    if !tools() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools());
     for flavor in [Flavor::LdLld, Flavor::LldLink] {
         let t = P::new();
         let library = umbrella(&t, ["alpha.dll", "zeta.dll"], false);

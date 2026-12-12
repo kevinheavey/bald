@@ -324,10 +324,7 @@ fn gnu_lto_script_conditional_reads_a_name_an_ir_common_defines() {
 #[test]
 fn gnu_clang_lto_weak_wrapped_reference_extracts_the_archive_wrapper() {
     let Some(case) = LtoCase::new(STYLE) else { return };
-    if !case.lto("clang") {
-        eprintln!("skipping: no clang -flto / LLVMgold");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(case.lto("clang"), "skipping: no clang -flto / LLVMgold");
     case.write(
         "m.c",
         "#include <stdio.h>\nextern long t(void) __attribute__((weak));\n\

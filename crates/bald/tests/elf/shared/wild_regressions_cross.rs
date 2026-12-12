@@ -4,6 +4,7 @@
 //! them, and Bald must link them or reject them cleanly.
 
 use super::*;
+use bald_test_support_host_tools::skip_unless;
 
 fn clang_targets(target: &str) -> bool {
     let Ok(probe) = tempfile::tempdir() else {
@@ -147,9 +148,7 @@ fn wild_3004_add_sub_relocations_on_undersized_fields() {
 /// truncated section.
 #[test]
 fn wild_3002_aarch64_tls_relaxations_in_short_sections() {
-    if !clang_targets("aarch64-linux-gnu") {
-        return;
-    }
+    skip_unless!(clang_targets("aarch64-linux-gnu"));
     let relocations = [
         "R_AARCH64_TLSDESC_ADR_PAGE21",
         "R_AARCH64_TLSDESC_LD64_LO12",
@@ -221,9 +220,7 @@ fn wild_2992_2986_call_pairs_missing_their_second_instruction() {
 /// Wild #2991: R_RISCV_ALIGN claimed more padding than its section held.
 #[test]
 fn wild_2991_riscv_align_padding_past_section_end() {
-    if !clang_targets("riscv64-linux-gnu") {
-        return;
-    }
+    skip_unless!(clang_targets("riscv64-linux-gnu"));
     for (tail, addend) in [(8, 6), (4, 6), (8, 76), (0, 6)] {
         let t = TestDir::new();
         let source = format!(
@@ -246,10 +243,7 @@ fn wild_2993_riscv_tlsdesc_relocations() {
     std::fs::write(&src, "__thread int tls_var __attribute__((tls_model(\"global-dynamic\"))) = 40;\nint _start(void) { return tls_var; }\n").unwrap();
     let object = t.path("tls.o");
     let compiled = Command::new("clang").args(flags).arg("-c").arg(&src).arg("-o").arg(&object).output().unwrap();
-    if !compiled.status.success() {
-        eprintln!("skipping: clang has no RISC-V TLSDESC dialect");
-        return;
-    }
+    skip_unless!(compiled.status.success(), "skipping: clang has no RISC-V TLSDESC dialect");
     // binutils before 2.43 prints these as "unrecognized: 3e"; LLVM's
     // readelf knows them whenever clang can emit them.
     if let Ok(out) = Command::new("llvm-readelf").arg("-rW").arg(&object).output() {
@@ -291,9 +285,7 @@ fn wild_3015_riscv_out_of_order_relaxation_relocations() {
 /// string section panicked in string merging under --gc-sections.
 #[test]
 fn wild_3016_riscv_section_symbol_relocation_into_merged_strings() {
-    if !clang_targets("riscv64-linux-gnu") {
-        return;
-    }
+    skip_unless!(clang_targets("riscv64-linux-gnu"));
     let entry_source = ".option norvc\n.text\n.globl _start\n_start:\ncall graph_relay\n";
     for addend in 0..=10 {
         let t = TestDir::new();
@@ -326,9 +318,7 @@ fn wild_3016_riscv_section_symbol_relocation_into_merged_strings() {
 #[test]
 fn wild_3119_riscv_relaxation_keeps_function_alignment_across_rvc_and_non_rvc() {
     let gcc = "riscv64-linux-gnu-gcc";
-    if !Command::new(gcc).arg("--version").output().is_ok_and(|out| out.status.success()) {
-        return;
-    }
+    skip_unless!(Command::new(gcc).arg("--version").output().is_ok_and(|out| out.status.success()));
     let t = TestDir::new();
     let a = compile_with(
         &t,

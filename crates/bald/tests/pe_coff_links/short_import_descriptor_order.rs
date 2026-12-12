@@ -21,10 +21,10 @@ fn short_import_library(t: &P, dll: &str, export: &str, archive: &str) -> PathBu
 /// when a dlltool-style (long-format) library sits between them.
 #[test]
 fn gnu_short_import_descriptors_follow_archive_name_order() {
-    if !has("llvm-mc") || !has("llvm-readobj") || !has("llvm-dlltool") {
-        eprintln!("skipping: llvm-mc, llvm-readobj or llvm-dlltool missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has("llvm-mc") && has("llvm-readobj") && has("llvm-dlltool"),
+        "skipping: llvm-mc, llvm-readobj or llvm-dlltool missing"
+    );
     let t = P::new();
     let zeta = short_import_library(&t, "zeta", "zeta_v", "libaaa.dll.a");
     let alpha = short_import_library(&t, "alpha", "alpha_v", "libzzz.dll.a");
@@ -67,10 +67,10 @@ fn gnu_short_import_descriptors_follow_archive_name_order() {
 
 #[test]
 fn gnu_mixed_import_descriptors_follow_archive_name_order() {
-    if !has("llvm-mc") || !has("llvm-readobj") || !has("llvm-dlltool") {
-        eprintln!("skipping: llvm-mc, llvm-readobj or llvm-dlltool missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        has("llvm-mc") && has("llvm-readobj") && has("llvm-dlltool"),
+        "skipping: llvm-mc, llvm-readobj or llvm-dlltool missing"
+    );
     let t = P::new();
     let zeta = short_import_library(&t, "zeta", "zeta_v", "libaaa.dll.a");
     let alpha = short_import_library(&t, "alpha", "alpha_v", "libzzz.dll.a");

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -15,9 +16,7 @@ fn reference_gnu_ld() -> Option<PathBuf> {
 
 #[test]
 fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_override_of_a_common() {
-    if !tools_available(&["gcc"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["gcc"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
@@ -88,9 +87,7 @@ fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_o
 
 #[test]
 fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_out() {
-    if !tools_available(&["gcc", "ar"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["gcc", "ar"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
@@ -144,9 +141,7 @@ fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_
 
 #[test]
 fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as_needed_library_unneeded() {
-    if !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["gcc", "readelf"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
@@ -205,9 +200,7 @@ fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as
 /// yet; a DSO arriving after the PROVIDE cannot affect that opening decision.
 #[test]
 fn gnu_positional_provide_predicates_keep_script_and_dso_chronology() {
-    if !tools_available(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["gcc", "readelf"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;

@@ -56,10 +56,7 @@ fn pr_18695_pc32_overflow_is_an_error() {
 fn pr_18780_arm_plt_reaches_distant_got() {
     let sysroot = "/usr/arm-linux-gnueabihf";
     let Some(f) = Fixture::new(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
-    if !Path::new(sysroot).is_dir() {
-        eprintln!("skipping: no {sysroot}");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(Path::new(sysroot).is_dir(), "skipping: no {sysroot}");
     let cc = "arm-linux-gnueabihf-gcc";
     f.cc(cc, "lib.c", "int ext(void) { return 42; }\n", &["-fPIC"]);
     f.run_ok(cc, &["-shared", "lib.o", "-o", "libext.so"]);

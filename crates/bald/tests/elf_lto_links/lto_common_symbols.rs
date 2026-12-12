@@ -28,9 +28,7 @@ fn have_clang_thin_lto(dir: &Path) -> bool {
 fn lld_thin_lto_larger_ir_common_prevails_over_an_earlier_smaller_one() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    if !have_clang_thin_lto(dir) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_clang_thin_lto(dir));
     std::fs::write(
         dir.join("d1.c"),
         r#"#include <stdio.h>

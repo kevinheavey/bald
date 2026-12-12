@@ -8,10 +8,10 @@ use std::process::Command;
 /// reference`).
 #[test]
 fn gnu_patch_drops_a_version_only_a_symver_reference_required() {
-    if !available("gcc") || !available("readelf") {
-        eprintln!("skipping: gcc or readelf not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("readelf"),
+        "skipping: gcc or readelf not available"
+    );
     let temp = scratch(&["ld"]);
     let dir = temp.path();
     std::fs::write(dir.join("lib.c"), "int old_fn(int x) { return x * 10; }\nint new_fn(int x) { return x + 7; }\n")
@@ -66,10 +66,10 @@ fn gnu_patch_drops_a_version_only_a_symver_reference_required() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn patch_merges_cet_properties_again_when_the_restricting_object_changes() {
-    if !available("gcc") || !available("readelf") {
-        eprintln!("skipping: gcc or readelf not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("readelf"),
+        "skipping: gcc or readelf not available"
+    );
     let temp = scratch(&["ld"]);
     let dir = temp.path();
     std::fs::write(

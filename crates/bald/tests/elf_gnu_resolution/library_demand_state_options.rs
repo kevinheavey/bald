@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::run_ok;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -58,9 +59,7 @@ fn needed(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
 /// `f4`, and the program prints `ctor L1` before `a0`.
 #[test]
 fn as_needed_library_answering_a_versioned_reference_stays_needed_after_a_later_definition() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("versioned-first-read");
     cc(
         &dir,
@@ -109,9 +108,7 @@ fn as_needed_library_answering_a_versioned_reference_stays_needed_after_a_later_
 /// but here the binding itself picks a definition of the wrong version.
 #[test]
 fn versioned_reference_binds_the_named_version_beside_a_later_plain_reference() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("versioned-plain-merge");
     cc(
         &dir,
@@ -177,9 +174,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 /// group archive.
 #[test]
 fn group_rescan_extracts_an_earlier_archive_member_before_keeping_an_as_needed_library() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("group-archive-before-library");
     cc(&dir, "main", &[], "int main(void) { return 0; }\n");
     cc(
@@ -271,9 +266,7 @@ fn group_rescan_extracts_an_earlier_archive_member_before_keeping_an_as_needed_l
 /// extraction unless the check is on.
 #[test]
 fn no_undefined_shared_library_does_not_extract_an_earlier_member_for_a_dso_reference() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("no-undefined-backward-dso");
     cc(&dir, "main", &[], "int run_main(void) { return 0; }\n");
     cc(
@@ -318,9 +311,7 @@ fn no_undefined_shared_library_does_not_extract_an_earlier_member_for_a_dso_refe
 /// with GNU ld.
 #[test]
 fn dropped_as_needed_dependency_does_not_shadow_a_later_archive_member() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "ar", "readelf"]));
     let dir = scratch("dropped-dependency-shadow");
     cc(
         &dir,
@@ -375,9 +366,7 @@ fn dropped_as_needed_dependency_does_not_shadow_a_later_archive_member() {
 /// `libL3.so` at run time and the program prints `L3 L1f3`.
 #[test]
 fn lto_repeated_as_needed_library_is_needed_at_the_listing_that_kept_it() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("lto-repeated-listing");
     cc(
         &dir,
@@ -387,10 +376,10 @@ fn lto_repeated_as_needed_library_is_needed_at_the_listing_that_kept_it() {
          extern const char *f0(void);\n\
          int main(void) { printf(\"%s %s\\n\", f1 ? f1() : \"none\", f0()); return 0; }\n",
     );
-    if !std::fs::read(dir.join("main.o")).unwrap().windows(13).any(|w| w == b".gnu.lto_main") {
-        eprintln!("skipping: gcc -flto produced no IR");
-        return;
-    }
+    skip_unless!(
+        std::fs::read(dir.join("main.o")).unwrap().windows(13).any(|w| w == b".gnu.lto_main"),
+        "skipping: gcc -flto produced no IR"
+    );
     shared(&dir, "L1", "const char *f1(void) { return \"L1\"; }\nconst char *f3(void) { return \"L1f3\"; }\n");
     shared(
         &dir,
@@ -421,9 +410,7 @@ fn lto_repeated_as_needed_library_is_needed_at_the_listing_that_kept_it() {
 /// libraries and `--no-as-needed` link.
 #[test]
 fn lto_reference_binds_a_versioned_as_needed_library() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
+    skip_unless!(have(&["gcc", "readelf"]));
     let dir = scratch("lto-versioned-library");
     cc(
         &dir,
@@ -431,10 +418,10 @@ fn lto_reference_binds_a_versioned_as_needed_library() {
         &["-flto"],
         "#include <stdio.h>\nextern const char *f4(void);\nint main(void) { puts(f4()); return 0; }\n",
     );
-    if !std::fs::read(dir.join("main.o")).unwrap().windows(13).any(|w| w == b".gnu.lto_main") {
-        eprintln!("skipping: gcc -flto produced no IR");
-        return;
-    }
+    skip_unless!(
+        std::fs::read(dir.join("main.o")).unwrap().windows(13).any(|w| w == b".gnu.lto_main"),
+        "skipping: gcc -flto produced no IR"
+    );
     cc(&dir, "l2", &[], "const char *f4(void) { return \"L2\"; }\n");
     std::fs::write(dir.join("l2.map"), "L2_1 { global: *; };\n").unwrap();
     run_ok(

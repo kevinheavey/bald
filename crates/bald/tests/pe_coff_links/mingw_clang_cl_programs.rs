@@ -1,5 +1,6 @@
 use crate::support::bald_command;
 use crate::support::imported_dlls;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, header_field, readobj, run};
 use std::path::Path;
@@ -103,10 +104,7 @@ fn mingw_help_lists_auto_import_for_libtool() {
 /// --identify-strict --identify`). (not an import library?)".
 #[test]
 fn gnu_import_library_is_identified_by_dlltool() {
-    if !tools() || !has("x86_64-w64-mingw32-dlltool") {
-        eprintln!("skipping: x86_64-w64-mingw32-dlltool missing");
-        return;
-    }
+    skip_unless!(tools() && has("x86_64-w64-mingw32-dlltool"), "skipping: x86_64-w64-mingw32-dlltool missing");
     let t = P::new();
     let object = t.assemble(
         "d",
@@ -158,10 +156,7 @@ fn gnu_import_library_is_identified_by_dlltool() {
 /// import libraries' file names.
 #[test]
 fn mingw_import_descriptors_follow_archive_name_order() {
-    if !tools() || !has("x86_64-w64-mingw32-dlltool") {
-        eprintln!("skipping: x86_64-w64-mingw32-dlltool missing");
-        return;
-    }
+    skip_unless!(tools() && has("x86_64-w64-mingw32-dlltool"), "skipping: x86_64-w64-mingw32-dlltool missing");
     let t = P::new();
     let implib = |dll: &str, export: &str, archive: &str| {
         let def = t.path(&format!("{dll}.def"));

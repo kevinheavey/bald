@@ -29,9 +29,7 @@ fn link_dir(dir: &Path, name: &str, target: &Path) -> PathBuf {
 /// it; only the GNU personality is affected.)
 #[test]
 fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
-    if !tools_available(&["gcc", "nm"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools_available(&["gcc", "nm"]));
     let Some(reference) = reference_gnu_ld() else {
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;

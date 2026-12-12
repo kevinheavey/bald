@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -111,9 +112,7 @@ SECTIONS {
 /// caller as GCC writes it for `-mcmodel=large`.
 #[test]
 fn aarch64_range_veneers_get_symbols_and_code_mapping_symbols() {
-    if !tools_available(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump", "readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let low = assemble(dir, "low.s", VENEER_LOW);
@@ -171,9 +170,7 @@ const BTI_NOTE: &str = "\t.section .note.gnu.property,\"a\"
 /// the wrong import.
 #[test]
 fn aarch64_gnu_bti_shared_library_plt_entries_match_gnu_ld() {
-    if !tools_available(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump", "readelf"]) {
-        return;
-    }
+    skip_unless!(tools_available(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-objdump", "readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
     let dir = dir.path();
     let dep = assemble(

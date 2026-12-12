@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -132,10 +133,7 @@ const WORD_PROGRAM: &str = "#include <stdio.h>\n\
 /// LLD 23's export of the canonical IFUNC: `STT_FUNC` at its `.iplt` entry.
 fn assert_exported_word_ifunc_is_canonical(target: &Target, dir: &Path, bin: &Path) {
     let gcc = format!("{}-gcc", target.triple);
-    if !available(&gcc) {
-        eprintln!("skipping the gcc check: {gcc} is not available");
-        return;
-    }
+    skip_unless!(available(&gcc), "skipping the gcc check: {gcc} is not available");
     std::fs::write(dir.join("word.c"), WORD_PROGRAM).expect("write word.c");
     link_ok(
         Command::new(&gcc).current_dir(dir).env("BALD_CACHE", "0").arg(format!("-B{}/", bin.display())).args([
@@ -216,9 +214,7 @@ fn assert_pie_and_library_canonical(target: &Target, dir: &Path, bin: &Path) {
 /// ready.
 #[test]
 fn lld_arm_direct_ifunc_address_is_canonical() {
-    if !ARM.usable() {
-        return;
-    }
+    skip_unless!(ARM.usable());
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     assert_pie_and_library_canonical(&ARM, dir.path(), &bin);
@@ -250,9 +246,7 @@ fn lld_arm_direct_ifunc_address_is_canonical() {
 /// relocation outright.
 #[test]
 fn lld_ppc64le_toc_relative_ifunc_address_is_canonical() {
-    if !PPC64LE.usable() {
-        return;
-    }
+    skip_unless!(PPC64LE.usable());
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     assert_pie_and_library_canonical(&PPC64LE, dir.path(), &bin);

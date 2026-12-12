@@ -32,10 +32,7 @@ fn symbol(file: &Path, name: &str) -> Option<u64> {
 /// which applies `-Tdata` only to a non-empty `.data`.)
 #[test]
 fn gnu_tdata_without_data_input_still_places_following_bss() {
-    if !available("gcc") || !available("nm") {
-        eprintln!("skipping: gcc or nm missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("gcc") && available("nm"), "skipping: gcc or nm missing");
     let dir = tempfile::tempdir().expect("temp dir");
     let source = dir.path().join("fw.c");
     std::fs::write(

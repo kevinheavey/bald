@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,9 +28,7 @@ fn compile(dir: &Path, compiler: &str, target: Option<&str>, name: &str, source:
 
 #[test]
 fn gnu_ppc_loader_bound_ifunc_word_does_not_allocate_a_local_resolver_slot() {
-    if !available("clang") || !available("readelf") {
-        return;
-    }
+    skip_unless!(available("clang") && available("readelf"));
     let gnu = available("powerpc64le-linux-gnu-ld").then_some(PathBuf::from("powerpc64le-linux-gnu-ld"));
     for (target, emulation, record) in [
         ("powerpc-linux-gnu", "elf32ppclinux", "R_PPC_ADDR32"),
@@ -95,16 +94,12 @@ fn gnu_ppc_loader_bound_ifunc_word_does_not_allocate_a_local_resolver_slot() {
 
 #[test]
 fn ppc64_mixed_ifunc_calls_got_loads_and_words_keep_their_function_addresses() {
-    if !available("powerpc64le-linux-gnu-gcc") || !available("qemu-ppc64le") {
-        return;
-    }
+    skip_unless!(available("powerpc64le-linux-gnu-gcc") && available("qemu-ppc64le"));
     let prefix = std::env::var_os("BALD_TEST_SYSROOT_PREFIX").map(PathBuf::from).unwrap_or_default();
     let sysroot = prefix.join("usr/powerpc64le-linux-gnu");
     let sysroot =
         if sysroot.join("lib/ld64.so.2").exists() { sysroot } else { PathBuf::from("/usr/powerpc64le-linux-gnu") };
-    if !sysroot.join("lib/ld64.so.2").exists() {
-        return;
-    }
+    skip_unless!(sysroot.join("lib/ld64.so.2").exists());
     let dir = tempfile::tempdir().unwrap();
     let definition = compile(dir.path(), "powerpc64le-linux-gnu-gcc", None, "definition", DEFINITION);
     let uses = compile(

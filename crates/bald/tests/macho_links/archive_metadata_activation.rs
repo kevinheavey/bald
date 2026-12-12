@@ -141,10 +141,7 @@ fn activated_members_and_dylib_providers_order_as_in_ld64_lld() {
 #[cfg(unix)]
 #[test]
 fn native_metadata_activates_ir_and_autolinked_libraries() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: clang/llvm tools for Mach-O are missing");
     let Ok(config) = Command::new("llvm-config").arg("--libdir").output() else {
         eprintln!("skipping: llvm-config missing");
         return;

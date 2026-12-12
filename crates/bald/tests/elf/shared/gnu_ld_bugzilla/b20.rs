@@ -371,9 +371,7 @@ fn pr_19152_gc_sections_keeps_linker_symbols_global() {
 /// section's first word.
 #[test]
 fn pr_19171_weak_hidden_start_symbol_in_shared_library() {
-    if !elf_x86_64_host() || !have(&["gcc"]) {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["gcc"]));
     let decl = "extern int __start_my_section __attribute__((weak,visibility(\"hidden\")));\n";
     let sources = [
         ("x.c", format!("extern int a;\n{decl}int dump1() {{ int* ap = &__start_my_section; return ap[0]; }}\n")),

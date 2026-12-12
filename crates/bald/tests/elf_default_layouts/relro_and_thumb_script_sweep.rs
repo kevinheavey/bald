@@ -185,9 +185,7 @@ fn gnu_nmagic_image_without_bss_keeps_bss_start_and_end_at_the_data_end() {
 
 #[test]
 fn gnu_nmagic_empty_bss_still_aligns_its_logical_cursor() {
-    if !available("as") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(available("as"));
     for alignment in [8, 4096] {
         let t = TestDir::new();
         let object = assemble_with(

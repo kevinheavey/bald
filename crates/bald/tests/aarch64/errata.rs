@@ -6,6 +6,7 @@
 
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, sym_addr};
 use bald_test_support_elf::aarch64::{A, tools, without_segment};
+use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -138,10 +139,7 @@ fn erratum_843419_moves_relocated_loads_to_stubs() {
 
 #[test]
 fn erratum_843419_stubs_precede_linker_script_data() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // The stubs follow the last input section, ahead of what the script
     // places after it, as GNU ld's stub section and lld's patch section do:
     // `tail` is assigned past them and its data keeps its bytes.
@@ -168,10 +166,7 @@ fn erratum_843419_stubs_precede_linker_script_data() {
 
 #[test]
 fn erratum_843419_relays_out_until_no_new_sequence_appears() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // .mytext follows .text. Its sequence sits at page offset 0xff0 until
     // the stub for .text moves it eight bytes to 0xff8, so only a second
     // scan of the new layout finds it.
@@ -228,10 +223,7 @@ value2: .quad 2
 
 #[test]
 fn erratum_843419_stubs_follow_their_section_beyond_branch_reach() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // With the branch range narrowed below the code size (test-only knob),
     // the stub cannot wait for the end of .text: it follows .text.a, and
     // the branch across the rest of .text needs a veneer.
@@ -250,10 +242,7 @@ fn erratum_843419_stubs_follow_their_section_beyond_branch_reach() {
 
 #[test]
 fn erratum_835769_moves_multiply_accumulate_after_memory_access() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = r"
     .text
     .globl _start
@@ -299,10 +288,7 @@ value: .quad 0
 
 #[test]
 fn erratum_843419_turns_a_reachable_adrp_into_adr_by_default() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // GNU ld's `full` (its default) and `adr` forms: the ADRP of a sequence
     // whose page an ADR reaches becomes that ADR, and nothing moves.
     let t = A::new();
@@ -324,10 +310,7 @@ fn erratum_843419_turns_a_reachable_adrp_into_adr_by_default() {
 
 #[test]
 fn unused_843419_stubs_read_the_same_over_a_reused_output() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     // The ADR fix leaves its reserved stub unused: zero in a fresh file, and
     // once kept a reused file's bytes (or the reused path's no-op padding).
     let t = A::new();
@@ -355,10 +338,7 @@ fn unused_843419_stubs_read_the_same_over_a_reused_output() {
 /// stub overwrote `far`'s first instruction and the program looped.
 #[test]
 fn erratum_843419_stubs_between_scripted_inputs_keep_their_room() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = ERRATUM_REACH;
     let t = A::new();
     let o = assemble(&t, "reach.s", src);
@@ -388,10 +368,7 @@ fn erratum_843419_stubs_between_scripted_inputs_keep_their_room() {
 /// and the site left unpatched. The program reads its own site back.
 #[test]
 fn erratum_843419_end_stubs_survive_a_landing_pad_in_a_scripted_section() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = r#"
     .section .text.a, "ax", %progbits
     .globl site
@@ -462,10 +439,7 @@ sym: .quad 5
 /// far` entered the moved load and the program crashed; lld exits 42.
 #[test]
 fn erratum_843419_end_stubs_and_thunks_do_not_overlap() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = r#"
     .section .text.a, "ax", %progbits
     .globl _start
@@ -533,10 +507,7 @@ fn branch_target_bl(exe: &Path, va: u64) -> u64 {
 /// own site back.
 #[test]
 fn erratum_843419_stubs_stay_in_their_overlay_member() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let member = |name: &str, add: u32| {
         format!(
             r#"
@@ -640,10 +611,7 @@ value: .quad 40
 /// relinks in full. Either way the output equals a scratch link.
 #[test]
 fn incremental_erratum_patches_match_scratch_links() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = |dependent: bool, value: u32| {
         let load = if dependent { "x1" } else { "x5" };
         format!(
@@ -679,10 +647,7 @@ fn incremental_erratum_patches_match_scratch_links() {
 /// that keeps every body's size is patched in place, as a scratch link has it.
 #[test]
 fn cached_links_with_erratum_fixes_patch_in_place() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
+    skip_unless!(tools(), "skipping: tools unavailable");
     let src = |value: u32| {
         format!(
             ".section .text.a,\"ax\"\n.globl _start\n_start:\n bl f\n mov x8, #93\n svc #0\n\

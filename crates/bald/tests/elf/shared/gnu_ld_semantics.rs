@@ -10,9 +10,7 @@ fn run_here(t: &TestDir, program: &str) -> String {
 
 #[test]
 fn gnu_export_nominations_match_across_worker_counts() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let t = TestDir::new();
     for name in ["one", "two"] {
         write(

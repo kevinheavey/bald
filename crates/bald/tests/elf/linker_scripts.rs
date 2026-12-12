@@ -347,9 +347,7 @@ fn linker_script_data_commands_and_fill_write_bytes() {
 
 #[test]
 fn linker_script_phdrs_declares_the_program_headers() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -582,9 +580,7 @@ fn an_empty_phdrs_load_takes_gnu_lds_running_offset() {
 
 #[test]
 fn linker_script_handles_gnu_lds_own_default_script() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to take the default script from");
         return;
@@ -637,9 +633,7 @@ fn linker_script_handles_gnu_lds_own_default_script() {
 /// creep a few bytes a pass until it spilled onto the next page.
 #[test]
 fn gnu_lds_default_scripts_for_every_output_kind_link_programs_that_run() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to take the default scripts from");
         return;
@@ -838,9 +832,7 @@ fn memory_attributes_place_unassigned_output_sections() {
 
 #[test]
 fn linker_script_include_and_sorting() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -889,9 +881,7 @@ fn linker_script_include_and_sorting() {
 
 #[test]
 fn linker_script_overlays_share_an_address() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -1372,9 +1362,7 @@ fn linker_script_version_and_nocrossrefs() {
 
 #[test]
 fn linker_script_automatic_binning_paths_agree() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
 
     // Over 8192 input sections takes the parallel path; a --unique pattern
     // matching nothing forces the serial one without changing the image.
@@ -1405,9 +1393,7 @@ fn linker_script_automatic_binning_paths_agree() {
 
 #[test]
 fn oformat_binary_writes_the_image_itself() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -1583,10 +1569,10 @@ fn emit_relocs_describes_what_the_linker_wrote() {
 
 #[test]
 fn emit_relocs_names_imports_and_merged_strings() {
-    if !bald_test_support_dynamic::prerequisites::runtime_host(glibc_static_available, "skipping: glibc not installed")
-    {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
+        glibc_static_available,
+        "skipping: glibc not installed"
+    ));
     // A dynamic C++ program: calls through the PLT must name the imported
     // symbol (they are not in an ordinary .symtab at all), and references
     // into merged string data must name the section and the offset the
@@ -1605,10 +1591,7 @@ fn emit_relocs_names_imports_and_merged_strings() {
     );
     let exe = t.path("cpp.out");
     let build = driver(&t, "g++").args(["-O1", "-o"]).arg(&exe).arg(&src).arg("-Wl,--emit-relocs").output().unwrap();
-    if !build.status.success() {
-        eprintln!("skipping: no working C++ toolchain here");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(build.status.success(), "skipping: no working C++ toolchain here");
     assert_eq!(run(&exe).status.code(), Some(39));
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(
@@ -1646,9 +1629,7 @@ fn linker_script_region_overflow_is_an_error() {
 /// which bald follows. A second SECTIONS script is still an error.
 #[test]
 fn a_positional_script_with_sections_augments_the_default_layout_like_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -1909,9 +1890,7 @@ fn program_headers_cover_every_allocated_note() {
 
 #[test]
 fn linker_script_reverse_nested_sorts_and_asciz_match_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -1979,9 +1958,7 @@ fn linker_script_reverse_nested_sorts_and_asciz_match_gnu_ld() {
 
 #[test]
 fn load_addresses_follow_gnu_lds_rules() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -2101,9 +2078,7 @@ fn overwrite_sections_redefines_a_description() {
 
 #[test]
 fn expression_values_and_sections_match_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -2167,9 +2142,7 @@ const ORPHAN_KINDS: &str = ".globl main\n.text\nmain: .byte 0xc3\n\
 
 #[test]
 fn orphans_and_segments_match_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -2259,9 +2232,7 @@ fn orphans_and_segments_match_gnu_ld() {
 
 #[test]
 fn relocatable_links_walk_the_script() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -2314,9 +2285,7 @@ fn relocatable_links_walk_the_script() {
 
 #[test]
 fn section_addresses_from_expressions_stay_put() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     let Some(ld) = system_ld() else {
         eprintln!("skipping: no system ld to compare against");
         return;
@@ -3016,9 +2985,7 @@ fn implicit_script_absolutes_are_script_symbols_in_pie() {
 
 #[test]
 fn unmatched_overwrite_sections_use_lld_orphan_positions_and_replay_their_bodies() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     for (index, (extra_flags, prefix, sections, description)) in [
         ("a", "", ". = 0x400000; .text ALIGN(0x1000) : { *(.text) } .data ALIGN(0x1000) : { *(.data) } .bss : { *(.bss) }", ".new : { begin = .; *(.extra) BYTE(9) end = .; }"),
         ("a", "", ". = 0x400000; image_begin = .; .text ALIGN(0x1000) : { *(.text) } text_end = .; .rodata ALIGN(0x1000) : { *(.rodata) } .data ALIGN(0x1000) : { *(.data) } .bss : { *(.bss) } image_end = .;", ".new : { begin = .; *(.extra) BYTE(9) end = .; }"),
@@ -3075,9 +3042,7 @@ fn contents(exe: &Path, section: &str) -> String {
 
 #[test]
 fn implicit_script_promotes_shared_defsym_chains_in_dependency_order() {
-    if !x86_64_host() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(x86_64_host());
     for count in [1, 64, 512] {
         let mut t = TestDir::new();
         t.compile("read.s", ".globl _start\n_start: mov $readback,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n", &[]);

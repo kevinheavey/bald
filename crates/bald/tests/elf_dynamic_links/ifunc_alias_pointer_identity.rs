@@ -7,6 +7,7 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
+use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
@@ -45,10 +46,7 @@ fn loader_status(t: &AsmLinks) -> Option<i32> {
 
 #[test]
 fn exported_ifunc_alias_addresses_follow_each_reference() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && gnu_ld().is_file(), "skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
     let t = AsmLinks::new();
     let library = t.compile("cc", "library.c", &["-fPIC", "-O2"], LIBRARY);
     t.write("loader.c", LOADER);
@@ -70,10 +68,7 @@ fn exported_ifunc_alias_addresses_follow_each_reference() {
 /// aliases.
 #[test]
 fn script_assigned_ifunc_alias_exports_the_resolver() {
-    if !elf_x86_64_host() || !gnu_ld().is_file() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
-        return;
-    }
+    skip_unless!(elf_x86_64_host() && gnu_ld().is_file(), "skipping: needs an x86-64 Linux ELF host and GNU ld 2.44");
     let t = AsmLinks::new();
     t.write("loader.c", LOADER);
     t.tool("cc", &["loader.c", "-ldl", "-o", "loader"]);

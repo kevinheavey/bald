@@ -18,9 +18,7 @@ fn archive_common_providers_coalesce_grow_align_retire_and_restore_imports_arm64
 }
 
 fn archive_common_providers(target: &'static Target) {
-    if !tools() || !has("llvm-dlltool") || !has("llvm-ar") {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-dlltool") && has("llvm-ar"));
     let inputs = FixtureInputs::new(target);
     let have_pdbutil = has("llvm-pdbutil");
     for thin in [false, true] {

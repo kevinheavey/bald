@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, run};
 use std::path::{Path, PathBuf};
@@ -41,16 +42,10 @@ fn link_mingw(linker: &Path, image: &Path, inputs: &[&Path]) -> Output {
 /// duplicates; every order links (exit 17 / 7).
 #[test]
 fn lld_lto_codegen_only_comdats_shared_with_a_native_object_link() {
-    if !has("clang++") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang++") && has("llvm-dlltool"), "skipping: clang++ or llvm-dlltool missing");
     let ld_lld = reference_lld_path(Flavor::LdLld);
     let lld_link = reference_lld_path(Flavor::LldLink);
-    if !ld_lld.is_file() || !lld_link.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(ld_lld.is_file() && lld_link.is_file(), "skipping: no reference LLD");
     let t = P::new();
 
     // MinGW: `.refptr.counter`.
@@ -135,15 +130,9 @@ fn lld_lto_codegen_only_comdats_shared_with_a_native_object_link() {
 /// 44). MinGW mode allows duplicate weak definitions.
 #[test]
 fn lld_lto_bitcode_weak_definition_between_native_weak_defaults_is_no_duplicate() {
-    if !has("clang") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
     let reference = reference_lld_path(Flavor::LldLink);
-    if !reference.is_file() {
-        eprintln!("skipping: no reference lld-link");
-        return;
-    }
+    skip_unless!(reference.is_file(), "skipping: no reference lld-link");
     let t = P::new();
     let cc = |name: &str, source: &str, flags: &[&str]| {
         let path = t.path(name);
@@ -208,16 +197,10 @@ fn lld_lto_bitcode_weak_definition_between_native_weak_defaults_is_no_duplicate(
 /// override and links (exit 43); MinGW ld.lld too.
 #[test]
 fn lld_lto_strong_override_of_a_native_function_section_weak_default_links() {
-    if !has("clang++") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang++ or llvm-dlltool missing");
-        return;
-    }
+    skip_unless!(has("clang++") && has("llvm-dlltool"), "skipping: clang++ or llvm-dlltool missing");
     let lld_link = reference_lld_path(Flavor::LldLink);
     let ld_lld = reference_lld_path(Flavor::LdLld);
-    if !lld_link.is_file() || !ld_lld.is_file() {
-        eprintln!("skipping: no reference LLD");
-        return;
-    }
+    skip_unless!(lld_link.is_file() && ld_lld.is_file(), "skipping: no reference LLD");
     let t = P::new();
     let header = "__declspec(dllexport) inline int shared() { return 2; }\n";
     let weak = format!("{header}extern \"C\" __attribute__((weak)) int hook() {{ return 1; }}\n");

@@ -11,10 +11,10 @@ use std::process::Command;
 /// `u1_base`.
 #[test]
 fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
-    if !available("clang") || !available("wine") {
-        eprintln!("skipping: clang or wine not available");
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("wine"),
+        "skipping: clang or wine not available"
+    );
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::create_dir(dir.join("scratch")).unwrap();

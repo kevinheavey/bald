@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
-    if !elf_x86_64_host() || !glibc_static_available() {
-        return;
-    }
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && glibc_static_available());
     let mut t = TestDir::new();
     let importer = t.obj("audit-import.s", ".text\n.globl audit_import\naudit_import: jmp audit_target@PLT\n", &[]);
     let target = t.obj("audit-target.s", ".text\n.globl audit_target\naudit_target: mov $42,%eax\n ret\n", &[]);

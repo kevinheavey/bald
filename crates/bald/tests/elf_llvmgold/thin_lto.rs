@@ -1,4 +1,5 @@
 use super::support::{Case, age_file, combined_output, count_entries, line_count, remove_if_present};
+use bald_test_support_host_tools::skip_unless;
 use std::fs;
 
 #[test]
@@ -135,9 +136,7 @@ fn thinlto() {
     ) else {
         return;
     };
-    if !t.llvm_at_least(20) {
-        return;
-    }
+    skip_unless!(t.llvm_at_least(20));
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.tool("llvm-as", &[&t.fixture("Inputs/thinlto.ll"), "-o", "tmp2.o"]);
     t.link(&[
@@ -585,9 +584,7 @@ fn thinlto_weak_resolution() {
 #[test]
 fn unified_lto() {
     let Some(t) = Case::new("X86/unified-lto.ll", &["FileCheck", "llvm-as", "llvm-dis"]) else { return };
-    if !t.llvm_at_least(20) {
-        return;
-    }
+    skip_unless!(t.llvm_at_least(20));
     t.tool("llvm-as", &[t.source(), "-o", "tmp.bc"]);
     t.tool("llvm-as", &[&t.fixture("Inputs/unified-lto-foo.ll"), "-o", "tmp-foo.bc"]);
     t.link(&[
