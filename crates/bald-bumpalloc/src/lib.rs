@@ -333,7 +333,7 @@ fn reserve_region(size: usize) -> usize {
     use windows_sys::Win32::System::Memory::{MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
     use windows_sys::Win32::System::SystemServices::MEM_TOP_DOWN;
     let minimum = bald_alloc_pages::large_page_minimum();
-    if minimum == 0 || !CHUNK.is_multiple_of(minimum) {
+    if minimum.is_none_or(|m| !CHUNK.is_multiple_of(m.bytes())) {
         // Preserve the single reservation and demand-commit strategy when
         // large pages are disabled, unsupported, or not permitted.
         return unsafe { VirtualAlloc(std::ptr::null(), size, MEM_RESERVE, PAGE_READWRITE) as usize };
@@ -748,17 +748,17 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn large_pages_zero_resize_and_fallback() {
-        assert!(bald_alloc_pages::try_large_pages(SYS_BIG, 0).is_null());
-        assert!(bald_alloc_pages::try_large_pages(SYS_BIG - 1, CHUNK).is_null());
-        assert!(bald_alloc_pages::try_large_pages(usize::MAX, CHUNK).is_null());
-        let minimum = bald_alloc_pages::large_page_minimum();
-        if minimum == 0 {
-            return;
-        } // Unprivileged CI exercises the normal route.
+        use bald_alloc_pages::{LargePageMinimum, try_large_pages};
+        assert!(LargePageMinimum::new(0).is_none());
+        assert!(LargePageMinimum::new(3).is_none());
+        let chunk = LargePageMinimum::new(CHUNK).unwrap();
+        assert!(try_large_pages(SYS_BIG - 1, chunk).is_err());
+        assert!(try_large_pages(usize::MAX, chunk).is_err());
+        let Some(minimum) = bald_alloc_pages::large_page_minimum() else { return };
         for size in [SYS_BIG, SYS_BIG + 117, SYS_BIG * 2, SYS_BIG * 4 + 117] {
-            let ptr = bald_alloc_pages::try_large_pages(size, minimum);
-            assert!(!ptr.is_null(), "privileged native test must allocate large pages");
-            assert_eq!(ptr as usize % minimum, 0);
+            let ptr =
+                try_large_pages(size, minimum).expect("privileged native test must allocate large pages").as_ptr();
+            assert_eq!(ptr as usize % minimum.bytes(), 0);
             let layout = Layout::from_size_align(size, 16).unwrap();
             unsafe {
                 assert!(std::slice::from_raw_parts(ptr, size).iter().all(|&byte| byte == 0));
@@ -795,7 +795,7 @@ mod tests {
             std::ptr::write_bytes(old, 0xa5, layout.size());
         }
         bald_alloc_pages::LARGE_PAGES_SLOW.store(true, Ordering::Relaxed);
-        assert!(bald_alloc_pages::allocate_large_pages(0, CHUNK).is_null());
+        assert!(bald_alloc_pages::allocate_large_pages(0, CHUNK).is_err());
         // Old allocations remain readable/reallocatable after new allocations
         // switch to ordinary pages; deallocation still follows ownership.
         let resized = unsafe { Bump.realloc(old, layout, SYS_BIG / 2) };

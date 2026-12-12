@@ -34,27 +34,27 @@ pub fn commit_sparse(
     window: (usize, usize),
     minimum: usize,
 ) -> *mut std::ffi::c_void {
-    use windows_sys::Win32::Foundation::{ERROR_INVALID_ADDRESS, GetLastError};
+    use crate::LargePageError;
     static LARGE_FAILED: AtomicBool = AtomicBool::new(false);
     if contains(base, chunk) {
         return crate::prefault::commit(base, chunk, false, top, &END);
     }
     if !LARGE_FAILED.load(Ordering::Relaxed) {
-        let address = crate::allocate_large_pages(base, chunk);
-        if !address.is_null() {
-            return address;
-        }
-        // A foreign mapping can occupy an unclaimed hole. Do not touch it or
-        // confuse its address collision with large-page exhaustion.
-        let error = unsafe { GetLastError() };
-        if error == ERROR_INVALID_ADDRESS {
-            // Or the run, reserved since this chunk was claimed.
-            return if contains(base, chunk) { commit_sparse(base, chunk, top, window, minimum) } else { address };
-        }
-        // Held up behind another request: ordinary pages this once.
-        if !crate::busy(error) {
-            LARGE_FAILED.store(true, Ordering::Relaxed);
-            reserve(window.0, window.1, top, chunk, minimum);
+        match crate::allocate_large_pages(base, chunk) {
+            Ok(address) => return address.as_ptr(),
+            // A foreign mapping, or our run reserved since claiming this chunk.
+            Err(LargePageError::AddressConflict) => {
+                return if contains(base, chunk) {
+                    commit_sparse(base, chunk, top, window, minimum)
+                } else {
+                    std::ptr::null_mut()
+                };
+            }
+            Err(LargePageError::Busy) => {}
+            Err(LargePageError::Unavailable) => {
+                LARGE_FAILED.store(true, Ordering::Relaxed);
+                reserve(window.0, window.1, top, chunk, minimum);
+            }
         }
     }
     let address = crate::prefault::commit(base, chunk, true, top, &END);
