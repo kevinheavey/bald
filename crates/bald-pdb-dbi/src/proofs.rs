@@ -1,0 +1,68 @@
+#[kani::proof]
+#[kani::unwind(6)]
+fn checksum_positions_follow_serialized_order() {
+    use bald_pdb_model::Contribution;
+    let mut stream = [0u8; 296];
+    // Emit two module records with a short name or a longer name that
+    // crosses the next four-byte boundary. The second string is empty.
+    let mut pos = 64usize;
+    let mut checksums = [0; 2];
+    for checksum in &mut checksums {
+        *checksum = pos + 24;
+        pos += 64;
+        let n = if kani::any() { 3 } else { 1 };
+        stream[pos..pos + n].fill(b'a');
+        pos += (n + 2).next_multiple_of(4);
+    }
+    stream[24..28].copy_from_slice(&((pos - 64) as u32).to_le_bytes());
+    pos += 4;
+    let order = if kani::any() { [2u32, 0, 1] } else { [1, 2, 0] };
+    let mut expected = [0; 3];
+    for i in order {
+        expected[i as usize] = pos + 20;
+        pos += 28;
+    }
+    let inputs = [0u16, 1, 0].map(|module| Contribution {
+        module,
+        section: 1,
+        offset: 0,
+        size: 0,
+        characteristics: 0,
+        data_crc: 0,
+    });
+    let result = super::checksum_offsets(&stream[..pos], &order, &inputs).unwrap();
+    for i in 0..3 {
+        assert_eq!(result[i][0] + expected[i], pos);
+        if i < 2 {
+            assert_eq!(result[i][1] + checksums[i], pos);
+        } else {
+            assert_eq!(result[i][1], 0);
+        }
+    }
+    kani::cover!(checksums[1] - checksums[0] == 72 && order[0] == 2, "padded name and reordered contribution");
+}
+// These names are plain ASCII. Their restoration is the identity.
+#[allow(dead_code, reason = "called through kani::stub")]
+fn plain_name(name: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    assert!(name.len() <= 2 && name.iter().all(|&b| b != 0));
+    std::borrow::Cow::Borrowed(name)
+}
+#[kani::proof]
+#[kani::stub(bald_input_file_name::restore, plain_name)]
+#[kani::unwind(4)]
+fn shared_names_use_first_offset() {
+    // Header with two modules, two references in the first, one in the second.
+    let mut out = Vec::with_capacity(32);
+    out.extend_from_slice(&[2, 0, 0, 0, 0, 0, 1, 0, 2, 0, 1, 0]);
+    out.extend_from_slice(&[0; 12]);
+    let duplicate: bool = kani::any();
+    let names = [(1, &b"a"[..]), (2, &b"bc"[..]), if duplicate { (1, &b"a"[..]) } else { (2, &b"bc"[..]) }];
+    assert!(super::append_names(&mut out, 12, &names, &[0, 1, if duplicate { 0 } else { 1 }]).is_ok());
+    assert_eq!(out.len(), 32);
+    assert_eq!(out[2], 2);
+    let at = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap());
+    assert_eq!((at(12), at(16), at(20)), (0, 2, if duplicate { 0 } else { 2 }));
+    assert_eq!(at(24), u32::from_le_bytes(*b"a\0bc"));
+    assert_eq!(at(28), 0);
+    kani::cover!(duplicate, "cross-module alias");
+}

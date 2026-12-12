@@ -11,6 +11,9 @@ use bald_pool as pool;
 use bald_process_lifetime::LinkLifetime;
 use bald_subprocess as subprocess;
 use bald_timing::Timer;
+/// Priced inputs from which a Windows link of few inputs hands its teardown
+/// to a worker process (see the early exit in [`link`]).
+const WORKER_INPUT_BYTES: u64 = 32 << 20;
 /// Run one link with the expanded command line `argv` (no program name).
 pub fn link(
     argv: &[&str],
@@ -260,16 +263,19 @@ fn run(
     // Fork before any threads exist: the parent returns to the build system the moment the output is
     // written; teardown happens in the child. Windows starts a worker process instead (about 4 ms), worth
     // it for links of many inputs: Chromium's teardown took 1.9 s; a few objects' costs less than the
-    // start. So do a few big inputs: Debug clang's 140, of 5 GB, took 0.1 s. An incremental link also
-    // records its patch state and caches after the output is done (~0.5 s there): the build need not
-    // wait for them.
+    // start. So do a few big inputs: Debug clang's 140, of 5 GB, took 0.1 s, and from about 32 MiB of
+    // inputs even short links gain: Ninja's teardown (44 MiB) took 10.6 ms after main returned and
+    // ripgrep's (148 MiB) 14.5 ms, against SQLite's 3.7 (9.5 MiB). With the worker, paired wall ratios
+    // were Ninja 0.93, ripgrep 0.90, CPython's DLL (49 MiB) 0.96, zstd (17 MiB) 0.99, curl (20 MiB)
+    // 1.02 and SQLite 1.07. An incremental link also records its patch state and caches after the
+    // output is done (~0.5 s there): the build need not wait for them.
     // Priced once, also for placement, whose short-link bound is this one.
     const _: () = assert!(bald_jobserver::SHORT_LINK_BYTES == 256 << 20);
     let priced = (cfg!(windows) && parsed.common.inputs.len() < 256 && !parsed.elf.linking.incremental)
         .then(|| estimate::short_link_bytes(&parsed.common.inputs));
     let worth = parsed.common.inputs.len() >= 256
         || parsed.elf.linking.incremental
-        || priced.is_some_and(|bytes| bytes >= 256 << 20);
+        || priced.is_some_and(|bytes| bytes >= WORKER_INPUT_BYTES);
     let done_fd = if parsed.common.fork && !bald_env::isolated::active() {
         subprocess::early_exit(&parsed.common.output, worth)
     } else {

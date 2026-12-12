@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_incremental::{cycle_key, cycles, embedded_map, indexed};
-use bald_codeview_types::{FIRST, Map, Records, Reference, Space, Table, parse_record, u32_at};
+use bald_codeview_types::{FIRST, Map, Records, Reference, Space, Table, parse_record};
 
 pub struct Replay {
     pub local: Map,
@@ -13,31 +13,46 @@ pub struct Replay {
 fn translate_into(record: &[u8], mapping: &[Vec<u32>; 2], out: &mut Vec<u8>, refs: &mut Vec<Reference>) -> Result<()> {
     refs.clear();
     parse_record(record, refs)?;
+    rewrite_references(record, mapping, out, refs).map_err(anyhow::Error::msg)
+}
+
+#[inline(always)]
+fn rewrite_references(
+    record: &[u8],
+    mapping: &[Vec<u32>; 2],
+    out: &mut Vec<u8>,
+    refs: &[Reference],
+) -> Result<(), &'static str> {
     out.clear();
     out.extend_from_slice(record);
     for r in refs {
-        let value = u32_at(record, r.at as usize)?;
+        let at = usize::from(r.at);
+        let value = bald_binary_read::read_u32_le(record, at).ok_or("truncated CodeView u32")?;
         if value < FIRST {
             continue;
         }
         let value = *mapping[usize::from(r.space == Space::Id)]
             .get((value - FIRST) as usize)
-            .context("invalid baseline type reference")?;
-        ensure!(value >= FIRST, "baseline dependency disappeared");
+            .ok_or("invalid baseline type reference")?;
+        if value < FIRST {
+            return Err("baseline dependency disappeared");
+        }
         Le::put_at::<u32>(out, r.at as usize, value);
     }
     Ok(())
 }
 
-#[cfg(test)]
-fn inverse(mapping: &[Vec<u32>; 2], counts: [usize; 2]) -> Result<[Vec<u32>; 2]> {
+#[cfg(any(test, kani))]
+fn inverse(mapping: &[Vec<u32>; 2], counts: [usize; 2]) -> Result<[Vec<u32>; 2], &'static str> {
     let mut inverse = [vec![0; counts[0]], vec![0; counts[1]]];
     for space in 0..2 {
         for (i, &value) in mapping[space].iter().enumerate() {
-            let at = value.checked_sub(FIRST).context("invalid baseline index")? as usize;
-            let slot = inverse[space].get_mut(at).context("baseline index out of range")?;
-            ensure!(*slot == 0, "baseline type identities merged");
-            *slot = FIRST + u32::try_from(i)?;
+            let at = value.checked_sub(FIRST).ok_or("invalid baseline index")? as usize;
+            let slot = inverse[space].get_mut(at).ok_or("baseline index out of range")?;
+            if *slot != 0 {
+                return Err("baseline type identities merged");
+            }
+            *slot = FIRST + u32::try_from(i).map_err(|_| "baseline index overflow")?;
         }
     }
     Ok(inverse)
@@ -45,6 +60,11 @@ fn inverse(mapping: &[Vec<u32>; 2], counts: [usize; 2]) -> Result<[Vec<u32>; 2]>
 
 #[inline(never)]
 fn validate_unique(mapping: &[Vec<u32>; 2], counts: [usize; 2], scratch: &mut [Vec<u32>; 2]) -> Result<()> {
+    check_indices(mapping, counts, scratch).map_err(anyhow::Error::msg)
+}
+
+#[inline(always)]
+fn check_indices(mapping: &[Vec<u32>; 2], counts: [usize; 2], scratch: &mut [Vec<u32>; 2]) -> Result<(), &'static str> {
     for space in 0..2 {
         if mapping[space].is_empty() {
             continue;
@@ -55,11 +75,15 @@ fn validate_unique(mapping: &[Vec<u32>; 2], counts: [usize; 2], scratch: &mut [V
         }
         scratch[space][..words].fill(0);
         for &value in &mapping[space] {
-            let at = value.checked_sub(FIRST).context("invalid baseline index")? as usize;
-            ensure!(at < counts[space], "baseline index out of range");
+            let at = value.checked_sub(FIRST).ok_or("invalid baseline index")? as usize;
+            if at >= counts[space] {
+                return Err("baseline index out of range");
+            }
             let bit = 1u32 << (at % 32);
             let slot = &mut scratch[space][at / 32];
-            ensure!(*slot & bit == 0, "baseline type identities merged");
+            if *slot & bit != 0 {
+                return Err("baseline type identities merged");
+            }
             *slot |= bit;
         }
     }
@@ -237,3 +261,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(kani)]
+mod proofs;

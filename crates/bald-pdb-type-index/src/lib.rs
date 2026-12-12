@@ -69,21 +69,34 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
             (start, end, block)
         })
         .collect();
-    par.into_iter(blocks).try_for_each(|(start, end, offsets)| {
-        let mut at = start;
-        let mut written = 0;
-        for record in record_iter(payload.get(start..end)?) {
-            offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
-            at += record.ok()?.len();
-            written += 1;
-        }
-        (written == offsets.len() && at == end).then_some(())
-    })?;
+    par.into_iter(blocks).try_for_each(|(start, end, offsets)| fill_block(payload, start, end, offsets))?;
     // SAFETY: the monotonic pairs partition 0..count into disjoint slices.
     // Every worker filled its entire slice before returning Some(()), and
     // try_for_each joined all workers successfully before exposing the table.
     unsafe { offsets.set_len(count) };
     Some(offsets)
+}
+
+#[inline(always)]
+fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [std::mem::MaybeUninit<u32>]) -> Option<()> {
+    fill_lengths(start, end, offsets, record_iter(payload.get(start..end)?).map(|record| record.ok().map(<[u8]>::len)))
+}
+
+#[inline(always)]
+fn fill_lengths(
+    start: usize,
+    end: usize,
+    offsets: &mut [std::mem::MaybeUninit<u32>],
+    records: impl Iterator<Item = Option<usize>>,
+) -> Option<()> {
+    let mut at = start;
+    let mut written = 0;
+    for record in records {
+        offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
+        at += record?;
+        written += 1;
+    }
+    (written == offsets.len() && at == end).then_some(())
 }
 
 #[cfg(test)]
@@ -123,3 +136,6 @@ mod tests {
         });
     }
 }
+
+#[cfg(kani)]
+mod proofs;

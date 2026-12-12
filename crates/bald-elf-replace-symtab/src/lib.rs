@@ -272,7 +272,14 @@ pub fn rewrite(
     let mut defined = Vec::new();
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
+        // STT_FILE has no placement of its own. Carry it with the first
+        // surviving local from each source file, even when slots move.
+        let mut source = None;
         for (i, symbol) in object.symbols.iter().enumerate().skip(1) {
+            if symbol.kind() == STT_FILE {
+                source = Some((i, *symbol));
+                continue;
+            }
             let pin = |name: &[u8]| plan.defined[k].get(name).map(|p| p.address);
             let Some(definition) =
                 definition::locate(*symbol, &laid.address, &laid.live, || object.symbol_name(i), pin)?
@@ -281,6 +288,15 @@ pub fn rewrite(
             };
             let name = definition.name;
             let local = symbol.binding() == STB_LOCAL;
+            if local && let Some((file, mut marker)) = source.take() {
+                let file_name = object.symbol_name(file);
+                if !locals.last().is_some_and(|s| s.kind() == STT_FILE && string(strings, s.name) == Some(file_name)) {
+                    marker.name = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
+                    added.extend_from_slice(file_name);
+                    added.push(0);
+                    locals.push(marker);
+                }
+            }
             let offset = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
             added.extend_from_slice(name);
             added.push(0);

@@ -526,3 +526,8 @@ mod construction_bench {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/proofs/cdsort.rs");
+}

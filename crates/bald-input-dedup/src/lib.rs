@@ -41,17 +41,22 @@ pub fn remove_indices(units: &mut Vec<RawInput<'_>>, positions: &mut [u32], remo
     if removed.is_empty() {
         return;
     }
+    let mut keep = survivors(positions, removed);
+    units.retain(|_| keep());
+}
+
+#[inline(always)]
+fn survivors<'a>(positions: &mut [u32], removed: &'a [usize]) -> impl FnMut() -> bool + use<'a> {
     for position in positions {
         *position -= removed.partition_point(|&at| at < *position as usize) as u32;
     }
-    let mut index = 0;
-    let mut next = 0;
-    units.retain(|_| {
+    let (mut index, mut next) = (0, 0);
+    move || {
         let keep = removed.get(next) != Some(&index);
         next += usize::from(!keep);
         index += 1;
         keep
-    });
+    }
 }
 
 /// LTO and dependency discovery retain the earlier DSO's symbol identity,
@@ -75,18 +80,23 @@ pub fn without_preceding_dsos<'a>(
             let RawInput::Dso(dso) = unit else {
                 return true;
             };
-            let Some(&first) = seen.get(dso.soname.as_slice()) else {
-                return true;
-            };
-            if lld && !dso.as_needed {
-                forced.push(first);
-            }
-            false
+            keep_library(seen.get(dso.soname.as_slice()).copied(), dso.as_needed, lld, &mut forced)
         });
     }
     drop(seen);
     force_needed(preceding, forced);
     units
+}
+
+#[inline(always)]
+fn keep_library(provider: Option<usize>, as_needed: bool, lld: bool, forced: &mut Vec<usize>) -> bool {
+    let Some(first) = provider else {
+        return true;
+    };
+    if lld && !as_needed {
+        forced.push(first);
+    }
+    false
 }
 
 #[cfg(test)]
@@ -280,3 +290,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;

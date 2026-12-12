@@ -24,6 +24,7 @@ pub fn prefix(
     image: &Image<'_>,
     bytes: &[u8],
     (types, functions, table): (&[Vec<u8>], &[u32], &[bald_wasm_replace_check::indices::FunctionIndex]),
+    wrappers: &hashbrown::HashMap<usize, u32>,
     writes: &mut Writes,
 ) -> Result<(), String> {
     if types.is_empty() && functions.is_empty() && table.is_empty() {
@@ -76,8 +77,8 @@ pub fn prefix(
             }
             3 if !functions.is_empty() => {
                 leb(&mut payload, (image.function_types.len() + functions.len()) as u64);
-                for &ty in image.function_types.iter().chain(functions) {
-                    leb(&mut payload, u64::from(ty));
+                for (i, &ty) in image.function_types.iter().chain(functions).enumerate() {
+                    leb(&mut payload, u64::from(wrappers.get(&i).copied().unwrap_or(ty)));
                 }
             }
             4 if !table.is_empty() && !fresh_table => {

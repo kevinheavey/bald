@@ -12,6 +12,13 @@ pub struct Tables<'a> {
     pub values: HashMap<Ref, u32>,
     pub indirect: Option<u32>,
 }
+#[inline(always)]
+fn shift_definitions<'a>(index: u32, values: impl Iterator<Item = &'a mut u32>) {
+    for value in values.filter(|value| **value >= index) {
+        *value += 1;
+    }
+}
+
 impl<'a> Tables<'a> {
     pub fn layout(
         objects: &[Object<'a>],
@@ -91,9 +98,7 @@ impl<'a> Tables<'a> {
                     .any(|o| o.tables.iter().any(|t| t.name == INDIRECT) && !o.symbols.iter().any(|s| s.kind == 5));
             let index = out.imports.len() as u32;
             if legacy {
-                for value in out.values.values_mut().filter(|value| **value >= index) {
-                    *value += 1;
-                }
+                shift_definitions(index, out.values.values_mut());
                 out.indirect = Some(index);
                 out.definitions.insert(0, ty);
             } else {
@@ -110,3 +115,6 @@ impl<'a> Tables<'a> {
         Ok(out)
     }
 }
+
+#[cfg(kani)]
+mod proofs;

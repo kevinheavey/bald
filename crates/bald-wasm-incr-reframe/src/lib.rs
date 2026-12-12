@@ -71,13 +71,28 @@ impl Layout {
         if !section.code {
             return section.new.payload.0.checked_add(at.0.checked_sub(section.old.payload.0)?).map(NewOffset);
         }
-        if let Some(field) = self.fields.get(&OldField(at.0)) {
-            let body = self.bodies.get(&field.body)?;
+        if let Some(field) = self.field(OldField(at.0)) {
+            let body = self.body(field.body)?;
             return self.code_base.checked_add(body.offset.0)?.checked_add(field.offset.0).map(NewOffset);
         }
-        let (&start, body) = self.bodies.range(..=OldBody(at.0)).next_back()?;
+        let (&start, body) = self.preceding(OldBody(at.0))?;
         let delta = at.0 - start.0;
         (delta < body.old_span).then(|| NewOffset(self.code_base + body.offset.0 + delta))
+    }
+
+    #[inline(always)]
+    fn field(&self, at: OldField) -> Option<&Field> {
+        self.fields.get(&at)
+    }
+
+    #[inline(always)]
+    fn body(&self, at: OldBody) -> Option<&Body> {
+        self.bodies.get(&at)
+    }
+
+    #[inline(always)]
+    fn preceding(&self, at: OldBody) -> Option<(&OldBody, &Body)> {
+        self.bodies.range(..=at).next_back()
     }
 }
 // Keep binary-search state out of the common short layout's register allocation.
@@ -296,3 +311,6 @@ pub fn rebuild(
     }
     Ok((output, layout))
 }
+
+#[cfg(kani)]
+mod proofs;

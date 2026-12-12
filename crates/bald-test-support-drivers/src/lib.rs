@@ -60,8 +60,18 @@ pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output,
     command.stdout(stdout.try_clone().unwrap()).stderr(stderr.try_clone().unwrap());
     #[cfg(unix)]
     command.process_group(0);
-    let mut child = command.spawn().unwrap();
+    // Another test can fork while we are copying a tool and hold its write
+    // handle until exec. Retry only a refused spawn, within the same deadline.
     let start = Instant::now();
+    let grace = timeout.min(Duration::from_secs(1));
+    let mut child = loop {
+        match command.spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && start.elapsed() < grace => {
+                std::thread::sleep(Duration::from_millis(10).min(grace.saturating_sub(start.elapsed())));
+            }
+            result => break result.unwrap_or_else(|error| panic!("cannot start {command:?}: {error}")),
+        }
+    };
     let (status, timed_out) = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break (status, false);
@@ -95,6 +105,26 @@ mod timeout_tests {
     use std::os::unix::net::UnixStream;
     use std::process::Command;
     use std::time::Duration;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn starts_a_copied_tool_after_its_writer_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("echo");
+        std::fs::copy("/bin/echo", &path).unwrap();
+        let writer = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let mut command = Command::new(path);
+        command.arg("ready");
+        assert_eq!(command.spawn().unwrap_err().kind(), std::io::ErrorKind::ExecutableFileBusy);
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(writer);
+        });
+        let (output, timed_out) = output_with_timeout(&mut command, Duration::from_secs(5));
+        closer.join().unwrap();
+        assert!(!timed_out && output.status.success());
+        assert_eq!(output.stdout, b"ready\n");
+    }
 
     #[test]
     fn captures_output_larger_than_a_pipe() {

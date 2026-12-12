@@ -94,7 +94,7 @@ pub fn finish(
         let symbol = &files[id.file.index()].symbols[id.sym.index()];
         (values[id.file.index()][id.sym.index()].resolved_value(), symbol.st_size)
     });
-    let bytes = encode_descriptors(entries, state.tags.symbols().len())?;
+    let bytes = encode_descriptors(entries, state.tags.symbols().len()).map_err(anyhow::Error::msg)?;
     ensure!(bytes.len() as u64 <= outsecs[state.section].size, "memtag descriptor reservation exceeded");
     outsecs[state.section].size = bytes.len() as u64;
     writes.push(ScriptWrite { out_sec: state.section, offset: 0, len: bytes.len() as u64, pattern: bytes });
@@ -102,7 +102,10 @@ pub fn finish(
 }
 /// Metadata normally arrives in output order; stream it without an address
 /// table. Reordered scripts and aliases retain sorted/deduplicated semantics.
-fn encode_descriptors(entries: impl Iterator<Item = (u64, u64)> + Clone, count: usize) -> Result<Vec<u8>> {
+fn encode_descriptors(
+    entries: impl Iterator<Item = (u64, u64)> + Clone,
+    count: usize,
+) -> Result<Vec<u8>, &'static str> {
     let mut bytes = Vec::with_capacity(count.saturating_mul(2));
     let mut last = 0;
     let mut previous_size = u64::MAX;
@@ -121,7 +124,7 @@ fn encode_descriptors(entries: impl Iterator<Item = (u64, u64)> + Clone, count: 
         // A contiguous equal-size run inherits the previous validated geometry.
         // Small sizes have exactly one descriptor byte when the gap is zero.
         if address == last && size == previous_size && size < 128 {
-            last = address.checked_add(size).ok_or_else(|| anyhow::anyhow!("tagged global range overflows"))?;
+            last = address.checked_add(size).ok_or("tagged global range overflows")?;
             bytes.push((size / 16) as u8);
         } else {
             encode_descriptor(address, size, &mut last, &mut bytes)?;
@@ -131,13 +134,16 @@ fn encode_descriptors(entries: impl Iterator<Item = (u64, u64)> + Clone, count: 
     Ok(bytes)
 }
 #[inline(always)]
-fn encode_descriptor(address: u64, size: u64, last: &mut u64, bytes: &mut Vec<u8>) -> Result<()> {
-    ensure!(
-        address > 16 && address.is_multiple_of(16),
-        "tagged global address must be outside headers and 16-byte aligned"
-    );
-    ensure!(size != 0 && size.is_multiple_of(16), "tagged global size must be positive and 16-byte aligned");
-    ensure!(address >= *last, "overlapping tagged globals");
+fn encode_descriptor(address: u64, size: u64, last: &mut u64, bytes: &mut Vec<u8>) -> Result<(), &'static str> {
+    if address <= 16 || !address.is_multiple_of(16) {
+        return Err("tagged global address must be outside headers and 16-byte aligned");
+    }
+    if size == 0 || !size.is_multiple_of(16) {
+        return Err("tagged global size must be positive and 16-byte aligned");
+    }
+    if address < *last {
+        return Err("overlapping tagged globals");
+    }
     let step = ((address - *last) / 16) << 3;
     let granules = size / 16;
     if granules < 8 {
@@ -146,7 +152,7 @@ fn encode_descriptor(address: u64, size: u64, last: &mut u64, bytes: &mut Vec<u8
         uleb(step, bytes);
         uleb(granules - 1, bytes);
     }
-    *last = address.checked_add(size).ok_or_else(|| anyhow::anyhow!("tagged global range overflows"))?;
+    *last = address.checked_add(size).ok_or("tagged global range overflows")?;
     Ok(())
 }
 #[inline(always)]
@@ -208,3 +214,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;

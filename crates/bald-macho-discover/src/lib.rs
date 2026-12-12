@@ -38,8 +38,7 @@ pub struct Discovery {
     pub pers_names: Vec<NameId>,
     pub pers_idx: FxHashMap<SymbolKey, PersonalityId>,
     /// An upper bound on the `__unwind_info` entries.
-    pub cu_entry_count: usize,
-    pub cu_lsda_count: usize,
+    pub unwind: bald_macho_link_synthetics::UnwindCounts,
     /// The first compact-unwind personality neither defined nor imported,
     /// and the object naming it: the link must fail, as in ld64.
     pub undefined_personality: Option<(NameId, ObjectId)>,
@@ -108,7 +107,7 @@ fn fde_count(bytes: &[u8]) -> usize {
         .count()
 }
 
-pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
+pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Discovery, &'static str> {
     let DiscoveryInputs {
         arch,
         has_dyld,
@@ -435,8 +434,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
     // local sections, resolved later.
     let mut pers_names: Vec<NameId> = Vec::new();
     let mut pers_idx: FxHashMap<SymbolKey, PersonalityId> = FxHashMap::default();
-    let mut cu_entry_count = 0usize;
-    let mut cu_lsda_count = 0usize;
+    let mut unwind = bald_macho_link_synthetics::UnwindCounts::default();
     let mut undefined_personality = None;
     // Each object's live compact-unwind records, counted, and the
     // personalities they name, first uses in order, found in parallel; the
@@ -524,8 +522,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
         })
         .collect();
     for (oi, (entries, lsdas, personalities)) in unwind_scans.into_iter().enumerate() {
-        cu_entry_count += entries;
-        cu_lsda_count += lsdas;
+        unwind.add_object(entries, lsdas)?;
         let obj = &objects[oi];
         let object_id = ObjectId::from_usize_unchecked(oi);
         for (name, symbol_id) in personalities {
@@ -556,7 +553,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
             }
         }
     }
-    Discovery {
+    Ok(Discovery {
         stub_names,
         objc_stub_names,
         objc_msg_send,
@@ -565,13 +562,12 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
         local_got,
         pers_names,
         pers_idx,
-        cu_entry_count,
-        cu_lsda_count,
+        unwind,
         undefined_personality,
         tlvp_names,
         tlvp_local,
         tlvp_owner,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -661,7 +657,8 @@ mod tests {
                         weak_defs: &FxHashSet::default(),
                     },
                 )
-            });
+            })
+            .unwrap();
             assert_eq!(found.local_got.names(), [name]);
             assert!(matches!(found.local_got.slots().map(|(_,d,_)|d).collect::<Vec<_>>().as_slice(),
                 [Some(Def::Section { obj, sect, value: 8 })]
@@ -748,7 +745,8 @@ mod tests {
                         weak_defs: &FxHashSet::default(),
                     },
                 )
-            });
+            })
+            .unwrap();
             assert_eq!(found.stub_names, [foreign]);
             assert_eq!(found.objc_stub_names, [objc]);
             assert_eq!(found.got_names, if flat_ok { vec![foreign, msg_send, objc] } else { vec![foreign, msg_send] });
@@ -838,9 +836,10 @@ mod tests {
                             weak_defs: &FxHashSet::default(),
                         },
                     )
-                });
-                assert_eq!(discovery.cu_entry_count, 2 * expected);
-                assert_eq!(discovery.cu_lsda_count, expected);
+                })
+                .unwrap();
+                assert_eq!(discovery.unwind.entries(), 2 * expected);
+                assert_eq!(discovery.unwind.lsdas(), expected);
             }
         }
     }

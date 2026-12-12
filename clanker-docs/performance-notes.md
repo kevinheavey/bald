@@ -1740,7 +1740,8 @@ the wait.
 ### Cargo test binaries: kept on full links
 
 `cargo test` binaries keep rustc's full links: the dev-link exception needs
-`CARGO_BIN_NAME`, which Cargo sets only for binaries and examples. An
+`CARGO_BIN_NAME`, which Cargo sets only for binaries and examples (and for a
+binary target's own unit tests, which therefore take the layout too). An
 experimental build of 28b76aeb6a also gave the layout to Cargo executables
 without it (not build scripts or DLLs). It was measured on ruff 0.14.9's
 whole workspace: `cargo test --workspace`, 87 test executables. The bars,
@@ -1776,6 +1777,127 @@ next build. Recopying the linker binary invalidates every cache. Concurrent
 wrapper processes appending to one log must write each record in one call.
 Cross-linker edit-loop numbers are in
 [BENCHMARKS](BENCHMARKS.md#pecoff-windows).
+
+### Links inside a busy Cargo build: Bald trails LLD
+
+Bald 9227c91d48 linked ruff 0.14.9's 87 workspace test executables with
+`cargo test --workspace --no-run` after their executables, PDBs and caches
+were deleted (Cargo recompiles 42 test crates, then links all 87). At
+`-j 16`, the links overlap rustc. Medians of 3 rounds; link.exe 2 rounds;
+every link exited 0:
+
+| 87 test links | Build wall, `-j 16` | Machine CPU | Summed link time | Summed link time, `-j 1` |
+|---|---:|---:|---:|---:|
+| Bald (follows the jobserver) | 21.3 s | 270 s | 146 s | 43.4 s |
+| Bald, jobserver hidden | 22.7 s | 267 s | 60 s | **15.4 s** |
+| LLD 22.1.8 | **18.5 s** | **218 s** | 119 s | 49.0 s |
+| RAD 0.9.28-alpha | 23.5 s | 300 s | 81 s | 24.7 s |
+| `link.exe` 14.52 | 23.0-23.3 s | | 164-168 s | 65.5 s |
+
+- **The jobserver.** A short link (under 256 MiB of inputs) sizes its pools
+  once, from the tokens it can take as it starts. With `-j 1`, or `-j 16`
+  while rustc holds the tokens, that is one worker: 43.4 s against 15.4 s
+  with the jobserver hidden. Hiding it does not help the busy build (22.7 s;
+  `--threads=4` 21.6 s, `--threads=2` 22.1 s): the links finish sooner but
+  take CPU from rustc.
+- **Extra CPU, not lost time.** Bald's builds burn about 50 s more CPU than
+  LLD's. ETW samples of one build each put it in two places. First, Bald's
+  own processes: 186.7 s against LLD's 170.8. About 18 s of that is the
+  forked worker after release, outside the job of the rustc that started it
+  (`--no-fork` brings it back in). Second, rustc: 68.5 s beside Bald against
+  48.8 s beside LLD, for the same 42 crates. At `-j 1`, where the two do not
+  overlap, rustc costs the same with either (27.9 and 26.9 s). Per crate the
+  extra is broad (median 1.36x), and it is mostly user-mode time, so this is
+  interference, not extra work.
+- **What changes it.** `BALD_LARGE_PAGES=0` with `BALD_INTERNAL_PREFAULT=0`
+  cut rustc's own CPU from about 72 to 65 s (LLD: 47). `BALD_CACHE=0` cut
+  machine CPU by 24 s. Only the 8 executables built from binary targets
+  (ruff's binaries and their unit tests) had caches; library test
+  executables had none, and turning the cache off also drops those 8 links'
+  patching layout. All three together reached 20.1-21.1 s and 240 s of CPU,
+  but made the quiet run 13% slower (48.9 s): large pages pay there.
+  Nothing tried reached LLD's wall time. The rest of rustc's slowdown is
+  unexplained; no priority, timer-resolution or working-set calls are involved.
+
+On a quiet machine Bald stays ahead. rust-analyzer 271bcc0's `dev-rel`
+profile (release, full debug information, no LTO) captured with
+`-C save-temps`: its final link (1.77 GB of inputs, `/OPT:REF,ICF`,
+`/DEBUG`) replayed cold 5 times per linker, every output ran. Medians:
+Bald 0.572 s, RAD 0.864, LLD 1.567, `link.exe` 2.276. PDBs: 560, 531, 555
+and 501 MB.
+
+**Stalled phases.** Some phases run at under 0.2 CPUs for hundreds of
+milliseconds (first phase `pe-relink-probe`, which counts from process
+start, up to 4.4 s). One patch took 10.0 s on 0.98 s of CPU. Stalls cluster
+in the first builds after a scratch rebuild has written 12-16 GB of
+executables and PDBs. With the layout given to test executables:
+- 15 and 60 stalled phases in the first two builds, 0-8 afterwards.
+- Turning off the below-normal priority of the early-map and writer helpers
+  did not reduce them.
+- Waiting 40 s after the rebuild cut them from 27 to 5 in one pair, but only
+  from 26 to 20 in another.
+- Build wall time did not change: the stalls overlap compilation.
+Likely disk write-back, but not proven.
+
+**The patch cost policy.** In the same layout experiment the policy refused
+154 of about 1,500 patches ("a full link is predicted faster than a patch of
+N changed inputs"). Those full links took a median 0.86 s; patches took 0.51.
+The model keeps a single full-link sample and averages each patch's fixed
+cost, so stalled patches raise it: `ruff_python_index` recorded a 922 ms
+patch base against a 1,016 ms full link. By default only the executables
+built from binary targets patch, and ruff's patched at every edit.
+
+A base average that falls fast and rises slowly (an eighth of the way up,
+half of the way down) was worse. With the layout on test executables, from a
+scratch rebuild then 10 edits of `ruff_python_ast`, two runs each:
+- Refusals: 18 and 9, against 9 and 5 for the current running average.
+- Both models refused only 1-2 of about 68 links per edit, the same ones
+  every time.
+A refused patch is never timed, so its estimate cannot recover; how the
+average weighs new samples does not reach that.
+
+**What slows rustc beside Bald.** Bald 73f8e2f9e6, same busy rebuild.
+- **Clock and cycles.** rustc's own process (`QueryProcessCycleTime`) ran at
+  about 4.5 GHz beside either linker, but needed 268-296 G cycles beside Bald
+  and 200-209 G beside LLD (quiet: 121 and 115 G).
+- **Counter samples.** WPR with `TotalCycles`, `InstructionRetired`,
+  `DcacheMisses` and `CacheMisses`, 2 builds each:
+
+| | rustc beside Bald | rustc beside LLD | Bald | LLD |
+|---|---:|---:|---:|---:|
+| Instructions | 190 G | 190 G | 670 G | 1,008 G |
+| Instructions per cycle | 0.55 | 0.81 | 0.70 | 1.22 |
+| Cache misses per 1,000 instructions | 9.1 | 8.2 | 5.2 | 2.6 |
+| L1 data misses per 1,000 instructions | 18.0 | 17.9 | 17.6 | 6.4 |
+
+rustc does the same work and misses about as often; each of its misses
+costs more. Bald runs a third fewer instructions than LLD but misses 38% more
+in total (3.5 G against 2.6 G): it is the memory traffic, not cache eviction,
+that slows its neighbours.
+
+- **Where Bald's misses come from.** Counter samples with stacks: PDB
+  writing about 23% of cache misses (type merge 14.5%, the PDB index 12.6%),
+  `memcmp` and `memcpy` about 10% each, xxHash3 8%, page faults 10.5%, input
+  loading and extraction about 15%. `memcpy` is 19% of Bald's L1 data misses.
+- **Two specific sites.**
+  - A quarter of those `memcpy` misses come from vectors regrowing through the
+    bump allocator, which grows only a thread's latest block in place. The
+    largest is `bald_pdb_symbols`' parallel runs, which start empty.
+    Presizing each run from its input bytes changed L1 data misses by -1%
+    and build wall within noise (3 rounds), so it was not kept.
+  - `memcmp` is 44% in `bald_pdb_index::first_occurrences`, the exact check
+    behind deduplicating global records by hash; it is inherent.
+- **No single cause.** Turning off large pages and prefaulting for short
+  links in busy builds did not shorten them either (22.3 against 21.7 s).
+  Closing the gap means less memory traffic across PDB generation.
+
+**Measuring.** Linker-tree CPU needs a job object that the linker is
+started into suspended. Bald's forked worker outlives the link, so only an
+enclosing job, for example around Cargo, sees all of its CPU. Machine-wide
+CPU (`GetSystemTimes`) with the `System` process's share (about 5 s per
+build for every linker) closes the accounts. Scripts are on the benchmark
+host under `D:\bald-logs\b91` (`test-binaries.py`, `linkwrap`,
+`rustcwrap`, `perfcpu\BaldCpu.cs`, `replay-link.py`).
 
 ## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
 
@@ -1869,3 +1991,24 @@ see above), O3DE's `pe-icf-refine` (63-78 ms), uv's `pe-pdb-modules` and
 Blender 27) is the parallel archive parse bounded by the largest archive
 (22 and 13 ms), then `ArchiveNames::intern_all` (18 and 9.5 ms) over
 every archive's names; the rest is under 6 ms.
+
+## Short Windows links: manifest merging and teardown (EPYC 9254, 2026-12-12)
+
+Ninja's link (47 command-line inputs, 44 MiB) took 81 ms against
+SQLite's 30. Two costs did not scale with the link's work:
+
+| Cost | Before | Change |
+|---|---|---|
+| `/MANIFESTINPUT` merged by running `mt.exe` (about 9 ms a run; Ninja, ripgrep, uv and CMake pass one) | `pe-resources` 10-14 ms | merged in process where the outcome is certain (41cd940e16): Ninja 0.885, ripgrep 0.881 |
+| The kernel freeing the process after `main` returned | Ninja 10.6 ms, ripgrep 14.5, SQLite 3.7 | the early-exit worker from 32 MiB of inputs, not 256 (e3b1cbe90e): Ninja 0.918, ripgrep 0.890, CPython's DLL 0.942 |
+
+`TerminateProcess` at the end of `main` left the teardown unchanged, and
+without large pages it grew (Ninja 17 ms, ripgrep 23): it is the
+address space, not exit handlers. The worker's start (about 4 ms) cost
+SQLite 1.066 and curl 1.024 when forced on; at 32 MiB they keep linking
+in one process. Process start to `main` is 4 ms whatever the link, and
+`bald --version` takes 4.6 ms in all.
+
+The in-process merge's output is not byte-identical to `mt.exe`'s (which
+adds a BOM, `ms_asmv1:` prefixes and reorders elements); a program linked
+with Ninja's manifest reports code page 65001 either way.

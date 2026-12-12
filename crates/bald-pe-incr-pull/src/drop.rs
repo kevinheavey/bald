@@ -17,6 +17,7 @@ pub fn dropped(
     par: &bald_par::Par,
     state: &State,
     objects: &[(usize, CoffObject<'_>)],
+    retiring: &mut FxHashSet<u32>,
     managed_import: impl Fn(u128) -> bool,
 ) -> Option<String> {
     let mut in_patch = vec![0u64; state.objects.len().div_ceil(64)];
@@ -114,12 +115,8 @@ pub fn dropped(
             Err(_) => !used,
         }
     };
-    // An import nothing refers to any more: a full link would not import
-    // it (nor make its thunk, or a local import's pointer). The patch keeps
-    // it, as it keeps code nothing reaches, while its DLL has other imports
-    // that are still used: the loader then loads the same DLLs, and binding
-    // one more of their exports does nothing else. Without one, a full link
-    // would not load the DLL at all, nor run its initialization.
+    // Retire individual imports, but rebuild when the set of DLLs
+    // loaded (and hence initialized) by the executable changes.
     let local = |key: u128| (state.local_imports).binary_search(&(key, u32::MAX)).is_ok();
     // The imports still referred to, by spec, and the DLLs they load.
     let live = std::cell::OnceCell::new();
@@ -161,7 +158,11 @@ pub fn dropped(
         let (specs, dlls) = live();
         let loaded = (state.importable.specs.get(spec as usize))
             .is_some_and(|spec| dlls.contains(&spec.dll.to_ascii_lowercase()));
-        (!specs.contains(&spec) && !loaded).then_some("the last import from a DLL would no longer be referenced")
+        if specs.contains(&spec) {
+            return None;
+        }
+        retiring.insert(spec);
+        (!loaded).then_some("the last import from a DLL would no longer be referenced")
     });
     if let Some(reason) = retired {
         return Some(reason.into());

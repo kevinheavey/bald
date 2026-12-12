@@ -340,3 +340,6 @@ mod tests {
 }
 
 pub mod start_stop;
+
+#[cfg(kani)]
+mod proofs;

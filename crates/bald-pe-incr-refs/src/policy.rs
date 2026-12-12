@@ -468,9 +468,9 @@ pub fn fixed_position(name: &[u8]) -> bool {
     name.strip_prefix(list).is_some_and(|rest| rest.is_empty() || rest[0] == b'.')
 }
 
-/// A grouped section's group: its name before its last `$`, if it has one.
+/// A grouped section's group: its name before its first `$`, if it has one.
 pub fn group_of(name: &[u8]) -> Option<&[u8]> {
-    let at = name.iter().rposition(|&b| b == b'$')?;
+    let at = name.iter().position(|&b| b == b'$')?;
     Some(&name[..at])
 }
 

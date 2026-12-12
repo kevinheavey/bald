@@ -21,6 +21,18 @@ fn reserve_for(name: &[u8], hot: u64, section: u64, scale: u64) -> u64 {
     (hot + (64 << 10) + share.clamp(256 << 10, 16 << 20) * scale).next_multiple_of(4096)
 }
 
+#[inline(always)]
+fn tail_shift(prefix: u64, end: u64, alignment: u64) -> u64 {
+    (end - prefix).next_multiple_of(alignment)
+}
+
+#[inline(always)]
+fn shift_offset(offset: &mut u64, prefix: u64, shift: u64) {
+    if *offset >= prefix {
+        *offset += shift;
+    }
+}
+
 /// Give each reservable output section a tail reserve sized from the
 /// slotted objects' contributions to it. Runs after every synthetic table
 /// is appended and before the sections get addresses.
@@ -95,31 +107,27 @@ pub fn reserve(
         let len = (reserve_for(&outsec.name, hot[index], outsec.size, scale) + uninitialized).next_multiple_of(4096);
         prepared.reserves[index] = (start, len);
         if virtual_tail {
-            let shift = (start + len - prefix).next_multiple_of(alignment);
+            let shift = tail_shift(prefix, start + len, alignment);
             outsec.size += shift;
             outsec.initialized_size = Some(start + len);
             par.iter_mut(&mut prepared.placements).for_each(|placements| {
                 for placement in placements {
-                    if !placement.dropped() && placement.out.index() == index && placement.off >= prefix {
-                        placement.off += shift;
+                    if !placement.dropped() && placement.out.index() == index {
+                        shift_offset(&mut placement.off, prefix, shift);
                     }
                 }
             });
             if common_output == Some(index) {
                 for offset in prepared.common_place.values_mut() {
-                    if *offset >= prefix {
-                        *offset += shift;
-                    }
+                    shift_offset(offset, prefix, shift);
                 }
                 for (offset, _) in &mut prepared.common_spans {
-                    if *offset >= prefix {
-                        *offset += shift;
-                    }
+                    shift_offset(offset, prefix, shift);
                 }
             }
             for merged in prepared.merged.iter_mut().flatten() {
-                if merged.target.index() == index && merged.offset >= prefix {
-                    merged.offset += shift;
+                if merged.target.index() == index {
+                    shift_offset(&mut merged.offset, prefix, shift);
                 }
             }
         } else {
@@ -130,3 +138,6 @@ pub fn reserve(
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
