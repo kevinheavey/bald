@@ -1,4 +1,5 @@
 use bald_coff::CoffObject;
+use bald_par::Par;
 use bald_pe_comdat::Comdat;
 use rustc_hash::FxHashMap;
 
@@ -76,7 +77,7 @@ fn compact(key: &mut Vec<u8>, name: &[u8]) {
 }
 
 /// A section's stable name/ordinal or COMDAT/associative identity.
-pub fn section_keys(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> Vec<Vec<u8>> {
+pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> Vec<Vec<u8>> {
     let mut ordinals: FxHashMap<&[u8], usize> = FxHashMap::default();
     let mut siblings = FxHashMap::default();
     let mut associative = false;
@@ -105,7 +106,7 @@ pub fn section_keys(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> 
     let mut keys: Vec<_> = if numbers.len() < 1024 {
         numbers.iter().enumerate().map(key).collect()
     } else {
-        bald_par::temp_root(|par| par.iter(&numbers).enumerate().map(key).collect())
+        par.iter(&numbers).enumerate().map(key).collect()
     };
     if !associative {
         return keys;
@@ -174,7 +175,13 @@ pub fn section_keys(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> 
 
 /// Build one identity without allocating keys for unrelated contributions.
 /// `ordinal` counts preceding numbered sections with this same input name.
-pub fn section_key(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>], si: usize, ordinal: usize) -> Vec<u8> {
+pub fn section_key(
+    par: &Par,
+    object: &CoffObject<'_>,
+    comdats: &[Option<Comdat<'_>>],
+    si: usize,
+    ordinal: usize,
+) -> Vec<u8> {
     let role = comdats.get(si).copied().flatten();
     if !matches!(role, Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. })) {
         return base_key(object, role, si, ordinal);
@@ -201,7 +208,7 @@ pub fn section_key(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>], si: 
     loop {
         path.push(current);
         if path.len() > 64 {
-            return section_keys(object, comdats).swap_remove(si);
+            return section_keys(par, object, comdats).swap_remove(si);
         }
         match comdats.get(current).copied().flatten() {
             Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => current = parent.index(),

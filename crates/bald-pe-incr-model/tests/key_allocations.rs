@@ -74,47 +74,49 @@ fn main() {
         reason = "a test root: every global-pool worker started before counting; no lock is held"
     )]
     rayon::broadcast(|_| ());
-    for count in [0, 1, 16, 4096] {
-        let mut data = vec![0; 20 + count * 40];
-        Le::put_at::<u16>(&mut data, 0, 0x8664u16);
-        Le::put_at(&mut data, 2, count as u16);
-        for i in 0..count {
-            data[20 + i * 40..26 + i * 40].copy_from_slice(b".rdata");
+    bald_test_support_par::par(|par| {
+        for count in [0, 1, 16, 4096] {
+            let mut data = vec![0; 20 + count * 40];
+            Le::put_at::<u16>(&mut data, 0, 0x8664u16);
+            Le::put_at(&mut data, 2, count as u16);
+            for i in 0..count {
+                data[20 + i * 40..26 + i * 40].copy_from_slice(b".rdata");
+            }
+            let object = CoffObject::parse("keys.obj", &data).unwrap();
+            for shape in ["plain", "leaders", "star", "chain", "forward", "self", "cycle"] {
+                let roles: Vec<_> = (0..count)
+                    .map(|i| {
+                        let leader =
+                            Some(Comdat::Leader { key: b"entry", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false });
+                        match shape {
+                            "plain" => None,
+                            "leaders" => leader,
+                            "star" if i != 0 => {
+                                Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(0) })
+                            }
+                            "chain" if i != 0 => {
+                                Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i - 1) })
+                            }
+                            "forward" if i + 1 < count => {
+                                Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i + 1) })
+                            }
+                            "self" => Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i) }),
+                            "cycle" => Some(Comdat::Associative {
+                                parent: InputSectionId::from_usize_unchecked((i + 1) % count),
+                            }),
+                            _ => leader,
+                        }
+                    })
+                    .collect();
+                let (keys, allocations, reallocations, _) = counted(|| section_keys(par, &object, &roles));
+                assert_eq!(keys.len(), count);
+                // Each key is one allocation that grows at most a few times; only
+                // COMDAT leaders and association chains need a second buffer.
+                let per_key = if matches!(shape, "plain" | "self" | "cycle") { 1 } else { 2 };
+                assert!(allocations <= per_key * count + 16, "{shape}-{count}: {allocations} allocations");
+                assert!(reallocations <= 3 * count + 16, "{shape}-{count}: {reallocations} reallocations");
+                drop(keys);
+            }
         }
-        let object = CoffObject::parse("keys.obj", &data).unwrap();
-        for shape in ["plain", "leaders", "star", "chain", "forward", "self", "cycle"] {
-            let roles: Vec<_> = (0..count)
-                .map(|i| {
-                    let leader =
-                        Some(Comdat::Leader { key: b"entry", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false });
-                    match shape {
-                        "plain" => None,
-                        "leaders" => leader,
-                        "star" if i != 0 => {
-                            Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(0) })
-                        }
-                        "chain" if i != 0 => {
-                            Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i - 1) })
-                        }
-                        "forward" if i + 1 < count => {
-                            Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i + 1) })
-                        }
-                        "self" => Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i) }),
-                        "cycle" => {
-                            Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked((i + 1) % count) })
-                        }
-                        _ => leader,
-                    }
-                })
-                .collect();
-            let (keys, allocations, reallocations, _) = counted(|| section_keys(&object, &roles));
-            assert_eq!(keys.len(), count);
-            // Each key is one allocation that grows at most a few times; only
-            // COMDAT leaders and association chains need a second buffer.
-            let per_key = if matches!(shape, "plain" | "self" | "cycle") { 1 } else { 2 };
-            assert!(allocations <= per_key * count + 16, "{shape}-{count}: {allocations} allocations");
-            assert!(reallocations <= 3 * count + 16, "{shape}-{count}: {reallocations} reallocations");
-            drop(keys);
-        }
-    }
+    });
 }

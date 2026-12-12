@@ -75,7 +75,7 @@ fn observes(
     })
 }
 
-pub fn record(inputs: &Inputs<'_, '_>, observed: &[(&[u8], bald_pe_write_plan::Def)]) -> Recorded {
+pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], bald_pe_write_plan::Def)]) -> Recorded {
     let mut roots = Vec::new();
     let p = inputs.prepared;
     let mut push = |name: &[u8], action| {
@@ -124,7 +124,7 @@ pub fn record(inputs: &Inputs<'_, '_>, observed: &[(&[u8], bald_pe_write_plan::D
         {
             sources.insert(name);
         }
-        if let Some(candidate) = private::candidate(inputs, name, def) {
+        if let Some(candidate) = private::candidate(par, inputs, name, def) {
             candidates.push(candidate);
         }
         if def.source().is_none()
@@ -149,7 +149,7 @@ pub fn record(inputs: &Inputs<'_, '_>, observed: &[(&[u8], bald_pe_write_plan::D
             }
         }
     }
-    let seeds = private::record(inputs, candidates, &mut roots);
+    let seeds = private::record(par, inputs, candidates, &mut roots);
     let mut roots = Roots::record(roots.into_iter());
     for (key, size) in seeds.sizes {
         roots.set_private_size(key, size);

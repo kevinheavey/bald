@@ -27,8 +27,8 @@ fn data(sections: usize, repeats: usize, interleaved: bool) -> Vec<u8> {
     }
     bytes
 }
-fn detail(object: &CoffObject<'_>) -> ObjectDetail {
-    let keys = bald_pe_incr_model::keys::section_keys(object, &vec![None; object.sections.len()]);
+fn detail(par: &bald_par::Par, object: &CoffObject<'_>) -> ObjectDetail {
+    let keys = bald_pe_incr_model::keys::section_keys(par, object, &vec![None; object.sections.len()]);
     ObjectDetail {
         sections: keys
             .into_iter()
@@ -60,75 +60,81 @@ fn layout(detail: ObjectDetail) -> Layout {
 
 #[test]
 fn repeated_section_proofs_keep_rejections_and_missing_slots() {
-    for interleaved in [false, true] {
-        let bytes = data(4, 16, interleaved);
-        let mut object = CoffObject::parse("fixture.obj", &bytes).unwrap();
-        let mut old = detail(&object);
-        let mut new = layout(detail(&object));
-        assert!(geometry_fixed(Some(&old), &object, &new));
-        assert!(!geometry_fixed(None, &object, &new));
-        new.detail.sections[3].off += 1;
-        assert!(!geometry_fixed(Some(&old), &object, &new));
-        new.detail.sections[3].off -= 1;
-        new.pdata.push(3);
-        assert!(!geometry_fixed(Some(&old), &object, &new));
-        new.pdata.clear();
-        new.detail.sections.pop();
-        assert!(!geometry_fixed(Some(&old), &object, &new));
-        old.sections.pop();
-        assert!(geometry_fixed(Some(&old), &object, &new));
-        // An out-of-range selected section remains a failed proof.
-        object.symbols.last_mut().unwrap().section_number = 5;
-        assert!(!geometry_fixed(Some(&old), &object, &new));
-        for prefix in *b".$" {
-            object.symbols.last_mut().unwrap().name_raw[0] = prefix;
-            assert!(!geometry_fixed(Some(&old), &object, &new));
+    bald_test_support_par::par(|par| {
+        for interleaved in [false, true] {
+            let bytes = data(4, 16, interleaved);
+            let mut object = CoffObject::parse("fixture.obj", &bytes).unwrap();
+            let mut old = detail(par, &object);
+            let mut new = layout(detail(par, &object));
+            assert!(geometry_fixed(par, Some(&old), &object, &new));
+            assert!(!geometry_fixed(par, None, &object, &new));
+            new.detail.sections[3].off += 1;
+            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            new.detail.sections[3].off -= 1;
+            new.pdata.push(3);
+            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            new.pdata.clear();
+            new.detail.sections.pop();
+            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            old.sections.pop();
+            assert!(geometry_fixed(par, Some(&old), &object, &new));
+            // An out-of-range selected section remains a failed proof.
+            object.symbols.last_mut().unwrap().section_number = 5;
+            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            for prefix in *b".$" {
+                object.symbols.last_mut().unwrap().name_raw[0] = prefix;
+                assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            }
         }
-    }
+    })
 }
 
 #[test]
 fn only_auxiliary_section_definitions_skip_geometry_proofs() {
-    let mut bytes = data(1, 2, false);
-    let at = 60;
-    bytes[at..at + 8].copy_from_slice(b".text\0\0\0");
-    bytes[at + 16] = IMAGE_SYM_CLASS_STATIC;
-    bytes[at + 17] = 1;
-    bytes[at + 18..at + 36].fill(0);
-    let mut object = CoffObject::parse("fixture.obj", &bytes).unwrap();
-    let old = detail(&object);
-    let mut new = layout(detail(&object));
-    new.detail.sections[0].off += 1;
-    assert!(object.first_aux_record(0).is_some());
-    assert!(geometry_fixed(Some(&old), &object, &new));
-    object.symbols[0].aux_count = 0;
-    assert!(!geometry_fixed(Some(&old), &object, &new));
-    object.symbols[0].aux_count = 1;
-    object.symbols[0].sym_type = 0x20;
-    assert!(!geometry_fixed(Some(&old), &object, &new));
+    bald_test_support_par::par(|par| {
+        let mut bytes = data(1, 2, false);
+        let at = 60;
+        bytes[at..at + 8].copy_from_slice(b".text\0\0\0");
+        bytes[at + 16] = IMAGE_SYM_CLASS_STATIC;
+        bytes[at + 17] = 1;
+        bytes[at + 18..at + 36].fill(0);
+        let mut object = CoffObject::parse("fixture.obj", &bytes).unwrap();
+        let old = detail(par, &object);
+        let mut new = layout(detail(par, &object));
+        new.detail.sections[0].off += 1;
+        assert!(object.first_aux_record(0).is_some());
+        assert!(geometry_fixed(par, Some(&old), &object, &new));
+        object.symbols[0].aux_count = 0;
+        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+        object.symbols[0].aux_count = 1;
+        object.symbols[0].sym_type = 0x20;
+        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+    })
 }
 
 #[test]
 #[ignore = "component benchmark"]
 fn geometry_bench() {
-    for sections in [1, 16, 1024] {
-        for repeats in [1, 16] {
-            for interleaved in [false, true] {
-                let bytes = data(sections, repeats, interleaved);
-                let object = CoffObject::parse("fixture.obj", &bytes).unwrap();
-                let old = detail(&object);
-                let new = layout(detail(&object));
-                let iterations = if sections < 1024 { 1000 } else { 3 };
-                assert!(geometry_fixed(Some(&old), &object, &new));
-                let start = Instant::now();
-                for _ in 0..iterations {
-                    black_box(geometry_fixed(Some(black_box(&old)), black_box(&object), black_box(&new)));
+    bald_test_support_par::par(|par| {
+        for sections in [1, 16, 1024] {
+            for repeats in [1, 16] {
+                for interleaved in [false, true] {
+                    let bytes = data(sections, repeats, interleaved);
+                    let object = CoffObject::parse("fixture.obj", &bytes).unwrap();
+                    let old = detail(par, &object);
+                    let new = layout(detail(par, &object));
+                    let iterations = if sections < 1024 { 1000 } else { 3 };
+                    assert!(geometry_fixed(par, Some(&old), &object, &new));
+                    let start = Instant::now();
+                    for _ in 0..iterations {
+                        black_box(geometry_fixed(par, Some(black_box(&old)), black_box(&object), black_box(&new)));
+                    }
+                    println!(
+                        "BENCH {{\"case\":\"{sections}-{repeats}-{interleaved}\",\"iterations\":{iterations},\"result\":true,\"ns\":{}}}",
+                        start.elapsed().as_nanos()
+                    );
                 }
-                println!(
-                    "BENCH {{\"case\":\"{sections}-{repeats}-{interleaved}\",\"iterations\":{iterations},\"result\":true,\"ns\":{}}}",
-                    start.elapsed().as_nanos()
-                );
             }
         }
-    }
+    })
 }

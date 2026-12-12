@@ -241,8 +241,11 @@ pub fn reserve<'a>(
                     continue;
                 }
                 if let Some(recorder) = &mut table.record {
-                    let keys =
-                        keys.get_or_init(|| bald_pe_incr_model::keys::section_keys(object, &prepared.comdats[oi]));
+                    let keys = keys.get_or_init(|| {
+                        bald_par::temp_root(|par| {
+                            bald_pe_incr_model::keys::section_keys(par, object, &prepared.comdats[oi])
+                        })
+                    });
                     recorder.capture(record::Source {
                         owner: u32::try_from(oi)?,
                         source: bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)),

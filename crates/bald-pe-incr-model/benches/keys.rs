@@ -36,7 +36,7 @@ fn main() {
             }
         })
         .collect();
-    let expected = section_keys(&object, &roles);
+    let expected = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
     let bytes: usize = expected.iter().map(Vec::len).sum();
     let fingerprint = expected
         .iter()
@@ -44,9 +44,11 @@ fn main() {
         .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     drop(expected);
     let start = Instant::now();
-    for _ in 0..iterations {
-        black_box(section_keys(black_box(&object), black_box(&roles)));
-    }
+    bald_test_support_par::par(|par| {
+        for _ in 0..iterations {
+            black_box(section_keys(par, black_box(&object), black_box(&roles)));
+        }
+    });
     println!(
         "{{\"case\":\"{case}\",\"iterations\":{iterations},\"keys\":{count},\"bytes\":{bytes},\"fingerprint\":{fingerprint},\"ns\":{}}}",
         start.elapsed().as_nanos()

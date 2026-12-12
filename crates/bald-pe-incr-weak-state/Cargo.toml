@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-pe-incr-weak-placement.workspace = true
 bald-pe-incr-weak-users.workspace = true
@@ -35,4 +36,5 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-bench-support = { path = "../bald-bench-support" }

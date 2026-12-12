@@ -161,7 +161,7 @@ fn place_in(
     if roles.iter().any(|role| matches!(role, Some(Comdat::Leader { autortfm: true, .. }))) {
         return Err(format!("{} has an AutoRTFM COMDAT that requires selection", object.name).into());
     }
-    let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(object, &roles));
+    let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(par, object, &roles));
     let detail = state.objects[oi].detail.as_ref().ok_or_else(|| format!("{} has no patch record yet", object.name))?;
     // A patch leaves kept DWARF out (`CoffObject::keep_dwarf` is the full
     // link's): it would clear the object's units, leaving holes in `.debug_*`.

@@ -127,6 +127,7 @@ fn finish_present(
 }
 #[inline]
 pub fn prepare(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     cache: CacheRead<'_>,
@@ -136,10 +137,11 @@ pub fn prepare(
     if state.binding_root == [0; 16] {
         return Ok(None);
     }
-    prepare_present(state, objects, cache, pending, duplicate_warnings).map(|plan| Some(Box::new(plan)))
+    prepare_present(par, state, objects, cache, pending, duplicate_warnings).map(|plan| Some(Box::new(plan)))
 }
 #[inline(never)]
 fn prepare_present(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     cache: CacheRead<'_>,
@@ -169,6 +171,7 @@ fn prepare_present(
             return Err("weak owner source proof is absent".into());
         }
         let next = Owner::parse(
+            par,
             object,
             u32::try_from(*oi).map_err(|_| "weak owner exceeds u32")?,
             old.as_ref().map_or(*oi as u64, |old| old.rank),

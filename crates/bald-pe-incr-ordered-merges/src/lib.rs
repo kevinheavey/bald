@@ -59,11 +59,7 @@ fn ordered_registry(
 /// Admit generated directories tracked by image coordinates, native ordered
 /// registries, and special namespaces renamed into empty storage.
 /// Input-owned loader directories stay guarded.
-pub fn ordered_renames(prepared: &Prepared<'_>, objects: &[CoffObject<'_>], gnu_tables: bool) -> bool {
-    bald_par::temp_root(|par| ordered_renames_in(par, prepared, objects, gnu_tables))
-}
-
-fn ordered_renames_in(
+pub fn ordered_renames(
     par: &bald_par::Par,
     prepared: &Prepared<'_>,
     objects: &[CoffObject<'_>],

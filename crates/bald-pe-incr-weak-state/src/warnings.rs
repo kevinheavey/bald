@@ -27,6 +27,7 @@ pub(super) fn same_targets(old: &Owner, new: &Owner) -> bool {
 /// No strings are regenerated: this proves that the old duplicate event's
 /// private target identity partition and public competitors are unchanged.
 pub fn unchanged<'a>(
+    par: &bald_par::Par,
     cache: CacheRead<'_>,
     state: &State<'_>,
     changed: impl IntoIterator<Item = (&'a str, &'a [u8])>,
@@ -48,7 +49,7 @@ pub fn unchanged<'a>(
         let oi = *objects.get(name)?;
         let old = Owner::decode(&owners.get(oi as u128)??)?;
         let object = bald_coff::CoffObject::parse(name, data).ok()?;
-        let new = Owner::parse(&object, oi.try_into().ok()?, old.rank)?;
+        let new = Owner::parse(par, &object, oi.try_into().ok()?, old.rank)?;
         if old.digest != state.objects[oi].digest
             || old.fixed != new.fixed
             || old.public != new.public
@@ -120,7 +121,7 @@ mod tests {
     fn private_same_name_same_value_targets_cannot_split_or_coalesce() {
         let parse = |bytes: &[u8]| {
             let object = bald_coff::CoffObject::parse("owner", bytes).unwrap();
-            Owner::parse(&object, 0, 0).unwrap()
+            bald_test_support_par::par(|par| Owner::parse(par, &object, 0, 0).unwrap())
         };
         let shared = parse(&object([0, 0], 7));
         let split = parse(&object([0, 1], 7));

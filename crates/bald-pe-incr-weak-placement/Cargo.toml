@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-cache-codec.workspace = true
 bald-coff.workspace = true
 bald-pe-incr-model.workspace = true

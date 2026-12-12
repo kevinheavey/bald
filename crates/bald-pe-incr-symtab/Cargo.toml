@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-binary-read.workspace = true
+bald-par.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-incr-symbol-policy.workspace = true
@@ -24,3 +25,6 @@ rustc-hash.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

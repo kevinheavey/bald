@@ -77,8 +77,8 @@ pub fn commit(
     } else {
         None
     };
-    let side_outputs =
-        Proof::read(c.cache.read(), request).ok_or("the side outputs changed during patch preparation")?;
+    let side_outputs = bald_par::temp_root(|par| Proof::read(par, c.cache.read(), request))
+        .ok_or("the side outputs changed during patch preparation")?;
     // Open all destinations and recheck identities before modifying anything.
     let raced = "the output or PDB changed during the patch";
     let file = std::fs::OpenOptions::new()
@@ -122,7 +122,7 @@ pub fn commit(
     }
     let tx = Transaction::open(c.cache).ok_or(CACHE)?;
     let result = (|| -> anyhow::Result<()> {
-        side_outputs.stage(request)?;
+        bald_par::temp_root(|par| side_outputs.stage(par, request))?;
         // Disown the output before mutation, as every format's commit does:
         // until the final identity below, no proof can reuse this cache for
         // a partly written image, PDB or patch state.
@@ -183,7 +183,7 @@ pub fn commit(
             side_outputs.finish(c.cache.read(), request, if c.pdb.is_some() { Update::Pdb } else { Update::Image });
         valid &= finished;
         if let Some(payload) = payload {
-            c.context.defer_before_cache(move |_, context| payload.save(context.cache_read()));
+            c.context.defer_before_cache(move |par, context| payload.save(par, context.cache_read()));
         }
         timer.phase("pe-patch-proof");
         // The old mapping may be overwritten by the bounded manifest rewrite.

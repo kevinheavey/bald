@@ -222,7 +222,7 @@ fn reserve_in(
         }
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
         let full = || -> Result<Vec<usize>> {
-            let symbols = bald_pe_image_layout::symbols::resolve(objects, opts, prepared)?;
+            let symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
             let weak = prepared.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect();
             Ok((tables.iter().enumerate())
                 .map(|(kind, table)| {

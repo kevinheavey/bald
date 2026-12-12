@@ -28,7 +28,7 @@ impl Owner {
             })
             .collect()
     }
-    pub fn parse(object: &CoffObject<'_>, owner: u32, rank: u64) -> Option<Self> {
+    pub fn parse(par: &bald_par::Par, object: &CoffObject<'_>, owner: u32, rank: u64) -> Option<Self> {
         let mut fixed = Key::default();
         fixed.bytes(b"pe-fixed-public-weak-owner");
         let keys = std::cell::OnceCell::new();
@@ -65,7 +65,7 @@ impl Owner {
                 }
                 let keys = keys.get_or_init(|| {
                     let roles = vec![None; object.sections.len()];
-                    bald_pe_incr_model::keys::section_keys(object, &roles)
+                    bald_pe_incr_model::keys::section_keys(par, object, &roles)
                 });
                 Source::Section { section: name_key(keys.get(si)?), offset: target.value }
             } else {
@@ -153,5 +153,7 @@ impl Owner {
 fn bench_owner_facts() {
     let data = bald_bench_support::component::input();
     let object = CoffObject::parse("component", &data).unwrap();
-    bald_bench_support::component::run(|| Owner::parse(&object, 0, 0).unwrap().encode());
+    bald_test_support_par::par(|par| {
+        bald_bench_support::component::run(|| Owner::parse(par, &object, 0, 0).unwrap().encode())
+    });
 }

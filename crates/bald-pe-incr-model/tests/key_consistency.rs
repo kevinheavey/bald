@@ -39,12 +39,16 @@ fn single_keys_match_complete_keys_for_arbitrary_forward_and_cyclic_associations
                     }
                 })
                 .collect();
-            let keys = section_keys(&object, &roles);
+            let keys = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
             assert_eq!(keys.len(), count);
             for (index, key) in keys.iter().enumerate() {
                 let name = object.section_name_at(index);
                 let ordinal = (0..index).filter(|&p| object.section_name_at(p) == name && numbered(roles[p])).count();
-                assert_eq!(section_key(&object, &roles, index, ordinal), *key, "section {index}");
+                assert_eq!(
+                    bald_test_support_par::par(|par| section_key(par, &object, &roles, index, ordinal)),
+                    *key,
+                    "section {index}"
+                );
             }
         }
     }
@@ -60,7 +64,7 @@ fn numbered_keys_end_with_the_decimal_ordinal_at_width_boundaries() {
     for ordinal in [0, 1, 9, 10, 99, 100, 999, 1000, 9999, 10000, u32::MAX as usize, usize::MAX] {
         let expected = format!(".text\0#{ordinal}").into_bytes();
         for roles in [[None], [Some(Comdat::Discarded)]] {
-            assert_eq!(section_key(&object, &roles, 0, ordinal), expected);
+            assert_eq!(bald_test_support_par::par(|par| section_key(par, &object, &roles, 0, ordinal)), expected);
         }
     }
 }

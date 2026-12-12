@@ -54,7 +54,11 @@ fn provided_elsewhere(state: &State, oi: usize, roles: &[Option<bald_pe_comdat::
 
 /// Request all unchanged contributors before attempting a changed group. The
 /// driver reads them through its existing digest-proved source loader.
-pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u32>, Decline> {
+pub fn affected(
+    par: &bald_par::Par,
+    state: &mut State,
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<Vec<u32>, Decline> {
     if state.ordered.is_none() {
         if !objects
             .iter()
@@ -84,7 +88,7 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
         {
             continue;
         }
-        let keys = state.section_keys.get(*oi, object.data, || section_keys(object, &roles));
+        let keys = state.section_keys.get(*oi, object.data, || section_keys(par, object, &roles));
         let now = geometry(*oi, object, &keys, &state.groups);
         for id in 0..2 {
             if old.map_or([0; 16], |o| o.shapes[id]) != now.shapes[id] {
@@ -161,6 +165,7 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
 /// Apply the same name/input/section ordering as the full writer, keeping
 /// TLS within its mapped extent and callbacks within their owned reserve.
 pub fn project(
+    par: &bald_par::Par,
     state: &mut State,
     objects: &[(usize, CoffObject<'_>)],
     headers: &bald_pe_incr_tables::headers::Headers,
@@ -174,7 +179,7 @@ pub fn project(
     let mut shapes = Vec::new();
     for (oi, object) in objects {
         let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-        let keys = section_keys(object, &roles);
+        let keys = section_keys(par, object, &roles);
         let detail = state.objects[*oi].detail.as_ref().ok_or("ordered source has no placement record")?;
         let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
         let own: FxHashSet<_> = detail.pinned.iter().map(|p| p.key).collect();
