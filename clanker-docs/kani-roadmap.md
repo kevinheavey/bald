@@ -175,6 +175,17 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `2954e61873`, Kani 0.68.0. WAS2 passed with 3/3 covers
+  without imports and 2/2 with an aliased import. Run layout on the
+  symbol, import and type lists of two code-free objects, varying
+  legacy pinning and zero to two definitions. For every reference
+  check presence, assigned index and original table identity. Moving
+  the shift threshold or assigning the reserved symbol to zero failed
+  the slot check. The proof uses checked direct maps and three output
+  slots, and compares up to 25 bytes for the ABI name. Native tests
+  exercise all 12 layouts with real containers. Import renaming, code
+  scanning, diagnostic formatting and malformed inputs are excluded.
+
 - Based on `17d703f8ce`, Kani 0.68.0. INIT21 passed 5/5 covers with
   two objects and two eligible sections containing a relocation each.
   The second object is either empty or contributes one candidate. Check
@@ -761,7 +772,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | MAC5 | A | Partial | [macho-incr-image::write_inner](../crates/bald-macho-incr-image/src/overlay.rs#L163) | [writes_across_pages_are_ordered_and_out_of_bounds_writes_are_atomic](../crates/bald-macho-incr-image/src/overlay/proofs.rs#L7) | Carry two overlapping writes through page lookup and readback. Force a write equal to backing bytes after a dirty write. Compare the complete visible image with serial updates and check unchanged state after an overrun. |
 | MAC6 | A | Sufficient | [macho-unwind::read_encoded](../crates/bald-macho-unwind/src/lib.rs#L363) | [encoded_pointer_width_and_application](../crates/bald-macho-unwind/src/proofs.rs#L2) | For the pointer formats and relative bases enumerated by the harness, check width and reconstructed address. The claim ends at decoding one pointer. |
 | WAS1 | S | Sufficient | [wasm-incr-reframe::large_section](../crates/bald-wasm-incr-reframe/src/lib.rs#L100) | [offsets_obey_section_field_and_body_precedence](../crates/bald-wasm-incr-reframe/src/proofs.rs#L36) · [partition_selects_the_first_containing_span](../crates/bald-wasm-incr-reframe/src/proofs.rs#L73) · [offset_agrees_with_fixed_stride_at_the_cutover](../crates/bald-wasm-incr-reframe/src/proofs.rs#L120) | The two-section check takes the short path. Compare the partition search with a linear lookup on ordered disjoint spans. Exercise the caller at 32 and 33 sections around section 15, gaps and exclusive ends, with a concrete skeleton and one symbolic boundary. |
-| WAS2 | S | Partial | [wasm-tables::layout](../crates/bald-wasm-tables/src/tables.rs#L65) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
+| WAS2 | S | Sufficient | [wasm-tables::layout](../crates/bald-wasm-tables/src/layout.rs#L15) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) · [actual_layout_keeps_resolved_table_identities](../crates/bald-wasm-tables/src/tables/proofs.rs#L207) · [resolved_import_precedes_the_implicit_table](../crates/bald-wasm-tables/src/tables/proofs.rs#L220) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
 | WAS3 | S | Partial | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments.rs#L213) | [overlap_and_binary_search_agree_on_priority](../crates/bald-wasm-segments/src/segments/proofs.rs#L3) | Replace the modeled end map with the actual constructor and query. For three ranges including a zero-length segment, check that earliest containment beats the last exact end, including shared boundaries. |
 | WAS4 | S | Sufficient | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L160) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L215) · [three_claims_preserve_the_exact_disjoint_set](../crates/bald-wasm-replace-check/src/indices.rs#L237) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. |
 | WAS5 | A | Sufficient | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | [heap_operand_obeys_signed_width_and_byte_limit](../crates/bald-wasm-binary/tests/kani/i33.rs#L10) | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
