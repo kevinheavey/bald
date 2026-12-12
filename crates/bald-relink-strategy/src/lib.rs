@@ -11,6 +11,10 @@ use bald_relink_cost::{Cost, ENCODED_LEN, History, work};
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::Instant;
+/// Work beside the cache's recording (copying the output for the next
+/// link), on the `Par` it runs on.
+pub type Beside<'a> = Box<dyn FnOnce(&bald_par::Par) + Send + 'a>;
+
 pub mod continuation;
 mod inputs;
 #[cfg(test)]
@@ -346,7 +350,7 @@ impl<'link> Strategy<'link> {
         direct_inputs: impl FnOnce() -> Vec<&'a str>,
         dependencies: Vec<PathBuf>,
         foreground: bool,
-        beside: Option<Box<dyn FnOnce() + Send + 'a>>,
+        beside: Option<Beside<'a>>,
     ) -> Result<(), bald_cache_metadata_types::CacheInvariantError> {
         if self.work == 0 && self.history.is_some() {
             self.work = initial_work(cache).unwrap_or(0);
@@ -358,13 +362,13 @@ impl<'link> Strategy<'link> {
         let refresh = measure.then(Snapshot::now);
         let direct_inputs =
             if bald_input_cache_state::needs_direct_inputs(cache) { direct_inputs() } else { Vec::new() };
-        input.run_before_cache();
+        input.run_before_cache(par);
         let result = bald_input_cache_state::finish_recording(cache, direct_inputs);
         let result = match result {
             Ok(finalized) => {
                 if self.route.cold() {
                     let _ = bald_relink_null::publish::publish(par, finalized);
-                    beside.into_iter().for_each(|job| job());
+                    beside.into_iter().for_each(|job| job(par));
                 } else {
                     // `beside` copies the output for the next link, which
                     // can find neither the copy nor the cache until both are
@@ -378,7 +382,11 @@ impl<'link> Strategy<'link> {
                         let _ = bald_input_cache_store::output_identity(par, cache, output);
                     }
                     std::thread::scope(|scope| {
-                        let copying = beside.map(|job| scope.spawn(job));
+                        #[expect(
+                            clippy::disallowed_methods,
+                            reason = "a root: the output is copied on a thread of its own"
+                        )]
+                        let copying = beside.map(|job| scope.spawn(move || bald_par::Par::enter(|par| job(par))));
                         bald_input_cache_store::persist_best_effort(
                             par,
                             finalized.with_dependency_order(dependencies),
@@ -400,7 +408,7 @@ impl<'link> Strategy<'link> {
         {
             mark(path, output);
         }
-        input.run_deferred();
+        input.run_deferred(par);
         result?;
         if let Some((before, after)) = self.rebound.take() {
             self.rebind_null(before, after);

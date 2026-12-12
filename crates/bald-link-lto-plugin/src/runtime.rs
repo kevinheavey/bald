@@ -144,8 +144,17 @@ pub fn select<'link>(
     let roots = Roots { skip_backward: roots.skip_backward || !roots.ld_lld, ..roots };
     let mut why = Vec::new();
     let mut catalog = None;
-    let Some(mut selection) =
-        select_raw_with_options(context.storage(), raw, roots, record.then_some(&mut why), Some(&mut catalog), globs)?
+    let Some(mut selection) = bald_par::temp_root(|par| {
+        select_raw_with_options(
+            par,
+            context.storage(),
+            raw,
+            roots,
+            record.then_some(&mut why),
+            Some(&mut catalog),
+            globs,
+        )
+    })?
     else {
         return Ok(None);
     };
@@ -227,14 +236,17 @@ pub fn select<'link>(
                 })
                 .collect();
             let mut previous_why = std::mem::take(&mut why);
-            let mut next = select_raw_with_options(
-                context.storage(),
-                &inputs,
-                roots,
-                record.then_some(&mut why),
-                Some(&mut catalog),
-                globs,
-            )?
+            let mut next = bald_par::temp_root(|par| {
+                select_raw_with_options(
+                    par,
+                    context.storage(),
+                    &inputs,
+                    roots,
+                    record.then_some(&mut why),
+                    Some(&mut catalog),
+                    globs,
+                )
+            })?
             .unwrap();
             bald_lto_rescan::groups::preserve_read_order(&mut selection, &mut next);
             let mut order = selection.order.clone();
@@ -311,14 +323,17 @@ pub fn select<'link>(
     libcalls.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     if !libcalls.is_empty() {
         why.clear();
-        selection = select_raw_with_options(
-            context.storage(),
-            raw,
-            Roots { lto: bald_resolve_extract_types::LtoObjects { libcalls: &libcalls, ..roots.lto }, ..roots },
-            record.then_some(&mut why),
-            Some(&mut catalog),
-            globs,
-        )?
+        selection = bald_par::temp_root(|par| {
+            select_raw_with_options(
+                par,
+                context.storage(),
+                raw,
+                Roots { lto: bald_resolve_extract_types::LtoObjects { libcalls: &libcalls, ..roots.lto }, ..roots },
+                record.then_some(&mut why),
+                Some(&mut catalog),
+                globs,
+            )
+        })?
         .unwrap();
     }
     let mut retained = FxHashSet::default();

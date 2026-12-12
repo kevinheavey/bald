@@ -67,8 +67,10 @@ pub fn complete_fast_relink_mode(
         FastVerdict::Patch(plan) => {
             // Published before the cache commit stats the output by name.
             let beside = cache.read().cache_path();
-            let patched = patch_output_beside(output_path, &plan.output, output_transaction, mode, beside)
-                .and_then(|dirty| bald_par::temp_root(|par| output_transaction.publish(par)).map(|()| dirty));
+            let patched = bald_par::temp_root(|par| {
+                patch_output_beside(par, output_path, &plan.output, output_transaction, mode, beside)
+            })
+            .and_then(|dirty| bald_par::temp_root(|par| output_transaction.publish(par)).map(|()| dirty));
             if patched.is_err() {
                 // Staged and possibly torn: a full link starts it afresh.
                 let _ = output_transaction.discard(output_path);

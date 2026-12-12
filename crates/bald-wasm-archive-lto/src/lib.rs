@@ -51,7 +51,7 @@ pub struct Round<'view, 'ctx, 'a> {
     pub roots: &'view [String],
     pub runtime: &'view mut Runtime,
 }
-pub fn compile(round: Round<'_, '_, '_>) -> Result<Action> {
+pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> {
     let Round {
         opts,
         environment,
@@ -146,9 +146,7 @@ pub fn compile(round: Round<'_, '_, '_>) -> Result<Action> {
     select_comdats(objects, active, &mut HashSet::new());
     // Recompute after retiring generated objects: the previous merged
     // symbol table can hide a native definition behind an LTO winner.
-    let (native_defs, _) = bald_par::temp_root(|par| {
-        definitions(par, objects, active, opts, &mut Vec::new(), lto, archive_pool.as_deref(), &[])
-    })?;
+    let (native_defs, _) = definitions(par, objects, active, opts, &mut Vec::new(), lto, archive_pool.as_deref(), &[])?;
     let symbol_groups: Vec<HashMap<_, _>> = objects
         .iter()
         .map(|object| {
@@ -251,30 +249,28 @@ pub fn compile(round: Round<'_, '_, '_>) -> Result<Action> {
                 .map(|s| s.name.as_bytes().to_vec()),
         );
     }
-    let generated = bald_par::temp_root(|par| {
-        lto.compile(
-            par,
-            opts,
-            // Reuse this link's bounded archive-pool policy, including its
-            // environment override. Direct-only links use the common
-            // topology policy; LLVM starts workers only for available tasks.
-            archive_pool
-                .as_ref()
-                .map_or_else(|| bald_pool::threads(environment, opts.threads), |pool| pool.current_num_threads()),
-            bald_wasm_lto::lto::Resolution {
-                native: &native,
-                native_comdats: &native_comdats,
-                input_order,
-                first_met,
-                shared_weak,
-                module_order: bitcode_parse,
-                comdat_order: &parse_rank[objects.len()..],
-                visible: &visible,
-            },
-            &skipped,
-            diagnostics,
-        )
-    })?;
+    let generated = lto.compile(
+        par,
+        opts,
+        // Reuse this link's bounded archive-pool policy, including its
+        // environment override. Direct-only links use the common
+        // topology policy; LLVM starts workers only for available tasks.
+        archive_pool
+            .as_ref()
+            .map_or_else(|| bald_pool::threads(environment, opts.threads), |pool| pool.current_num_threads()),
+        bald_wasm_lto::lto::Resolution {
+            native: &native,
+            native_comdats: &native_comdats,
+            input_order,
+            first_met,
+            shared_weak,
+            module_order: bitcode_parse,
+            comdat_order: &parse_rank[objects.len()..],
+            visible: &visible,
+        },
+        &skipped,
+        diagnostics,
+    )?;
     timer.phase("wasm-lto-adapter");
     for (object, active) in objects.iter_mut().zip(active.iter()) {
         if *active {

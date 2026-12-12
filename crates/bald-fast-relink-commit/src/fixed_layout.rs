@@ -49,7 +49,9 @@ fn apply(cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
         build_id: None,
     };
     let tx = OutputTransaction::default();
-    if bald_output_patch::patch_output_mode(path, &plan, &tx, OutputMode::Regular).is_err() {
+    if bald_par::temp_root(|par| bald_output_patch::patch_output_mode(par, path, &plan, &tx, OutputMode::Regular))
+        .is_err()
+    {
         return false;
     }
     bald_test_support_par::par(|par| tx.commit(par)).unwrap();

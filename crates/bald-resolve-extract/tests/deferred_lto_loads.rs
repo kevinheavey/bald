@@ -49,14 +49,22 @@ fn recorded_lld_roots_retain_actual_lazy_ir_load_frontiers() {
     let roots = [Name::from("a")];
     for early in [false, true] {
         let mut reasons = Vec::new();
-        let selected = select_raw_with_options(
-            &storage,
-            &raw,
-            Roots { ld_lld: true, undefined: &roots, forced: if early { &roots } else { &[] }, ..Default::default() },
-            Some(&mut reasons),
-            None,
-            None,
-        )
+        let selected = bald_test_support_par::par(|par| {
+            select_raw_with_options(
+                par,
+                &storage,
+                &raw,
+                Roots {
+                    ld_lld: true,
+                    undefined: &roots,
+                    forced: if early { &roots } else { &[] },
+                    ..Default::default()
+                },
+                Some(&mut reasons),
+                None,
+                None,
+            )
+        })
         .unwrap()
         .unwrap();
         assert_eq!(selected.live, [true, true]);

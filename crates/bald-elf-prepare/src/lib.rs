@@ -707,18 +707,21 @@ fn copy_needed<'link>(
     if !libraries.is_empty() {
         let mut roots = args.elf.dynamic.undefined.clone();
         roots.extend(extraction_roots(args).0);
-        let live = bald_resolve_extract::select_live_raw(
-            input_context.storage(),
-            &raw,
-            bald_resolve_extract_types::Roots {
-                excluded_libraries: &args.elf.dynamic.exclude_libs,
-                expressions: Some(expression_plan),
-                undefined: &roots,
-                forced: &args.elf.dynamic.undefined,
-                wrap: &args.elf.dynamic.wrap,
-                ..Default::default()
-            },
-        )?
+        let live = bald_par::temp_root(|par| {
+            bald_resolve_extract::select_live_raw(
+                par,
+                input_context.storage(),
+                &raw,
+                bald_resolve_extract_types::Roots {
+                    excluded_libraries: &args.elf.dynamic.exclude_libs,
+                    expressions: Some(expression_plan),
+                    undefined: &roots,
+                    forced: &args.elf.dynamic.undefined,
+                    wrap: &args.elf.dynamic.wrap,
+                    ..Default::default()
+                },
+            )
+        })?
         .unwrap_or_else(|| vec![true; raw.len()]);
         let demanded = bald_par::temp_root(|par| {
             bald_resolve_extract_demand::as_needed_libraries_demanded(

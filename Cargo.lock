@@ -6460,6 +6460,7 @@ dependencies = [
  "bald-script-inserts",
  "bald-script-sections",
  "bald-script-symbol-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -11284,6 +11285,7 @@ dependencies = [
  "bald-output-retain",
  "bald-par",
  "bald-relink-strategy",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
  "tempfile",
@@ -13675,6 +13677,7 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-script-types",
  "bald-output-patch",
+ "bald-par",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",

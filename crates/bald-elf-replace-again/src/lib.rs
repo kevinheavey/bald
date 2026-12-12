@@ -210,7 +210,7 @@ impl Plan<'_> {
                 true => bald_par::temp_root(|par| {
                     bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
                 }),
-                false => bald_output_patch::build_id_bytes(&map, field.len()),
+                false => bald_par::temp_root(|par| bald_output_patch::build_id_bytes(par, &map, field.len())),
             };
             map[field.clone()].copy_from_slice(&digest);
             dirty.push(field.clone());

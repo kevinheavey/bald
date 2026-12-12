@@ -112,7 +112,9 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection> {
         // The engine's RawInput copy lives in its own crate.
-        resolve::select_live_raw_pipelined(storage, &self.0, roots, pre, on_parsed, why, globs)
+        bald_par::temp_root(|par| {
+            resolve::select_live_raw_pipelined(par, storage, &self.0, roots, pre, on_parsed, why, globs)
+        })
     }
 
     fn lazy_bytes(unit: &Self::Unit) -> usize {
@@ -166,7 +168,9 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection> {
         // This crate holds the engine's one LoadedFile copy.
-        resolve::select_live_pipelined_globs(storage, &self.0, roots, pre, on_parsed, why, globs)
+        bald_par::temp_root(|par| {
+            resolve::select_live_pipelined_globs(par, storage, &self.0, roots, pre, on_parsed, why, globs)
+        })
     }
 
     fn lazy_bytes(unit: &Self::Unit) -> usize {

@@ -10,7 +10,7 @@ pub struct Providers<'a> {
     pub lengths: Vec<usize>,
     pub count: usize,
 }
-pub fn intern<'a>(lazy: &[Lazy<'a>], archive_pool: Option<&ArchivePool>) -> Providers<'a> {
+pub fn intern<'a>(par: &bald_par::Par, lazy: &[Lazy<'a>], archive_pool: Option<&ArchivePool>) -> Providers<'a> {
     let mut names = Names::default();
     // Native provider metadata already supplies a checked upper bound. Avoid
     // growing and copying both interner arrays repeatedly on large archives.
@@ -28,7 +28,7 @@ pub fn intern<'a>(lazy: &[Lazy<'a>], archive_pool: Option<&ArchivePool>) -> Prov
     let mut member_lengths = Vec::with_capacity(lazy.len());
     let member_ids = if let Some(pool) = parallel_names {
         let inputs = lazy.iter().flat_map(|member| member.definitions.iter().copied());
-        let (built, ids) = bald_par::temp_root(|par| Names::parallel_inputs(par, inputs, provider_names, pool));
+        let (built, ids) = Names::parallel_inputs(par, inputs, provider_names, pool);
         names = built;
         member_lengths.extend(lazy.iter().map(|member| member.definitions.len()));
         ids

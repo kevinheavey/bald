@@ -14,7 +14,7 @@ use std::path::Path;
 
 /// Optional private-body writer. A true result records all supplied pages as
 /// written; the final UUID pages and signature still follow after hashing.
-pub type EarlyBody<'a> = dyn Fn(&std::fs::File, &[(usize, &[u8])]) -> bool + Sync + 'a;
+pub type EarlyBody<'a> = dyn Fn(&bald_par::Par, &std::fs::File, &[(usize, &[u8])]) -> bool + Sync + 'a;
 
 /// Old and new names.
 pub type NamePairs = Vec<(String, String)>;
@@ -127,7 +127,7 @@ fn prove_with<'link>(
         }
     }
     let image::Signed { writes, uuid, zeros, prewritten, unsigned_hashes } = pages
-        .sign(&image, early, &mut snapshot.unsigned_hashes)
+        .sign(par, &image, early, &mut snapshot.unsigned_hashes)
         .ok_or_else(|| String::from("the output's signature cannot be updated"))?;
     if let Some(hashes) = unsigned_hashes {
         snapshot.unsigned_hashes = hashes;

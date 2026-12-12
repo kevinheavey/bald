@@ -456,7 +456,8 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                 }
                 if hash_id
                     && content_res.is_ok()
-                    && let Err(error) = write_elf_headers(content, bald_output_header_layout::of(layout), shoff, shnum)
+                    && let Err(error) =
+                        write_elf_headers(par, content, bald_output_header_layout::of(layout), shoff, shnum)
                 {
                     content_res = Err(error);
                 }
@@ -565,7 +566,7 @@ fn write_build_id(par: &bald_par::Par, request: BuildIdRequest<'_, '_>) {
         }
         // SHA-256 is one serial pass over the finished image.
         None if sha256 => {
-            let digest = bald_output_patch::build_id_bytes(out, descriptor_len);
+            let digest = bald_output_patch::build_id_bytes(par, out, descriptor_len);
             if let Some(retain) = retain {
                 let _ = retain.set(bald_output_patch::RetainedBuildId {
                     partials: Vec::new(),
@@ -943,7 +944,7 @@ fn write_inner(
     }
 
     if !hash_id {
-        write_elf_headers(out, bald_output_header_layout::of(layout), shoff, shnum)?;
+        bald_par::temp_root(|par| write_elf_headers(par, out, bald_output_header_layout::of(layout), shoff, shnum))?;
     }
 
     if !no_shdrs && layout.dynamic.info.as_ref().is_some_and(|d| d.layout.android_reloc_count > 0) {

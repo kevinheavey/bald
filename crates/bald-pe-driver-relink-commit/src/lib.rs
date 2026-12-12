@@ -183,7 +183,7 @@ pub fn commit(
             side_outputs.finish(c.cache.read(), request, if c.pdb.is_some() { Update::Pdb } else { Update::Image });
         valid &= finished;
         if let Some(payload) = payload {
-            c.context.defer_before_cache(move |context| payload.save(context.cache_read()));
+            c.context.defer_before_cache(move |_, context| payload.save(context.cache_read()));
         }
         timer.phase("pe-patch-proof");
         // The old mapping may be overwritten by the bounded manifest rewrite.

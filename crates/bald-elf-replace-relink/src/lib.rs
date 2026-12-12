@@ -710,7 +710,7 @@ fn place(
                 Some((size, id)) => bald_par::temp_root(|par| {
                     bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
                 }),
-                None => bald_output_patch::build_id_bytes(&map, len),
+                None => bald_par::temp_root(|par| bald_output_patch::build_id_bytes(par, &map, len)),
             };
             map[field.clone()].copy_from_slice(&digest);
             dirty.push(field);
