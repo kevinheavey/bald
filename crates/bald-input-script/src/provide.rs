@@ -46,7 +46,7 @@ fn position(source: &ImplicitScript, assignment: AssignId) -> usize {
         .provide_positions
         .binary_search_by_key(&assignment, |(id, _)| *id)
         .map_or(0, |index| source.provide_positions[index].1);
-    source.group_end.unwrap_or(0).max(source.load_position + offset)
+    source.group_end.unwrap_or(0).max(source.load_position.0 + offset)
 }
 
 fn opening(
@@ -66,7 +66,7 @@ fn opening(
 
 impl Capture {
     pub fn layout(&mut self, previous: Option<&Sections>, synthetic: bool, layout: &Sections, source: &ImplicitScript) {
-        let position = source.load_position;
+        let position = source.load_position.0;
         let command = if synthetic { 0 } else { previous.map_or(0, |s| s.commands().len()) };
         opening(
             layout
@@ -86,7 +86,7 @@ impl Capture {
         for (ordinal, assign) in assignments(layout).enumerate().filter(|(_, a)| a.provide) {
             let first =
                 *base.get_or_insert_with(|| if synthetic { 0 } else { previous.map_or(0, |s| assignments(s).count()) });
-            self.layouts.push((first + ordinal, source.position, fact(assign, position, ProvidePhase::AfterDefault)));
+            self.layouts.push((first + ordinal, source.position.0, fact(assign, position, ProvidePhase::AfterDefault)));
         }
     }
 
@@ -110,7 +110,7 @@ impl Capture {
             &mut self.pending_defaults,
         );
         self.pending.extend(pending.iter().enumerate().filter(|(_, a)| a.provide).map(|(ordinal, assign)| {
-            (first + ordinal, source.position, fact(assign, position(source, assign.id), source.opening_phase))
+            (first + ordinal, source.position.0, fact(assign, position(source, assign.id), source.opening_phase))
         }));
     }
 

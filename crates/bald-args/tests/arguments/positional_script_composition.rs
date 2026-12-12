@@ -113,7 +113,7 @@ fn explicit_and_positional_insert_groups_keep_independent_source_ranges() {
                     let mut parsed = bald_script::parse_linking_for(text, None, false, program == "ld.lld").unwrap();
                     let mut script =
                         bald_input_script::directives(&format!("insert-{position}.ld"), &mut parsed).unwrap();
-                    script.position = position;
+                    script.position = position.into();
                     script
                 })
                 .collect();

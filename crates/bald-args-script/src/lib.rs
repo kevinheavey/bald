@@ -627,7 +627,8 @@ pub fn apply_implicit_scripts(
     mut scripts: Vec<bald_input_script::ImplicitScript>,
 ) -> Result<()> {
     scripts.sort_by_key(|script| script.position);
-    let entry_position = elf.script.cli_script_order.as_ref().and_then(|order| order.entry_position).unwrap_or(0);
+    let entry_position =
+        elf.script.cli_script_order.as_ref().and_then(|order| order.entry_position).unwrap_or_default();
     let ordered = bald_args_defsym_order::implicit::prepare(elf, &scripts)?;
     bald_args_implicit_directives::select_entry(common, elf, &mut scripts, entry_position);
     let mut provides = (!elf.linking.ld_lld).then(bald_input_script::provide::Capture::default);

@@ -51,7 +51,7 @@ pub fn prepend(state: &mut bald_args_state::ParseState<'_>) {
         }
         if let Some(order) = &mut state.elf_dynamic.cli_script_order {
             if let Some(position) = &mut order.entry_position {
-                *position = position.saturating_add(1);
+                position.0 = position.0.saturating_add(1);
             }
             for (position, _) in &mut order.events {
                 *position = position.saturating_add(1);

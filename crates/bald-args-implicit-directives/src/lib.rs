@@ -51,7 +51,7 @@ pub fn apply(
         && elf.linking.no_cross_refs.is_empty()
         && !script.no_cross_refs.is_empty()
     {
-        elf.linking.no_cross_refs_from = Some(script.load_position);
+        elf.linking.no_cross_refs_from = Some(script.load_position.0);
     }
     for group in std::mem::take(&mut script.no_cross_refs) {
         elf.linking
@@ -203,7 +203,12 @@ pub fn version_files(
 
 /// LLD keeps the first ENTRY in input order, although -T was parsed earlier.
 /// GNU freezes extraction roots before using the last positional ENTRY.
-pub fn select_entry(common: &mut CommonArgs<'_>, elf: &mut ElfArgs, scripts: &mut [ImplicitScript], boundary: usize) {
+pub fn select_entry(
+    common: &mut CommonArgs<'_>,
+    elf: &mut ElfArgs,
+    scripts: &mut [ImplicitScript],
+    boundary: bald_input_script::InputBoundary,
+) {
     if common.entry.explicit() {
         return;
     }
@@ -218,7 +223,13 @@ pub fn select_entry(common: &mut CommonArgs<'_>, elf: &mut ElfArgs, scripts: &mu
         let default_script = elf.script.script_sections.as_deref().is_none_or(|s| s.insert().is_some());
         let root = (common.entry.from_script() || default_script && !elf.output_kind.is_shared())
             .then(|| common.entry.as_bytes().into());
-        elf.script.cli_script_order.get_or_insert_default().opening.get_or_insert_default().entry.get_or_insert(root);
+        elf.script
+            .cli_script_order
+            .get_or_insert_default()
+            .opening
+            .get_or_insert_default()
+            .entry
+            .get_or_insert(bald_input_script::opening::ExtractionRoot(root));
     }
     common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
 }
