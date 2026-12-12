@@ -21820,6 +21820,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-input-archive",
+ "bald-par",
  "bald-wasm-definitions",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",

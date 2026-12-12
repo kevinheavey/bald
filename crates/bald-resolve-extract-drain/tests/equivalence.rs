@@ -151,31 +151,34 @@ fn run_referrers<const THRESHOLD: usize>(
         chosen.order = DrainOrder::LldDepthFirst;
         chosen.lld_omit_member_causes = omit;
     }
-    drain_with_threshold::<THRESHOLD, _, _, _>(
-        &member_symbols,
-        &|_: &[u8]| None,
-        true,
-        DrainState {
-            lazy: &table,
-            queue: &mut queue,
-            causes: &mut causes,
-            live: &mut live,
-            chosen: &mut chosen,
-            own_pool: &std::cell::Cell::new(true),
-            read_definitions: &[],
-        },
-        |member, cause| {
-            let cause = cause.map(|(name, referrer)| {
-                let symbol = names.iter().position(|n| n.as_slice() == name).unwrap();
-                let file = match referrer {
-                    WhyReferrer::CommandLine => None,
-                    WhyReferrer::File(file) => Some(file.index()),
-                };
-                (symbol, file)
-            });
-            order.push((member, cause));
-        },
-    )
+    bald_test_support_par::par(|par| {
+        drain_with_threshold::<THRESHOLD, _, _, _>(
+            par,
+            &member_symbols,
+            &|_: &[u8]| None,
+            true,
+            DrainState {
+                lazy: &table,
+                queue: &mut queue,
+                causes: &mut causes,
+                live: &mut live,
+                chosen: &mut chosen,
+                own_pool: &std::cell::Cell::new(true),
+                read_definitions: &[],
+            },
+            |member, cause| {
+                let cause = cause.map(|(name, referrer)| {
+                    let symbol = names.iter().position(|n| n.as_slice() == name).unwrap();
+                    let file = match referrer {
+                        WhyReferrer::CommandLine => None,
+                        WhyReferrer::File(file) => Some(file.index()),
+                    };
+                    (symbol, file)
+                });
+                order.push((member, cause));
+            },
+        )
+    })
     .unwrap();
     (live, order)
 }

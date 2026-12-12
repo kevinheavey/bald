@@ -930,21 +930,24 @@ where
     })? {
         return Ok(());
     }
-    let drained = bald_resolve_extract_drain::drain(
-        &members,
-        rename,
-        want_why,
-        DrainState {
-            lazy: worklist.lazy,
-            queue: &mut worklist.queue,
-            causes: &mut worklist.causes,
-            live: &mut worklist.live,
-            chosen,
-            own_pool,
-            read_definitions: &worklist.read_definitions,
-        },
-        on_extract,
-    );
+    let drained = bald_par::temp_root(|par| {
+        bald_resolve_extract_drain::drain(
+            par,
+            &members,
+            rename,
+            want_why,
+            DrainState {
+                lazy: worklist.lazy,
+                queue: &mut worklist.queue,
+                causes: &mut worklist.causes,
+                live: &mut worklist.live,
+                chosen,
+                own_pool,
+                read_definitions: &worklist.read_definitions,
+            },
+            on_extract,
+        )
+    });
     // A verified plan must match what the ordered drain loaded.
     bald_resolve_extract_unordered::check_plan(&worklist.live);
     drained

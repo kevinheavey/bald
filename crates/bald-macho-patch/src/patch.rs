@@ -32,13 +32,17 @@ pub fn patch(request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Re
                 prepared.with(|prepared| *prepared = Some(ready));
                 true
             };
-            bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, Some(&early))?
+            bald_par::temp_root(|par| {
+                bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, Some(&early))
+            })?
         };
         commit_prepared(request, changes, plan, prepared.into_inner())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let plan = bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, None)?;
+        let plan = bald_par::temp_root(|par| {
+            bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, None)
+        })?;
         commit(request, changes, plan)
     }
 }

@@ -431,7 +431,9 @@ fn thunk_layout<'link>(
         let stub_ends = patches.stub_ends(files, &planning.sections.placements);
         let ranges = (range, plan.retry.aarch64_branch_range);
         let view = bald_layout_veneer_view::of(&planning, resolution);
-        let Some(veneer_plan) = veneer::plan(files, view, ranges, skip_near, &stub_ends)? else {
+        let Some(veneer_plan) =
+            bald_par::temp_root(|par| veneer::plan(par, files, view, ranges, skip_near, &stub_ends))?
+        else {
             if !stripped {
                 return Ok(planning);
             }
@@ -460,7 +462,8 @@ fn thunk_layout<'link>(
         let prepared = retained.take(&mut planning, storage);
         let layout = island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
         let view = bald_layout_veneer_view::of(&layout, resolution);
-        if let Some(route) = veneer::route(files, view, range, &veneer_plan, &islands)? {
+        if let Some(route) = bald_par::temp_root(|par| veneer::route(par, files, view, range, &veneer_plan, &islands))?
+        {
             break (veneer_plan, islands, layout, route);
         }
         attempt = match attempt {
@@ -487,18 +490,21 @@ fn thunk_layout<'link>(
         let prepared = retained.take(&mut layout, storage);
         layout = island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
         let view = bald_layout_veneer_view::of(&layout, resolution);
-        route = veneer::route(files, view, range, &veneer_plan, &islands)?
+        route = bald_par::temp_root(|par| veneer::route(par, files, view, range, &veneer_plan, &islands))?
             .ok_or_else(|| bald_error::internal("shrinking aarch64 thunks lengthened a branch"))?;
     }
-    veneer::finalize(
-        &layout.sections.outsecs,
-        &layout.sections.placements,
-        &mut layout.relocations.veneers,
-        &mut layout.relocations.veneer_route,
-        &islands,
-        &route,
-        range,
-    )?;
+    bald_par::temp_root(|par| {
+        veneer::finalize(
+            par,
+            &layout.sections.outsecs,
+            &layout.sections.placements,
+            &mut layout.relocations.veneers,
+            &mut layout.relocations.veneer_route,
+            &islands,
+            &route,
+            range,
+        )
+    })?;
     if plan.build_options.plt_unwind && !islands.unwind().is_empty() {
         bald_plt_unwind::ppc64_stubs::bind(&mut layout, islands.unwind().len(), hints.eh_count)?;
     }
@@ -1022,7 +1028,7 @@ fn finish<'link>(
         let mut groups = stubs.islands.groups();
         groups.extend(stubs.patches.stub_starts(inputs.files, &bin.placements));
         bald_par::temp_root(|par| bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups));
-        stubs.islands.apply(&mut bin);
+        bald_par::temp_root(|par| stubs.islands.apply(par, &mut bin));
         if let Some((hints, exact_count, header)) = stubs.unwind
             && !stubs.islands.unwind().is_empty()
         {

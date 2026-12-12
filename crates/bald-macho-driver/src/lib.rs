@@ -228,7 +228,9 @@ fn link_inner(
         let verdict =
             bald_par::temp_root(|par| cached_foreign_relink(par, input_context.cache_read(), inputs, !incremental));
         #[cfg(unix)]
-        let verdict = bald_macho_incr_churn::churned(input_context.cache_read(), previous, verdict, inputs, stats);
+        let verdict = bald_par::temp_root(|par| {
+            bald_macho_incr_churn::churned(par, input_context.cache_read(), previous, verdict, inputs, stats)
+        });
         // A renamed input the debug map names needs its new path there, as
         // rustc renames its objects every build: a patch with no changed
         // bytes rewrites the debug map.

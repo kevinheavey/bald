@@ -178,9 +178,10 @@ impl<'a, 'input> Pages<'a, 'input> {
             .filter(|&(index, _, changed)| changed || uuid_pages.contains(&(index as usize)))
             .map(|(index, bytes, _)| (index as usize, bytes))
             .collect();
+        #[expect(clippy::disallowed_methods, reason = "a root: the pages are hashed on a thread of their own")]
         let hash_pages = || {
             use rayon::prelude::*;
-            bald_par::temp_root(|par| {
+            bald_par::Par::enter(|par| {
                 par.iter(&changed).map(|&(index, bytes)| (index, bald_sha256::sha256(bytes))).collect::<Vec<_>>()
             })
         };

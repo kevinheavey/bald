@@ -76,15 +76,18 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
     }
     macro_rules! flush {
         () => {
-            parse_native_inputs(
-                &mut eager,
-                &mut pending_lazy,
-                &mut objects,
-                &mut lazy,
-                opts,
-                environment,
-                &mut archive_pool,
-            )
+            bald_par::temp_root(|par| {
+                parse_native_inputs(
+                    par,
+                    &mut eager,
+                    &mut pending_lazy,
+                    &mut objects,
+                    &mut lazy,
+                    opts,
+                    environment,
+                    &mut archive_pool,
+                )
+            })
             .map(|()| lazy_positions.resize(lazy.len(), objects.len()))
         };
     }
@@ -97,7 +100,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
             }
             eager.0.push(($name, $bytes));
             if opts.trace || opts.verbose {
-                objects.extend(eager.parse(opts, environment, &mut archive_pool)?);
+                objects.extend(bald_par::temp_root(|par| eager.parse(par, opts, environment, &mut archive_pool))?);
             }
         };
     }
@@ -259,7 +262,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
             note_inputs!(input_index, bytes);
             for member in members {
                 if bald_llvm_lto::is_bitcode(member.data) {
-                    objects.extend(eager.parse(opts, environment, &mut archive_pool)?);
+                    objects.extend(bald_par::temp_root(|par| eager.parse(par, opts, environment, &mut archive_pool))?);
                     if *whole {
                         lto.add(member.name, member.data, opts)?;
                         bitcode_positions.push((objects.len(), lazy.len()));

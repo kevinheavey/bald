@@ -174,7 +174,9 @@ pub fn try_fast(
     ) {
         bald_input_cache_state::veto_replan(cache.read());
     }
-    if opts.dependency_file.is_none() && bald_wasm_replace_relink::after_churn(cache, opts, &verdict, &current) {
+    if opts.dependency_file.is_none()
+        && bald_par::temp_root(|par| bald_wasm_replace_relink::after_churn(par, cache, opts, &verdict, &current))
+    {
         timer.phase("replace-link");
         return true;
     }
@@ -216,7 +218,9 @@ pub fn try_fast(
                     if opts.stats {
                         eprintln!("bald: fast relink declined: {reason}");
                     }
-                    if bald_wasm_replace_relink::after_decline(cache, opts, &changes, &current) {
+                    if bald_par::temp_root(|par| {
+                        bald_wasm_replace_relink::after_decline(par, cache, opts, &changes, &current)
+                    }) {
                         timer.phase("replace-link");
                         return true;
                     }

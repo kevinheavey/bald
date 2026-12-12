@@ -13,14 +13,15 @@ pub fn patch(
     declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
 ) -> Option<Result<(), String>> {
     let cache = request.cache.cache_path()?;
-    let plan =
-        match bald_macho_patch_proof::prove_or_return::<true>(request.context, cache, request.output, changes, None) {
-            Ok(plan) => plan,
-            Err((_, snapshot)) => {
-                *declined = snapshot;
-                return None;
-            }
-        };
+    let plan = match bald_par::temp_root(|par| {
+        bald_macho_patch_proof::prove_or_return::<true>(par, request.context, cache, request.output, changes, None)
+    }) {
+        Ok(plan) => plan,
+        Err((_, snapshot)) => {
+            *declined = snapshot;
+            return None;
+        }
+    };
     // Atom coordinates in the state stay identical only when the ordinary
     // proof preserved the complete input and output structure. Objects
     // keep their names but for renames, which keep their lengths: rustc's
