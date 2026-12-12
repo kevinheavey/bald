@@ -759,7 +759,7 @@ The executable survey compares 1,344 results against pinned lld-link, pinned LLV
 
 ```sh
 cargo kani --tests -p bald-pe-definition-types --harness definition_sizes_apply_each_present_component_under_the_selected_driver_policy --harness later_gnu_definition_replaces_only_the_size_pairs_it_declares
-cargo kani --tests -Z stubbing -p bald-pe-write-plan --harness only_pe32_rejects_a_stack_or_heap_size_that_exceeds_its_field
+cargo kani --tests -Z stubbing -p bald-pe-write-validate --harness only_pe32_rejects_a_stack_or_heap_size_that_exceeds_its_field
 cargo kani --tests -Z stubbing -p bald-pe-write-headers --harness stack_and_heap_sizes_reach_the_four_width_specific_header_fields
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
