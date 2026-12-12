@@ -49,6 +49,7 @@ bald-args-state.workspace = true
 bald-args-values.workspace = true
 bald-llvm-glob.workspace = true
 bald-args-spelling.workspace = true
+bald-args-remap.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

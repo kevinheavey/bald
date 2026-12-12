@@ -1,0 +1,36 @@
+[package]
+name = "bald-elf-finish-post-resolution"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-args-common.workspace = true
+bald-args-diagnostics.workspace = true
+bald-dynamic.workspace = true
+bald-elf-reports.workspace = true
+bald-elf-types.workspace = true
+bald-gc-start-stop.workspace = true
+bald-gc-why-live.workspace = true
+bald-icf.workspace = true
+bald-icf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-bin-classify.workspace = true
+bald-layout-bin-merge-dedup.workspace = true
+bald-layout-dyn-common.workspace = true
+bald-output-io.workspace = true
+bald-par.workspace = true
+bald-resolve-types.workspace = true
+bald-script-sections.workspace = true
+bald-timing.workspace = true
+bald-version-script.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

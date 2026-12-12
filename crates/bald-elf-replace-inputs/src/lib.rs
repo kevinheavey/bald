@@ -1,10 +1,9 @@
 //! Unchanged objects' references and definitions for names affected by a relink.
 pub mod live;
-mod selection;
-mod users;
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
-use bald_elf_replace_index::{Global, Lookup, Symbols, name_hash};
+use bald_elf_replace_index::name_hash;
+use bald_elf_replace_inputs_tables::{Member, Table, Tables};
 use bald_elf_replace_others::{Mapped, Others};
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHN_UNDEF, SHT_SYMTAB, STB_LOCAL};
@@ -53,113 +52,10 @@ pub struct Shelf<'l, 'c, 'link> {
     /// build it and keep the first.
     pub recorded: bald_par::RaceOnce<AllRecordedKeys<'l, 'l>>,
 }
-/// Every object's symbol tables, read once for a patch, and an unreadable input.
-pub struct Tables<'a> {
-    tables: Vec<Table<'a>>,
-    incomplete: Option<String>,
-    lookup: OnceCell<Lookup>,
-}
-impl Tables<'_> {
-    fn lookup(&self, par: &bald_par::Par) -> &Lookup {
-        // rayon-in-once: a std::cell::OnceCell, which no other thread can reach.
-        // The initializer runs on the caller's `Par`, as `Lookup::named`'s
-        // does: the cell is built at most once, by whichever query comes first.
-        self.lookup.get_or_init(|| {
-            Lookup::new(par.iter(&self.tables).map(|table| Symbols {
-                symtab: table.symtab,
-                strtab: table.strtab,
-                first_global: table.first_global,
-                archive: table.member.name.is_some(),
-            }))
-        })
-    }
-    /// The globals named by `hash`: each table, and the global.
-    fn named<'s>(&'s self, par: &bald_par::Par, hash: u64) -> impl Iterator<Item = (usize, Global)> + use<'s> {
-        self.lookup(par).named(par, hash)
-    }
-    /// Selected, unchanged objects' references; the full index is reused if made.
-    pub fn references(
-        &self,
-        par: &bald_par::Par,
-        names: &FxHashSet<Vec<u8>>,
-        skip: &FxHashSet<usize>,
-    ) -> Option<FxHashSet<Vec<u8>>> {
-        self.reference_strength::<false>(par, names, skip)
-    }
-    /// Restrict the existing lazy reference scan to strong references when requested.
-    pub fn reference_strength<const STRONG: bool>(
-        &self,
-        par: &bald_par::Par,
-        names: &FxHashSet<Vec<u8>>,
-        skip: &FxHashSet<usize>,
-    ) -> Option<FxHashSet<Vec<u8>>> {
-        if self.incomplete.is_some() {
-            return None;
-        }
-        let mut used = FxHashSet::default();
-        if let Some(lookup) = self.lookup.get() {
-            if lookup.unreadable.iter().any(|&k| !skip.contains(&(self.tables[k].member.data.as_ptr() as usize))) {
-                return None;
-            }
-            for name in names {
-                for (k, global) in self.named(par, name_hash(name)) {
-                    let table = &self.tables[k];
-                    if global.defined
-                        || table.member.recorded.is_none()
-                        || skip.contains(&(table.member.data.as_ptr() as usize))
-                    {
-                        continue;
-                    }
-                    let symbol = Symbol::read(table.symtab, global.symbol as usize * SYMBOL_SIZE)?;
-                    if (!STRONG || !global.weak) && string(table.strtab, symbol.name) == Some(name.as_slice()) {
-                        used.insert(name.clone());
-                    }
-                }
-            }
-        } else {
-            // A longer name cannot match; the terminator lets the longest query's.
-            let limit = names.iter().map(Vec::len).max().unwrap_or(0).saturating_add(1);
-            for table in self.tables.iter().filter(|table| {
-                table.member.recorded.is_some() && !skip.contains(&(table.member.data.as_ptr() as usize))
-            }) {
-                let count = table.symtab.len() / SYMBOL_SIZE;
-                for i in table.first_global.min(count)..count {
-                    let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
-                    if symbol.binding() == STB_LOCAL
-                        || STRONG && symbol.binding() == bald_elf_types::STB_WEAK
-                        || symbol.shndx != u32::from(SHN_UNDEF)
-                    {
-                        continue;
-                    }
-                    let end = (symbol.name as usize).saturating_add(limit).min(table.strtab.len());
-                    if let Some(name) = string(&table.strtab[..end], symbol.name).filter(|n| names.contains(*n)) {
-                        used.insert(name.to_vec());
-                    }
-                }
-            }
-        }
-        Some(used)
-    }
-}
 /// What says whether an input's record is one to read the input for.
 type Keep<'a> = dyn Fn(&str, &bald_input_cache_format::EntryView<'_>) -> bool + Sync + 'a;
-/// An object, its symbol and string tables, and the index of its first global.
-struct Table<'a> {
-    member: Member<'a>,
-    symtab: &'a [u8],
-    strtab: &'a [u8],
-    first_global: usize,
-}
 /// What one object says: names it uses and defines, and whether it is unreadable.
 type Found = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>, bool);
-/// An unchanged object: its input's path, its member name in an archive, its bytes.
-struct Member<'a> {
-    path: String,
-    name: Option<&'a str>,
-    data: &'a [u8],
-    /// The key the cache or the state records it under, if the link has it.
-    recorded: Option<String>,
-}
 impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     pub fn new(
         loaded: &'l Loaded<'l>,
@@ -399,7 +295,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         // and keying every comparison kept one thread 120 ms on Bald's own
         // debug build, whose archives hold tens of thousands of members.
         par.sort_by_cached_key(&mut tables, |table| place(table).unwrap_or(usize::MAX));
-        Tables { tables, incomplete, lookup: OnceCell::new() }
+        Tables::new(tables, incomplete)
     }
     /// What the objects other than `skip` (by address) say of `names`; those that define one.
     pub fn scan<'t>(
@@ -474,8 +370,6 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         (seen, held)
     }
 }
-#[cfg(test)]
-mod tests;
 impl Shelf<'_, '_, '_> {
     /// Refusal-only archive selection check, shared with the early demand probe.
     pub fn check_archive_demand<'s, const PROVIDER_ONLY: bool>(
@@ -572,7 +466,8 @@ impl Shelf<'_, '_, '_> {
                 continue;
             }
             if selected.is_none() {
-                selected = Some(selection::selected::<PROVIDER_ONLY>(par, tables, changed)?);
+                selected =
+                    Some(bald_elf_replace_inputs_tables::selection::selected::<PROVIDER_ONLY>(par, tables, changed)?);
             }
             if selected.as_ref().is_some_and(|s| !s.contains(&k)) || !self.context.lld() && disputed(k) {
                 let name = name.map_or("a name that goes".into(), String::from_utf8_lossy);

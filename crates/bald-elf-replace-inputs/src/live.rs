@@ -1,108 +1,10 @@
 //! A newly defined name can only rebind unchanged code the image retained.
-use crate::{Shelf, Tables};
-use bald_elf_replace_elf::{Elf, SYMBOL_SIZE, Symbol, string};
+use crate::Shelf;
+use bald_elf_replace_inputs_tables::Kept;
 use bald_elf_replace_old::stable;
-use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_CREL, SHT_RELA, STB_LOCAL};
 use bald_input_name::{name_bytes_hash, name_confirm};
-use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-
-/// Whether the link is known to keep the section of that index of the
-/// object the cache records under that key.
-pub type Kept<'a> = dyn Fn(&str, usize) -> bool + 'a;
-
-impl<'t> Tables<'t> {
-    /// Refine the added-definition proof by the unchanged input's live
-    /// sections: a discarded function's undefined symbols never bound. A
-    /// replaced object records no sections, so its names count as used;
-    /// `strict` instead takes a section's reference to the object's own name.
-    pub fn live_references(
-        &self,
-        par: &bald_par::Par,
-        names: &FxHashSet<Vec<u8>>,
-        skip: &FxHashSet<usize>,
-        (shelf, kept): (&Shelf<'_, '_, '_>, Option<&Kept<'_>>),
-    ) -> Option<FxHashSet<Vec<u8>>> {
-        let strict = kept.is_some();
-        let candidates =
-            if strict { self.incomplete.is_none().then(|| names.clone())? } else { self.references(par, names, skip)? };
-        let mut used = FxHashSet::default();
-        if candidates.is_empty() {
-            return Some(used);
-        }
-        let asked = |table: &&crate::Table<'_>| {
-            table.member.recorded.is_some() && !skip.contains(&(table.member.data.as_ptr() as usize))
-        };
-        let tables: Vec<_> = self.tables.iter().filter(asked).collect();
-        // Which of each object's symbols name one of them, told on every core.
-        type Named<'t> = FxHashMap<u32, (&'t [u8], Option<usize>)>;
-        let named = |table: &&crate::Table<'t>| -> Option<Named<'t>> {
-            let mut symbols = FxHashMap::default();
-            for i in table.first_global..table.symtab.len() / SYMBOL_SIZE {
-                let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
-                if symbol.binding() != STB_LOCAL && (symbol.shndx == u32::from(SHN_UNDEF) || strict) {
-                    let name = string(table.strtab, symbol.name)?;
-                    if candidates.contains(name) {
-                        symbols.insert(i as u32, (name, symbol.in_section().then_some(symbol.shndx as usize)));
-                    }
-                }
-            }
-            Some(symbols)
-        };
-        let records: FxHashMap<&str, &bald_elf_replace_state::Object> =
-            shelf.state.iter().flat_map(|s| &s.objects).map(|o| (o.key.as_str(), o)).collect();
-        // And what each live section names of them, or an object that records
-        // no sections uses. Whether a section is kept is asked after.
-        type Told<'t> = (Vec<&'t [u8]>, Vec<(usize, Vec<&'t [u8]>)>);
-        let told = |par: &bald_par::Par, table: &&crate::Table<'t>| -> Option<Told<'t>> {
-            let symbols = named(table)?;
-            if symbols.is_empty() {
-                return Some(Default::default());
-            }
-            let elf = Elf::parse(table.member.data)?;
-            let key = table.member.recorded.as_ref()?;
-            let state = records.get(stable(key).as_str());
-            // A re-placed object's `placed` tells its laid-out sections; without it, or a library's, all count.
-            if elf.header.kind != ET_REL || state.is_some_and(|o| o.present.is_none() && o.placed.is_empty()) {
-                return Some((symbols.values().filter(|_| !strict).map(|&(name, _)| name).collect(), Vec::new()));
-            }
-            let live: FxHashSet<usize> = match state {
-                Some(object) if object.present.is_none() => object.placed.iter().map(|&(i, _)| i as usize).collect(),
-                Some(object) => object.present.as_ref()?.iter().map(|&(i, _)| i as usize).collect(),
-                None => {
-                    let entry = shelf.loaded.index.get(key.as_bytes())?;
-                    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
-                    blob.jobs.keys().map(|i| i.index()).collect()
-                }
-            };
-            let mut sections = Vec::new();
-            for (i, section) in elf.sections.iter().enumerate().filter(|(_, s)| matches!(s.kind, SHT_RELA | SHT_CREL)) {
-                let target = section.info as usize;
-                let loaded = elf.sections.get(target)?.flags & SHF_ALLOC != 0;
-                if live.contains(&target) && loaded {
-                    let named =
-                        |sym: u32| symbols.get(&sym).filter(|(_, own)| *own != Some(target)).map(|&(name, _)| name);
-                    sections
-                        .push((target, elf.relas(par, i)?.into_iter().filter_map(|rela| named(rela.sym)).collect()));
-                }
-            }
-            Some((Vec::new(), sections))
-        };
-        let told: Vec<_> = par.iter(&tables).map_par(told).collect();
-        for (table, told) in tables.into_iter().zip(told) {
-            let (whole, sections) = told?;
-            used.extend(whole.into_iter().map(<[u8]>::to_vec));
-            for (target, names) in sections {
-                let key = table.member.recorded.as_ref()?;
-                if !names.is_empty() && kept.is_none_or(|kept| kept(key, target)) {
-                    used.extend(names.into_iter().map(<[u8]>::to_vec));
-                }
-            }
-        }
-        Some(used)
-    }
-}
 
 impl Shelf<'_, '_, '_> {
     /// Those of `names` that a kept section of an unchanged object refers
@@ -155,7 +57,7 @@ impl Shelf<'_, '_, '_> {
             }
             let tables =
                 self.tables_of(par, &self.read(par, files.iter().map(|file| ((*file).to_owned(), false)).collect()));
-            live.extend(tables.live_references(par, names, skip, (self, Some(kept)))?);
+            live.extend(tables.live_references(par, names, skip, (self.state, self.loaded, Some(kept)))?);
             read.extend(files);
             most *= 4;
         }

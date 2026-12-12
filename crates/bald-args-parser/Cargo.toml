@@ -32,7 +32,6 @@ bald-args-coff-error-limit.workspace = true
 bald-driver-options.workspace = true
 bald-input-format.workspace = true
 bald-native-argv.workspace = true
-bald-response.workspace = true
 bald-special-output.workspace = true
 bald-args-native.workspace = true
 bald-args-lto.workspace = true
@@ -41,6 +40,7 @@ bald-args-pe-gnu.workspace = true
 bald-args-parse-a.workspace = true
 bald-args-parse-b.workspace = true
 bald-args-parse-c.workspace = true
+bald-args-pe-lld.workspace = true
 
 [lints]
 workspace = true

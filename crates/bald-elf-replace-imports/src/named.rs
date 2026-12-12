@@ -10,7 +10,7 @@ pub(crate) fn may_reference(
 }
 
 /// `previously_named` (`bald_elf_replace_complete`) for any of `keys`: the objects' names gathered once.
-pub(crate) fn named_before<'k>(
+pub fn named_before<'k>(
     par: &bald_par::Par,
     shelf: &'k bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     keys: impl Iterator<Item = &'k str>,

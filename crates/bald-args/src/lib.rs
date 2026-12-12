@@ -1,4 +1,3 @@
-mod remap;
 use anyhow::{Result, bail};
 use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_common::{CommonArgs, Input};
@@ -118,7 +117,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let driver = selected.grammar();
     // `--chroot` applies to every parser read, wherever the option appears.
     let chroot = bald_chroot::prescan(scan::chroot_args_with_driver(&argv, driver));
-    let script_remap = if syntax { remap::option_files(&mut argv, chroot.as_deref())? } else { None };
+    let script_remap = if syntax { bald_args_remap::option_files(&mut argv, chroot.as_deref())? } else { None };
     let lld = selected.lld_semantics();
     // The banner names the personality the link will use, so plain `ld`
     // (LLD semantics unless invoked as `ld.bfd`) does not claim to be GNU ld.

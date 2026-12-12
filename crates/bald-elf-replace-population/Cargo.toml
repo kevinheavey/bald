@@ -1,0 +1,37 @@
+[package]
+name = "bald-elf-replace-population"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace-transfer.workspace = true
+bald-ar.workspace = true
+bald-elf-replace.workspace = true
+bald-elf-replace-image.workspace = true
+bald-elf-replace-inputs.workspace = true
+bald-elf-replace-moves.workspace = true
+bald-elf-replace-object.workspace = true
+bald-elf-replace-old.workspace = true
+bald-elf-replace-plan.workspace = true
+bald-elf-replace-reach.workspace = true
+bald-elf-replace-state.workspace = true
+bald-elf-types.workspace = true
+bald-gc-edges.workspace = true
+bald-input-fingerprint.workspace = true
+bald-input-name.workspace = true
+bald-input-types.workspace = true
+bald-par.workspace = true
+bald-performance-policy.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-reloc.workspace = true
+
+[lints]
+workspace = true

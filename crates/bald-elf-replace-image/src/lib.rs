@@ -42,7 +42,7 @@ pub struct Image<'a> {
     indirect: Once<Vec<u64>>,
     /// Each procedure linkage entry, by the slot it jumps through.
     entries: RaceOnce<FxHashMap<u64, u64>>,
-    copied: RaceOnce<Result<Vec<copied::Definition<'a>>, String>>,
+    copied: RaceOnce<Result<Vec<bald_elf_replace_image_dynamic::Definition<'a>>, String>>,
     /// Set for a link that writes global definitions as plain locals (a
     /// version script's, or hidden ones where the link exports
     /// dynamically): `globals` then answers for those too.
@@ -557,42 +557,7 @@ impl<'a> Image<'a> {
 
     /// The version required by an imported dynamic-symbol index.
     pub fn import_version(&self, index: u32) -> Result<Option<&'a [u8]>, String> {
-        let Some(table) = self.elf.find(b".gnu.version") else {
-            return Ok(None);
-        };
-        let versions = self.elf.bytes(table).ok_or("malformed symbol versions")?;
-        let version = bald_elf_replace_elf::u16_at(versions, index as usize * 2)
-            .ok_or("missing imported symbol version")?
-            & 0x7fff;
-        if version < 2 {
-            return Ok(None);
-        }
-        let table = self.elf.find(b".gnu.version_r").ok_or("missing required symbol versions")?;
-        let bytes = self.elf.bytes(table).ok_or("malformed required symbol versions")?;
-        let strings = self.elf.bytes(self.elf.sections[table].link as usize).ok_or("missing version strings")?;
-        let word = |at| bald_elf_replace_elf::u32_at(bytes, at).ok_or("truncated required version");
-        let mut at = 0;
-        for _ in 0..bytes.len() / 16 {
-            let count = bald_elf_replace_elf::u16_at(bytes, at + 2).ok_or("truncated version count")?;
-            let mut aux = at.checked_add(word(at + 8)? as usize).ok_or("version offset overflow")?;
-            for _ in 0..usize::from(count).min(bytes.len() / 16) {
-                let other = bald_elf_replace_elf::u16_at(bytes, aux + 6).ok_or("truncated version auxiliary")? & 0x7fff;
-                if other == version {
-                    return string(strings, word(aux + 8)?).map(Some).ok_or_else(|| "bad required version name".into());
-                }
-                let next = word(aux + 12)? as usize;
-                if next == 0 {
-                    break;
-                }
-                aux = aux.checked_add(next).ok_or("version offset overflow")?;
-            }
-            let next = word(at + 12)? as usize;
-            if next == 0 {
-                break;
-            }
-            at = at.checked_add(next).ok_or("version offset overflow")?;
-        }
-        Err("imported symbol has no matching version requirement".into())
+        bald_elf_replace_image_dynamic::import_version(&self.elf, index)
     }
 
     /// A patch cannot leave stale process properties or stack permissions.

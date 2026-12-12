@@ -1,5 +1,4 @@
 mod bounds;
-pub mod kept;
 mod slots;
 use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::Symbol;

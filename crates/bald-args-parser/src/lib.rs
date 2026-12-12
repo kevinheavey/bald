@@ -2,7 +2,6 @@
 pub mod information;
 #[cfg(test)]
 mod ownership;
-mod pe_lld;
 use anyhow::{Result, bail};
 use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
@@ -59,7 +58,7 @@ pub fn parse_options<'arg>(
     state.pe.lld_mingw = driver == Driver::Mingw;
     let mut dylib_versions = Default::default();
     let mut empty_input = false;
-    let mut mingw_build_id = pe_lld::BuildId::default();
+    let mut mingw_build_id = bald_args_pe_lld::BuildId::default();
     let mut short_options = Vec::new();
     let mut mingw_xlink = Vec::new();
     let reply =
@@ -226,7 +225,7 @@ pub fn parse_options<'arg>(
             }
             continue;
         }
-        if pe_gnu && syntax && pe_lld::handle(arg, original_arg, &mut mingw_build_id)? {
+        if pe_gnu && syntax && bald_args_pe_lld::handle(arg, original_arg, &mut mingw_build_id)? {
             continue;
         }
         if arg.starts_with("--")
@@ -280,7 +279,7 @@ pub fn parse_options<'arg>(
             if driver == Driver::Mingw && arg.trim_start_matches('-').split('=').next() == Some("Xlink") {
                 mingw_xlink.extend(options);
             } else {
-                last_wins!(pe_lld::forward_options(options, &mut state, diagnostics, &mut pe_flags));
+                last_wins!(bald_args_pe_lld::forward_options(options, &mut state, diagnostics, &mut pe_flags));
             }
             continue;
         }
@@ -480,7 +479,7 @@ pub fn parse_options<'arg>(
     {
         return reply(request, false);
     }
-    pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
+    bald_args_pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
     if pe_gnu && syntax {
         state.pe.include_glob.append(&mut state.elf_dynamic.undefined_glob);
     }

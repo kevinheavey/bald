@@ -1,7 +1,7 @@
-pub mod population;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
@@ -106,7 +106,7 @@ fn dependents<'a>(
     let users = tables.users(par, names).ok_or("data moves, and an input that may read it is unreadable")?;
     let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let reached = held.len() + users.iter().filter(|(recorded, _)| !held.contains(stable(recorded).as_str())).count();
-    let most = PRODUCTION.replace_sooner_objects(image.elf.data.len() as u64, bald_elf_replace_old::rustc(loaded));
+    let most = PRODUCTION.replace_sooner_objects(image.elf.data.len() as u64, bald_elf_replace_budget::rustc(loaded));
     if reached > most {
         return Err(format!("what moves reaches {reached} objects, more than {most}, which a full link places sooner"));
     }
@@ -179,7 +179,7 @@ pub fn sooner_bytes(
     (more, changed): (impl Iterator<Item = usize>, &[Changed<'_>]),
 ) -> Result<(), String> {
     let bytes = more.chain(changed.iter().map(|c| c.object.elf.data.len())).sum::<usize>();
-    let rustc = bald_elf_replace_old::rustc(loaded);
+    let rustc = bald_elf_replace_budget::rustc(loaded);
     if bytes as u64 > PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, rustc) {
         return Err(format!("{what} reaches {} MiB of objects, which a full link places sooner", bytes >> 20));
     }

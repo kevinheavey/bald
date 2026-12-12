@@ -1,7 +1,8 @@
 //! Private parallel scans; no member unit is published until GNU names certify.
 
 use anyhow::Result;
-use bald_input_archive::{Member, index::Index};
+use bald_input_archive::Member;
+use bald_input_archive_index::Index;
 use bald_input_scan::{MemberScan, is_bitcode, scan_member_retained};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym};
@@ -147,7 +148,8 @@ fn equal(left: &[u8], right: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Pending, certify, equal};
-    use bald_input_archive::{Member, index::Index};
+    use bald_input_archive::Member;
+    use bald_input_archive_index::Index;
     use bald_input_scan::MemberScan;
     use bald_input_types::{GsymMeta, LazySym};
     #[test]
@@ -209,7 +211,8 @@ mod tests {
 mod native_tests {
     use super::{Pending, certify};
     use bald_binary_read::endian::{ByteOrder, Le};
-    use bald_input_archive::{Member, index::Index};
+    use bald_input_archive::Member;
+    use bald_input_archive_index::Index;
     use bald_input_scan::scan_member_retained;
     use bald_input_storage::LinkStorage;
     use bald_input_types::{GsymMeta, LazySym};

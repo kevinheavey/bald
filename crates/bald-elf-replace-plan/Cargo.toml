@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-plan-definitions.workspace = true
 bald-par.workspace = true
 bald-elf-replace-live.workspace = true
 bald-elf-replace-state.workspace = true

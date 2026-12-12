@@ -1,0 +1,22 @@
+[package]
+name = "bald-elf-replace-plan-definitions"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace-copies.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-image.workspace = true
+bald-elf-replace-object.workspace = true
+bald-elf-replace-refused.workspace = true
+bald-elf-types.workspace = true
+bald-par.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

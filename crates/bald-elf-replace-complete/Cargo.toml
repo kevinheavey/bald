@@ -9,9 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-budget.workspace = true
+bald-elf-replace-weak.workspace = true
 bald-par.workspace = true
 bald-elf-replace-live.workspace = true
 bald-elf-replace-moves.workspace = true
+bald-elf-replace-population.workspace = true
 bald-elf-replace-spaced.workspace = true
 bald-elf-replace-tls.workspace = true
 bald-performance-policy.workspace = true
@@ -22,6 +25,7 @@ bald-elf-replace.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-imports.workspace = true
 bald-elf-replace-inputs.workspace = true
+bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-plan.workspace = true

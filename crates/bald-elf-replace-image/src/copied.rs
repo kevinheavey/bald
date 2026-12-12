@@ -1,65 +1,16 @@
 use super::{Image, Import};
-use bald_elf_replace_elf::{Rela, Symbol};
-use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_RELA, STB_LOCAL, STT_OBJECT};
+use bald_elf_replace_elf::Symbol;
+use bald_elf_replace_image_dynamic::Definition;
 use bald_par::Par;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub(super) struct Definition<'a> {
-    pub name: &'a [u8],
-    index: u32,
-    symbol: Symbol,
-}
-
 impl<'a> Image<'a> {
-    /// The dynamic relocations of kind `copy`, in their order. A
-    /// position-independent image has millions of others, which are not
-    /// decoded for this.
-    fn copy_relocations(&self, par: &Par, copy: u32) -> Vec<Rela> {
-        let dynsym = self.dynsym.map(|i| i as u32);
-        let dynamic = |section: &bald_elf_replace_elf::Section| {
-            section.kind == SHT_RELA && section.flags & SHF_ALLOC != 0 && Some(section.link) == dynsym
-        };
-        let tables = self.elf.sections.iter().enumerate().filter(|(_, section)| dynamic(section));
-        tables.flat_map(|(i, _)| self.elf.relas_of(par, i, copy)).collect()
-    }
     pub(super) fn copy_definitions(&self, par: &Par) -> Result<&[Definition<'a>], String> {
         // Read outside the cell: the relocations may be read on every core.
         self.copied
             .get_or_init(par, |par| {
                 let copy = self.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().copy;
-                let relocations = self.copy_relocations(par, copy);
-                if relocations.is_empty() {
-                    return Ok(Vec::new());
-                }
-                let table = self.dynsym.ok_or("COPY relocations have no dynamic symbols")?;
-                let symbols = self.elf.symbols(par, table).ok_or("unreadable COPY symbols")?;
-                let mut definitions = Vec::new();
-                let mut names = FxHashSet::default();
-                for r in &relocations {
-                    let symbol = *symbols.get(r.sym as usize).ok_or("invalid COPY symbol")?;
-                    let section = self.elf.sections.get(symbol.shndx as usize);
-                    if !symbol.in_section()
-                        || symbol.binding() == STB_LOCAL
-                        || symbol.kind() != STT_OBJECT
-                        || symbol.value != r.offset
-                        || section.is_none_or(|s| {
-                            s.flags & (SHF_ALLOC | SHF_WRITE) != SHF_ALLOC | SHF_WRITE
-                                || symbol.value < s.addr
-                                || symbol
-                                    .value
-                                    .checked_add(symbol.size)
-                                    .is_none_or(|end| s.addr.checked_add(s.size).is_none_or(|limit| end > limit))
-                        })
-                    {
-                        return Err("invalid COPY definition".into());
-                    }
-                    let name = self.elf.symbol_name(table, symbol).ok_or("bad COPY name")?;
-                    if name.is_empty() || !names.insert(name) {
-                        return Err("ambiguous COPY definitions".into());
-                    }
-                    definitions.push(Definition { name, index: r.sym, symbol });
-                }
-                Ok(definitions)
+                bald_elf_replace_image_dynamic::copy_definitions(par, &self.elf, self.dynsym, copy)
             })
             .as_deref()
             .map_err(Clone::clone)

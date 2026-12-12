@@ -12,8 +12,6 @@ description.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-format.workspace = true
-bald-input-cache-fingerprint.workspace = true
-rayon.workspace = true
 bald-input-types.workspace = true
 bald-input-name.workspace = true
 bald-elf-replace-object.workspace = true
@@ -22,10 +20,9 @@ bald-elf-replace-old.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
+bald-elf-replace-inputs-tables.workspace = true
 bald-elf-types.workspace = true
 bald-elf-replace-elf.workspace = true
-bald-elf-replace-reach.workspace = true
-bald-elf-replace-resolve.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]

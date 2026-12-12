@@ -1,6 +1,7 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_moves::adopt;
 use bald_elf_replace_old::{order, stable};
 use bald_elf_replace_state::State;
@@ -67,7 +68,7 @@ pub fn objects<'a>(
     bald_elf_replace_spaced::Record::of(shelf.context.cache_read().cache_path()).template_tried();
     let tables = tables.get_or_init(|| shelf.tables(par));
     // Told before one is read: laying them out is most of what this costs.
-    let most = PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, bald_elf_replace_old::rustc(loaded));
+    let most = PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, bald_elf_replace_budget::rustc(loaded));
     let sooner = |changed: &[Changed<'_>], more: &[(String, &[u8])]| {
         let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
         let relocatable = |data: &[u8]| data.get(16..18) == Some(&bald_elf_types::ET_REL.to_le_bytes());

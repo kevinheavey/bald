@@ -1,0 +1,23 @@
+[package]
+name = "bald-args-pe-lld"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-args-diagnostics.workspace = true
+bald-args-pe-options.workspace = true
+bald-args-state.workspace = true
+bald-driver-options.workspace = true
+bald-args-pe-compat.workspace = true
+bald-args-coff-error-limit.workspace = true
+bald-args-lto.workspace = true
+bald-response.workspace = true
+
+[lints]
+workspace = true

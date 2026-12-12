@@ -1,0 +1,21 @@
+[package]
+name = "bald-input-largest-first"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-args-common.workspace = true
+bald-input-expansion-group.workspace = true
+bald-input-io.workspace = true
+bald-input-load.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

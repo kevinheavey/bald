@@ -1,4 +1,3 @@
-pub mod paths;
 use anyhow::Result;
 use bald_args_elf::LinkArgs;
 use bald_dynamic::SharedObject;
@@ -107,10 +106,10 @@ fn search<'link>(
     let sysroot = (args.elf.linking.sysroot.as_deref())
         .map(|root| root.to_string_lossy().trim_end_matches('/').to_string())
         .unwrap_or_default();
-    let rpath_link = paths::host_option_lists(&args.elf.dynamic.rpath_link)?;
-    let rpath = paths::option_lists(&args.common.rpath, &sysroot)?;
+    let rpath_link = bald_elf_needed_paths::host_option_lists(&args.elf.dynamic.rpath_link)?;
+    let rpath = bald_elf_needed_paths::option_lists(&args.common.rpath, &sysroot)?;
     let mut environment = Vec::new();
-    if paths::native(arch) {
+    if bald_elf_needed_paths::native(arch) {
         let mut variables = vec![bald_env::Var::LdLibraryPath];
         if rpath_link.is_empty() && rpath.is_empty() {
             variables.insert(0, bald_env::Var::LdRunPath);
@@ -119,12 +118,17 @@ fn search<'link>(
             if let Some(value) = bald_env::get(variable)
                 && !value.is_empty()
             {
-                environment.extend(bald_input_file_name::split_paths::<{ paths::HOST_LIST_SEPARATOR }>(&value));
+                environment.extend(
+                    bald_input_file_name::split_paths::<{ bald_elf_needed_paths::HOST_LIST_SEPARATOR }>(&value),
+                );
             }
         }
     }
-    let default_dirs =
-        if args.elf.script.replaces_default_script { Vec::new() } else { paths::default_dirs(arch, &sysroot) };
+    let default_dirs = if args.elf.script.replaces_default_script {
+        Vec::new()
+    } else {
+        bald_elf_needed_paths::default_dirs(arch, &sysroot)
+    };
     let mut search = Search {
         input_context,
         line: dsos,
@@ -239,14 +243,14 @@ impl<'link> Search<'_, 'link> {
         for force in [false, true] {
             let mut lists = vec![self.rpath_link.clone(), self.rpath.clone()];
             lists.push(self.environment.clone());
-            lists.push(paths::native_list(runpath, &self.sysroot)?);
+            lists.push(bald_elf_needed_paths::native_list(runpath, &self.sysroot)?);
             for list in &lists {
                 if let Some(found) = self.search_list(par, list, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
             if self.ld_so_conf.is_none() {
-                self.ld_so_conf = Some(paths::ld_so_conf(par, self.input_context, &self.sysroot)?);
+                self.ld_so_conf = Some(bald_elf_needed_paths::ld_so_conf(par, self.input_context, &self.sysroot)?);
             }
             // Borrowed search lists cannot survive the mutable probe update.
             for dir in self.ld_so_conf.clone().unwrap_or_default() {
@@ -294,7 +298,7 @@ impl<'link> Search<'_, 'link> {
         by: &Path,
         force: bool,
     ) -> Result<Option<Hit<'link>>> {
-        let file = paths::expand_native(
+        let file = bald_elf_needed_paths::expand_native(
             dir.join(name),
             || {
                 let path =
@@ -330,7 +334,7 @@ impl<'link> Search<'_, 'link> {
             return Ok(None);
         }
         let context = self.input_context;
-        paths::note_native(context, file);
+        bald_elf_needed_paths::note_native(context, file);
         let Ok(data) = mmap_input(par, context, file) else {
             // A library that appears here later changes what the link reads.
             bald_input_cache_state::note_miss(context.cache_recorder(), file);

@@ -1,0 +1,31 @@
+[package]
+name = "bald-elf-replace-imports-kept"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace.workspace = true
+bald-elf-replace-drops.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-image.workspace = true
+bald-elf-replace-imports.workspace = true
+bald-elf-replace-inputs.workspace = true
+bald-elf-replace-inputs-tables.workspace = true
+bald-elf-replace-object.workspace = true
+bald-elf-replace-old.workspace = true
+bald-elf-replace-reach.workspace = true
+bald-elf-replace-resolve-kept.workspace = true
+bald-elf-types.workspace = true
+bald-input-cache-fingerprint.workspace = true
+bald-input-name.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

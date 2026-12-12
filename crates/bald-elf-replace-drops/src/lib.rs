@@ -103,7 +103,7 @@ pub fn harmless(
     shelf: &Shelf<'_, '_, '_>,
     names: Vec<Vec<u8>>,
     (bound, laid_out_uses): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
-    (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs::live::Kept<'_>),
+    (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs_tables::Kept<'_>),
 ) -> Result<(Vec<String>, Vec<Vec<u8>>), String> {
     // The sections that go with what is followed, by their objects' keys:
     // the objects' other sections still use what they did (`core`'s

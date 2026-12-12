@@ -12,6 +12,7 @@ bald-par.workspace = true
 bald-input-shared.workspace = true
 bald-error.workspace = true
 bald-input-archive.workspace = true
+bald-input-archive-index.workspace = true
 bald-performance-policy.workspace = true
 rayon.workspace = true
 bald-ar.workspace = true

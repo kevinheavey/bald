@@ -1,9 +1,8 @@
 //! Re-place changed ELF objects in added image segments.
 mod apply;
-use bald_elf_replace_headers as headers;
-mod tables;
 use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::Writes;
+use bald_elf_replace_headers as headers;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old};
@@ -326,8 +325,17 @@ pub fn patch(
         (imports, &options_unimported),
         &mut writes,
     )?;
-    let tables =
-        tables::rewrite(par, image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)?;
+    let tables = bald_elf_replace_tables::rewrite(
+        par,
+        image,
+        &mut state,
+        first,
+        &objects,
+        &plan,
+        &applied.dynamic,
+        exported.as_ref(),
+        &mut writes,
+    )?;
     let debug = bald_elf_replace_debug::rewrite::rewrite(
         par,
         image,

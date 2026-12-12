@@ -1,11 +1,11 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
-pub mod kept;
-mod named;
+pub mod named;
 #[cfg(test)]
 mod tests;
 /// Undefined weak names resolved to zero may have no output symbol at all.
@@ -23,7 +23,7 @@ pub fn added<'s>(
     let skip = changed.iter().map(|c| c.object.identity).collect();
     let narrowed = OnceCell::new();
     let used = (shelf.asked(par, tables, &narrowed, names))
-        .live_references(par, names, &skip, (shelf, None))
+        .live_references(par, names, &skip, (shelf.state, shelf.loaded, None))
         .ok_or("cannot prove new bindings")?;
     if let Some(name) = used.iter().next() {
         return Err(format!("{} was unresolved in unchanged code", String::from_utf8_lossy(name)));
@@ -32,7 +32,7 @@ pub fn added<'s>(
 }
 /// Each versioned import's name as an object may spell a reference to
 /// it: `name@VERSION`.
-fn versioned(par: &bald_par::Par, image: &Image<'_>) -> rustc_hash::FxHashMap<Vec<u8>, Vec<u8>> {
+pub fn versioned(par: &bald_par::Par, image: &Image<'_>) -> rustc_hash::FxHashMap<Vec<u8>, Vec<u8>> {
     let names: FxHashSet<&[u8]> = image.import_names(par);
     let spelled = |(name, import): (Vec<u8>, bald_elf_replace_image::Import)| {
         let version = image.import_version(import.index).ok().flatten()?;
@@ -43,7 +43,7 @@ fn versioned(par: &bald_par::Par, image: &Image<'_>) -> rustc_hash::FxHashMap<Ve
 }
 
 /// `names` with the versioned spellings of those that have one.
-fn with_spellings(
+pub fn with_spellings(
     names: &FxHashSet<Vec<u8>>,
     versioned: &rustc_hash::FxHashMap<Vec<u8>, Vec<u8>>,
 ) -> FxHashSet<Vec<u8>> {
@@ -67,7 +67,7 @@ fn strong_reference(names: &FxHashSet<&[u8]>, name: &[u8], spelled: Option<&[u8]
 /// Whether an address is in a range the patch replaces of `changed`. Each
 /// range ends where the farthest of those that start no later does: an
 /// image's bindings are many, and so are an edit's sections.
-fn owned(changed: &[Changed<'_>]) -> impl Fn(u64) -> bool {
+pub fn owned(changed: &[Changed<'_>]) -> impl Fn(u64) -> bool {
     let ranges = changed.iter().flat_map(|c| c.old.replaced());
     let mut taken: Vec<(u64, u64)> = ranges.map(|&(start, size, _)| (start, start + size.max(1))).collect();
     taken.sort_unstable();

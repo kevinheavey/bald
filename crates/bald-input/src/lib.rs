@@ -209,8 +209,8 @@ fn open_groups<'arg: 'link, 'link>(
         if serial || (rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1) {
             (0..inputs.len()).map(|index| expand_one(par, index, None)).collect()
         } else {
-            if inputs.len() >= LARGEST_FIRST_INPUTS {
-                largest_first(par, input_context, inputs, &expand_one, sizes)
+            if inputs.len() >= bald_input_largest_first::LARGEST_FIRST_INPUTS {
+                bald_input_largest_first::largest_first(par, input_context, inputs, &expand_one, sizes)
             } else {
                 par.into_iter(0..inputs.len()).map_par(|par, index| expand_one(par, index, None)).collect()
             }
@@ -383,7 +383,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     let mut deferred = Vec::new();
     let mut formats = format_events.iter().cloned().peekable();
     if collect_stats && groups.iter().filter(|group| group.is_err()).nth(1).is_some() {
-        return Err(report_input_errors(input_context, groups));
+        return Err(bald_input_errors::report(input_context, groups));
     }
     for (index, g) in groups.into_iter().enumerate() {
         if !format_events.is_empty() {
@@ -429,42 +429,6 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         object_bytes: object_bytes.saturating_sub(removed),
         scripts,
     })
-}
-/// GNU ld (PR 4437) and lld name every missing or unreadable input before
-/// failing: report all but the last failure here, and return that one.
-#[cold]
-#[inline(never)]
-fn report_input_errors(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>>) -> anyhow::Error {
-    if input_context.lld() {
-        use bald_args_diagnostics::input_errors::{self, Terminal};
-        let fallback;
-        let diagnostics = match input_context.diagnostics {
-            Some(diagnostics) => diagnostics,
-            None => {
-                fallback = bald_args_diagnostics::Diagnostics::default();
-                &fallback
-            }
-        };
-        let terminal = input_errors::finish(groups.into_iter(), diagnostics.error_limit(), |error| {
-            diagnostics.input_error(format_args!("{error:#}"));
-        });
-        return match terminal.expect("at least two input errors") {
-            Terminal::Error(error) => error,
-            Terminal::LimitAfter(last) => {
-                let category = bald_error::categorize(ErrorKind::InvalidInput, last).kind();
-                bald_error::message(category, input_errors::LIMIT_REACHED).into_anyhow()
-            }
-        };
-    }
-    let mut errors: Vec<anyhow::Error> = groups.into_iter().filter_map(Result::err).collect();
-    let last = errors.pop().expect("at least two input errors");
-    for error in errors {
-        match input_context.diagnostics {
-            Some(diagnostics) => diagnostics.recovered_error(format_args!("{error:#}")),
-            None => eprintln!("bald: error: {error:#}"),
-        }
-    }
-    last
 }
 #[inline(always)]
 fn resolve_input<'arg: 'link, 'link>(
@@ -975,62 +939,4 @@ fn expand_path<'link>(
             expand_input_script(par, input, data, &context, depth, cursor)
         }
     }
-}
-/// Start the largest inputs first. In command-line order, one huge library
-/// (Blender's libusd_ms.so: 106k exported symbols, one serial name map) can
-/// start last and finish alone; the many small inputs keep their order.
-const LARGEST_FIRST_INPUTS: usize = 64;
-const LARGE_INPUT_BYTES: u64 = 16 << 20;
-/// Sizes startup priced (`known`) spare a stat of each input here; one
-/// that finds a regular file passes its length on to the input's read.
-fn largest_first<'i, 'link, F>(
-    par: &bald_par::Par,
-    context: &InputContext<'_>,
-    inputs: &'i [Input],
-    expand_one: &F,
-    known: &PricedSizes,
-) -> Vec<Result<RawGroup<'link>>>
-where
-    F: Fn(&bald_par::Par, usize, Option<(&'i str, usize)>) -> Result<RawGroup<'link>> + Sync,
-{
-    // A command input path and the regular-file length a stat found for it.
-    let size = |index: usize| match (&inputs[index].kind, known(index)) {
-        (InputKind::File(_), Some(bytes)) => (bytes, None),
-        (InputKind::File(path), None) => match bald_input_io::regular_file_len(&context.resolve(Path::new(&**path))) {
-            Ok(Some(len)) => (len, usize::try_from(len).ok().map(|len| (&**path, len))),
-            _ => (0, None),
-        },
-        _ => (0, None),
-    };
-    let sizes: Vec<_> = par.into_iter(0..inputs.len()).map(size).collect();
-    let mut large: Vec<_> = (0..sizes.len()).map(|i| (sizes[i].0, i)).filter(|l| l.0 >= LARGE_INPUT_BYTES).collect();
-    if large.is_empty() {
-        return par
-            .into_iter(sizes)
-            .enumerate()
-            .map_par(|par, (index, (_, stat))| expand_one(par, index, stat))
-            .collect();
-    }
-    large.sort_unstable_by_key(|&(size, index)| (std::cmp::Reverse(size), index));
-    large.truncate(32);
-    let slots: Vec<bald_par::Once<Result<RawGroup<'link>>>> =
-        (0..inputs.len()).map(|_| bald_par::Once::new()).collect();
-    let mut early = vec![false; inputs.len()];
-    for &(_, index) in &large {
-        early[index] = true;
-    }
-    let (cells, early, sizes) = (&slots, &early, &sizes);
-    par.scope_fifo(|_, scope| {
-        for &(_, index) in &large {
-            scope.spawn_fifo(move |par, _| {
-                let _ = cells[index].set(expand_one(par, index, sizes[index].1));
-            });
-        }
-        scope.spawn_fifo(move |par, _| {
-            par.into_iter(0..inputs.len()).filter(|&index| !early[index]).for_each_par(|par, index| {
-                let _ = cells[index].set(expand_one(par, index, sizes[index].1));
-            });
-        });
-    });
-    slots.into_iter().map(|slot| slot.into_inner().expect("every input expands")).collect()
 }

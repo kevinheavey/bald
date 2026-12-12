@@ -1,0 +1,18 @@
+[package]
+name = "bald-elf-replace-image-dynamic"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace-elf.workspace = true
+bald-elf-types.workspace = true
+bald-par.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

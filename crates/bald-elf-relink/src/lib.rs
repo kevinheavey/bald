@@ -388,7 +388,7 @@ pub fn complete(
             )?;
         }
         if null {
-            bald_elf_replace_relink::verified::preserve_null(par, cache);
+            bald_elf_replace_verified::preserve_null(par, cache);
         }
         Ok(())
     }))

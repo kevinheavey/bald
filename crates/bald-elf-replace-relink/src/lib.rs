@@ -4,9 +4,8 @@ use bald_elf_replace_capacity as capacity;
 use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
 use bald_elf_replace_inputs::{Held, Seen, Shelf};
-use bald_elf_replace_moves::population::DefaultHooks;
+use bald_elf_replace_population::DefaultHooks;
 mod exports;
-pub mod verified;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
 use bald_elf_replace_object::Object;
@@ -242,18 +241,18 @@ fn place(
     let read = cache.read();
     let loaded = read.loaded().ok_or("the cache is unreadable")?;
     let size = std::fs::metadata(output).map_or(0, |meta| meta.len() as usize);
-    let loose = bald_elf_replace_old::loose(&attempt.changes);
-    bald_elf_replace_old::sooner(loose, size, || bald_elf_replace_old::rustc(loaded))?;
+    let loose = bald_elf_replace_budget::loose(&attempt.changes);
+    bald_elf_replace_budget::sooner(loose, size, || bald_elf_replace_budget::rustc(loaded))?;
     let loose = |file: &&bald_fast_relink_plan::ChangedInput| !file.data.starts_with(b"!<arch>\n");
-    bald_elf_replace_old::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
+    bald_elf_replace_budget::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
     let cache_path = read.cache_path().ok_or("no relink cache")?;
     let (state, precomputed) = prepared;
     let state = state?;
-    let remembered = if state.is_none() { verified::load(cache_path, loaded) } else { Vec::new() };
+    let remembered = if state.is_none() { bald_elf_replace_verified::load(cache_path, loaded) } else { Vec::new() };
     if attempt.stats && !remembered.is_empty() {
         eprintln!("bald: archive member proofs: {} retained hashes", remembered.len());
     }
-    let noted = if state.is_none() { verified::noted(par, cache_path, loaded) } else { Vec::new() };
+    let noted = if state.is_none() { bald_elf_replace_verified::noted(par, cache_path, loaded) } else { Vec::new() };
     if attempt.stats && !noted.is_empty() {
         eprintln!("bald: archive member hashes: {} noted by the link", noted.len());
     }
@@ -300,7 +299,7 @@ fn place(
     }
     let (room, empty) = bald_elf_replace_room::read_with_tables(cache_path, &loaded.generation);
     bald_elf_replace_zeroed::load_with_empty(cache_path, &loaded.generation, empty.zeroed);
-    let eager = bald_elf_replace_demand::order::positions(attempt.inputs);
+    let eager = bald_elf_replace_demand_order::positions(attempt.inputs);
     bald_elf_replace_demand::archive::note_order(attempt.inputs);
     let reach = if attempt.gc.enabled() {
         parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(cache_path, &loaded.generation, empty.kept)
@@ -356,7 +355,7 @@ fn place(
             if !verified.is_empty() {
                 let mut ledger = State::default();
                 ledger.remember(verified);
-                verified::save(par, cache, loaded, &ledger.unchanged);
+                bald_elf_replace_verified::save(par, cache, loaded, &ledger.unchanged);
             }
         }
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
@@ -511,7 +510,7 @@ fn place(
             return Err("a link that sorts sections by name places a changed object's thread-local data afresh".into());
         }
         bald_elf_replace_writable::preflight(par, changed, attempt.gc.enabled())?;
-        bald_elf_replace_demand::order::unchanged(
+        bald_elf_replace_demand_order::unchanged(
             par,
             (loaded, &shelf),
             &parsed,
@@ -591,10 +590,10 @@ fn place(
             // section it keeps, which the patch knows once it is planned.
             let kept = |objects: &[(&Object<'_>, &bald_elf_replace_plan::Old)], plan: &bald_elf_replace_plan::Plan| {
                 let roots = (&exported, &attempt.required);
-                let unnamed = bald_elf_replace_imports::kept::unnamed(par, &parsed, changed, &shelf, roots);
-                let kept = bald_elf_replace_resolve::kept::names(par, objects, plan, &unnamed);
+                let unnamed = bald_elf_replace_imports_kept::unnamed(par, &parsed, changed, &shelf, roots);
+                let kept = bald_elf_replace_resolve_kept::names(par, objects, plan, &unnamed);
                 let names = (added.as_slice(), removable, gone.as_slice());
-                let found = bald_elf_replace_imports::kept::settle(
+                let found = bald_elf_replace_imports_kept::settle(
                     par,
                     &parsed,
                     changed,

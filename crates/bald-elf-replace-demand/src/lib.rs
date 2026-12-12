@@ -1,8 +1,8 @@
 pub mod archive;
-pub mod order;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string, symbol_tables};
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_state::State;
@@ -117,13 +117,13 @@ fn lost(old: &bald_elf_replace_state::Object, data: &[u8], keys: &NameHashKeys, 
 }
 
 /// Strong requests, in symbol order: weak references cannot extract a member.
-pub(crate) fn strong_requests(object: &bald_elf_replace_state::Object) -> impl Iterator<Item = &[u8]> {
+pub fn strong_requests(object: &bald_elf_replace_state::Object) -> impl Iterator<Item = &[u8]> {
     let weak: FxHashSet<&[u8]> = object.weak_undefined.iter().map(Vec::as_slice).collect();
     object.undefined.iter().map(Vec::as_slice).filter(move |name| !weak.contains(name))
 }
 
 /// Strong undefined names in the current symbol table, retaining order and duplicates.
-fn requests<'a>(object: &'a Object<'_>) -> impl Iterator<Item = &'a [u8]> {
+pub fn requests<'a>(object: &'a Object<'_>) -> impl Iterator<Item = &'a [u8]> {
     object
         .symbols
         .iter()

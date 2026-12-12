@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-input-cache-fingerprint.workspace = true
 bald-elf-replace-index.workspace = true
 bald-input-types.workspace = true
 bald-elf-archive-units.workspace = true
@@ -19,6 +18,7 @@ bald-elf-replace.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
+bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-others.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
@@ -28,9 +28,6 @@ bald-input-name.workspace = true
 bald-input-load.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
-
-[dev-dependencies]
-bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
