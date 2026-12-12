@@ -110,12 +110,16 @@ fn contribution_key(e: &[u8; 28]) -> (u16, u32, u16) {
 /// Write `kept` and `added`, both in key order, into `out`, each added
 /// entry before the first kept one of a greater key.
 fn merge(out: &mut [u8], kept: &[&[u8; 28]], added: &[[u8; 28]]) {
-    let mut next = added.iter().peekable();
     let mut at = 0;
-    let mut put = |entry: &[u8; 28]| {
+    merge_rows(kept, added, |entry| {
         out[at..at + 28].copy_from_slice(entry);
         at += 28;
-    };
+    });
+}
+
+#[inline(always)]
+fn merge_rows(kept: &[&[u8; 28]], added: &[[u8; 28]], mut put: impl FnMut(&[u8; 28])) {
+    let mut next = added.iter().peekable();
     for &entry in kept {
         while let Some(new) = next.next_if(|new| contribution_key(new) < contribution_key(entry)) {
             put(new);
@@ -143,35 +147,60 @@ pub fn replace_records(
     let lengths: FxHashSet<usize> = values.iter().map(|v| v.len()).collect();
     let collides = par.into_iter(0..current.len()).any(|i| {
         let record = current.get(i).unwrap();
-        lengths.contains(&record.len()) && !replaced.contains_key(&i) && values.contains(record)
+        lengths.contains(&record.len()) && collides_with(record, replaced.contains_key(&i), |r| values.contains(r))
     });
     ensure!(!collides, "type edit changes deduplication");
     let mut updated =
         types::Records { bytes: Vec::with_capacity(current.bytes.len()), offsets: Vec::with_capacity(current.len()) };
-    // Keep the stream header the records follow.
-    let header = current.offsets.first().map_or(current.bytes.len(), |&o| o as usize);
-    updated.bytes.extend_from_slice(&current.bytes[..header]);
-    let mut next = 0usize;
-    for (&index, &bytes) in &replaced {
-        ensure!(index < current.len(), "type replacement out of range");
-        if index > next {
-            let start = current.offsets[next] as usize;
-            let end = current.offsets[index] as usize;
-            let delta = updated.bytes.len() as i64 - start as i64;
-            updated.offsets.extend(current.offsets[next..index].iter().map(|&o| (o as i64 + delta) as u32));
-            updated.bytes.extend_from_slice(&current.bytes[start..end]);
+    let edits = replaced.iter().map(|(&i, &data)| (i, data));
+    rewrite(current, edits, |bytes, kept| {
+        if let Some((offsets, at)) = kept {
+            updated.offsets.extend(rebased(offsets, at, updated.bytes.len()));
+            updated.bytes.extend_from_slice(bytes);
+            Ok(())
+        } else {
+            updated.checked_push(bytes)
         }
-        updated.push(bytes)?;
-        next = index + 1;
+    })
+    .map_err(anyhow::Error::msg)?;
+    ensure!(updated.bytes.len() <= u32::MAX as usize, "PDB type stream exceeds 4 GiB");
+    Ok(updated)
+}
+#[inline(always)]
+fn collides_with(record: &[u8], replaced: bool, contains: impl FnOnce(&[u8]) -> bool) -> bool {
+    !replaced && contains(record)
+}
+#[inline(always)]
+fn rebased(offsets: &[u32], start: usize, new: usize) -> impl Iterator<Item = u32> {
+    let delta = new as i64 - start as i64;
+    offsets.iter().map(move |&o| (o as i64 + delta) as u32)
+}
+// A retained span carries its original offsets and byte origin. Each replacement is one record.
+#[inline(always)]
+fn rewrite<'a>(
+    current: &types::Records,
+    replaced: impl IntoIterator<Item = (usize, &'a [u8])>,
+    mut emit: impl FnMut(&[u8], Option<(&[u32], usize)>) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let header = current.offsets.first().map_or(current.bytes.len(), |&o| o as usize);
+    emit(&current.bytes[..header], Some((&[], 0)))?;
+    let mut next = 0;
+    for (i, bytes) in replaced {
+        if i >= current.len() {
+            return Err("type replacement out of range");
+        }
+        if i > next {
+            let start = current.offsets[next] as usize;
+            emit(&current.bytes[start..current.offsets[i] as usize], Some((&current.offsets[next..i], start)))?;
+        }
+        emit(bytes, None)?;
+        next = i + 1;
     }
     if next < current.len() {
         let start = current.offsets[next] as usize;
-        let delta = updated.bytes.len() as i64 - start as i64;
-        updated.offsets.extend(current.offsets[next..].iter().map(|&o| (o as i64 + delta) as u32));
-        updated.bytes.extend_from_slice(&current.bytes[start..]);
+        emit(&current.bytes[start..], Some((&current.offsets[next..], start)))?;
     }
-    ensure!(updated.bytes.len() <= u32::MAX as usize, "PDB type stream exceeds 4 GiB");
-    Ok(updated)
+    Ok(())
 }
 
 /// The names stream's strings by offset.
@@ -188,7 +217,6 @@ pub fn name_ids(bytes: &[u8]) -> Result<FxHashMap<&str, u32>> {
     }
     Ok(out)
 }
-
 /// The number of module records in the DBI stream.
 pub fn module_count(dbi: &[u8]) -> Result<usize> {
     let end = 64 + types::u32_at(dbi, 24)? as usize;
@@ -201,7 +229,6 @@ pub fn module_count(dbi: &[u8]) -> Result<usize> {
     }
     Ok(count)
 }
-
 /// Whether the last module is lld-link's `* Linker *`, which stays last:
 /// modules a patch adds go before it.
 pub fn has_linker_module(dbi: &[u8]) -> Result<bool> {
@@ -351,3 +378,8 @@ pub fn same_types(stored: &[u8], input: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/edits.rs");
+}

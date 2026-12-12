@@ -94,9 +94,14 @@ impl Expression {
     }
 
     pub fn bind(&mut self, symbols: &hashbrown::HashMap<(u8, u32), u32>, type_count: usize) -> Result<()> {
+        self.bind_with(|key| symbols.get(&key).copied(), type_count).map_err(anyhow::Error::msg)
+    }
+
+    #[inline(always)]
+    fn bind_with(&mut self, lookup: impl Fn((u8, u32)) -> Option<u32>, type_count: usize) -> Result<(), &'static str> {
         let decoded = match &mut self.body {
             Body::Function(index) => {
-                let bound = *symbols.get(&(0, *index)).context("passive element reference has no linking symbol")?;
+                let bound = lookup((0, *index)).ok_or("passive element reference has no linking symbol")?;
                 *index = bound;
                 self.symbols = vec![(0, bound)];
                 return Ok(());
@@ -107,11 +112,12 @@ impl Expression {
         let mut bound = Vec::new();
         for reference in &decoded.references {
             if reference.kind.code() == 6 {
-                ensure!((reference.index as usize) < type_count, "invalid element type index");
+                if reference.index as usize >= type_count {
+                    return Err("invalid element type index");
+                }
             } else {
-                let index = *symbols
-                    .get(&(reference.kind.code(), reference.index))
-                    .context("passive element reference has no linking symbol")?;
+                let index = lookup((reference.kind.code(), reference.index))
+                    .ok_or("passive element reference has no linking symbol")?;
                 bound.push((reference.kind.code(), index));
             }
         }
@@ -182,3 +188,6 @@ impl Element {
         Ok(())
     }
 }
+
+#[cfg(kani)]
+mod proofs;
