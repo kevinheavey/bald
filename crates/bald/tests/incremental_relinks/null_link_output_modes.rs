@@ -5,8 +5,7 @@ use std::os::unix::{fs::PermissionsExt as _, process::CommandExt as _};
 use std::process::Command;
 
 fn modes(triple: &str, flags: &[&str], regular: bool) {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     compile(dir, triple, "input", "int entry(void){return 42;}", true);
     let link = |mask: u32, fresh| {
         let output = if fresh { "scratch" } else { "out" };

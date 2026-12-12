@@ -3,8 +3,7 @@ use bald_test_support_incremental::linked_output;
 
 #[test]
 fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     for (name, size, value) in [("base", 32, 7), ("body", 32, 9), ("resized", 64, 7)] {
         bald_test_support_incremental::x86_64_asm(
             dir,

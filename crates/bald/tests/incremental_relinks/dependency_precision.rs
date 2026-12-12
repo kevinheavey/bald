@@ -28,8 +28,7 @@ fn relocated(log: &str) -> usize {
 
 #[test]
 fn chroot_rename_checks_the_actual_input_kind() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let root = dir.join("root");
     std::fs::create_dir(&root).unwrap();
     std::fs::create_dir(dir.join("scratch")).unwrap();
@@ -156,8 +155,7 @@ fn wasm_direct_call_does_not_depend_on_table_base() {
 
 #[test]
 fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let root = dir.join("root");
     std::fs::create_dir_all(root.join("scratch")).unwrap();
     std::fs::create_dir_all(root.join("first")).unwrap();
@@ -226,8 +224,7 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
 #[test]
 fn chroot_reuses_native_foreign_formats() {
     for macho in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         let root = dir.join("root");
         std::fs::create_dir_all(root.join("scratch")).unwrap();
         let triple = if macho { "x86_64-apple-macos11" } else { "x86_64-pc-windows-msvc" };

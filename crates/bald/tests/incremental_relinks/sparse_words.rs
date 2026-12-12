@@ -3,8 +3,7 @@ use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 #[test]
 fn small_absolute_words_keep_current_bindings_without_result_publication() {
     for (sites, mixed) in [(1, false), (4, false), (32, false), (1, true)] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
             checked(crate::support::entry_command(dir, cold).args([
@@ -33,8 +32,7 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
 
 #[test]
 fn sparse_history_and_body_edits_match_cold_without_result_publication() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let link = |cold: bool| checked(crate::support::entry_command(dir, cold).args(["input.o", "-o", "out"]));
     let stage = |size, value| {
@@ -112,8 +110,7 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
         (513, ".quad entry@GOT\n"),
         (513, ".quad entry@GOT\n.quad entry\n"),
     ] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
             let mut command = crate::support::relink_command(dir, cold);

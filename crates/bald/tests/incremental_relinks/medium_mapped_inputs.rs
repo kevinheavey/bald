@@ -1,47 +1,26 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
-use std::process::Command;
+use bald_test_support_incremental::{checked, x86_64_asm};
 
 #[test]
 fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() {
     for (incremental, threads, default_cache) in
         [(false, 1, false), (true, 1, false), (false, 4, false), (true, 4, false), (false, 4, true), (true, 4, true)]
     {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",
             ".text\n.globl entry\nentry: movzbl value(%rip), %edi\nmov $60, %eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
-        for (name, value, addend) in [("base", 1, 0), ("body", 2, 0), ("reloc", 3, 8)] {
-            for first in [false, true] {
-                let symbol = if first { ".globl value\nvalue:\n" } else { "" };
-                x86_64_asm(
-                    dir,
-                    &format!("{name}-{first}"),
-                    &format!(
-                        ".data\n.quad entry+{addend}\n.fill 32,1,0\n{symbol}.fill 81920,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
-                    ),
-                );
-            }
-        }
-        let inputs: Vec<_> = (0..64).map(|i| format!("input-{i}.o")).collect();
-        let stage = |variant| {
-            for (index, path) in inputs.iter().enumerate() {
-                std::fs::copy(dir.join(format!("{variant}-{}.o", index == 0)), dir.join(path)).unwrap();
-            }
-        };
+        let inputs = crate::support::batch_inputs(
+            dir,
+            &[("base", "entry+0", 81920, 1), ("body", "entry+0", 81920, 2), ("reloc", "entry+8", 81920, 3)],
+        );
+        let stage = |variant: &str| crate::support::stage_batch(dir, &inputs, variant);
         let link = |cold: bool| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir);
+            let mut command = crate::support::relink_mode(dir, cold, incremental);
             if default_cache && !cold {
                 command.env_remove("BALD_CACHE");
-            } else {
-                command.env("BALD_CACHE", if cold { "0" } else { "cache" });
-            }
-            if incremental {
-                command.arg("--incremental");
             }
             checked(
                 command
@@ -51,12 +30,7 @@ fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() 
                     .args(["-o", if cold { "fresh" } else { "out" }]),
             )
         };
-        let fresh_equal = |exit| {
-            let output = linked_output(dir);
-            assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
-            link(true);
-            assert_eq!(output, std::fs::read(dir.join("fresh")).unwrap());
-        };
+        let fresh_equal = |exit| crate::support::check_batch(dir, &link, exit);
         stage("base");
         link(false);
         stage("body");

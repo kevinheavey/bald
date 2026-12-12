@@ -48,8 +48,7 @@ fn macho_patch_lets_a_new_weak_definition_preempt_an_archive_member() {
         available("clang") && available("llvm-ar") && available("llvm-objdump"),
         "skipping: needs clang, llvm-ar and llvm-objdump"
     );
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let m0 = clang_macho(dir, "m0", "int f(int);\nint run(void) { return f(33); }\n");
     let m1 = clang_macho(dir, "m1", "int unrelated(int x) { return x; }\n");
     let m2 = clang_macho(dir, "m2", "int f(int x) { return x * 79 + 4989; }\n");

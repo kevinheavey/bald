@@ -6,8 +6,7 @@ use std::process::Command;
 #[test]
 fn first_middle_last_and_all_gaps_match_full_links_and_run() {
     for incremental in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",

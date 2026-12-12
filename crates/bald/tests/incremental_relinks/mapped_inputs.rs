@@ -20,8 +20,7 @@ fn mapped_loose_archived_and_transcoded_edits_agree_with_cold_links() {
         ("aarch64_be-linux-gnu", ".quad", true),
     ] {
         for incremental in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
-            let dir = temp.path();
+            let dir = &bald_test_support_drivers::scratch_dir();
             for (name, size, value) in [("base", 6 << 20, 1), ("body", 6 << 20, 2), ("resize", (6 << 20) + 16, 3)] {
                 compile_asm(
                     dir,

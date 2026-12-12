@@ -1,9 +1,6 @@
 #![cfg(target_os = "linux")]
-use crate::support::{command_stderr, wine_exit};
-use bald_test_support_base::bald_executable;
+use crate::support::{check_pe_patch, compile_pe};
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::command_in;
-use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn pe_patch_removing_a_linker_set_entry_leaves_no_null_slot() {
@@ -35,61 +32,19 @@ fn pe_patch_removing_a_linker_set_entry_leaves_no_null_slot() {
         entry("main_plugin", 1) + "int run_plugins(void);\nint main(void) { return run_plugins(); }\n",
     )
     .unwrap();
-    let compile = |source: &str, object: &str| {
-        command_stderr(command_in("clang", dir).args([
-            "--target=x86_64-pc-windows-msvc",
-            "-O1",
-            "-c",
-            source,
-            "-o",
-            object,
-        ]));
-    };
-    compile("crt.c", "crt.o");
-    compile("tab.c", "tab.o");
-    compile("main.c", "main.o");
+    compile_pe(dir, "crt.c", "crt.o");
+    compile_pe(dir, "tab.c", "tab.o");
+    compile_pe(dir, "main.c", "main.o");
     std::fs::write(dir.join("u1.c"), entry("u1_plugin", 4) + "int u1_value = 3;\n").unwrap();
-    compile("u1.c", "v1.o");
+    compile_pe(dir, "u1.c", "v1.o");
     std::fs::write(dir.join("u1.c"), "int u1_value = 3;\n").unwrap();
-    compile("u1.c", "v2.o");
-    let lld_link = dir.join("lld-link");
-    std::os::unix::fs::symlink(bald_executable(), &lld_link).unwrap();
-    let args = [
-        "/nologo",
-        "/machine:x64",
-        "/entry:mainCRTStartup",
-        "/subsystem:console",
-        "/incremental",
-        "/timestamp:0",
-        "--no-fork",
-        "--stats",
-        "crt.o",
-        "tab.o",
-        "u1.o",
-        "main.o",
-    ];
-    let link = |out: &str, cache: &str| {
-        command_stderr(command_in(&lld_link, dir).args(args).arg(format!("/out:{out}")).env("BALD_CACHE", cache))
-    };
-    std::fs::copy(dir.join("v1.o"), dir.join("u1.o")).unwrap();
-    link("out.exe", "cache");
-    assert_eq!(wine_exit(dir, "out.exe"), Some(25));
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    std::fs::copy(dir.join("v2.o"), dir.join("u1.o")).unwrap();
-    let log = link("out.exe", "cache");
-    assert!(log.contains("patch-link"), "removing a table entry should retain incremental patching: {log}");
-    link("scratch/out.exe", "0");
-    assert_eq!(wine_exit(dir, "scratch/out.exe"), Some(11), "fresh link");
-    let reference = reference_lld_path(Flavor::LldLink);
-    if reference.exists() {
-        command_stderr(command_in(reference, dir).args(&args[..4]).args([
-            "crt.o",
-            "tab.o",
-            "u1.o",
-            "main.o",
-            "/out:ref.exe",
-        ]));
-        assert_eq!(wine_exit(dir, "ref.exe"), Some(11), "reference lld-link");
-    }
-    assert_eq!(wine_exit(dir, "out.exe"), Some(11), "patched linker set keeps the removed entry's slot: {log}");
+    compile_pe(dir, "u1.c", "v2.o");
+    check_pe_patch(
+        dir,
+        &["crt.o", "tab.o", "u1.o", "main.o"],
+        25,
+        11,
+        "removing a table entry",
+        "patched linker set keeps the removed entry's slot",
+    );
 }

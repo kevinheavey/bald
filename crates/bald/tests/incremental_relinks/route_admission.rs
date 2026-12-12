@@ -8,8 +8,7 @@ const IBT: &str =
 #[test]
 fn deferred_scalar_routes_require_the_invocations_binding_proof() {
     for rewrite in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",
@@ -74,8 +73,7 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
     let can_execute = std::path::Path::new(interpreter).exists();
 
     for packed in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",

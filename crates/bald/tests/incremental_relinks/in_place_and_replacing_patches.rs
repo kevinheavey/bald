@@ -1,9 +1,6 @@
 #![cfg(target_os = "linux")]
-use crate::support::{command_stderr, wine_exit};
-use bald_test_support_base::bald_executable;
+use crate::support::{check_pe_patch, compile_pe};
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::command_in;
-use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// The re-placing patch's output must match a full link in behaviour. Here an
 /// edit turns `u1_base = 5` into `u1_base = compute(5)`: `u1.o` gains its first
@@ -32,59 +29,23 @@ fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
          static Seen seen;\nint main() { return seen.value; }\n",
     )
     .unwrap();
-    let compile = |source: &str, object: &str| {
-        let cxx = source.ends_with(".cpp");
-        command_stderr(command_in(if cxx { "clang++" } else { "clang" }, dir).args([
-            "--target=x86_64-pc-windows-msvc",
-            "-O1",
-            "-c",
-            source,
-            "-o",
-            object,
-        ]));
-    };
-    compile("crt.c", "crt.o");
-    compile("main.cpp", "main.o");
+    compile_pe(dir, "crt.c", "crt.o");
+    compile_pe(dir, "main.cpp", "main.o");
     let edit = |text: &str, object: &str| {
         std::fs::write(dir.join("u1.cpp"), text).unwrap();
-        compile("u1.cpp", object);
+        compile_pe(dir, "u1.cpp", object);
     };
     edit("extern \"C\" int u1_base = 5;\n", "v1.o");
     edit(
         "static int compute(int v) { volatile int k = v; return k * 3; }\nextern \"C\" int u1_base = compute(5);\n",
         "v2.o",
     );
-    let lld_link = dir.join("lld-link");
-    std::os::unix::fs::symlink(bald_executable(), &lld_link).unwrap();
-    let args = [
-        "/nologo",
-        "/machine:x64",
-        "/entry:mainCRTStartup",
-        "/subsystem:console",
-        "/incremental",
-        "/timestamp:0",
-        "--no-fork",
-        "--stats",
-        "crt.o",
-        "u1.o",
-        "main.o",
-    ];
-    let link = |out: &str, cache: &str| {
-        command_stderr(command_in(&lld_link, dir).args(args).arg(format!("/out:{out}")).env("BALD_CACHE", cache))
-    };
-    std::fs::copy(dir.join("v1.o"), dir.join("u1.o")).unwrap();
-    link("out.exe", "cache");
-    assert_eq!(wine_exit(dir, "out.exe"), Some(5));
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    std::fs::copy(dir.join("v2.o"), dir.join("u1.o")).unwrap();
-    let log = link("out.exe", "cache");
-    assert!(log.contains("patch-link"), "initializer edit should retain incremental patching: {log}");
-    link("scratch/out.exe", "0");
-    assert_eq!(wine_exit(dir, "scratch/out.exe"), Some(15), "fresh link");
-    let reference = reference_lld_path(Flavor::LldLink);
-    if reference.exists() {
-        command_stderr(command_in(reference, dir).args(&args[..4]).args(["crt.o", "u1.o", "main.o", "/out:ref.exe"]));
-        assert_eq!(wine_exit(dir, "ref.exe"), Some(15), "reference lld-link");
-    }
-    assert_eq!(wine_exit(dir, "out.exe"), Some(15), "patched output runs initializers out of input order: {log}");
+    check_pe_patch(
+        dir,
+        &["crt.o", "u1.o", "main.o"],
+        5,
+        15,
+        "initializer edit",
+        "patched output runs initializers out of input order",
+    );
 }

@@ -4,8 +4,7 @@ use std::process::Command;
 #[test]
 fn shifted_large_member_views_preserve_native_and_converted_patches() {
     for (triple, word) in [("x86_64-linux-gnu", ".quad"), ("i386-linux-gnu", ".long")] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         compile_asm(
             dir,
             triple,

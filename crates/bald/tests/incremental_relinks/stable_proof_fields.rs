@@ -32,8 +32,7 @@ fn proof(dir: &Path) -> (Vec<u8>, u32, usize) {
 #[test]
 fn unchanged_proof_hashes_preserve_checksums_and_still_refuse_corruption() {
     for incremental in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: movzbl payload(%rip),%edi; mov $60,%eax; syscall\n");
         let stage = |value| {
             x86_64_asm(
