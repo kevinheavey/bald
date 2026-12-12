@@ -1,7 +1,8 @@
 //! Symbol selection, partial links and PIC data relocations that once
 //! went wrong at link or run time.
 
-use crate::harness::{TRAP_OR, W};
+use crate::harness::{BALD, TRAP_OR, W, execute};
+use bald_test_support_wasm_objects::LINKERS;
 use serde_json::json;
 
 /// A non-local symbol defined only in a discarded COMDAT copy becomes an
@@ -91,4 +92,79 @@ fn signature_variants_follow_wasm_ld_order_of_nested_extractions() {
         &format!("[{TRAP_OR}(e.t1),{TRAP_OR}(e.t2)]"),
         json!([2, "trap"]),
     );
+}
+
+/// In a shared library a data relocation against an exported symbol in a
+/// merged string segment goes through its GOT.mem entry: the stored
+/// pointer is the GOT value plus the addend, not plus the symbol's pooled
+/// address again. Padding keeps the pool off address zero.
+#[test]
+fn pic_data_relocations_to_exported_merged_strings_add_only_the_addend() {
+    let Some(t) = W::new() else { return };
+    let pad = t.assembled(
+        "pad",
+        ".section .rodata.pad,\"\",@\n.globl pad\n.type pad,@object\npad:\n  .int32 0x11111111\n  .int32 0x22222222\n  .size pad, 8\n",
+        &[],
+    );
+    let strings = t.assembled(
+        "strings",
+        ".section .rodata.str1.1,\"S\",@\n.globl gstr\n.type gstr,@object\ngstr:\n  .asciz \"hello\"\n  .size gstr, 6\n\
+         .section .data.ptr,\"\",@\n.globl ptr\n.type ptr,@object\n.p2align 2\nptr:\n  .int32 gstr+1\n  .size ptr, 4\n\
+         .globl ptr0\n.type ptr0,@object\n.p2align 2\nptr0:\n  .int32 gstr\n  .size ptr0, 4\n",
+        &[],
+    );
+    let get = t.obj(
+        "get",
+        "extern const char *ptr, *ptr0; int get(void){ return ptr[0]*1000 + ptr0[0]; }",
+        &["-fPIC", "-fvisibility=default"],
+    );
+    for linker in LINKERS {
+        let out = t.link(&[&pad, &strings, &get], &["--experimental-pic", "--shared"], linker);
+        assert_eq!(t.shared(&out, "[a.get(),b.get()]"), json!([101104, 101104]), "{linker:?}");
+    }
+}
+
+/// A hidden weak undefined function whose address is only stored in data
+/// is null in PIC output, as in a static link; the data relocation needs
+/// no stub. (wasm-ld 23 crashes on this input.)
+#[test]
+fn pic_data_addresses_of_hidden_weak_undefined_functions_are_null() {
+    let Some(t) = W::new() else { return };
+    let obj = t.obj(
+        "hidden_weak",
+        "__attribute__((weak, visibility(\"hidden\"))) int hwfn(int);\n\
+         int (*fps[])(int) = { hwfn };\nint is_null(void){ return fps[0] == 0; }",
+        &["-fPIC", "-fvisibility=default"],
+    );
+    let out = t.link(std::slice::from_ref(&obj), &["--experimental-pic", "--shared"], BALD);
+    assert_eq!(t.shared(&out, "[a.is_null(),b.is_null()]"), json!([1, 1]));
+    let pie =
+        t.link(&[obj], &["--experimental-pic", "--pie", "--import-memory", "--no-entry", "--export=is_null"], BALD);
+    assert_eq!(t.shared(&pie, "[a.is_null()]"), json!([1]));
+}
+
+/// Legacy objects encode `call_indirect` table 0 in one byte with no
+/// table-number relocation, so the function table must stay at index 0.
+/// A partial link of such an object beside a reference-types table must
+/// keep that working in the final link, as the direct link does.
+#[test]
+fn partial_links_keep_legacy_call_indirect_on_the_function_table() {
+    let Some(t) = W::new() else { return };
+    let legacy = crate::symbol_order_neighbours::compile_legacy(
+        t.dir(),
+        "legacy",
+        "static int dbl(int x){return 2*x;}\nstatic int tri(int x){return 3*x;}\n\
+         int (*volatile fp[2])(int)={dbl,tri};\nint test(int i){ return fp[i&1](i); }",
+    );
+    let table = t.obj(
+        "table",
+        "static __externref_t table[0];\nint tsz(void){ return __builtin_wasm_table_size(table); }",
+        &["-mreference-types"],
+    );
+    let flags = ["--no-entry", "--export=test", "--export=tsz"];
+    let direct = t.link_named(&[&legacy, &table], &flags, BALD, "direct.wasm");
+    assert_eq!(execute(&direct, "[e.test(3),e.tsz()]"), json!([9, 0]));
+    let partial = t.partial(&[&legacy, &table], &[], BALD);
+    let via = t.link_named(&[partial], &flags, BALD, "via-partial.wasm");
+    assert_eq!(execute(&via, "[e.test(3),e.tsz()]"), json!([9, 0]));
 }

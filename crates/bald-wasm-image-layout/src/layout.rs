@@ -377,11 +377,7 @@ pub fn prepare<'ctx, 'a>(
             let s = &objects[oi].symbols[si];
             s.kind == 5 && s.name == bald_wasm_types::table_type::INDIRECT
         })
-        || objects.iter().enumerate().any(|(i, o)| {
-            active[i]
-                && o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT)
-                && !o.symbols.iter().any(|s| s.kind == 5)
-        });
+        || objects.iter().enumerate().any(|(i, o)| active[i] && crate::tables::keeps_indirect(o));
     // Like wasm-ld, --import-table imports the table only when something
     // uses it.
     let import_table = opts.table.imported() && need_table;
@@ -413,9 +409,7 @@ pub fn prepare<'ctx, 'a>(
     if tables.indirect.is_some_and(|index| index != 0) {
         for (i, o) in objects.iter().enumerate() {
             ensure!(
-                !active[i]
-                    || !o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT)
-                    || o.symbols.iter().any(|s| s.kind == 5),
+                !active[i] || !crate::tables::pins_indirect(o)?,
                 "object without reference-types conflicts with imported table: {}",
                 member(&o.name)
             );

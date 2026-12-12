@@ -140,7 +140,7 @@ fn exported_table_follows_legacy_object_symbols() {
     assert_eq!(export_names(&bald), expected, "--export-all");
 }
 
-fn compile_legacy(dir: &Path, name: &str, source: &str) -> PathBuf {
+pub(super) fn compile_legacy(dir: &Path, name: &str, source: &str) -> PathBuf {
     let mut object = compile(dir, name, source, &["-O1", "-mno-reference-types"]);
     let has_table = |path: &Path| {
         linking_symbols(&std::fs::read(path).unwrap())
