@@ -1,3 +1,5 @@
+/// Keep LLVM task numbers through all paths which name files by task.
+pub type Tasks = BTreeMap<bald_llvm_lto_types::TaskId, Vec<u8>>;
 mod abi;
 mod comdat;
 mod inputs;
@@ -133,6 +135,14 @@ impl Compiler {
         modules: &[Module<'_>],
         select: Option<&'a mut Select<'a>>,
     ) -> Result<Vec<Vec<u8>>> {
+        Ok(self.run_tasks(request, modules, select)?.into_values().collect())
+    }
+    pub fn run_tasks<'a>(
+        &self,
+        request: &[u8],
+        modules: &[Module<'_>],
+        select: Option<&'a mut Select<'a>>,
+    ) -> Result<Tasks> {
         let _operation = bald_llvm_lto_core::runtime::operation()?;
         let request = bald_lto_request::decode::decode(request)?;
         ensure!(request.modules.len() == modules.len(), "LTO input count does not match module count");
@@ -143,13 +153,13 @@ impl Compiler {
 struct Output {
     suppress_pgo_mismatch: bool,
     objects: Vec<Vec<u8>>,
-    tasks: BTreeMap<u32, Vec<u8>>,
+    tasks: Tasks,
     files: Vec<native::File<'static>>,
     error: Vec<u8>,
     indexed: BTreeSet<Vec<u8>>,
     linked: Option<std::fs::File>,
     /// Emitted tasks' original module names.
-    names: BTreeMap<u32, Vec<u8>>,
+    names: BTreeMap<bald_llvm_lto_types::TaskId, Vec<u8>>,
 }
 unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, len: usize) {
     // SAFETY: C++ serializes callbacks, joins its workers before returning,
@@ -198,7 +208,7 @@ unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, 
             Some((task, bytes[at + 1..].to_vec()))
         }) {
             Some((task, name)) => {
-                output.names.insert(task, name);
+                output.names.insert(bald_llvm_lto_types::TaskId(task), name);
             }
             None => output.error.extend_from_slice(b"invalid emitted task name"),
         },
@@ -215,7 +225,7 @@ unsafe extern "C" fn emit_object(context: *mut c_void, task: u32, data: *const c
     let bytes = unsafe { std::slice::from_raw_parts(data.cast(), len) };
     // Tasks may complete out of order; cached and freshly compiled objects use
     // the same task IDs. Preserve LLVM's task order when returning the result.
-    output.tasks.insert(task, bytes.to_vec());
+    output.tasks.insert(bald_llvm_lto_types::TaskId(task), bytes.to_vec());
 }
 impl Output {
     fn context(&mut self) -> *mut c_void {

@@ -36,7 +36,7 @@ fn variable_owner_blocks_and_appended_updates_round_trip() {
         for (id, rows) in rows.iter().enumerate() {
             let mut by_owner = rows.clone();
             by_owner.sort_by_key(|row| row.owner);
-            assert_eq!(recorded.rows(id).unwrap(), by_owner);
+            assert_eq!(recorded.rows(bald_pe_incr_ordered_state::OrderedGroup::ALL[id]).unwrap(), by_owner);
         }
         for owner in owners {
             assert_eq!(recorded.owner(owner.id), Some(Some(owner)));

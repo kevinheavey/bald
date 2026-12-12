@@ -360,7 +360,7 @@ fn once<'d, D: AsRef<[u8]>>(
     let headers = new_headers.as_ref().unwrap_or(headers);
     let ordered_headers = bald_pe_incr_ordered::project(&mut state, &objects, headers, &mut image)?;
     let headers = ordered_headers.as_ref().unwrap_or(headers);
-    let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active & 1 != 0) {
+    let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active.tls()) {
         None
     } else {
         bald_pe_incr_metadata::template::prepare(&mut state, headers, &objects, &mut image)?

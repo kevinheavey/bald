@@ -247,7 +247,7 @@ pub fn run_lto<'link>(
         if index_only {
             if let Some(path) = &request.options.object_path_lto {
                 let bytes = objects.into_iter().next().context("missing regular LTO object")?;
-                let path = if path.is_dir() { path.join("0.o") } else { path.clone() };
+                let path = bald_llvm_lto_types::ObjectOrdinal(0).macho_path(path, false);
                 state.lto_objects.push((path, input_context.storage().retain(bytes).as_slice()));
             }
             return Ok(());
@@ -265,7 +265,7 @@ pub fn run_lto<'link>(
                 .options
                 .object_path_lto
                 .as_ref()
-                .map(|path| if multiple || path.is_dir() { path.join(format!("{i}.o")) } else { path.clone() });
+                .map(|path| bald_llvm_lto_types::ObjectOrdinal(i).macho_path(path, multiple));
             let name = path.as_ref().map_or_else(|| format!("<lto:{i}>"), |p| p.display().to_string());
             if let Some(path) = path {
                 state.lto_objects.push((path, generated));

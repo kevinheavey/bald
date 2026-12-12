@@ -311,6 +311,10 @@ pub struct Request<'a> {
 }
 
 pub fn compile(compiler: &Compiler, request: Request<'_>) -> Result<Vec<Vec<u8>>> {
+    Ok(compile_tasks(compiler, request)?.into_values().collect())
+}
+
+pub fn compile_tasks(compiler: &Compiler, request: Request<'_>) -> Result<bald_llvm_lto_bridge::Tasks> {
     compile_request(compiler, request, None, None)
 }
 
@@ -322,7 +326,7 @@ pub fn compile_native<'a>(
     native_symbols: NativeSymbols<'_>,
     select: Option<&'a mut Select<'a>>,
 ) -> Result<Vec<Vec<u8>>> {
-    compile_request(compiler, request, Some(native_symbols), select)
+    Ok(compile_request(compiler, request, Some(native_symbols), select)?.into_values().collect())
 }
 
 fn compile_request<'a>(
@@ -330,7 +334,7 @@ fn compile_request<'a>(
     request: Request<'_>,
     native: Option<NativeSymbols<'_>>,
     select: Option<&'a mut Select<'a>>,
-) -> Result<Vec<Vec<u8>>> {
+) -> Result<bald_llvm_lto_bridge::Tasks> {
     // The cache holds objects, which these modes do not produce.
     let emits = request.options.emit_llvm || request.options.emit_asm || request.options.index_only.enabled();
     if request.options.index_only.enabled()
@@ -414,7 +418,7 @@ fn compile_request<'a>(
         interposable: native.map_or(&[], |s| s.interposable),
     };
     let payload = request_data::encode(&config, &modules)?;
-    let objects = compiler.run_selected(&payload, request.modules, select)?;
+    let objects = compiler.run_tasks(&payload, request.modules, select)?;
     ensure!(opts.index_only.enabled() || !objects.is_empty(), "LLVM helper produced no objects");
     Ok(objects)
 }

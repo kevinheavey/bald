@@ -27,7 +27,7 @@ pub fn native_objects(plan: &Plan<'_>, output: &Path, arguments: &[String], obje
         if !emitted.contains(source) {
             return Ok(());
         }
-        let target = bald_llvm_lto_types::temporary_path(output, module, task, "o");
+        let target = bald_llvm_lto_types::temporary_path(output, module, bald_llvm_lto_types::TaskId(task), "o");
         if source != target {
             let staged = directory.path().join(task.to_string());
             std::fs::copy(source, &staged)

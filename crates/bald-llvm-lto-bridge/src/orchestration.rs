@@ -13,7 +13,7 @@ pub fn compile<'a>(
     request: &Request<'_>,
     modules: &[Module<'_>],
     mut select: Option<&'a mut Select<'a>>,
-) -> Result<Vec<Vec<u8>>> {
+) -> Result<super::Tasks> {
     let mut inputs =
         compiler.inputs(request.modules.iter().zip(modules).map(|(m, data)| (m.identifier, data.bytes)))?;
     if !request.discarded_comdats.is_empty() {
@@ -52,7 +52,7 @@ pub fn compile<'a>(
                 let part = probe_request(request, i);
                 let probe = compiler.inputs([(part.modules[0].identifier, modules[i].bytes)])?;
                 let plan = native_resolutions::<true>(&part, &probe.files)?;
-                for bytes in probe.compile(&part, &plan)? {
+                for bytes in probe.compile(&part, &plan)?.into_values() {
                     objects.push((i, bytes));
                 }
             }
