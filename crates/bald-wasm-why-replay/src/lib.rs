@@ -59,7 +59,7 @@ pub fn rewrite(input: Input<'_, '_>, rows: &mut Vec<Row>) {
                         {
                             "--export"
                         } else if !input.opts.undefined.iter().any(|name| name == symbol)
-                            && input.opts.entry.as_deref() == Some(symbol)
+                            && input.opts.module.entry.as_deref() == Some(symbol)
                         {
                             "--entry"
                         } else {

@@ -166,7 +166,7 @@ pub fn link(
         // once it is, while this one still finishes, must find the map too.
         let map_manifest = opts.map.as_ref().and_then(|_| bald_relink_artifact::input_manifest(cache.commit().read()));
         if let Some(((cache, map), manifest)) = cache.commit().cache_path().zip(opts.map.as_ref()).zip(map_manifest) {
-            bald_relink_artifact::save(par, cache, &opts.output, map, manifest);
+            bald_relink_artifact::save(par, cache, &opts.module.output, map, manifest);
         }
         crate::relink::finish(par, &context, cache.commit(), diagnostics.warnings() > 0, opts, argv, dependencies);
         timer.phase("wasm-cache");
@@ -436,29 +436,31 @@ fn link_impl<'a>(
     );
     let bald_wasm_memory_types::Memory { memory, provisional } =
         bald_wasm_memory_values::assign(bald_wasm_memory_layout::layout(bald_wasm_memory_types::MemoryInputs {
+            resolved: bald_wasm_memory_types::ResolvedInputs {
+                active,
+                address_limit,
+                archive_pool,
+                defs,
+                global_imports,
+                imports,
+                live_tags,
+                resolution_cache,
+                symbols,
+                synthetic_globals,
+                synthetic_object,
+                tag_imports,
+                values,
+                weak_functions,
+            },
             heap_referenced,
-            active,
-            address_limit,
-            archive_pool,
-            defs,
-            global_imports,
-            imports,
             init_tls,
             live_code,
             live_data,
             live_globals,
-            live_tags,
             memory64,
             objects: &objects,
             opts,
-            resolution_cache,
             section_bounds,
-            symbols,
-            synthetic_globals,
-            synthetic_object,
-            tag_imports,
-            values,
-            weak_functions,
         })?)?;
     bald_wasm_image::image::image(
         par,

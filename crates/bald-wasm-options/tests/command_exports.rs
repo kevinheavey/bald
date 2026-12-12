@@ -28,7 +28,7 @@ fn explicit_constructor_dispatch_controls_the_destructor_archive_root() {
     // The entry resolver has its own proof. Start here with the policy delivered to the backend.
     let mode = kani::any::<u8>();
     let mut opts = ManuallyDrop::new(Options::default());
-    opts.output_kind = match mode {
+    opts.module.kind = match mode {
         0 => OutputKind::Executable,
         1 => OutputKind::Pie,
         2 => OutputKind::Shared,
@@ -36,7 +36,7 @@ fn explicit_constructor_dispatch_controls_the_destructor_archive_root() {
         _ => OutputKind::RelocatableShared,
     };
     let entry = kani::any::<u8>();
-    opts.entry = match entry {
+    opts.module.entry = match entry {
         0 => None,
         1 => Some(CTORS.into()),
         _ => Some(OTHER.into()),

@@ -147,7 +147,7 @@ impl<'a> Referrers<'a> {
             None if (opts.exports.iter()).chain(&opts.export_if_defined).any(|name| name == symbol) => {
                 "--export".into()
             }
-            None if opts.entry.as_deref() == Some(symbol) => "--entry".into(),
+            None if opts.module.entry.as_deref() == Some(symbol) => "--entry".into(),
             None => "<internal>".into(),
         }
     }
@@ -162,7 +162,7 @@ pub fn garbage_collection(
     globals: &std::collections::BTreeSet<(usize, usize)>,
     tags: &std::collections::BTreeSet<(usize, usize)>,
 ) {
-    if !opts.gc.reports() {
+    if !opts.module.gc.reports() {
         return;
     }
     for (oi, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
@@ -209,7 +209,7 @@ pub fn synthetic_garbage_collection<'a>(
     provided: impl Fn(&str) -> bool,
     collected_tls: &bald_wasm_options::CollectedTls,
 ) {
-    if !opts.gc.reports() || opts.relocatable() {
+    if !opts.module.gc.reports() || opts.relocatable() {
         return;
     }
     let undefined = || {
@@ -372,7 +372,7 @@ pub fn map(
                         writeln!(
                             text,
                             "       - {offset:8x} {size:8x}                 {}",
-                            crate::metadata::display_name(&row.name, opts.demangle)
+                            crate::metadata::display_name(&row.name, opts.diagnostics.demangle)
                         )?;
                         at = next;
                     }
@@ -443,7 +443,7 @@ pub fn map(
                             text,
                             "{address:8x} {file:8x} {:8x}                 {}",
                             row.size,
-                            crate::metadata::display_name(&row.name, opts.demangle)
+                            crate::metadata::display_name(&row.name, opts.diagnostics.demangle)
                         )?;
                     }
                 }
@@ -463,7 +463,7 @@ pub fn map(
                     "{index:8x} {:8x} {:8x}         {}",
                     0,
                     0,
-                    crate::metadata::display_name(&row.name, opts.demangle)
+                    crate::metadata::display_name(&row.name, opts.diagnostics.demangle)
                 )?;
             }
         }

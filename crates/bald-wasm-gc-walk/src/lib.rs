@@ -193,7 +193,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             // Local NO_STRIP roots with its file (see `root_file`), so it
             // cannot promote a deferred archive member.
             let keep = (s.flags & 0x80 != 0 && !s.local() && resolve((i, si)) == (i, si))
-                || (!opts.gc.enabled() && (!s.undefined() || s.kind == 5));
+                || (!opts.module.gc.enabled() && (!s.undefined() || s.kind == 5));
             if !export && !keep {
                 continue;
             }
@@ -263,7 +263,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         }
         // An archive member's constructors and retained segments wait until
         // one of its definitions is live, as in wasm-ld.
-        let defer = opts.gc.enabled() && o.lazy;
+        let defer = opts.module.gc.enabled() && o.lazy;
         if defer
             && (!o.constructors.is_empty()
                 || o.data.iter().any(|d| d.retain)
@@ -274,7 +274,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         if !defer {
             root_file(&mut queue, &mut live_data, o, i);
         }
-        if !opts.gc.enabled() {
+        if !opts.module.gc.enabled() {
             for (ci, c) in o.code.iter().enumerate() {
                 if !c.discarded {
                     live_code.insert((i, ci));
@@ -299,7 +299,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                 push_relocs(&mut queue, o, i, global);
             }
         }
-        if !opts.gc.enabled() {
+        if !opts.module.gc.enabled() {
             for custom in &o.custom {
                 // DWARF describes discarded COMDAT locals too. It does not
                 // retain those definitions; emission writes their tombstones.
@@ -320,7 +320,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
     if let Some(pool) = selection
         .archive_pool
         .as_deref()
-        .filter(|pool| opts.gc.enabled() && dense_reachability && pool.current_num_threads() > 1)
+        .filter(|pool| opts.module.gc.enabled() && dense_reachability && pool.current_num_threads() > 1)
     {
         // Parallel prefill has resolved every selected symbol. Freeze the
         // entries while workers share them, then retain the cache for layout.
@@ -434,7 +434,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         for &r in exports.values().filter(|&&r| collected_bound(r)) {
             let name = selection.objects[r.0].symbols[r.1].name;
             ensure!(
-                opts.entry.as_deref() != Some(name),
+                opts.module.entry.as_deref() != Some(name),
                 "entry symbol not defined (pass --no-entry to suppress): {name}"
             );
             if opts.exports.iter().any(|export| export == name) {
@@ -457,7 +457,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
     // Constructors run in input order within a priority, as in wasm-ld.
     let mut constructors = Vec::new();
     for (i, o) in selection.objects.iter().enumerate().filter(|(i, _)| selection.active[*i]) {
-        if opts.gc.enabled() && o.lazy && !promoted[i] {
+        if opts.module.gc.enabled() && o.lazy && !promoted[i] {
             continue;
         }
         for &(priority, si) in &o.constructors {

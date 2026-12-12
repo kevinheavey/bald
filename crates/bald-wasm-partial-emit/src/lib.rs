@@ -124,7 +124,7 @@ pub fn emit(
     }
     let slots = bald_wasm_partial_types::table::FunctionSlots::new(
         &table_functions,
-        if need_table { opts.table_base } else { 0 },
+        if need_table { opts.module.table_base } else { 0 },
         table64,
     )
     .map_err(anyhow::Error::msg)?;
@@ -593,7 +593,7 @@ pub fn emit(
             map[values[&r] as usize].get_or_insert(name);
             if let Some(debug) = objects[r.0].debug_names.get(&(kind, s.index)) {
                 map[values[&r] as usize] = Some(*debug);
-                if opts.demangle {
+                if opts.diagnostics.demangle {
                     literal.insert((kind, values[&r]));
                 }
             }

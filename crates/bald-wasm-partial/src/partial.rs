@@ -107,7 +107,7 @@ fn check_position_independence(
                         "{}: relocation R_WASM_{kind} cannot be used against symbol `{}`; \
                          recompile with -fPIC",
                         member(&object.name),
-                        display_name(symbol.name, opts.demangle)
+                        display_name(symbol.name, opts.diagnostics.demangle)
                     ));
                 }
             }

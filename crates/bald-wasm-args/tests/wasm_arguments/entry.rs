@@ -46,8 +46,8 @@ fn last_entry_operand_controls_the_link_and_its_diagnostic() {
                     explicit => {
                         let expected = explicit.or(default).filter(|name| !name.is_empty());
                         let (opts, _) = result.unwrap().unwrap();
-                        assert_eq!(opts.output_kind, kind, "{args:?}");
-                        assert_eq!(opts.entry.as_deref(), expected, "{args:?}");
+                        assert_eq!(opts.module.kind, kind, "{args:?}");
+                        assert_eq!(opts.module.entry.as_deref(), expected, "{args:?}");
                     }
                 }
             }

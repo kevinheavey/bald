@@ -8,6 +8,21 @@ fn options(args: &[&str]) -> Options {
 }
 
 #[test]
+fn plain_executable_keeps_the_default_layout_and_diagnostics() {
+    let opts = options(&["-o", "out.wasm", "in.o"]);
+    let module = opts.module;
+    assert_eq!(module.kind, OutputKind::Executable);
+    assert_eq!(module.entry.as_deref(), Some("_start"));
+    assert!(module.stack_first && module.merge_data_segments);
+    assert_eq!((module.stack_size, module.table_base, module.optimize), (65536, 1, 1));
+    assert!(module.gc.enabled() && !module.gc.reports());
+    assert_eq!(opts.threading, Threading::Single);
+    let diagnostics = opts.diagnostics;
+    assert_eq!(diagnostics.error_limit, 20);
+    assert!(diagnostics.demangle && diagnostics.check_features && diagnostics.check_shared_signatures);
+}
+
+#[test]
 fn output_kind_follows_r_shared_and_pie() {
     for (flags, kind) in [
         (&[][..], OutputKind::Executable),
@@ -19,7 +34,7 @@ fn output_kind_follows_r_shared_and_pie() {
     ] {
         let mut args = vec!["-o", "out.wasm", "in.o", "--no-gc-sections"];
         args.extend_from_slice(flags);
-        assert_eq!(options(&args).output_kind, kind, "{flags:?}");
+        assert_eq!(options(&args).module.kind, kind, "{flags:?}");
     }
     for flags in [["--shared", "--pie"], ["-r", "--pie"]] {
         let mut args = vec!["-o", "out.wasm", "in.o", "--no-gc-sections"];
@@ -64,10 +79,10 @@ fn cancelling_pie_restores_the_defaults_of_the_remaining_kind() {
         args.extend_from_slice(flags);
         args.push("-no-pie");
         let opts = options(&args);
-        assert_eq!(opts.output_kind, kind);
-        assert_eq!(opts.entry.as_deref(), entry);
-        assert_eq!(opts.gc.enabled(), collect);
-        assert_eq!(opts.merge_data_segments, collect);
+        assert_eq!(opts.module.kind, kind);
+        assert_eq!(opts.module.entry.as_deref(), entry);
+        assert_eq!(opts.module.gc.enabled(), collect);
+        assert_eq!(opts.module.merge_data_segments, collect);
         assert_eq!(opts.export_dynamic, export);
         assert_eq!(opts.memory_interface.imported(), kind.shared());
         assert_eq!(opts.memory_interface.export().is_some(), !kind.shared() && !kind.relocatable());

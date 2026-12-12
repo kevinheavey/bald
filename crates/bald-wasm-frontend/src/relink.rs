@@ -20,7 +20,7 @@ use bald_wasm_options::Options;
 fn caching(opts: &Options) -> Option<bald_env::CacheMode> {
     // WebAssembly links take no `--chroot`. A special output (a FIFO or
     // device) is written through and cannot be reopened to prove or patch.
-    let mode = bald_env::cache(opts.cache.as_deref(), bald_special_output::is_special(&opts.output));
+    let mode = bald_env::cache(opts.cache.as_deref(), bald_special_output::is_special(&opts.module.output));
     let wanted = match mode {
         bald_env::CacheMode::Disabled => false,
         bald_env::CacheMode::Default => opts.incremental,
@@ -48,7 +48,7 @@ pub fn open<'link>(storage: &'link LinkStorage, opts: &Options, argv: &[&str]) -
         let hashes = bald_relink_args::argument_hashes(&argv, inputs, std::iter::empty(), None, aux, true);
         (hashes.rename, if opts.incremental { hashes.churn } else { 0 })
     };
-    bald_input_cache_state::open_for_output(storage, &mode, &opts.output, hash, rename, churn, false)
+    bald_input_cache_state::open_for_output(storage, &mode, &opts.module.output, hash, rename, churn, false)
 }
 
 /// rustc deletes its output before every link, so a later relink restores
@@ -58,7 +58,7 @@ pub fn retain(par: &bald_par::Par, opts: &Options, argv: &[&str], cache: CacheCo
     if let Some(cache_path) = cache.cache_path()
         && bald_output_retain::driven_by_rustc(direct_inputs(opts, argv).into_iter())
     {
-        bald_output_retain::retain_through_links(par, &opts.output, cache_path);
+        bald_output_retain::retain_through_links(par, &opts.module.output, cache_path);
     }
 }
 
@@ -112,7 +112,7 @@ fn args_hash(argv: &[&str], aux_hash: u64) -> u64 {
 pub(crate) fn side_effects(opts: &Options) -> bool {
     opts.print_map
         || opts.why_extract.is_some()
-        || opts.gc.reports()
+        || opts.module.gc.reports()
         || opts.trace
         || !opts.trace_symbols.is_empty()
         || opts.verbose
@@ -164,7 +164,7 @@ pub fn try_fast(
     };
     let finish_map = |report: Option<bald_output_io::OutputTransaction>| {
         if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
-            bald_relink_artifact::after_publish(cache.read(), &opts.output, path, &transaction);
+            bald_relink_artifact::after_publish(cache.read(), &opts.module.output, path, &transaction);
             return transaction.commit(par).is_ok();
         }
         true
@@ -200,7 +200,7 @@ pub fn try_fast(
             {
                 if let Some(before) = before {
                     let renamed = plan.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
-                    bald_wasm_incr::follow_null(cache, &opts.output, before, renamed);
+                    bald_wasm_incr::follow_null(cache, &opts.module.output, before, renamed);
                 }
                 if finish_map(report) {
                     timer.phase("null-link");

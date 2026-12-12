@@ -18,7 +18,7 @@ fn no_threads_is_one_worker_and_the_last_worker_control_wins() {
 fn the_no_threads_literal_remains_an_operand() {
     let (opts, _) = parse(&["-o", "--no-threads", "a.o", "--threads=2"], false).unwrap().unwrap();
     assert_eq!(opts.threads, Some(2));
-    assert_eq!(opts.output.to_str(), Some("--no-threads"));
+    assert_eq!(opts.module.output.to_str(), Some("--no-threads"));
 }
 
 #[test]

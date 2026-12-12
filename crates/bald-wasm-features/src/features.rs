@@ -17,8 +17,8 @@ pub fn collect_after(
     active: &[bool],
     earlier_errors: Vec<String>,
 ) -> Result<BTreeSet<String>> {
-    if opts.error_limit != 0 && earlier_errors.len() > opts.error_limit {
-        return Err(anyhow::Error::msg(error_report(earlier_errors, std::iter::empty(), opts.error_limit)));
+    if opts.diagnostics.error_limit != 0 && earlier_errors.len() > opts.diagnostics.error_limit {
+        return Err(anyhow::Error::msg(error_report(earlier_errors, std::iter::empty(), opts.diagnostics.error_limit)));
     }
     let live = objects.iter().zip(&active[..objects.len()]).filter_map(|(object, &on)| on.then_some(object));
     let mut used = BTreeSet::new();
@@ -38,7 +38,7 @@ pub fn collect_after(
     if opts.pic() {
         allowed.insert("mutable-globals");
     }
-    if opts.check_features
+    if opts.diagnostics.check_features
         && (!disallowed.is_disjoint(&used)
             || (opts.features.is_some() && !used.is_subset(&allowed))
             || (opts.shared_memory()
@@ -49,7 +49,7 @@ pub fn collect_after(
         return Err(feature_errors(opts, live, &allowed, earlier_errors));
     }
     if !earlier_errors.is_empty() {
-        return Err(anyhow::Error::msg(error_report(earlier_errors, std::iter::empty(), opts.error_limit)));
+        return Err(anyhow::Error::msg(error_report(earlier_errors, std::iter::empty(), opts.diagnostics.error_limit)));
     }
     Ok(allowed.into_iter().map(str::to_owned).collect())
 }
@@ -100,7 +100,7 @@ fn feature_errors<'a, 'data: 'a>(
         })
     });
     let messages = shared_denied.into_iter().chain(missing_shared).chain(not_allowed).chain(conflicts);
-    anyhow::Error::msg(error_report(earlier_errors, messages, opts.error_limit))
+    anyhow::Error::msg(error_report(earlier_errors, messages, opts.diagnostics.error_limit))
 }
 
 fn error_report(earlier: Vec<String>, features: impl Iterator<Item = String>, limit: usize) -> String {

@@ -190,7 +190,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // Like wasm-ld, the stack pointer is imported only when code uses it,
     // or always without garbage collection, which keeps every synthetic.
     let stack_pointer = || {
-        !opts.gc.enabled()
+        !opts.module.gc.enabled()
             || symbols.iter().any(|r| {
                 let s = &objects[r.0].symbols[r.1];
                 s.kind == 2 && s.undefined() && s.name == opts.stack_pointer_name()
@@ -227,7 +227,10 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // A missing --wrap wrapper is undefined in the object that wrapping adds
     // for it, so name the objects whose live code or data call it instead.
     let undefined = |r: (usize, usize)| {
-        let name = display_name(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name), opts.demangle);
+        let name = display_name(
+            bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name),
+            opts.diagnostics.demangle,
+        );
         let mut referrers = BTreeSet::from([r.0]);
         if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0]) {
             let callers: BTreeSet<_> = (live_code.iter())
@@ -297,7 +300,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             );
             let compatible = match (s.kind, export.kind) {
                 (0, ExportType::Function(index)) => {
-                    !opts.check_shared_signatures
+                    !opts.diagnostics.check_shared_signatures
                         || library.types.equivalent(index, &o.type_info, function_type_index(&objects, *r)?)
                 }
                 (1, ExportType::Global(ty)) => ty == u32::from(pointer_type),
@@ -619,7 +622,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         "{}: relocation R_WASM_{kind} cannot be used against symbol `{}`; \
                          recompile with -fPIC",
                         member(&objects[oi].name),
-                        display_name(objects[oi].symbols[rel.index()].name, opts.demangle)
+                        display_name(objects[oi].symbols[rel.index()].name, opts.diagnostics.demangle)
                     ));
                 }
             }
@@ -770,12 +773,13 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // An export can name the non-PIC stack pointer even when no code uses
     // it. Without garbage collection wasm-ld keeps it anyway.
     let named = |name| {
-        opts.entry.as_deref() == Some(name) || (opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == name)
+        opts.module.entry.as_deref() == Some(name)
+            || (opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == name)
     };
     let stack_pointer = opts.stack_pointer();
     if !opts.pic()
         && !opts.relocatable()
-        && (named(stack_pointer.name()) || opts.export_all || opts.export_dynamic || !opts.gc.enabled())
+        && (named(stack_pointer.name()) || opts.export_all || opts.export_dynamic || !opts.module.gc.enabled())
         && !defs.contains_key(stack_pointer.name())
         && !synthetic_global_ids.contains_key(&stack_pointer)
     {
@@ -838,10 +842,10 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     if opts.multithreaded() && !opts.relocatable() {
         // Cooperative threading keeps its TLS globals for the embedder.
         let kept = |name| {
-            !opts.gc.enabled()
+            !opts.module.gc.enabled()
                 || opts.export_all
                 || named(name)
-                || opts.entry.as_deref() == Some(name)
+                || opts.module.entry.as_deref() == Some(name)
                 || (opts.cooperative_threading() && name != "__wasm_init_tls")
         };
         init_tls |= kept("__wasm_init_tls");

@@ -27,7 +27,7 @@ pub fn explicit_cache(opts: &Options) -> Result<Option<CachePaths>> {
         for path in report_paths(opts, trace.as_deref())
             .into_iter()
             .flatten()
-            .chain([&opts.output].into_iter().chain(&opts.aux_files).map(PathBuf::as_path))
+            .chain([&opts.module.output].into_iter().chain(&opts.aux_files).map(PathBuf::as_path))
             .chain([opts.lto_library.as_deref(), opts.lto_backend.as_deref()].into_iter().flatten())
         {
             paths.check_declared(path)?;
@@ -38,12 +38,12 @@ pub fn explicit_cache(opts: &Options) -> Result<Option<CachePaths>> {
 
 #[inline]
 pub fn check_outputs(opts: &Options, cache: Option<&Path>, context: &InputContext<'_>) -> Result<()> {
-    if names_stdout(&opts.output) {
+    if names_stdout(&opts.module.output) {
         ensure!(
             !opts.trace
                 && opts.trace_symbols.is_empty()
                 && !opts.print_map
-                && !opts.gc.reports()
+                && !opts.module.gc.reports()
                 && !opts.map.as_deref().is_some_and(names_stdout)
                 && !opts.why_extract.as_deref().is_some_and(names_stdout),
             "cannot write both a WebAssembly module and text reports to standard output"
@@ -53,7 +53,7 @@ pub fn check_outputs(opts: &Options, cache: Option<&Path>, context: &InputContex
         return Ok(());
     }
     let trace = opts.time_trace_file();
-    let mut claimed = vec![destination_key(&opts.output)?];
+    let mut claimed = vec![destination_key(&opts.module.output)?];
     let cache = cache.and_then(|path| CachePaths::explicit(&bald_env::CacheMode::Path(path.to_owned())));
     for path in report_paths(opts, trace.as_deref()).into_iter().flatten() {
         ensure!(!path.is_dir(), "output artifact path {} is a directory", path.display());
@@ -98,7 +98,7 @@ pub fn check_saved_outputs(
         .chain(reports.map_or_else(Vec::new, OutputTransaction::paths).iter().map(PathBuf::as_path))
         .map(destination_key)
         .collect::<Result<Vec<_>>>()?;
-    claimed.push(destination_key(&opts.output)?);
+    claimed.push(destination_key(&opts.module.output)?);
     if let Some(state) = &opts.thin_outputs {
         claimed.extend(state.destinations.with(|destinations| destinations.clone()));
     }
@@ -150,7 +150,7 @@ fn write_depfile(
         bald_driver_reports::write_dependency_file(
             par,
             path,
-            &opts.output,
+            &opts.module.output,
             dependencies,
             &opts.aux_files,
             transaction,
@@ -210,7 +210,7 @@ pub fn finish(
         .chain(written.iter().map(|path| destination_key(path)))
         .collect::<Result<Vec<_>>>()?;
     ensure!(
-        !contains_destination(&keys, &destination_key(&opts.output)?),
+        !contains_destination(&keys, &destination_key(&opts.module.output)?),
         "a report would replace the WebAssembly output"
     );
     check_inputs(&keys, dependencies)?;
@@ -227,7 +227,7 @@ pub fn finish(
         bald_reproduce::write(
             par,
             path,
-            &opts.output,
+            &opts.module.output,
             &opts.aux_files,
             dependencies.iter().cloned(),
             &argv,

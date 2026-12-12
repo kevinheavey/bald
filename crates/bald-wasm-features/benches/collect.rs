@@ -61,14 +61,14 @@ fn fixture(count: usize, width: usize, shape: &str) -> (Vec<Object<'static>>, Ve
             opts.threading = Threading::SharedMemory;
             opts.features = Some(BTreeSet::new());
         }
-        "pic" => opts.output_kind = OutputKind::Shared,
+        "pic" => opts.module.kind = OutputKind::Shared,
         _ => {}
     }
     if shape == "extra" {
         opts.extra_features.insert("extra-feature".into());
     }
     if shape == "no-check" {
-        opts.check_features = false;
+        opts.diagnostics.check_features = false;
     }
     (objects, active, opts)
 }

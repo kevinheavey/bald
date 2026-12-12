@@ -261,7 +261,7 @@ fn parse_with(
                 "--time" => opts.time = true,
                 "--stats" | "--perf" | "-perf" => opts.stats = true,
                 "--fork" | "-fork" | "--no-fork" | "-no-fork" => {
-                    opts.fork = matches!(key, "--fork" | "-fork");
+                    opts.no_fork = matches!(key, "--no-fork" | "-no-fork");
                     opts.relink_ignored_args.push(original_args.len() - args.len() - 1);
                 }
                 "--incremental" => explicit_incremental = Some(true),
@@ -278,7 +278,7 @@ fn parse_with(
                 "--no-print-gc-sections" => print_gc = false,
                 "--build-id" => build_id.select(inline),
                 "-O" => {
-                    opts.optimize = (bald_args_spelling::numbers::llvm_signed::<10>(value()?)
+                    opts.module.optimize = (bald_args_spelling::numbers::llvm_signed::<10>(value()?)
                         .context("invalid optimization level")? as u32)
                         .min(255) as u8
                 }
@@ -302,8 +302,8 @@ fn parse_with(
                 "--no-pie" => output.apply(output::Flag::NoPie),
                 "--Bsymbolic" | "-Bsymbolic" => opts.symbolic = true,
                 "--soname" | "-soname" => opts.soname = Some(value()?.to_owned()),
-                "--demangle" => opts.demangle = true,
-                "--no-demangle" => opts.demangle = false,
+                "--demangle" => opts.diagnostics.demangle = true,
+                "--no-demangle" => opts.diagnostics.demangle = false,
                 "--rpath" | "-rpath" => opts.runtime_paths.push(value()?.to_owned()),
                 "--Bstatic" | "-Bstatic" | "--static" | "-static" | "--non_shared" | "-non_shared" | "--dn" | "-dn" => {
                     mode.search = Search::Static
@@ -312,8 +312,8 @@ fn parse_with(
                     mode.search = Search::Dynamic
                 }
                 "--experimental-pic" => {}
-                "--check-features" => opts.check_features = true,
-                "--no-check-features" => opts.check_features = false,
+                "--check-features" => opts.diagnostics.check_features = true,
+                "--no-check-features" => opts.diagnostics.check_features = false,
                 "--features" => opts.features = Some(feature_list(value()?)),
                 "--extra-features" => opts.extra_features = feature_list(value()?),
                 "--merge-data-segments" => explicit_merge_data_segments = Some(true),
@@ -324,7 +324,7 @@ fn parse_with(
                 "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
                     explicit_table_base = true;
-                    opts.table_base = integer(value()?).context("invalid table base")?;
+                    opts.module.table_base = integer(value()?).context("invalid table base")?;
                 }
                 "--keep-section" => {
                     opts.keep_sections.insert(value()?.to_owned());
@@ -365,13 +365,13 @@ fn parse_with(
                 "--lto-library" => opts.lto_library = Some(value()?.into()),
                 "--lto-backend" => opts.lto_backend = Some(value()?.into()),
                 "--thinlto-cache-dir" => opts.lto_cache = Some(value()?.into()),
-                "--stack-first" => opts.stack_first = true,
-                "--no-stack-first" => opts.stack_first = false,
+                "--stack-first" => opts.module.stack_first = true,
+                "--no-stack-first" => opts.module.stack_first = false,
                 "--global-base" => {
                     // As in wasm-ld, a zero base is no base: data starts at its
                     // default address.
                     let base = integer(value()?).context("invalid global base")?;
-                    opts.global_base = (base != 0).then_some(base);
+                    opts.module.global_base = (base != 0).then_some(base);
                 }
                 "--help" | "--help-all" | "--help-hidden" | "-h" => help = true,
                 "--version" => version = true,
@@ -391,22 +391,23 @@ fn parse_with(
                 "-mwasm64" => opts.memory64 = Some(true),
                 "-o" | "--output" => {
                     explicit_output = true;
-                    opts.output = native.output(value()?).map_err(message)?;
+                    opts.module.output = native.output(value()?).map_err(message)?;
                 }
                 "--undefined" | "-u" => opts.undefined.push(value()?.to_owned()),
                 "--export-dynamic" => explicit_export_dynamic = Some(true),
                 "--no-export-dynamic" => explicit_export_dynamic = Some(false),
-                "--fatal-warnings" => opts.fatal_warnings = true,
-                "--no-fatal-warnings" => opts.fatal_warnings = false,
-                "--no-shlib-sigcheck" => opts.check_shared_signatures = false,
+                "--fatal-warnings" => opts.diagnostics.fatal_warnings = true,
+                "--no-fatal-warnings" => opts.diagnostics.fatal_warnings = false,
+                "--no-shlib-sigcheck" => opts.diagnostics.check_shared_signatures = false,
                 "--error-limit" => {
-                    opts.error_limit = bald_args_spelling::numbers::llvm_signed::<10>(value()?)
-                        .ok_or_else(|| literal("invalid error limit"))? as usize
+                    opts.diagnostics.error_limit = bald_args_spelling::numbers::llvm_signed::<10>(value()?)
+                        .ok_or_else(|| literal("invalid error limit"))?
+                        as usize
                 }
                 "--color-diagnostics" | "--no-color-diagnostics" => color_option = Some(arg),
                 "--warn-unresolved-symbols" => unresolved.apply(UnresolvedFlag::Warn),
                 "--error-unresolved-symbols" => unresolved.apply(UnresolvedFlag::Error),
-                "--no-warnings" => opts.no_warnings = true,
+                "--no-warnings" => opts.diagnostics.no_warnings = true,
                 "--export" => opts.exports.push(value()?.to_owned()),
                 "--export-if-defined" => opts.export_if_defined.push(value()?.to_owned()),
                 "--import-memory" => memory_names.import(inline),
@@ -449,7 +450,7 @@ fn parse_with(
                         return Err(literal("invalid stack-size:"));
                     }
                     if let Some(size) = v.strip_prefix("stack-size=") {
-                        opts.stack_size = auto_radix(size).context("invalid stack size")?;
+                        opts.module.stack_size = auto_radix(size).context("invalid stack size")?;
                     } else {
                         unknown_z.push(v.to_owned());
                     }
@@ -528,7 +529,7 @@ fn parse_with(
         }
     } else if print_version {
         let version = bald_args_gnu_defaults::lld_version::<false>();
-        if bald_wasm_options::names_stdout(&opts.output) {
+        if bald_wasm_options::names_stdout(&opts.module.output) {
             eprint!("{version}");
         } else {
             print!("{version}");
@@ -570,7 +571,7 @@ fn parse_with(
                 t.err(),
                 build_id_error,
                 i.err(),
-                opts.error_limit,
+                opts.diagnostics.error_limit,
             ));
         }
     };
@@ -584,7 +585,7 @@ fn parse_with(
         bald_env::check_incremental(explicit_incremental.is_some())?;
     }
     let release = link.strip == output::link::Strip::All
-        || opts.optimize >= 2
+        || opts.module.optimize >= 2
         || opts.lto_optimization.is_some_and(|level| level > 0);
     opts.incremental = explicit_incremental.unwrap_or_else(|| {
         default_incremental
@@ -632,10 +633,10 @@ fn parse_with(
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
     link.force_undefined = !opts.undefined.is_empty();
     link.shared_memory = interfaces.threading == output::Threading::SharedMemory;
-    link.global_base = opts.global_base.is_some_and(|base| base != 0);
-    link.table_base = explicit_table_base && opts.table_base != 0;
+    link.global_base = opts.module.global_base.is_some_and(|base| base != 0);
+    link.table_base = explicit_table_base && opts.module.table_base != 0;
     link.missing_output =
-        (!explicit_output || opts.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only.enabled();
+        (!explicit_output || opts.module.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only.enabled();
     let backend = workers.map(|requests| requests.backend(partitions)).transpose();
     let validated = match (link.validate(output, interfaces.table), backend) {
         (Ok(validated), Ok(backend)) => {
@@ -645,11 +646,11 @@ fn parse_with(
             }
             validated
         }
-        (link, backend) => return Err(link_error(link.err(), backend.err(), opts.error_limit)),
+        (link, backend) => return Err(link_error(link.err(), backend.err(), opts.diagnostics.error_limit)),
     };
-    opts.entry = validated.entry;
+    opts.module.entry = validated.entry;
     opts.sections = validated.sections;
-    opts.output_kind = validated.kind;
+    opts.module.kind = validated.kind;
     opts.table = validated.table;
     for path in &opts.aux_files {
         let text = std::fs::read_to_string(path)
@@ -659,8 +660,8 @@ fn parse_with(
             .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
         opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
     }
-    opts.gc = bald_wasm_options::gc::GarbageCollection::new(validated.gc, print_gc);
-    opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
+    opts.module.gc = bald_wasm_options::gc::GarbageCollection::new(validated.gc, print_gc);
+    opts.module.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
     // As in wasm-ld, -r --shared output exports nothing by default.
     opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());
     opts.memory_interface = interfaces.memory.into_owned();
@@ -668,26 +669,26 @@ fn parse_with(
     if opts.pic() {
         // As in wasm-ld, the loader owns the table, while memory limits and
         // the initial heap still apply to the memory the module asks for.
-        opts.table_base = 0;
-        opts.global_base = Some(0);
+        opts.module.table_base = 0;
+        opts.module.global_base = Some(0);
         // The dynamic loader owns stack allocation for both PIE and shared output.
-        opts.stack_size = 0;
-        opts.stack_first = false;
+        opts.module.stack_size = 0;
+        opts.module.stack_first = false;
     } else {
-        opts.table_base = opts.table_base.max(1);
+        opts.module.table_base = opts.module.table_base.max(1);
     }
     if repro && opts.reproduce.is_none() {
-        let mut path = opts.output.clone().into_os_string();
+        let mut path = opts.module.output.clone().into_os_string();
         path.push(".repro.tar");
         opts.reproduce = Some(path.into());
     }
     let diagnostics = bald_args_diagnostics::Diagnostics::default();
     diagnostics.set_color(color);
-    diagnostics.set_error_limit(opts.error_limit);
-    if opts.fatal_warnings {
+    diagnostics.set_error_limit(opts.diagnostics.error_limit);
+    if opts.diagnostics.fatal_warnings {
         diagnostics.report_warnings_as_errors();
     }
-    if opts.no_warnings {
+    if opts.diagnostics.no_warnings {
         diagnostics.silence();
     }
     for value in unknown_z {

@@ -272,7 +272,7 @@ impl Patcher<'_, '_> {
                 // relocations and writes 0 for a function without one.
                 value = match table_ids.for_symbol(target, value) {
                     Some(&index) if !is_stub(value) => {
-                        index - if matches!(r.kind, 12 | 24) { opts.table_base } else { 0 }
+                        index - if matches!(r.kind, 12 | 24) { opts.module.table_base } else { 0 }
                     }
                     None if !debug && !is_stub(value) => bail!("missing function table index"),
                     _ => 0,
@@ -340,7 +340,7 @@ impl Patcher<'_, '_> {
                     bald_wasm_segments::segments::name(
                         objects[t.0].data_names[symbol.index as usize],
                         false,
-                        opts.merge_data_segments
+                        opts.module.merge_data_segments
                     )
                 );
             }

@@ -13,7 +13,7 @@ pub fn publish(
 ) -> Result<()> {
     use bald_wasm_output::output::Image;
     let mut image = linked.image;
-    if opts.fatal_warnings && diagnostics.warnings() != 0 {
+    if opts.diagnostics.fatal_warnings && diagnostics.warnings() != 0 {
         return Err(bald_error::fatal_warnings().into());
     }
     if opts.lto_adapter.index_only.enabled() {
@@ -27,25 +27,25 @@ pub fn publish(
         let (mut tmp, full) = match image {
             Image::Staged { prefix, remaining } => (prefix.complete(&remaining)?, None),
             Image::Full(bytes) => {
-                let mut tmp = bald_wasm_output::output::temporary_for(&opts.output)?;
+                let mut tmp = bald_wasm_output::output::temporary_for(&opts.module.output)?;
                 std::io::Write::write_all(&mut tmp, &bytes)?;
                 (tmp, Some(bytes))
             }
         };
         std::io::Write::flush(&mut tmp)?;
-        if opts.output.as_os_str() == "-" {
+        if opts.module.output.as_os_str() == "-" {
             saved.publish(None, check)?;
             return std::io::copy(&mut std::fs::File::open(tmp.path())?, &mut std::io::stdout().lock())
                 .map(|_| ())
                 .map_err(Into::into);
         }
-        if bald_special_output::is_special(&opts.output) {
+        if bald_special_output::is_special(&opts.module.output) {
             saved.publish(None, check)?;
-            return bald_special_output::copy_into(tmp.path(), &opts.output);
+            return bald_special_output::copy_into(tmp.path(), &opts.module.output);
         }
-        saved.publish(Some((tmp.path(), &opts.output)), check)?;
+        saved.publish(Some((tmp.path(), &opts.module.output)), check)?;
         if let (Some(bytes), Some(digests)) = (full, digests) {
-            digests.note_written(par, &opts.output, &[&bytes]);
+            digests.note_written(par, &opts.module.output, &[&bytes]);
         }
         return Ok(());
     }
@@ -53,24 +53,24 @@ pub fn publish(
         Image::Full(bytes) => bytes,
         Image::Staged { prefix, remaining } => {
             debug_assert!(!opts.relocatable());
-            return prefix.finish(&remaining, &opts.output);
+            return prefix.finish(&remaining, &opts.module.output);
         }
     };
-    if opts.output.as_os_str() == "-" {
+    if opts.module.output.as_os_str() == "-" {
         use std::io::Write;
         return std::io::stdout().lock().write_all(&bytes).map_err(Into::into);
     }
     // Atomic publication also preserves an existing output on any earlier failure.
-    let mut tmp = bald_wasm_output::output::temporary_for(&opts.output)?;
+    let mut tmp = bald_wasm_output::output::temporary_for(&opts.module.output)?;
     std::io::Write::write_all(&mut tmp, &bytes)?;
     // `-o /dev/null` and friends are written through, never replaced.
-    if bald_special_output::is_special(&opts.output) {
+    if bald_special_output::is_special(&opts.module.output) {
         std::io::Write::flush(&mut tmp)?;
-        return bald_special_output::copy_into(tmp.path(), &opts.output);
+        return bald_special_output::copy_into(tmp.path(), &opts.module.output);
     }
     // The bytes are the output: where the cache needs its digest, hash them.
     if let Some(digests) = digests {
-        digests.note_written(par, &opts.output, &[&bytes]);
+        digests.note_written(par, &opts.module.output, &[&bytes]);
     }
-    bald_wasm_output::output::publish(tmp, &opts.output)
+    bald_wasm_output::output::publish(tmp, &opts.module.output)
 }

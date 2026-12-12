@@ -134,7 +134,7 @@ fn module_name(opts: &crate::Options) -> &str {
     opts.soname
         .as_deref()
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| opts.output.file_name().and_then(|s| s.to_str()).unwrap_or(""))
+        .unwrap_or_else(|| opts.module.output.file_name().and_then(|s| s.to_str()).unwrap_or(""))
 }
 
 pub fn names<S: AsRef<str> + Sync>(
@@ -170,7 +170,7 @@ fn names_in<S: AsRef<str> + Sync>(
     uint(output, (uint_len(module.len() as u32) + module.len()) as u32);
     name(output, module);
     for (kind, names) in maps {
-        if (!opts.demangle || !matches!(kind, 1 | 7)) && literal_name_map(output, *kind, names).is_some() {
+        if (!opts.diagnostics.demangle || !matches!(kind, 1 | 7)) && literal_name_map(output, *kind, names).is_some() {
             continue;
         }
         let count = names.iter().flatten().count();
@@ -189,7 +189,7 @@ fn names_in<S: AsRef<str> + Sync>(
         // work. This is a scheduling hint, not a restriction on what the serial
         // demangler accepts. Small/non-C++ maps retain their allocation-free walk.
         let mut mangled_bytes = 0usize;
-        let parallel = opts.demangle
+        let parallel = opts.diagnostics.demangle
             && matches!(kind, 1 | 7)
             && pool.is_some_and(|(_, pool)| pool.current_num_threads() > 1)
             && named().any(|(index, symbol)| {
@@ -229,7 +229,7 @@ fn names_in<S: AsRef<str> + Sync>(
             append_display_name(
                 output,
                 symbol.as_ref(),
-                opts.demangle && matches!(kind, 1 | 7) && !literal.contains(&(*kind, index)),
+                opts.diagnostics.demangle && matches!(kind, 1 | 7) && !literal.contains(&(*kind, index)),
             );
         }
         finish_sized(output, subsection_start);
@@ -273,12 +273,12 @@ mod tests {
                 .collect();
             let maps = [(1, values)];
             let literal: hashbrown::HashSet<_> = (0..count).map(|i| (1, i as u32)).collect();
-            let mut opts = crate::Options { demangle: true, ..Default::default() };
+            let mut opts = crate::Options::default();
             let mut expected = Vec::new();
             // Explicit literals force the buffered path to keep every
             // spelling, even with demangling enabled for this subsection.
             bald_test_support_par::par(|par| names(par, &mut expected, &opts, &maps, &literal, None));
-            opts.demangle = false;
+            opts.diagnostics.demangle = false;
             let mut actual = Vec::new();
             bald_test_support_par::par(|par| names(par, &mut actual, &opts, &maps, &literal, None));
             assert_eq!(actual, expected, "count={count}");
@@ -344,7 +344,7 @@ mod tests {
         let literal = [(1, 0), (1, 17), (7, 29)].into_iter().collect();
         let mut opts = crate::Options::default();
         for demangle in [true, false] {
-            opts.demangle = demangle;
+            opts.diagnostics.demangle = demangle;
             let mut serial = Vec::new();
             bald_test_support_par::par(|par| names(par, &mut serial, &opts, &maps, &literal, None));
             for threads in [1, 2, 4] {
@@ -372,7 +372,7 @@ mod tests {
         let mut body = Vec::new();
         name(&mut body, "name");
         let mut entries = Vec::new();
-        name(&mut entries, opts.output.file_name().unwrap().to_str().unwrap());
+        name(&mut entries, opts.module.output.file_name().unwrap().to_str().unwrap());
         body.push(0);
         blob(&mut body, &entries);
         for (kind, slots) in maps {
@@ -390,7 +390,10 @@ mod tests {
                 uint(&mut entries, index);
                 name(
                     &mut entries,
-                    &display_name(symbol, opts.demangle && matches!(kind, 1 | 7) && !literal.contains(&(kind, index))),
+                    &display_name(
+                        symbol,
+                        opts.diagnostics.demangle && matches!(kind, 1 | 7) && !literal.contains(&(kind, index)),
+                    ),
                 );
             }
             body.push(kind);

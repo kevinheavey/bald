@@ -94,8 +94,9 @@ impl Requests {
 
 /// How threads share the module's memory. wasm-ld rejects
 /// `--shared-memory` with `--cooperative-threading`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Threading {
+    #[default]
     Single,
     /// `--shared-memory`.
     SharedMemory,

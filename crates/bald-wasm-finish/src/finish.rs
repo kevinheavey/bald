@@ -128,11 +128,17 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                     objects,
                     &function_ids,
                     &functions,
-                    opts.demangle,
+                    opts.diagnostics.demangle,
                     pool,
                 )
             } else {
-                crate::function_names::collect_serial(&mut names, objects, &function_ids, &functions, opts.demangle)
+                crate::function_names::collect_serial(
+                    &mut names,
+                    objects,
+                    &function_ids,
+                    &functions,
+                    opts.diagnostics.demangle,
+                )
             };
             literal.extend(literal_functions.into_iter().map(|index| (1, index)));
             // --wrap gives the original definition the wrapper's symbol name
@@ -202,7 +208,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                     let slot = &mut global_names[values[&r] as usize];
                     if let Some(debug) = objects[r.0].debug_names.get(&(7, sym.index)) {
                         *slot = Some((*debug).into());
-                        if opts.demangle {
+                        if opts.diagnostics.demangle {
                             literal.insert((7, values[&r] as u32));
                         }
                     } else {
@@ -226,7 +232,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                         "GOT.{}.internal.{}{}",
                         if sym.kind == 0 { "func" } else { "data" },
                         if weak_stub { "undefined_weak:" } else { "" },
-                        crate::metadata::display_name(sym.name, opts.demangle)
+                        crate::metadata::display_name(sym.name, opts.diagnostics.demangle)
                     )
                     .into()
                 });

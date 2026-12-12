@@ -5,38 +5,39 @@ use bald_wasm_values::values::IndexedValues;
 
 pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>> {
     let LaidOut { mut memory, init_tls, opts, objects, section_bounds, data_start, stack_bottom, heap_base } = laid_out;
+    let resolved = &mut memory.resolved;
     let reserved_ctors = bald_wasm_memory_types::reserve_ctors(opts);
-    let weak_start = memory.imports.len() as u32 + u32::from(reserved_ctors) + memory.functions.len() as u32;
-    for (i, stub) in memory.weak_functions.iter().enumerate() {
-        memory.values.insert(stub.symbol, u64::from(weak_start + i as u32));
+    let weak_start = resolved.imports.len() as u32 + u32::from(reserved_ctors) + memory.functions.len() as u32;
+    for (i, stub) in resolved.weak_functions.iter().enumerate() {
+        resolved.values.insert(stub.symbol, u64::from(weak_start + i as u32));
     }
     // A missing function's other references share its one stub.
-    if !memory.weak_functions.is_empty() {
-        let stubs: std::collections::HashMap<&str, u64> = memory
+    if !resolved.weak_functions.is_empty() {
+        let stubs: std::collections::HashMap<&str, u64> = resolved
             .weak_functions
             .iter()
             .enumerate()
             .map(|(i, stub)| (objects[stub.symbol.0].symbols[stub.symbol.1].name, u64::from(weak_start + i as u32)))
             .collect();
-        for r in &memory.symbols {
+        for r in &resolved.symbols {
             let symbol = &objects[r.0].symbols[r.1];
             if symbol.kind == 0
                 && symbol.undefined()
-                && memory.values.get(r).is_none()
+                && resolved.values.get(r).is_none()
                 && let Some(&value) = stubs.get(symbol.name)
             {
-                memory.values.insert(*r, value);
+                resolved.values.insert(*r, value);
             }
         }
     }
-    let tls_start = weak_start + memory.weak_functions.len() as u32;
+    let tls_start = weak_start + resolved.weak_functions.len() as u32;
     let tls_id = init_tls.then_some(tls_start);
-    let ctors_id = if reserved_ctors { memory.imports.len() as u32 } else { tls_start + u32::from(init_tls) };
+    let ctors_id = if reserved_ctors { resolved.imports.len() as u32 } else { tls_start + u32::from(init_tls) };
     use bald_wasm_options::LinkerSymbol as L;
     let linker_value = |name: &str| match L::of(name)? {
         L::HeapBase => Some(heap_base),
         L::HeapEnd => {
-            Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & memory.address_limit)
+            Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & resolved.address_limit)
         }
         L::DataEnd => Some(memory.data_end),
         L::GlobalBase | L::DsoHandle => Some(data_start),
@@ -45,10 +46,10 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         L::FirstPageEnd => Some(memory.memory_type.page().bytes()),
         L::RodataStart | L::RodataEnd => None,
     };
-    for r in &memory.symbols {
+    for r in &resolved.symbols {
         let o = &objects[r.0];
         let s = &o.symbols[r.1];
-        let value = if r.0 == memory.synthetic_object {
+        let value = if r.0 == resolved.synthetic_object {
             // As in current wasm-ld, __rodata_start and __rodata_end bound
             // the .rodata segments, or are 0 when there are none.
             let rodata = matches!(L::of(s.name), Some(L::RodataStart | L::RodataEnd));
@@ -113,31 +114,31 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
             }
         };
         if let Some(v) = value {
-            memory.values.insert(*r, v);
+            resolved.values.insert(*r, v);
         }
     }
     let global_ids = IndexedValues::from_entries(
         objects.iter().map(|o| o.defined_globals.len()),
         memory.live_globals.iter().enumerate().map(|(index, &r)| {
-            (r, memory.global_imports.len() as u32 + memory.synthetic_globals.len() as u32 + index as u32)
+            (r, resolved.global_imports.len() as u32 + resolved.synthetic_globals.len() as u32 + index as u32)
         }),
     );
     let tag_ids = IndexedValues::from_entries(
         objects.iter().map(|o| o.tags.len()),
-        memory.live_tags.iter().enumerate().map(|(i, &r)| (r, memory.tag_imports.len() as u32 + i as u32)),
+        resolved.live_tags.iter().enumerate().map(|(i, &r)| (r, resolved.tag_imports.len() as u32 + i as u32)),
     );
     for (kind, ids, live) in
-        [(2, &global_ids, !memory.live_globals.is_empty()), (4, &tag_ids, !memory.live_tags.is_empty())]
+        [(2, &global_ids, !memory.live_globals.is_empty()), (4, &tag_ids, !resolved.live_tags.is_empty())]
     {
         if !live {
             continue;
         }
-        for &r in &memory.symbols {
+        for &r in &resolved.symbols {
             let object = &objects[r.0];
             let symbol = &object.symbols[r.1];
             if symbol.kind == kind && !symbol.undefined() {
                 let imports = if kind == 2 { object.globals.len() } else { object.tag_imports.len() };
-                memory.values.insert(r, u64::from(ids[&(r.0, symbol.index as usize - imports)]));
+                resolved.values.insert(r, u64::from(ids[&(r.0, symbol.index as usize - imports)]));
             }
         }
     }

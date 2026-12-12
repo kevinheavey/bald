@@ -86,22 +86,26 @@ pub fn prepare<'ctx, 'a>(
         ..
     } = input;
     let MemoryState {
-        ref active,
+        resolved:
+            bald_wasm_memory_types::ResolvedInputs {
+                ref active,
+                ref defs,
+                ref global_imports,
+                ref resolution_cache,
+                ref symbols,
+                ref synthetic_globals,
+                ref mut values,
+                ref weak_functions,
+                ..
+            },
         ref commons,
         ref data,
-        ref defs,
         ref element_ids,
         ref mut functions,
         ref mut function_ids,
-        ref global_imports,
         ref live_globals,
         ref passive_ids,
-        ref resolution_cache,
         ref retained_dwarf,
-        ref symbols,
-        ref synthetic_globals,
-        ref mut values,
-        ref weak_functions,
         ..
     } = input.memory;
     let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
@@ -178,7 +182,7 @@ pub fn prepare<'ctx, 'a>(
         functions.sort_by_key(|r| !synthetic.contains(r));
         signature_prefix = functions.iter().take_while(|r| synthetic.contains(*r)).count();
     }
-    let imported = input.memory.imports.len() as u32;
+    let imported = input.memory.resolved.imports.len() as u32;
     let bald_wasm_memory_types::ProvisionalFunctions {
         weak_start: old_weak_start,
         tls_id: old_tls_id,
@@ -310,7 +314,7 @@ pub fn prepare<'ctx, 'a>(
                     && !(served && dynamic_got.contains_key(&target))
                     && if objects[target.0].symbols[target.1].undefined() {
                         let slot = bald_wasm_output_kind::table::Extent::new(
-                            opts.table_base,
+                            opts.module.table_base,
                             table_functions.len() as u64,
                             table64,
                         )
@@ -359,9 +363,10 @@ pub fn prepare<'ctx, 'a>(
             }
         }
     }
-    let table_size = bald_wasm_output_kind::table::Extent::new(opts.table_base, table_functions.len() as u64, table64)
-        .map_err(anyhow::Error::msg)?
-        .minimum();
+    let table_size =
+        bald_wasm_output_kind::table::Extent::new(opts.module.table_base, table_functions.len() as u64, table64)
+            .map_err(anyhow::Error::msg)?
+            .minimum();
     // Like wasm-ld, an object that names the table through a symbol needs
     // it only while that symbol is live; dead code's uses do not keep it.
     // Older (MVP) objects import it without any table symbol, and always
@@ -419,7 +424,8 @@ pub fn prepare<'ctx, 'a>(
     for (&r, &index) in &tables.values {
         values.insert(r, u64::from(index));
     }
-    let table_ids = crate::values::TableIndices::new(&table_functions, opts.table_base).with_symbols(imported_slots);
+    let table_ids =
+        crate::values::TableIndices::new(&table_functions, opts.module.table_base).with_symbols(imported_slots);
     debug_assert_eq!(
         emit_global_relocs,
         opts.pic() && (local_got_count != 0 || opts.startup_tls_base(synthetic_globals))

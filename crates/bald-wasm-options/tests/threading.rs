@@ -27,7 +27,7 @@ fn threading_and_output_requests_select_the_runtime_symbols() {
     let Ok(valid) = result else { return };
     let mut opts = ManuallyDrop::new(Options::default());
     opts.threading = interfaces.threading;
-    opts.output_kind = valid.kind;
+    opts.module.kind = valid.kind;
 
     let tls = shared_memory || cooperative;
     let pic = shared || pie;

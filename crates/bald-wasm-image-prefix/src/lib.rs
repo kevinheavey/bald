@@ -89,7 +89,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             .unwrap_or(0);
         let mut info = vec![];
         let (memory_size, table_entries) =
-            if opts.pic() { (data_end, table_size) } else { (0, table_size.saturating_sub(opts.table_base)) };
+            if opts.pic() { (data_end, table_size) } else { (0, table_size.saturating_sub(opts.module.table_base)) };
         uint(&mut info, memory_size.try_into().context("dynamic memory exceeds dylink.0 size limit")?);
         uint(&mut info, alignment);
         uint(&mut info, table_entries.try_into()?);

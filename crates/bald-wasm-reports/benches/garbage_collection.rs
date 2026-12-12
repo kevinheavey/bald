@@ -81,7 +81,13 @@ fn main() {
     for i in 0..data_count {
         data.insert((0, i));
     }
-    let opts = Options { gc: GarbageCollection::Collect { report: shape != "disabled" }, ..Options::default() };
+    let opts = Options {
+        module: bald_wasm_options::ModuleOptions {
+            gc: GarbageCollection::Collect { report: shape != "disabled" },
+            ..Default::default()
+        },
+        ..Options::default()
+    };
     let start = Instant::now();
     for _ in 0..iterations {
         garbage_collection(
