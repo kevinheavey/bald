@@ -638,9 +638,10 @@ pub fn prepare(
         // No atom lands in `__unwind_info`, so its cursor says nothing about
         // its contents: the unwind rewrite publishes the table's size.
         // Taking the cursor here would set the visible size to 0.
-        let unwind_info = section.in_segment(bald_macho_types::Segment::Text)
-            && section.is_section(bald_macho_types::SectionKind::UnwindInfo);
-        if !unwind_info && bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact() {
+        if bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact()
+            && !(section.in_segment(bald_macho_types::Segment::Text)
+                && section.is_section(bald_macho_types::SectionKind::UnwindInfo))
+        {
             alignments_changed |= cursors[i] != state.section(i).cursor;
             let size = section.extent.allocated();
             let tail = size.checked_sub(cursors[i]).ok_or("custom section overflow")?;
