@@ -3,14 +3,23 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
 use bald_pe_comdat::Comdat;
 
-pub fn output_key(output: u32) -> u128 {
-    twox_hash::XxHash3_128::oneshot_with_seed(0x5045_424f_554e_4453, &output.to_le_bytes())
+#[derive(Clone, Copy)]
+pub struct OwnerId(pub u32);
+#[derive(Clone, Copy)]
+pub struct OutputId(pub u32);
+#[derive(Clone, Copy)]
+pub struct BoundaryKey(pub u128);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundaryShape(pub u128);
+
+pub fn output_key(OutputId(output): OutputId) -> BoundaryKey {
+    BoundaryKey(twox_hash::XxHash3_128::oneshot_with_seed(0x5045_424f_554e_4453, &output.to_le_bytes()))
 }
-pub fn owner_key(owner: u32, output: u32) -> u128 {
+pub fn owner_key(OwnerId(owner): OwnerId, OutputId(output): OutputId) -> BoundaryKey {
     let mut bytes = [0; 8];
     Le::put_at::<u32>(&mut bytes, 0, owner);
     bytes[4..].copy_from_slice(&output.to_le_bytes());
-    twox_hash::XxHash3_128::oneshot_with_seed(0x5045_424f_574e_4552, &bytes)
+    BoundaryKey(twox_hash::XxHash3_128::oneshot_with_seed(0x5045_424f_574e_4552, &bytes))
 }
 /// The maximum output alignment is a power of two. Changing a contribution
 /// length by a multiple of it preserves every later alignment residue. Prove
@@ -20,10 +29,10 @@ pub fn owner_key(owner: u32, output: u32) -> u128 {
 pub fn shape(
     object: &CoffObject<'_>,
     roles: &[Option<Comdat<'_>>],
-    output: u32,
+    output: OutputId,
     alignment: u32,
     lookup: impl Fn(&[u8]) -> Option<u32>,
-) -> u128 {
+) -> BoundaryShape {
     shape_selected(object, roles, output, alignment, lookup, |_| true)
 }
 /// Full-link placement can exclude live, unfolded contributions whose canonical
@@ -32,11 +41,12 @@ pub fn shape(
 pub fn shape_selected(
     object: &CoffObject<'_>,
     roles: &[Option<Comdat<'_>>],
-    output: u32,
+    output: OutputId,
     alignment: u32,
     lookup: impl Fn(&[u8]) -> Option<u32>,
     include: impl Fn(usize) -> bool,
-) -> u128 {
+) -> BoundaryShape {
+    let OutputId(output) = output;
     assert!(alignment.is_power_of_two());
     let mut bytes = Vec::new();
     let mut previous = None;
@@ -85,5 +95,5 @@ pub fn shape_selected(
         );
         bytes.extend_from_slice(&object.hotpatch_padding.to_le_bytes());
     }
-    if bytes.is_empty() { 0 } else { twox_hash::XxHash3_128::oneshot(&bytes) }
+    BoundaryShape(if bytes.is_empty() { 0 } else { twox_hash::XxHash3_128::oneshot(&bytes) })
 }
