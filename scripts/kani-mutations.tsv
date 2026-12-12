@@ -10,6 +10,8 @@ INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() -
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
+INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!filter.seen_or_insert(slot, key)
+INIT23.caller	reloc-scan-loop/demands.rs	colliding_imports_reach_the_demand_list	let key = ((global.get() as u64) << 4) | kind as u64;	let key = ((global.get() as u64) << 3) | kind as u64;	demands.imports.len() == count
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
@@ -21,6 +23,7 @@ MEM3	input-relocations	installed_prefix_and_replacement_preserve_section_identit
 MEM6	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload > 1	shift == 63 && payload > 2	(unsigned, u - 1) == reference(&bytes[1..], false)
 MEM6.cursor	binary-read/leb128.rs	short_reader_preserves_the_fallback_cursor	fallback(reader)	*position += 1; fallback(reader)	r.pos == 1
 MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload != 0 && payload != 0x7f	shift == 63 && payload > 1 && payload != 0x7f	(signed, s - 1) == reference(&bytes[1..], true)
+MEM8	input-name	partial_words_equal_the_zero_padded_suffix	word >> ((8 - n) * 8)	word >> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - residue + 1	block_size - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
