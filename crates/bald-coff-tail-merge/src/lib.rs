@@ -16,19 +16,34 @@ pub fn merge_strings(par: &bald_par::Par, bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
     let mut names = Vec::new();
     let mut at = 4;
     for name in bytes[4..].split_str(b"\0").filter(|name| !name.is_empty()) {
-        let mut suffix = [0; 8];
-        let kept = name.len().min(8);
-        suffix[8 - kept..].copy_from_slice(&name[name.len() - kept..]);
-        names.push((u64::from_le_bytes(suffix), at as u32, name.len() as u32, names.len() as u32));
+        names.push(name_key(name, at, names.len()));
         at += name.len() + 1;
     }
-    par.sort_unstable_by(&mut names, |a, b| {
-        b.0.cmp(&a.0).then_with(|| {
-            let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
-            let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
-            reversed_cmp(b, a)
-        })
-    });
+    par.sort_unstable_by(&mut names, |a, b| compare(bytes, a, b));
+    pack(bytes, names)
+}
+
+type Name = (u64, u32, u32, u32);
+
+#[inline(always)]
+fn name_key(name: &[u8], at: usize, id: usize) -> Name {
+    let mut suffix = [0; 8];
+    let kept = name.len().min(8);
+    suffix[8 - kept..].copy_from_slice(&name[name.len() - kept..]);
+    (u64::from_le_bytes(suffix), at as u32, name.len() as u32, id as u32)
+}
+
+#[inline(always)]
+fn compare(bytes: &[u8], a: &Name, b: &Name) -> Ordering {
+    b.0.cmp(&a.0).then_with(|| {
+        let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
+        let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
+        reversed_cmp(b, a)
+    })
+}
+
+#[inline(always)]
+fn pack(bytes: &[u8], names: Vec<Name>) -> (Vec<u8>, Vec<u32>) {
     let mut strings = Vec::with_capacity(bytes.len());
     strings.resize(4, 0);
     let mut offsets = vec![0; names.len()];
@@ -99,3 +114,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
