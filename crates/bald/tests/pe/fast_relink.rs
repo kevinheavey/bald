@@ -209,6 +209,52 @@ fn an_output_with_another_hard_link_links_in_full() {
     assert_exit(&t, 7);
 }
 
+/// A Cargo binary's dev-profile link as rustc writes it (`/DEBUG` with
+/// `/OPT:REF,NOICF`, no `/INCREMENTAL`) takes the incremental layout and
+/// patches an edit; the same command line outside Cargo links in full, as
+/// `link.exe` does with an explicit REF.
+#[test]
+fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let link = |object: &Path, cargo: bool| {
+        let mut command = Command::new(bald_executable());
+        command
+            .arg("--no-fork")
+            .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", "/opt:ref,noicf", "--stats"])
+            .arg(format!("/out:{}", t.path("app.exe").display()))
+            .arg(format!("/pdb:{}", t.path("app.pdb").display()))
+            .arg(object)
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .env_remove("CARGO_BIN_NAME")
+            .env_remove("CARGO_CRATE_NAME");
+        if cargo {
+            command.env("CARGO_BIN_NAME", "app").env("CARGO_CRATE_NAME", "app");
+        }
+        let out = command.output().unwrap();
+        assert_ok(&out);
+        out
+    };
+    for (cargo, value) in [(false, 7), (true, 9)] {
+        let _ = fs::remove_dir_all(t.path(".app.exe.bald-cache.d"));
+        let _ = fs::remove_file(t.path("app.exe"));
+        let first = t.cc("entry.c", "int entry(void){return 42;}");
+        assert!(!null(&link(&first, cargo)));
+        assert_eq!(null(&link(&first, cargo)), cargo);
+        let edited = t.cc("entry.c", &format!("int entry(void){{return {value};}}"));
+        let relinked = link(&edited, cargo);
+        if cargo {
+            assert_patched(&relinked, "a Cargo binary's dev link");
+        } else {
+            assert_full(&relinked, "an explicit /OPT:REF outside Cargo");
+        }
+        assert_exit(&t, value);
+    }
+}
+
 /// rustc's output in cargo's `deps` directory, which cargo hard-links one
 /// directory up after each build (its uplift), is patched through that name:
 /// both names then hold the patched image.

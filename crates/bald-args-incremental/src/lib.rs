@@ -91,7 +91,13 @@ impl Default for Hints {
 /// more than its patches saved over the cache's plain patches and full links.
 pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
     let Hints { requested: _, allowed, compiler_optimized, cargo_test_or_script, debug_info } = hints;
-    if state.elf_link.incremental_explicit || allowed && state.pe.lld_link {
+    if state.elf_link.incremental_explicit {
+        return;
+    }
+    if allowed && state.pe.lld_link {
+        if !cargo_test_or_script && rustc_dev_pe(state) && bald_env::get(bald_env::Var::CargoBinName).is_some() {
+            state.elf_link.incremental = true;
+        }
         return;
     }
     state.elf_link.incremental = allowed
@@ -114,6 +120,25 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             .collect();
         state.elf_link.incremental = probe(&paths) != Some(false);
     }
+}
+
+/// An lld-link command line as rustc writes it for a debug build: `/DEBUG`
+/// with `/OPT:REF,NOICF`, which rustc passes to every link unless asked
+/// for `-C link-dead-code`. As in `link.exe`, the explicit REF turns the
+/// incremental layout off (`bald_args_pe_options::slash::finish`), so every
+/// edit of a Cargo binary linked in full on Windows: ruff's dev build 2.5 s
+/// an edit, 1.3 s patched. For a Cargo binary (not a test, bench or build
+/// script, as for Mach-O above) the layout stays on, keeping unreferenced
+/// sections as it does for rustc's `--gc-sections` on ELF. Release builds
+/// (`/OPT:REF,ICF`), `/ORDER`, `/PROFILE` and an explicit `/INCREMENTAL:NO`
+/// still link without it.
+fn rustc_dev_pe(state: &ParseState<'_>) -> bool {
+    state.pe.debug_keep_sections
+        && state.elf_layout.gc_sections
+        && state.common.icf.mode() == IcfArg::None
+        && !state.pe.profile
+        && state.pe.order.is_empty()
+        && !state.common.mode.relocatable()
 }
 
 /// An LLVM LTO level of 1 or above: the last `O<n>` plugin option (which
