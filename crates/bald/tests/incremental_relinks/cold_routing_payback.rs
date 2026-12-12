@@ -4,6 +4,7 @@
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
 use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
@@ -28,12 +29,12 @@ fn link_command(dir: &Path, cold: bool) -> Command {
         ]);
     command
 }
-fn fixture() -> tempfile::TempDir {
+fn fixture() -> ScratchDir {
     fixture_with(&[])
 }
-fn fixture_with(extra: &[&str]) -> tempfile::TempDir {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+fn fixture_with(extra: &[&str]) -> ScratchDir {
+    let temp = scratch_dir();
+    let dir = &temp;
     x86_64_asm(
         dir,
         "entry",
@@ -87,8 +88,7 @@ fn fresh_equal(dir: &Path) {
 }
 #[test]
 fn cold_records_null_and_lazy_data_proofs_then_recovers_structural_edits() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     train(dir);
     let mut before = std::fs::read(dir.join("cache")).unwrap();
     stage(dir, "base");
@@ -140,8 +140,7 @@ fn cold_records_null_and_lazy_data_proofs_then_recovers_structural_edits() {
 #[test]
 fn corrupt_or_wrong_scope_advice_prepares_and_unknown_inputs_abstain() {
     for mode in ["corrupt", "arguments", "executable", "archive", "unchanged", "timestamp-only"] {
-        let temp = fixture();
-        let dir = temp.path();
+        let dir = &fixture();
         train(dir);
         let path = dir.join("cache.relink-policy");
         let mut bytes = std::fs::read(&path).unwrap();
@@ -177,8 +176,7 @@ fn corrupt_or_wrong_scope_advice_prepares_and_unknown_inputs_abstain() {
 
 #[test]
 fn measured_broad_same_size_edits_stay_cold_then_recover_local_reuse() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     stage(dir, "base");
     link(dir, false, &[]);
     train(dir);
@@ -203,8 +201,7 @@ fn measured_broad_same_size_edits_stay_cold_then_recover_local_reuse() {
 #[test]
 fn valuable_compression_and_disabled_cache_do_not_enter_policy() {
     let extra = ["--compress-debug-sections=zlib"];
-    let temp = trained_fixture(&extra);
-    let dir = temp.path();
+    let dir = &trained_fixture(&extra);
     let log = link(dir, false, &extra);
     assert!(!log.contains("cold execution"), "{log}");
     std::fs::remove_file(dir.join("cache.relink-policy")).unwrap();
@@ -220,8 +217,7 @@ fn inability_to_invalidate_retains_normal_recording() {
     if unsafe { libc::geteuid() } == 0 {
         return;
     }
-    let temp = trained_fixture(&[]);
-    let dir = temp.path();
+    let dir = &trained_fixture(&[]);
     std::fs::set_permissions(dir.join("cache"), std::fs::Permissions::from_mode(0o444)).unwrap();
     let log = link(dir, false, &[]);
     assert!(!log.contains("cold execution"), "{log}");
@@ -232,8 +228,7 @@ fn inability_to_invalidate_retains_normal_recording() {
 #[test]
 fn lost_cold_summary_rearms_and_localized_edit_after_cold_recovers() {
     for damage in ["missing", "truncated", "corrupt", "localized"] {
-        let temp = deferred_fixture(&[]);
-        let dir = temp.path();
+        let dir = &deferred_fixture(&[]);
         let path = dir.join("cache.relink-policy.inputs");
         match damage {
             "missing" => std::fs::remove_file(path).unwrap(),
@@ -267,8 +262,7 @@ fn lost_cold_summary_rearms_and_localized_edit_after_cold_recovers() {
 
 #[test]
 fn tiny_outputs_do_not_pay_for_policy_history() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     x86_64_asm(dir, "tiny", ".data\n.quad entry\n.fill 64,1,0\n.section .note.GNU-stack,\"\",@progbits\n");
     stage(dir, "tiny");
     link(dir, false, &[]);
@@ -281,8 +275,7 @@ fn tiny_outputs_do_not_pay_for_policy_history() {
 
 #[test]
 fn surviving_old_advice_cannot_override_a_newly_prepared_cache() {
-    let temp = deferred_fixture(&[]);
-    let dir = temp.path();
+    let dir = &deferred_fixture(&[]);
     let advice = std::fs::read(dir.join("cache.relink-policy")).unwrap();
     let summary = std::fs::read(dir.join("cache.relink-policy.inputs")).unwrap();
     std::fs::remove_file(dir.join("cache.relink-policy.inputs")).unwrap();
@@ -297,8 +290,7 @@ fn surviving_old_advice_cannot_override_a_newly_prepared_cache() {
 
 #[test]
 fn cold_summary_is_bound_to_the_output_of_that_invocation() {
-    let temp = deferred_fixture(&[]);
-    let dir = temp.path();
+    let dir = &deferred_fixture(&[]);
     stage(dir, "resize");
     link(dir, true, &[]);
     std::fs::copy(dir.join("reference"), dir.join("out")).unwrap();
@@ -310,8 +302,7 @@ fn cold_summary_is_bound_to_the_output_of_that_invocation() {
 
 #[test]
 fn strong_early_evidence_still_charges_a_short_burst_and_rearms_fast_links() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let scope = history(dir);
     let mut h = History { executable: scope.executable, arguments: scope.arguments, ..History::default() };
     for _ in 0..3 {
@@ -342,32 +333,30 @@ fn strong_early_evidence_still_charges_a_short_burst_and_rearms_fast_links() {
     fresh_equal(dir);
 }
 
-fn trained_fixture(extra: &[&str]) -> tempfile::TempDir {
+fn trained_fixture(extra: &[&str]) -> ScratchDir {
     let temp = fixture_with(extra);
-    train(temp.path());
-    stage(temp.path(), "base");
+    train(&temp);
+    stage(&temp, "base");
     temp
 }
 
 #[track_caller]
-fn deferred_fixture(extra: &[&str]) -> tempfile::TempDir {
+fn deferred_fixture(extra: &[&str]) -> ScratchDir {
     let temp = trained_fixture(extra);
-    assert!(link(temp.path(), false, extra).contains("cache preparation deferred"));
+    assert!(link(&temp, false, extra).contains("cache preparation deferred"));
     temp
 }
 
-fn cold_fixture() -> tempfile::TempDir {
+fn cold_fixture() -> ScratchDir {
     let temp = deferred_fixture(&[]);
-    let dir = temp.path();
-    assert!(dir.join("cache.null").is_file());
+    assert!(temp.join("cache.null").is_file());
     temp
 }
 
 #[test]
 fn damaged_cold_proofs_and_restored_mtime_edits_recover_without_stale_reuse() {
     for damage in ["missing", "truncated", "checksum", "unsealed", "output", "input", "renamed"] {
-        let temp = cold_fixture();
-        let dir = temp.path();
+        let dir = &cold_fixture();
         let side = dir.join("cache.null");
         match damage {
             "missing" => std::fs::remove_file(side).unwrap(),
@@ -408,8 +397,7 @@ fn damaged_cold_proofs_and_restored_mtime_edits_recover_without_stale_reuse() {
 
 #[test]
 fn unavailable_cold_proof_publication_leaves_a_successful_link_and_normal_recovery() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     train(dir);
     std::fs::create_dir(dir.join("cache.null")).unwrap();
     stage(dir, "base");
@@ -422,8 +410,7 @@ fn unavailable_cold_proof_publication_leaves_a_successful_link_and_normal_recove
 
 #[test]
 fn copied_cold_proofs_cannot_cross_cache_namespaces() {
-    let temp = cold_fixture();
-    let dir = temp.path();
+    let dir = &cold_fixture();
     for suffix in ["", ".null", ".relink-policy", ".relink-policy.inputs"] {
         std::fs::copy(dir.join(format!("cache{suffix}")), dir.join(format!("other{suffix}"))).unwrap();
     }
@@ -435,8 +422,7 @@ fn copied_cold_proofs_cannot_cross_cache_namespaces() {
 #[cfg(unix)]
 #[test]
 fn cold_null_prefilter_preserves_namespace_rejection_for_symlink_inputs() {
-    let temp = cold_fixture();
-    let dir = temp.path();
+    let dir = &cold_fixture();
     std::fs::hard_link(dir.join("input-0.o"), dir.join("cache.alias.o")).unwrap();
     std::fs::remove_file(dir.join("input-0.o")).unwrap();
     std::os::unix::fs::symlink("cache.alias.o", dir.join("input-0.o")).unwrap();
@@ -448,8 +434,7 @@ fn cold_null_prefilter_preserves_namespace_rejection_for_symlink_inputs() {
 
 #[test]
 fn cold_null_replays_warnings_and_honors_changed_diagnostic_arguments() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     x86_64_asm(
         dir,
         "entry",
@@ -471,8 +456,7 @@ fn cold_null_replays_warnings_and_honors_changed_diagnostic_arguments() {
 #[cfg(unix)]
 #[test]
 fn forked_cold_publication_and_repeated_nulls_keep_the_content_seal() {
-    let temp = trained_fixture(&[]);
-    let dir = temp.path();
+    let dir = &trained_fixture(&[]);
     let original = link_command(dir, false);
     let forked = || {
         checked(
@@ -507,8 +491,7 @@ fn forked_cold_publication_and_repeated_nulls_keep_the_content_seal() {
 #[test]
 fn disabled_cache_and_input_reports_do_not_reuse_the_cold_proof() {
     for disabled in [true, false] {
-        let temp = cold_fixture();
-        let dir = temp.path();
+        let dir = &cold_fixture();
         let before = std::fs::read(dir.join("cache.null")).unwrap();
         let mut command = link_command(dir, false);
         if disabled {
@@ -529,8 +512,7 @@ fn disabled_cache_and_input_reports_do_not_reuse_the_cold_proof() {
 #[test]
 fn cold_layout_maps_recover_once_without_selecting_an_incomplete_artifact_cache() {
     let extra = &["--Map=layout.map"];
-    let temp = trained_fixture(extra);
-    let dir = temp.path();
+    let dir = &trained_fixture(extra);
     let cold = link(dir, false, extra);
     assert!(cold.contains("cache preparation deferred"), "{cold}");
     let recovery = link(dir, false, extra);
@@ -544,8 +526,7 @@ fn cold_layout_maps_recover_once_without_selecting_an_incomplete_artifact_cache(
 #[test]
 fn cold_null_recreates_the_complete_dependency_report() {
     let extra = &["--dependency-file=dependencies"];
-    let temp = deferred_fixture(extra);
-    let dir = temp.path();
+    let dir = &deferred_fixture(extra);
     for _ in 0..2 {
         std::fs::remove_file(dir.join("dependencies")).unwrap();
         let null = link(dir, false, extra);
@@ -562,8 +543,7 @@ fn cold_null_recreates_the_complete_dependency_report() {
 #[test]
 fn missing_corrupt_or_wrong_generation_lazy_layout_recovers_once() {
     for damage in ["missing", "truncated", "checksum", "generation"] {
-        let temp = cold_fixture();
-        let dir = temp.path();
+        let dir = &cold_fixture();
         let path = dir.join("cache.null.layout");
         assert!(path.is_file());
         match damage {
@@ -590,8 +570,7 @@ fn missing_corrupt_or_wrong_generation_lazy_layout_recovers_once() {
 
 #[test]
 fn lazy_data_patch_rejects_changed_relocations_and_preserves_applied_windows() {
-    let temp = cold_fixture();
-    let dir = temp.path();
+    let dir = &cold_fixture();
     for variant in ["local", "local-next", "base", "local"] {
         std::fs::copy(dir.join(format!("{variant}.o")), dir.join("input-0.o")).unwrap();
         let patch = link(dir, false, &[]);
@@ -627,8 +606,7 @@ fn lazy_data_patch_rejects_changed_relocations_and_preserves_applied_windows() {
 #[test]
 fn lazy_data_patch_retains_full_recovery_for_content_build_ids() {
     let extra = &["--build-id=sha1"];
-    let temp = deferred_fixture(extra);
-    let dir = temp.path();
+    let dir = &deferred_fixture(extra);
     assert!(!dir.join("cache.null.layout").exists());
     std::fs::copy(dir.join("local.o"), dir.join("input-0.o")).unwrap();
     let recovery = link(dir, false, extra);
@@ -641,8 +619,7 @@ fn lazy_data_patch_retains_full_recovery_for_content_build_ids() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn a_lazy_data_edit_changes_the_running_program_without_replacing_its_code() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let source = |value| {
         format!(
             ".text\n.globl entry\nentry: mov value(%rip),%edi; mov $60,%eax; syscall\n.data\n.globl value\nvalue: .long {value}\n.section .debug_blob,\"\",@progbits\n.fill 8192,1,7\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -665,8 +642,7 @@ fn a_lazy_data_edit_changes_the_running_program_without_replacing_its_code() {
 #[test]
 fn lazy_data_patch_does_not_reuse_layout_when_zero_data_can_become_bss() {
     let extra = &["--zero-to-bss"];
-    let temp = fixture_with(extra);
-    let dir = temp.path();
+    let dir = &fixture_with(extra);
     let source = |value| {
         format!(".text\n.globl entry\nentry: ret\n.data\n.quad {value}\n.section .note.GNU-stack,\"\",@progbits\n")
     };
@@ -686,8 +662,7 @@ fn lazy_data_patch_does_not_reuse_layout_when_zero_data_can_become_bss() {
 
 #[test]
 fn lazy_data_patch_keeps_every_supported_rela_field_and_copies_its_raw_gaps() {
-    let temp = trained_fixture(&[]);
-    let dir = temp.path();
+    let dir = &trained_fixture(&[]);
     x86_64_asm(
         dir,
         "fields",
@@ -717,8 +692,7 @@ fn lazy_data_patch_keeps_every_supported_rela_field_and_copies_its_raw_gaps() {
 /// beside the output from the first link on.
 #[test]
 fn a_touched_output_costs_one_full_link_not_every_later_one() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     std::fs::write(dir.join("inputs.rsp"), "").unwrap();
     let default = |dir: &Path| {
@@ -749,8 +723,7 @@ fn lazy_data_patch_keeps_the_words_crel_relocations_apply() {
     if Command::new("clang-22").arg("--version").output().is_err() {
         return;
     }
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let crel = |name: &str, value: u8| {
         std::fs::write(
             dir.join(format!("{name}.s")),

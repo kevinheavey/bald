@@ -30,8 +30,7 @@ fn invoke(binary: &Path, cwd: &Path, output: &Path, cache: &Path, args: &[&str])
 
 #[test]
 fn changed_directory_rechecks_origin_dependencies() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let a = dir.join("a");
     let b = dir.join("b");
     for path in [&a, &b] {
@@ -93,8 +92,7 @@ fn changed_directory_rechecks_origin_dependencies() {
 /// restored build cache is, runs the same code and relinks from the cache.
 #[test]
 fn a_linked_or_copied_linker_keeps_its_cache() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let binary = dir.join("bald");
     std::fs::copy(bald_executable(), &binary).unwrap();
     let has_id = Command::new("readelf").arg("-n").arg(&binary).output().unwrap();
@@ -114,8 +112,7 @@ fn a_linked_or_copied_linker_keeps_its_cache() {
 
 #[test]
 fn in_place_linker_upgrade_cannot_reuse_its_old_output() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let binary = dir.join("bald");
     std::fs::copy(bald_executable(), &binary).unwrap();
     x86_64_object(

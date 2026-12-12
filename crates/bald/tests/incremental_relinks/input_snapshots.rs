@@ -9,8 +9,7 @@ fn small_raw_inputs_survive_resize_patch_revert_and_pool_corruption() {
     }
 }
 fn exercise(thin: bool, relocations: usize) {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, size, value) in [("base", 4096, 1), ("grown", 4112, 2), ("body", 4096, 9)] {
         x86_64_asm(

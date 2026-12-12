@@ -5,8 +5,7 @@ use bald_test_support_incremental::{checked, linked_output};
 
 #[test]
 fn moved_thin_archives_use_the_current_directory() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     std::fs::create_dir(dir.join("fresh")).unwrap();
     bald_test_support_incremental::clang_object(
         dir,

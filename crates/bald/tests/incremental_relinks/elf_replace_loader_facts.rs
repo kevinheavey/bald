@@ -39,8 +39,8 @@ fn gnu_patch_drops_a_version_only_a_symver_reference_required() {
     let bin = format!("-B{}", dir.display());
     let stats = edit_and_relink(
         dir,
-        "gcc",
-        &["gcc", "-O1", "-fPIE"],
+        |cache, args| checked(dir, "gcc", cache, args),
+        &["-O1", "-fPIE"],
         ("f.c", edited),
         &[&bin, "main.o", "f.o"],
         &["-L.", "-lv", "-Wl,-rpath,old"],
@@ -89,8 +89,8 @@ fn patch_merges_cet_properties_again_when_the_restricting_object_changes() {
     let bin = format!("-B{}", dir.display());
     let stats = edit_and_relink(
         dir,
-        "gcc",
-        &["gcc", "-O1", "-fcf-protection=full"],
+        |cache, args| checked(dir, "gcc", cache, args),
+        &["-O1", "-fcf-protection=full"],
         ("f.c", source),
         &[&bin, "main.o", "f.o"],
         &["-nostdlib", "-Wl,-e,_start"],

@@ -1,47 +1,27 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_incremental::{linked_output, x86_64_asm};
-use std::process::Command;
+use bald_test_support_incremental::x86_64_asm;
 
 #[test]
 fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
     for (incremental, threads) in [(false, 1), (true, 1), (false, 4), (true, 4)] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",
             ".text\n.globl entry\nentry: movzbl value(%rip),%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
-        for (name, bytes, value) in [("base", 81920, 1), ("body", 81920, 2), ("resize", 81936, 3)] {
-            for first in [false, true] {
-                let symbol = if first { ".globl value\nvalue:\n" } else { "" };
-                x86_64_asm(
-                    dir,
-                    &format!("{name}-{first}"),
-                    &format!(
-                        ".data\n.quad entry\n.fill 32,1,0\n{symbol}.fill {bytes},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
-                    ),
-                );
-            }
-        }
-        let inputs: Vec<_> = (0..64).map(|i| format!("input-{i}.o")).collect();
-        let stage = |variant| {
-            for (index, name) in inputs.iter().enumerate() {
-                std::fs::copy(dir.join(format!("{variant}-{}.o", index == 0)), dir.join(name)).unwrap();
-            }
-        };
+        let inputs = crate::support::batch_inputs(
+            dir,
+            &[("base", "entry", 81920, 1), ("body", "entry", 81920, 2), ("resize", "entry", 81936, 3)],
+        );
+        let stage = |variant: &str| crate::support::stage_batch(dir, &inputs, variant);
         let link = |cold| {
             let mut command = crate::support::relink_mode(dir, cold, incremental);
             command.arg(format!("--threads={threads}"));
             command.args(["--no-fork", "--stats", "--build-id=none", "--bp-compression-sort=data"]);
             crate::support::link_entry(&mut command, &inputs, if cold { "fresh" } else { "out" })
         };
-        let fresh_equal = |exit| {
-            let actual = linked_output(dir);
-            assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
-            link(true);
-            assert_eq!(actual, std::fs::read(dir.join("fresh")).unwrap());
-        };
+        let fresh_equal = |exit| crate::support::check_batch(dir, &link, exit);
         stage("base");
         link(false);
         assert!(link(false).contains("null-link"));
@@ -56,9 +36,7 @@ fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
         assert!(link(false).contains("null-link"));
         // A few changed inputs amid timestamp repairs must still rebuild.
         stage("body");
-        for (index, name) in inputs.iter().enumerate().take(8) {
-            std::fs::copy(dir.join(format!("base-{}.o", index == 0)), dir.join(name)).unwrap();
-        }
+        crate::support::stage_batch(dir, &inputs[..8], "base");
         assert!(!link(false).contains("patch-link"));
         fresh_equal(1);
         assert!(link(false).contains("null-link"));

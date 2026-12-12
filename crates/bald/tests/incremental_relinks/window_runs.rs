@@ -4,8 +4,7 @@ use std::fs;
 
 #[test]
 fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, gap, tail) in [("base", 7, 1), ("body", 9, 2)] {
         x86_64_asm(

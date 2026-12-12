@@ -6,6 +6,8 @@
 use bald_relink_cost::History;
 use bald_test_support_base::bald_as;
 #[cfg(target_os = "linux")]
+use bald_test_support_drivers::command_in;
+#[cfg(target_os = "linux")]
 use bald_test_support_lld::{Flavor, reference_lld_path};
 #[cfg(target_os = "linux")]
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
@@ -61,7 +63,7 @@ pub(crate) fn checked(dir: &Path, program: &str, cache: &str, args: &[&str]) -> 
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-pub(crate) fn command_stderr(command: &mut Command) -> String {
+fn command_stderr(command: &mut Command) -> String {
     let output = command.output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8_lossy(&output.stderr).into_owned()
@@ -74,7 +76,7 @@ pub(crate) fn command_stderr(command: &mut Command) -> String {
 #[cfg(target_os = "linux")]
 pub(crate) fn edit_and_relink(
     dir: &Path,
-    driver: &str,
+    driver: impl Fn(&str, &[&str]) -> String,
     compile: &[&str],
     edit: (&str, &str),
     objects: &[&str],
@@ -87,13 +89,13 @@ pub(crate) fn edit_and_relink(
         args.extend_from_slice(&["-o", out]);
         args.extend_from_slice(link);
         args.extend_from_slice(extra);
-        checked(dir, driver, cache, &args)
+        driver(cache, &args)
     };
     link_to("out", cache, &["-Wl,--incremental,--no-fork"]);
     std::fs::write(dir.join(edit.0), edit.1).unwrap();
     let mut args = compile.to_vec();
     args.extend_from_slice(&["-c", edit.0]);
-    checked(dir, compile[0], "0", &args[1..]);
+    driver("0", &args);
     let stats = link_to("out", cache, &["-Wl,--incremental,--no-fork,--stats"]);
     link_to("fresh", "0", &[]);
     stats
@@ -110,15 +112,9 @@ pub(crate) fn scratch(names: &[&str]) -> tempfile::TempDir {
 }
 
 pub(crate) fn gcc(dir: &Path, cache: &str, args: &[&str]) -> String {
-    let output = Command::new("gcc")
-        .current_dir(dir)
-        .env("BALD_CACHE", cache)
-        .arg(format!("-B{}", dir.display()))
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stderr).into_owned()
+    command_stderr(
+        Command::new("gcc").current_dir(dir).env("BALD_CACHE", cache).arg(format!("-B{}", dir.display())).args(args),
+    )
 }
 
 pub(crate) fn gnu_dir() -> tempfile::TempDir {
@@ -256,8 +252,56 @@ pub(crate) fn success(output: Output) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn compile_pe(dir: &Path, source: &str, object: &str) {
+    let compiler = if source.ends_with(".cpp") { "clang++" } else { "clang" };
+    command_stderr(command_in(compiler, dir).args([
+        "--target=x86_64-pc-windows-msvc",
+        "-O1",
+        "-c",
+        source,
+        "-o",
+        object,
+    ]));
+}
+
+/// Install v1.o, then replace it with v2.o and check the patched program
+/// against a cold link and (when available) the reference linker.
+#[cfg(target_os = "linux")]
+pub(crate) fn check_pe_patch(dir: &Path, objects: &[&str], before: i32, after: i32, edit: &str, failure: &str) {
+    let lld_link = dir.join("lld-link");
+    std::os::unix::fs::symlink(bald_test_support_base::bald_executable(), &lld_link).unwrap();
+    let args = ["/nologo", "/machine:x64", "/entry:mainCRTStartup", "/subsystem:console"];
+    let link = |out: &str, cache: &str| {
+        command_stderr(
+            command_in(&lld_link, dir)
+                .args(args)
+                .args(["/incremental", "/timestamp:0", "--no-fork", "--stats"])
+                .args(objects)
+                .arg(format!("/out:{out}"))
+                .env("BALD_CACHE", cache),
+        )
+    };
+    std::fs::copy(dir.join("v1.o"), dir.join("u1.o")).unwrap();
+    link("out.exe", "cache");
+    assert_eq!(wine_exit(dir, "out.exe"), Some(before));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::copy(dir.join("v2.o"), dir.join("u1.o")).unwrap();
+    let log = link("out.exe", "cache");
+    assert!(log.contains("patch-link"), "{edit} should retain incremental patching: {log}");
+    link("scratch/out.exe", "0");
+    assert_eq!(wine_exit(dir, "scratch/out.exe"), Some(after), "fresh link");
+    let reference = reference_lld_path(Flavor::LldLink);
+    if reference.exists() {
+        command_stderr(command_in(reference, dir).args(args).args(objects).arg("/out:ref.exe"));
+        assert_eq!(wine_exit(dir, "ref.exe"), Some(after), "reference lld-link");
+    }
+    assert_eq!(wine_exit(dir, "out.exe"), Some(after), "{failure}: {log}");
+}
+
 /// Runs `exe` under wine and returns its exit code.
-pub(crate) fn wine_exit(dir: &Path, exe: &str) -> Option<i32> {
+#[cfg(target_os = "linux")]
+fn wine_exit(dir: &Path, exe: &str) -> Option<i32> {
     // Wine 9.0 aborts at start-up when TMPDIR is set.
     let mut wine = Command::new("wine");
     wine.current_dir(dir).arg(exe).env("WINEDEBUG", "-all").env_remove("TMPDIR");
@@ -266,4 +310,38 @@ pub(crate) fn wine_exit(dir: &Path, exe: &str) -> Option<i32> {
 
 pub(crate) fn write(dir: &Path, name: &str, text: &str) {
     std::fs::write(dir.join(name), text).unwrap();
+}
+
+/// Build a batch in which only the first input defines `value`. Each
+/// variant has a separate first object so that staging only copies files.
+#[cfg(target_os = "linux")]
+pub(crate) fn batch_inputs(dir: &Path, variants: &[(&str, &str, usize, u8)]) -> Vec<String> {
+    for (name, reference, bytes, value) in variants {
+        for first in [false, true] {
+            let symbol = if first { ".globl value\nvalue:\n" } else { "" };
+            bald_test_support_incremental::x86_64_asm(
+                dir,
+                &format!("{name}-{first}"),
+                &format!(
+                    ".data\n.quad {reference}\n.fill 32,1,0\n{symbol}.fill {bytes},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
+                ),
+            );
+        }
+    }
+    (0..64).map(|i| format!("input-{i}.o")).collect()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn stage_batch(dir: &Path, inputs: &[String], variant: &str) {
+    for (index, name) in inputs.iter().enumerate() {
+        std::fs::copy(dir.join(format!("{variant}-{}.o", index == 0)), dir.join(name)).unwrap();
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn check_batch(dir: &Path, link: &impl Fn(bool) -> String, exit: i32) {
+    let output = bald_test_support_incremental::linked_output(dir);
+    assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
+    link(true);
+    assert_eq!(output, std::fs::read(dir.join("fresh")).unwrap());
 }

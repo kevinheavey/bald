@@ -3,6 +3,7 @@
 #![cfg(unix)]
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
 
@@ -42,9 +43,9 @@ fn stage(dir: &Path, variant: &str) {
     }
 }
 
-fn fixture() -> tempfile::TempDir {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+fn fixture() -> ScratchDir {
+    let temp = scratch_dir();
+    let dir = &temp;
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (name, value) in [("base", 1), ("body", 2)] {
         x86_64_asm(
@@ -66,8 +67,7 @@ fn fresh_equal(dir: &Path) {
 
 #[test]
 fn initial_full_execution_and_broad_patches_are_measured() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     assert_eq!((history(dir).samples, history(dir).full_samples), (1, 1));
     for (index, variant) in ["body", "base"].into_iter().enumerate() {
         stage(dir, variant);
@@ -85,8 +85,7 @@ fn initial_full_execution_and_broad_patches_are_measured() {
 
 #[test]
 fn measured_slow_patches_route_cold_at_the_patch_ceiling_then_recover() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let mut h = history(dir);
     h.samples = 9;
     h.full_samples = 1;
@@ -112,8 +111,7 @@ fn measured_slow_patches_route_cold_at_the_patch_ceiling_then_recover() {
 
 #[test]
 fn three_consistently_slow_patches_can_route_cold_and_recover() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let initial = history(dir);
     for variant in ["body", "base", "body"] {
         stage(dir, variant);
@@ -149,8 +147,7 @@ fn three_consistently_slow_patches_can_route_cold_and_recover() {
 
 #[test]
 fn early_patch_evidence_does_not_displace_an_immediate_null_or_local_patch() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let mut h = history(dir);
     h.full = Cost { wall: 1, cpu: 1 };
     h.refresh = Cost::default();
@@ -169,8 +166,7 @@ fn early_patch_evidence_does_not_displace_an_immediate_null_or_local_patch() {
 fn compact_broad_edits_preserve_measured_cold_advice_and_local_recovery() {
     for fork in [false, true] {
         let link = |dir: &Path, cold| link_mode(dir, cold, fork);
-        let temp = fixture();
-        let dir = temp.path();
+        let dir = &fixture();
         slow_patch_advice(dir);
         stage(dir, "body");
         let cold = link(dir, false);
@@ -206,8 +202,7 @@ fn compact_broad_edits_preserve_measured_cold_advice_and_local_recovery() {
 #[test]
 fn damaged_cold_advice_keeps_the_complete_compact_patch_proof() {
     for damage in ["history", "inputs"] {
-        let temp = fixture();
-        let dir = temp.path();
+        let dir = &fixture();
         slow_patch_advice(dir);
         stage(dir, "body");
         assert!(link(dir, false).contains("cache preparation deferred"));
@@ -243,8 +238,7 @@ fn wait_samples(dir: &Path, expected: u64) {
 
 #[test]
 fn broad_compact_edits_keep_expensive_unchanged_work() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     for (name, value) in [("big", 1), ("big-next", 2)] {
         x86_64_asm(
             dir,
@@ -271,8 +265,7 @@ fn broad_compact_edits_keep_expensive_unchanged_work() {
 
 #[test]
 fn compact_null_preserves_cold_summary_for_the_next_broad_change() {
-    let temp = fixture();
-    let dir = temp.path();
+    let dir = &fixture();
     let prior = history(dir);
     let mut h = History { executable: prior.executable, arguments: prior.arguments, ..History::default() };
     h.samples = 32;

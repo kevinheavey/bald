@@ -53,8 +53,7 @@ fn sources(dir: &Path) {
 /// the next output holds what the inputs say, as a fresh link of them does.
 #[test]
 fn a_renamed_output_rewritten_in_place_with_its_time_restored_is_not_patched() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     sources(dir);
     x86_64_asm(dir, "pad", ".data\n.globl pad\npad: .zero 65536\n.section .note.GNU-stack,\"\",@progbits\n");
     let objects = ["entry.o", "v.o", "w.o", "pad.o"];
@@ -90,8 +89,7 @@ fn interrupted_relink(trace_args: &[&str], expected_rename: &str) {
     if !Command::new("strace").arg("-V").output().is_ok_and(|o| o.status.success()) {
         return;
     }
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     sources(dir);
     x86_64_asm(dir, "big", ".data\n.globl big\nbig: .zero 8388608\n.section .note.GNU-stack,\"\",@progbits\n");
     let objects = ["entry.o", "v.o", "w.o", "big.o"];
@@ -160,8 +158,7 @@ fn an_interrupted_relink_puts_back_the_renamed_output_it_staged() {
 #[test]
 fn renamed_outputs_patch_again_after_each_edit() {
     for bytes in [65536, 8388608] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         sources(dir);
         x86_64_asm(
             dir,

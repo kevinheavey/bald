@@ -4,8 +4,7 @@ use bald_test_support_incremental::{linked_output, x86_64_asm};
 #[test]
 fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
     for size in [16384, 16400] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",
@@ -65,8 +64,7 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
 
 #[test]
 fn direct_word_rebuilds_still_report_relocation_overflow() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     x86_64_asm(dir, "input", ".data\n.long entry+4294967295\n.fill 8192,1,0\n");
     for cache in ["cache", "0"] {

@@ -16,8 +16,7 @@ fn gnu_patch_exports_a_function_that_was_hidden() {
         available("gcc") && available("readelf"),
         "skipping: gcc or readelf not available"
     );
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     std::os::unix::fs::symlink(bald_executable(), dir.join("ld")).unwrap();
     let bin = format!("-B{}", dir.display());
     let cache = dir.join("cache");

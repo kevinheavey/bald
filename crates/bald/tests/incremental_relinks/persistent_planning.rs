@@ -341,8 +341,7 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
 
 #[test]
 fn scripted_archive_links_match_scratch_after_body_and_graph_edits() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     compile(
         dir,
         "x86_64-linux-gnu",
@@ -375,8 +374,7 @@ fn scripted_archive_links_match_scratch_after_body_and_graph_edits() {
 
 #[test]
 fn wasm_archive_gc_and_metadata_reuse_while_compressed_code_changes() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     compile(dir, "wasm32", "fixed", "int fixed(void){return 7;}");
     compile(dir, "wasm32", "member", "int member(void){return 9;}");
     success(command_in("llvm-ar", dir).args(["crs", "lib.a", "member.o"]).output().unwrap());
@@ -450,8 +448,7 @@ fn wasm_reports_and_replaced_outputs_retain_independent_transforms() {
 #[test]
 fn pe_and_macho_gc_and_folding_plans_match_fresh_links_after_body_edits() {
     for (triple, macho) in [("x86_64-pc-windows-msvc", false), ("arm64-apple-macos11", true)] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         let cc = |file: &str, source: &str| {
             std::fs::write(dir.join(format!("{file}.c")), source).unwrap();
             success(
@@ -529,8 +526,7 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
     if !run_wasm {
         eprintln!("skipping: Node unavailable; checking linked Wasm bytes without execution");
     }
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     compile(dir, "wasm32", "fixed", "volatile int fixed_value=7; int fixed(void){return fixed_value;}");
     std::fs::create_dir(dir.join("scratch")).unwrap();
     let check = wasm_comparison(dir, &["--no-entry", "--export=edit", "fixed.o", "edit.o", "lib.a"]);
@@ -560,8 +556,7 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
 
 #[test]
 fn just_symbols_gc_relinks_body_edits_and_observes_external_value_changes() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let run = cached_links(
         dir,
         &[],
@@ -598,8 +593,7 @@ fn just_symbols_gc_relinks_body_edits_and_observes_external_value_changes() {
 
 #[test]
 fn graph_edits_keep_independent_gc_nodes_and_icf_components() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let asm = |name: &str, source: &str| {
         std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
         success(
@@ -629,8 +623,7 @@ fn graph_edits_keep_independent_gc_nodes_and_icf_components() {
 
 #[test]
 fn wasm_pic_graph_edits_preserve_current_discovery_order() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     compile(dir, "wasm32", "fixed", "int one=7,two=11; int fixed(void){return one;}");
     std::fs::create_dir(dir.join("scratch")).unwrap();
     let check = wasm_comparison(
@@ -659,8 +652,7 @@ fn wasm_pic_graph_edits_preserve_current_discovery_order() {
 
 #[test]
 fn elf_v1_descriptor_changes_and_unrelated_bodies_match_fresh_links() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     compile(dir, "powerpc64-linux-gnu", "edit", "int target(void); int edit(void){return target()+2;}");
     let run = cached_links(
         dir,
@@ -695,8 +687,7 @@ fn elf_v1_descriptor_changes_and_unrelated_bodies_match_fresh_links() {
 
 #[test]
 fn large_wasm_graph_edits_reuse_dense_membership() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let source: String = (0..17000).map(|i| format!("int g{i}={};\n", i + 1)).collect();
     compile(dir, "wasm32", "fixed", &source);
     std::fs::create_dir(dir.join("scratch")).unwrap();
@@ -712,8 +703,7 @@ fn large_wasm_graph_edits_reuse_dense_membership() {
 
 #[test]
 fn nonallocated_comdat_twins_match_scratch_across_unrelated_symbol_edits() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     for (name, n, reference) in [("first", 111, false), ("second", 222, true)] {
         let source = format!(
             ".section .text.sig,\"axG\",@progbits,sig,comdat\n.globl sig\nsig: ret\n.section .debug_pair,\"G\",@progbits,sig,comdat\n.Lpayload: .quad {n}\n{}",

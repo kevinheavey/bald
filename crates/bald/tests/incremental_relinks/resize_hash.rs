@@ -31,8 +31,7 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
         (4096, 64, 32, true),
     ] {
         for incremental in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
-            let dir = temp.path();
+            let dir = &bald_test_support_drivers::scratch_dir();
             x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
             for (name, len, value) in [("base", size, 1), ("grown", size + 16, 2), ("body", size + 16, 3)] {
                 x86_64_asm(

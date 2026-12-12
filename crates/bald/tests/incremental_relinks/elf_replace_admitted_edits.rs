@@ -1,29 +1,8 @@
 #![cfg(target_os = "linux")]
-use crate::support::gnu_dir;
+use crate::support::{gnu_dir, stdout_of};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_host_tools::skip_unless;
-use std::path::Path;
 use std::process::Command;
-
-/// Runs `driver` in `dir` with `args` and relink cache `cache`; returns
-/// stderr.
-fn run_driver(dir: &Path, driver: &str, cache: &str, args: &[&str]) -> String {
-    let output = Command::new(driver)
-        .current_dir(dir)
-        .env("BALD_CACHE", cache)
-        .arg(format!("-B{}", dir.display()))
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{driver} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn run(program: &Path) -> String {
-    let output = Command::new(program).output().unwrap();
-    assert!(output.status.success(), "{}: {}", program.display(), String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
 
 /// Links `inputs` (compiled by `driver` from `sources`) with
 /// `--incremental` under a cache, applies `edit` to one source, relinks
@@ -39,31 +18,26 @@ fn edit_and_relink(
 ) -> (String, String, String) {
     let temp = gnu_dir();
     let dir = temp.path();
-    let cache = dir.join("cache");
-    let cache = cache.to_str().unwrap();
-    let compile_all = |files: &[&str]| {
-        let mut args: Vec<&str> = compile.to_vec();
-        args.push("-c");
-        args.extend_from_slice(files);
-        run_driver(dir, driver, "0", &args);
+    let run_driver = |cache: &str, args: &[&str]| {
+        let output = Command::new(driver)
+            .current_dir(dir)
+            .env("BALD_CACHE", cache)
+            .arg(format!("-B{}", dir.display()))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{driver} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stderr).into_owned()
     };
-    for (name, text) in sources {
+    let mut args = compile.to_vec();
+    args.push("-c");
+    for &(name, text) in sources {
         std::fs::write(dir.join(name), text).unwrap();
+        args.push(name);
     }
-    compile_all(&sources.iter().map(|(name, _)| *name).collect::<Vec<_>>());
-    let link_to = |out: &str, cache: &str, extra: &[&str]| {
-        let mut args: Vec<&str> = objects.to_vec();
-        args.extend_from_slice(&["-o", out]);
-        args.extend_from_slice(link);
-        args.extend_from_slice(extra);
-        run_driver(dir, driver, cache, &args)
-    };
-    link_to("out", cache, &["-Wl,--incremental,--no-fork"]);
-    std::fs::write(dir.join(edit.0), edit.1).unwrap();
-    compile_all(&[edit.0]);
-    let stats = link_to("out", cache, &["-Wl,--incremental,--no-fork,--stats"]);
-    link_to("fresh", "0", &[]);
-    (run(&dir.join("out")), run(&dir.join("fresh")), stats)
+    run_driver("0", &args);
+    let stats = crate::support::edit_and_relink(dir, run_driver, compile, edit, objects, link);
+    (stdout_of(&dir.join("out")), stdout_of(&dir.join("fresh")), stats)
 }
 
 const REG_H: &str = "#include <cstdio>\n\

@@ -17,8 +17,7 @@ fn medium_data_digests_survive_resize_and_following_timestamp_repairs() {
 fn exercise_data_digests(bytes: usize) {
     for archive in [false, true] {
         for discarded in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
-            let dir = temp.path();
+            let dir = &bald_test_support_drivers::scratch_dir();
             let reference = if archive && !discarded { ".data\n.quad payload\n" } else { "" };
             x86_64_asm(
                 dir,
@@ -79,8 +78,7 @@ fn exercise_data_digests(bytes: usize) {
 
 #[test]
 fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, symbol, size, value, symbol_size) in [
         ("base", 0, 4096, 1, 4096),

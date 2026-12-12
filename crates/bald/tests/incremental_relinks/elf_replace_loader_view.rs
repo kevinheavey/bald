@@ -54,8 +54,8 @@ fn lld_patch_keeps_a_weakly_needed_version_weak() {
     let ld_path = format!("--ld-path={}", dir.join("ld.lld").display());
     let stats = edit_and_relink(
         dir,
-        "clang",
-        &["clang", "-O1", "-fPIE"],
+        |cache, args| checked(dir, "clang", cache, args),
+        &["-O1", "-fPIE"],
         ("f.c", edited),
         &["main.o", "f.o"],
         &["-fuse-ld=lld", &ld_path, "-pie", "-L.", "-lopt"],
@@ -89,15 +89,14 @@ fn gnu_patch_marks_the_gnu_abi_for_a_new_unique_symbol() {
     )
     .unwrap();
     std::fs::write(dir.join("f.cpp"), format!("int f(int x) {ROOM}\n")).unwrap();
-    let compile = ["g++", "-O1", "-fPIE"];
     checked(dir, "g++", "0", &["-O1", "-fPIE", "-c", "main.cpp", "f.cpp"]);
     let edited = "inline int &counter() { static int n = 5; return n; }\n\
                   int f(int x) { volatile int s = 0; for (int i = 0; i < x; i++) s += i * 3; return s + ++counter(); }\n";
     let dash_b = format!("-B{}", dir.display());
     let stats = edit_and_relink(
         dir,
-        "g++",
-        &compile,
+        |cache, args| checked(dir, "g++", cache, args),
+        &["-O1", "-fPIE"],
         ("f.cpp", edited),
         &["main.o", "f.o"],
         &[dash_b.as_str(), "-fuse-ld=bfd", "-rdynamic"],
@@ -154,8 +153,8 @@ fn patch_drops_a_copy_relocation_whose_last_direct_read_goes() {
     let dash_b = format!("-B{}", dir.display());
     let stats = edit_and_relink(
         dir,
-        "gcc",
-        &["gcc", "-O1", "-fPIE"],
+        |cache, args| checked(dir, "gcc", cache, args),
+        &["-O1", "-fPIE"],
         ("use.c", edited),
         &["main.o", "use.o"],
         &[dash_b.as_str(), "-L.", "-lt"],

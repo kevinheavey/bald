@@ -4,8 +4,7 @@ use bald_test_support_incremental::linked_output;
 #[test]
 fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
     for bytes in [64, 8 << 20] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         bald_test_support_incremental::x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         for (name, length, value) in [("base", bytes, 3), ("grown", bytes + 16, 5)] {
             bald_test_support_incremental::x86_64_asm(

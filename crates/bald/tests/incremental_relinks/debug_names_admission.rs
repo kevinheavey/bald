@@ -6,8 +6,7 @@ use std::process::Command;
 #[test]
 fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
     for (incremental, threads) in [(false, 1), (true, 1), (false, 4), (true, 4)] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",

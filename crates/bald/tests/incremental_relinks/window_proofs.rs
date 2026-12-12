@@ -6,8 +6,7 @@ use std::{fs, process::Command};
 #[test]
 fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edits() {
     for (incremental, width) in [(false, 4), (true, 4), (false, 8), (true, 8)] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",
@@ -81,8 +80,7 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
 #[test]
 fn certified_size32_windows_preserve_cross_object_size_dependencies() {
     for incremental in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
+        let dir = &bald_test_support_drivers::scratch_dir();
         x86_64_asm(
             dir,
             "entry",

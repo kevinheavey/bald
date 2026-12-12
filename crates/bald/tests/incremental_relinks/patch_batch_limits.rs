@@ -5,8 +5,7 @@ use std::fs;
 #[test]
 fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
     assert_eq!(PRODUCTION.max_rehash_bytes(), 64 << 20);
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, value) in [("base", 1), ("body", 2)] {
         // The large stripped section keeps this a large-input, small-output

@@ -24,8 +24,7 @@ fn link(dir: &Path, cold: bool, inputs: &[&str]) -> String {
 }
 
 fn broad_local_data(unwind: bool) {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(
         dir,
         "entry",
@@ -84,8 +83,7 @@ fn unsupported_output_declines_before_foreign_input_proof() {
 }
 
 fn localized_resize_without_unwind_tables(unwind: bool) {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(
         dir,
         "entry",
@@ -131,8 +129,7 @@ fn localized_resize_without_eh_frame_header_declines_before_binding_scan() {
 #[test]
 #[cfg(target_os = "linux")]
 fn localized_resize_without_unwind_declines_before_binding_scan() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(
         dir,
         "entry",
@@ -163,8 +160,7 @@ fn localized_resize_without_unwind_declines_before_binding_scan() {
 #[test]
 #[cfg(target_os = "linux")]
 fn an_unselected_rlib_definition_can_change_without_unwind_tables() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(
         dir,
         "entry",
@@ -194,8 +190,7 @@ fn an_unselected_rlib_definition_can_change_without_unwind_tables() {
 #[test]
 #[cfg(target_os = "linux")]
 fn pinned_data_larger_than_patch_capacity_still_replaces_in_place() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     x86_64_asm(
         dir,
         "entry",
@@ -227,8 +222,7 @@ fn pinned_data_larger_than_patch_capacity_still_replaces_in_place() {
 /// to find that out, nor its members proved.
 #[test]
 fn a_resized_archive_member_past_the_limit_declines_before_the_archive_is_read() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &bald_test_support_drivers::scratch_dir();
     let entry = ".text\n.globl entry\nentry: .cfi_startproc\nlea big(%rip), %rax\nret\n.cfi_endproc\n";
     x86_64_asm(dir, "entry", &format!("{entry}.section .note.GNU-stack,\"\",@progbits\n"));
     let member = |bytes: usize| {
