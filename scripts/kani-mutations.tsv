@@ -21,6 +21,8 @@ LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
 MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	MaybeUninit::new(0)	MaybeUninit::new(1)	table.entries[probe].get() == expected
 MAC2.publish	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	strtab.set_len(pending.end)	strtab.set_len(pending.end - 1)	table.len == next
+MAC3	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	if slot.writes {	if slot.writes && (target.abs_diff(place) >= REACH) {	op & 0x9f00001f == 0x90000010
+MAC3.route	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	Ok(thunk)	Ok(target)	dest == if writer { target } else { thunk }
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
 MEM1	parallel-write	three_parts_move_each_token_to_its_serial_position	for (slot, value) in slots.iter_mut().zip(part)	for (slot, value) in slots.iter_mut().skip(1).zip(part)	unsafe { output[probe].assume_init() } as usize == expected
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
@@ -43,6 +45,8 @@ PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && e
 PUB1.overlap	output-patch-validate	overlapping_repairs_still_require_valid_fields	!(1..=8).contains(&width)	!(1..=9).contains(&width)	result.is_ok() == valid && (OVERLAPS || !conflict)
 PUB2.append	elf-incr-endbr-scalar/writes.rs	production_rows_drive_successive_repairs	Self::One(write) => output.push(write),	Self::One(write) => if !output.is_empty() { output.push(write); },	queued.len() == usize::from(image != fresh)
 PUB2.rows	elf-incr-endbr-scalar/prepare.rs	production_rows_drive_successive_repairs	let selected = BoundTarget::resolve(member, new)?;	let selected = BoundTarget::resolve(member, old)?;	writes.changed() == (image != fresh)
+PUB3	relink-store/index.rs	torn_append_selects_the_latest_sealed_record	end = start + FOOTER - 1;	end = start + FOOTER - 2;	next == bytes.len() - 8 && next >= 48
+PUB3.footer	relink-store/index.rs	every_scan_candidate_matches_the_footer_decoder	footer.get(16..)? == hash(&index)	footer.get(16..)? != hash(&index)	actual.is_some() == expected.is_some()
 PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	failed.store(true, std::sync::atomic::Ordering::Relaxed);	failed.store(false, std::sync::atomic::Ordering::Relaxed);	result.is_some() == valid
 PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entries[earlier] = None;	entries[later] = entries[earlier].take();	entries[i].unwrap().1 == (i, u8::from(counts[k] > 1))
 PUB5	input-cache-format	two_records_require_the_entire_wire_range	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN)?)	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN - 1)?)	decoded.is_some() == (start + WIDTH as u128 <= len as u128)

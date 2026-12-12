@@ -72,7 +72,7 @@ def audit():
     priority = re.findall(r"\b[A-Z]+[0-9]+\b", first)
     if len(priority) != len(set(priority)) or set(priority) - expected:
         raise SystemExit("duplicate or unknown ID in the starting sequence")
-    remaining = sorted((key for key in rows if key not in priority), key=lambda key: rows[key][0])
+    remaining = sorted((key for key in rows if key not in priority), key=lambda key: "SABC".index(rows[key][0]))
     return {key: rows[key] for key in priority + remaining}
 
 
