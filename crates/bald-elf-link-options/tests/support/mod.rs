@@ -53,6 +53,7 @@ pub fn dso_link<T>(
                 has_lto: false,
                 rpath: None,
                 merge_strings_checked: false,
+                lazy_target: None,
             },
         )
         .map(read)

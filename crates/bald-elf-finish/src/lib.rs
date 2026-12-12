@@ -51,6 +51,7 @@ pub fn finish_link_expanded<'link>(
         mut lto,
         mut layout_prepopulate,
         write_workers: link_write_workers,
+        lazy_target,
         ..
     } = prepared;
     let (storage, facts) = (input_context.storage(), (early_defined.as_deref(), prepared.script_provided.is_some()));
@@ -208,6 +209,7 @@ pub fn finish_link_expanded<'link>(
             has_lto: lto.is_some(),
             rpath: rpath_joined.as_deref(),
             merge_strings_checked: false,
+            lazy_target,
         },
     )?;
     let (undefined, mut force_undefined) = bald_input_script::opening::gc_roots(
@@ -469,6 +471,7 @@ pub fn finish_link_expanded<'link>(
                 has_lto: lto.is_some(),
                 rpath: rpath_joined.as_deref(),
                 merge_strings_checked: true,
+                lazy_target,
             },
         )?
     } else {

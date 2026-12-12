@@ -55,6 +55,9 @@ pub struct PreparedLink<'link> {
     pub layout_prepopulate: Option<LayoutPrepopulate>,
     /// The output write's width when narrower than the link pool's.
     pub write_workers: Option<usize>,
+    /// LLD mode, with no loaded input naming a machine: the first lazy
+    /// archive member's `(e_machine, ELFCLASS32, big-endian)`.
+    pub lazy_target: Option<(u16, bool, bool)>,
 }
 
 impl<'link> PreparedLink<'link> {
@@ -93,6 +96,7 @@ impl<'link> PreparedLink<'link> {
             excluded_lto_symbols: Default::default(),
             layout_prepopulate: None,
             write_workers: None,
+            lazy_target: None,
         }
     }
 }

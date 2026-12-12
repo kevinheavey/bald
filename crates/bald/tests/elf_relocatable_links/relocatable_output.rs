@@ -138,6 +138,24 @@ fn lld_binary_only_partial_link_without_emulation_is_refused() {
     case.link("ld.lld", &["-m", "elf_x86_64", "-r", "-b", "binary", "blob.bin", "-o", "r.o"]);
 }
 
+/// LLD 23's `inferMachineType` also reads lazy archive members: `ld.lld -o x
+/// lib.a`, which extracts nothing, links for the members' machine (mold's
+/// no-object-file test) instead of failing "target emulation unknown".
+#[test]
+fn lld_archive_only_link_takes_the_members_target() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf") && available("ar"), "skip: tools unavailable");
+    let case = Case::new();
+    for (triple, machine) in [("x86_64", "X86-64"), ("aarch64", "AArch64"), ("riscv64", "RISC-V")] {
+        case.assemble(triple, triple, ".globl unused\nunused:\n");
+        let archive = format!("{triple}.a");
+        Command::new("ar").args(["rc", &archive, &format!("{triple}.o")]).current_dir(&case.dir).checked_output();
+        let output = format!("{triple}.out");
+        case.link("ld.lld", &["-o", &output, &archive]);
+        let header = case.readelf("-h", &output);
+        assert!(header.lines().any(|line| line.contains("Machine:") && line.contains(machine)), "{triple}: {header}");
+    }
+}
+
 /// LLD 23 copies the relocations of a `-r` link in the encoding of the input
 /// relocation section: CREL inputs (`.crel.text`, `SHT_CREL`) give `.crel.*`
 /// output tables (an output section whose relocations all come from RELA inputs
