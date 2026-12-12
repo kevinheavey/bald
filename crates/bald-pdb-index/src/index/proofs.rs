@@ -15,6 +15,30 @@ fn first_folded_difference_wins() {
     assert_eq!(super::compare_folded(&a, &b), expected);
     kani::cover!(a[0] == b'A' && b[0] == b'a' && a[8] != b[8] && expected.is_gt(), "case tie with different tail");
 }
+
+// Two input chunks, each with two shards. At most three candidates
+// share a shard. Check every collected index against that bound.
+struct Order([u32; 3], usize);
+impl FromIterator<u32> for Order {
+    fn from_iter<I: IntoIterator<Item = u32>>(indices: I) -> Self {
+        let mut out = Self([0; 3], 0);
+        for i in indices {
+            out.0[out.1] = i;
+            out.1 += 1;
+        }
+        out
+    }
+}
+impl std::ops::Deref for Order {
+    type Target = [u32];
+    fn deref(&self) -> &[u32] {
+        &self.0[..self.1]
+    }
+}
+fn shard_order(buckets: &[[&[u32]; 2]], index: usize) -> Order {
+    include!("order.rs")
+}
+
 #[kani::proof]
 #[kani::unwind(5)]
 fn first_owner_across_two_chunks() {
@@ -22,11 +46,11 @@ fn first_owner_across_two_chunks() {
     let names: [u8; 4] = kani::any();
     // Both chunks contain a collision candidate in shard zero.
     kani::assume(names[0] & 1 == 0 && names[1] & 1 == 0 && names[2] & 1 == 1 && names[3] & 1 == 0);
-    let buckets = [vec![vec![0, 1], vec![]], vec![vec![3], vec![2]]];
+    let buckets: [[&[u32]; 2]; 2] = [[&[0, 1], &[]], [&[3], &[2]]];
     let mut out = [None; 4];
     for shard in 0..2 {
         let mut seen = [None; 4];
-        for index in super::shard_order(&buckets, shard) {
+        for &index in shard_order(&buckets, shard).iter() {
             let i = index as usize;
             assert_eq!(usize::from(names[i] & 1), shard);
             let key = usize::from(names[i] & 3);
@@ -97,7 +121,6 @@ impl<'a> SharedMut<'a> {
 #[kani::proof]
 #[kani::unwind(4)]
 fn collision_owners_compare_complete_names() {
-    use super::shard_order;
     const SHARDS: usize = 2;
     let par = Par(kani::any());
     let chunk = 2 + usize::from(kani::any::<bool>());
@@ -112,8 +135,8 @@ fn collision_owners_compare_complete_names() {
     // Supply both two-chunk partitions. With a three-row chunk
     // shard one moves to the first bucket. Shard zero has the late
     // duplicate in the second bucket in either partition.
-    let (left, right) = if chunk == 3 { (vec![2], vec![]) } else { (vec![], vec![2]) };
-    let buckets = [vec![vec![0, 1], left], vec![vec![3], right]];
+    let (left, right): (&[u32], &[u32]) = if chunk == 3 { (&[2], &[]) } else { (&[], &[2]) };
+    let buckets: [[&[u32]; 2]; 2] = [[&[0, 1], left], [&[3], right]];
     let owners = include!("owners.rs");
     assert!(owners.len() == 4);
     // Construction guarantees three distinct suffixes and a copy

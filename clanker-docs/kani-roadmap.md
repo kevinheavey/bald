@@ -175,6 +175,37 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `2b2a1247a0`, Kani 0.68.0. INIT6 passed 2/2 covers
+  for planning and 2/2 for publication. Two parsed sections share a
+  CIE, with a 16–271 byte first FDE and a valid or missing final
+  owner. The planner matched every field of the serial plan, including
+  the filtered CIE. Given that plan the writer matched every fragment,
+  owner, byte offset and final size. It published only on success.
+  Zeroing section starts failed the offset check. Ignoring a writer
+  error reached the publication guard. The harness models one-key
+  lookup, scratch lists, diagnostics, Arc and indexed scheduling.
+  Native tests cover the real workers. Raw parsing and larger batches
+  are outside this proof.
+
+- Based on `2b2a1247a0`, Kani 0.68.0. INIT2 reached 3/3 covers.
+  Three runs contain zero to two distinct tokens each and at least
+  one run is empty. Start with one arbitrary byte in six slots and
+  check the published length, prefix, concatenated tokens and every
+  unused spare byte. Threshold one forces parallel planning whenever
+  any run is nonempty. The scheduler uses inline job storage and
+  either completion order with real Vec reserve and publication.
+  Starting at zero failed the length check. Pairing every job with
+  the first run failed the token comparison. A native two-worker
+  test covers capacity growth and explicit pool selection.
+
+- Based on `2b2a1247a0`, Kani 0.68.0. PDB4 reran after the prefetch
+  change in `6060d0b678`. Both owner checks passed, with 1/1 and 2/2
+  covers. The production iterator collects into three checked positions
+  per shard. The slot model retains owner bytes for collision checks,
+  and prefetching is a no-op in the harness. Comparing only the first
+  byte instead of the complete name failed the owner check. Native
+  tests passed with the actual slot table and prefetch walk.
+
 - Based on `fce0800d35`, Kani 0.68.0. INIT5 and PDB3 each reached
   both covers. INIT5 checks all six completion orders of three retained
   lists with an empty middle list. Both outer lists contain base and
@@ -264,10 +295,7 @@ archive. Each edit is still applied and verified separately.
   backing array. This proof uses separate strings, supplied buckets and
   a linear collision table. Scheduling and bucket construction are
   excluded.
-  Since the walk prefetches (`bald-hash-slots`'s `bytes`), the harness models the
-  slot table, whose slots carry the owner's bytes, in place of hashbrown's,
-  and prefetching as a no-op; the mutation now targets `owned == bytes`.
-  Not yet rerun under Kani: the change was made on Windows.
+
 
 - Based on `c864f969c3`, Kani 0.68.0. INIT26 passed both 2/2 cover
   sets. After a one-name prefix, process two two-symbol sources together
@@ -776,7 +804,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | PDB1 | S | Sufficient | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L51) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) · [sixteen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L138) · [seventeen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L145) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
 | PDB2 | S | Sufficient | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | [ownership_is_union_of_metadata_and_streams](../crates/bald-pdb-msf/tests/kani/msf.rs#L3) · [page_claims_preserve_multiplicity](../crates/bald-pdb-msf/tests/kani/msf.rs#L61) | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
 | PDB3 | A | Sufficient | [pdb-dbi::build_file_info](../crates/bald-pdb-dbi/src/file_info.rs#L14) | [shared_names_use_first_offset](../crates/bald-pdb-dbi/src/proofs.rs#L68) · [file_info_decodes_module_counts_and_unique_strings](../crates/bald-pdb-dbi/src/proofs.rs#L206) | The proof supplies a header and first-owner indices. Derive counts and offsets for three modules including an empty one and repeated names. Decode independently and check unique bytes, relative offsets and padding. Keep the real empty-module regression. |
-| PDB4 | A | Sufficient | [pdb-index::first_occurrences](../crates/bald-pdb-index/src/index.rs#L324) | [first_owner_across_two_chunks](../crates/bald-pdb-index/src/index/proofs.rs#L20) · [collision_owners_compare_complete_names](../crates/bald-pdb-index/src/index/proofs.rs#L99) | Bridge the shard visitor to the production equality decisions. Use colliding hashes with different full byte strings, one late duplicate and two chunks. Every row must name its first equal string independently of partition. |
+| PDB4 | A | Sufficient | [pdb-index::first_occurrences](../crates/bald-pdb-index/src/index.rs#L324) | [first_owner_across_two_chunks](../crates/bald-pdb-index/src/index/proofs.rs#L44) · [collision_owners_compare_complete_names](../crates/bald-pdb-index/src/index/proofs.rs#L123) | Bridge the shard visitor to the production equality decisions. Use colliding hashes with different full byte strings, one late duplicate and two chunks. Every row must name its first equal string independently of partition. |
 | PDB5 | A | Sufficient | [pdb-dbi::checksum_offsets](../crates/bald-pdb-dbi/src/lib.rs#L210) | [checksum_positions_follow_serialized_order](../crates/bald-pdb-dbi/src/proofs.rs#L3) | Two modules with independently padded names, three records and two orders. Both end-relative checksum pointers must land at the emitted fields. Only the first input for each module owns the extra pointer. |
 
 ## Mach-O and WebAssembly
@@ -836,11 +864,11 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | INIT1 | S | Sufficient | [parallel-write::in_ordinal_order](../crates/bald-parallel-write/src/lib.rs#L432) | [bitmap_is_order_independent](../crates/bald-parallel-write/src/lib.rs#L358) · [three_ranks](../crates/bald-parallel-write/src/lib.rs#L372) · [marked_ordinals_publish_in_serial_order](../crates/bald-parallel-write/src/proofs.rs#L38) | Carry rank arithmetic through the actual marking and writing passes. Two parts spanning the 64-bit boundary must produce serial ordinal order with no holes. Check that duplicates and padding ordinals cannot reach publication. |
-| INIT2 | S | Open | [parallel-write::append_runs](../crates/bald-parallel-write/src/lib.rs#L504) | — | Three runs, including an empty run, and a nonempty prefix. Each copied range must lie inside reserved spare capacity and the concatenation must preserve the prefix. Force the parallel planning path with a reduced threshold. |
+| INIT2 | S | Sufficient | [parallel-write::append_runs](../crates/bald-parallel-write/src/append.rs#L4) | [three_runs_extend_only_the_reserved_suffix](../crates/bald-parallel-write/src/proofs.rs#L169) | Three runs, including an empty run, and a nonempty prefix. Each copied range must lie inside reserved spare capacity and the concatenation must preserve the prefix. Force the parallel planning path with a reduced threshold. |
 | INIT3 | S | Sufficient | [bucket-sort::serial_ranges](../crates/bald-bucket-sort/src/lib.rs#L45) | [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L200) · [serial_publication_requires_the_counted_histogram](../crates/bald-bucket-sort/src/proofs.rs#L25) | Existing coverage concerns parallel scatter. Exercise serial high-bit bucketing with four keys. Include a key function that changes between counting and placement. No partially initialized vector may be read as sorted values. Check the final cursor guard. |
 | INIT4 | S | Sufficient | [bucket-sort::scatter](../crates/bald-bucket-sort/src/scatter.rs#L46) | [scatter_regions](../crates/bald-bucket-sort/src/lib.rs#L185) · [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L200) · [published_scatter_matches_stable_bucket_ranks](../crates/bald-bucket-sort/src/proofs.rs#L139) | Carry the region and visitation lemmas through final publication for two nonempty runs and one empty run. Check that every written index stays in its assigned bucket and the exposed prefix is a permutation. |
 | INIT5 | S | Sufficient | [dso-definitions::finish](../crates/bald-dso-definitions/src/lib.rs#L176) | [three_runs_preserve_base_and_versioned_owners](../crates/bald-dso-definitions/src/list_proofs.rs#L69) | Three lists including an empty middle list. Check exact partition of the two output arrays and row-wise key to symbol association under arbitrary part completion order. |
-| INIT6 | S | Open | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/lib.rs#L261) | — | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a malformed final record. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
+| INIT6 | S | Sufficient | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/collect_parallel.rs#L10) | [every_planned_slice_matches_the_serial_prefix](../crates/bald-eh-frame/tests/kani/parallel.rs#L253) · [section_plans_publish_exactly_the_serial_fragments](../crates/bald-eh-frame/tests/kani/parallel.rs#L282) | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a malformed final record. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
 | INIT7 | S | Open | [elf-replace-index::named](../crates/bald-elf-replace-index/src/lib.rs#L70) | [sorted_hash_lookup_preserves_each_collision](../crates/bald-elf-replace-index/src/proofs.rs#L57) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
 | INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L49) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
 | INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L2) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L70) | For up to three short reads, model the syscall as initializing exactly its returned prefix. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |

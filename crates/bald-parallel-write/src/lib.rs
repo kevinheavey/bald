@@ -498,49 +498,8 @@ pub fn prefetch_read<T: ?Sized>(value: &T) {
     let _ = value;
 }
 
-/// Append runs in order, copying them into their reserved ranges in
-/// parallel (on `pool` when given): a segment of the extraction drain can
-/// queue hundreds of thousands of references.
-pub fn append_runs<'r, T: Copy + Send + Sync + 'r>(
-    par: &bald_par::Par,
-    pool: Option<&rayon::ThreadPool>,
-    out: &mut Vec<T>,
-    runs: impl Iterator<Item = &'r [T]>,
-) {
-    let runs: Vec<&[T]> = runs.filter(|run| !run.is_empty()).collect();
-    let total: usize = runs.iter().map(|run| run.len()).sum();
-    if total < 1 << 14 {
-        for run in runs {
-            out.extend_from_slice(run);
-        }
-        return;
-    }
-    let start = out.len();
-    out.reserve(total);
-    let spare = &mut out.spare_capacity_mut()[..total];
-    let mut pieces = Vec::with_capacity(runs.len());
-    let mut rest = spare;
-    for run in &runs {
-        let (piece, tail) = rest.split_at_mut(run.len());
-        pieces.push((piece, *run));
-        rest = tail;
-    }
-    let write = |par: &bald_par::Par| {
-        use rayon::prelude::*;
-        par.into_iter(pieces).for_each(|(piece, run)| {
-            for (slot, &value) in piece.iter_mut().zip(run) {
-                slot.write(value);
-            }
-        });
-    };
-    match pool {
-        Some(pool) => par.install_in(pool, write),
-        None => write(par),
-    }
-    // SAFETY: the pieces partition the first `total` spare slots, and every
-    // slot of each piece was written from its equally long run.
-    unsafe { out.set_len(start + total) };
-}
+const PARALLEL_APPEND: usize = 1 << 14;
+include!("append.rs");
 
 #[cfg(test)]
 mod tests {
@@ -681,3 +640,15 @@ mod spare_tests {
 
 #[cfg(all(test, kani))]
 mod proofs;
+
+#[test]
+fn parallel_append_keeps_the_prefix_when_reserve_grows() {
+    let a = vec![2; PARALLEL_APPEND - 1];
+    let b = [3, 4];
+    let mut out = vec![1];
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    bald_test_support_par::par(|par| append_runs(par, Some(&pool), &mut out, [a.as_slice(), &[], &b].into_iter()));
+    assert_eq!(out[0], 1);
+    assert_eq!(out[1..PARALLEL_APPEND], a);
+    assert_eq!(out[PARALLEL_APPEND..], b);
+}

@@ -30,6 +30,8 @@ INIT17.full	output-reloc-order/partition.rs	counts_drive_stable_publication	coun
 INIT17.short	output-reloc-order/partition.rs	short_tail_preserves_order_and_neighbor	counts[usize::from(category)] += 1;	counts[usize::from(category)] += usize::from(chunk.len() == CHUNK);	index < self.1 && self.0[index].replace(Some(value)).is_none()
 INIT18	pdb-msf/stream.rs	reserved_gather_uses_only_the_stream_prefix	let at = pages[first] as usize * self.block_size;	let at = pages[0] as usize * self.block_size;	out[probe] == expected[probe]
 INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
+INIT2	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	let start = out.len();	let start = 0;	output.len() == 1 + lengths[0] + lengths[1] + lengths[2]
+INIT2.pair	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	pieces.push((piece, *run));	pieces.push((piece, runs[0]));	output[next] == tokens[run][i]
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
 INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = CandidateId::from_index(at);	ids[si] = CandidateId::from_index(at - first);	found.ids[1][0].get() == Some(1)
@@ -45,6 +47,8 @@ INIT28	version-script-lex/export_list/runs.rs	split_runs_write_only_complete_exp
 INIT3	bucket-sort	serial_publication_requires_the_counted_histogram	end != wanted	end != wanted && next[0] != items.len()	output.is_some() == (before == after)
 INIT4	bucket-sort/scatter.rs	published_scatter_matches_stable_bucket_ranks	unsafe { sorted.set_len(n) };	unsafe { sorted.set_len(n - 1) };	sorted.len() == 4
 INIT5	dso-definitions/publish_lists.rs	three_runs_preserve_base_and_versioned_owners	symbol.write(index);	symbol.write(index ^ 1);	list.symbols[at] == symbol
+INIT6	eh-frame/collect_parallel.rs	every_planned_slice_matches_the_serial_prefix	out_off: starts[section].1,	out_off: 0,	p.out_off == cold.out_off
+INIT6.publish	eh-frame/emit.rs	section_plans_publish_exactly_the_serial_fragments	result?;	let _ = result;	MAY_PUBLISH.swap(false, Ordering::Relaxed)
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
