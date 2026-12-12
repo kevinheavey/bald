@@ -686,7 +686,9 @@ fn add_exidx_gaps(files: &[FileRef<'_>], bin: &Bin<'_>, plan: &mut RelPlan) -> R
         .collect()
 }
 
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn write<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     output: RelocatableOutput<'_, '_>,
     files: &[FileRef<'link>],
@@ -820,11 +822,9 @@ pub fn write<'link>(
     write_elf_header(&layout, (arch, output_machine, e_flags, osabi), &mut output, entry)?;
     write_section_headers(files, bin, &plan, &layout, arch, options.lld, &mut output)?;
     if arch.big_endian() {
-        bald_par::temp_root(|par| swap_tables(par, bin, &plan, &layout, &mut output))?;
+        swap_tables(par, bin, &plan, &layout, &mut output)?;
     }
-    bald_par::temp_root(|par| {
-        bald_output_rel_metadata::finish_build_id(par, bin, &layout.sections, note_offsets, &mut output)
-    })?;
+    bald_output_rel_metadata::finish_build_id(par, bin, &layout.sections, note_offsets, &mut output)?;
     if let Some(recorder) = recorder {
         bald_output_rel_metadata::record_build_id(recorder, bin, &layout.sections, note_offsets)?;
     }
@@ -832,11 +832,7 @@ pub fn write<'link>(
         output.report();
     }
     if let Some(image) = compress
-        .map(|scheme| {
-            bald_par::temp_root(|par| {
-                bald_output_rel_compress::cached(par, &output, scheme, compression_cache, options.lld)
-            })
-        })
+        .map(|scheme| bald_output_rel_compress::cached(par, &output, scheme, compression_cache, options.lld))
         .transpose()?
         .flatten()
     {

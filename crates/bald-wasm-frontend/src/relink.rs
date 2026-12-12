@@ -54,21 +54,27 @@ pub fn open<'link>(storage: &'link LinkStorage, opts: &Options, argv: &[&str]) -
 /// rustc deletes its output before every link, so a later relink restores
 /// the copy kept beside the cache (`bald_output_retain`); a restore uses it up.
 /// cargo hard-links the output as soon as it is released, while the copy runs.
-pub fn retain(opts: &Options, argv: &[&str], cache: CacheCommit<'_>) {
+pub fn retain(par: &bald_par::Par, opts: &Options, argv: &[&str], cache: CacheCommit<'_>) {
     if let Some(cache_path) = cache.cache_path()
         && bald_output_retain::driven_by_rustc(direct_inputs(opts, argv).into_iter())
     {
-        bald_par::temp_root(|par| bald_output_retain::retain_through_links(par, &opts.output, cache_path));
+        bald_output_retain::retain_through_links(par, &opts.output, cache_path);
     }
 }
 
 /// A relink that stood in for a full link is done: release the build, then
 /// keep the copy the next relink restores.
-pub(crate) fn release_then_retain(opts: &Options, argv: &[&str], cache: CacheCommit<'_>, done: Option<i32>) {
+pub(crate) fn release_then_retain(
+    par: &bald_par::Par,
+    opts: &Options,
+    argv: &[&str],
+    cache: CacheCommit<'_>,
+    done: Option<i32>,
+) {
     if let Some(fd) = done {
         let _ = bald_subprocess::notify_parent(fd);
     }
-    retain(opts, argv, cache);
+    retain(par, opts, argv, cache);
 }
 
 fn direct_inputs<'a>(opts: &Options, argv: &[&'a str]) -> Vec<&'a str> {
@@ -127,6 +133,7 @@ pub fn records_patches(opts: &Options) -> bool {
 
 /// Try a proven null link or patch before falling back to a full link.
 pub fn try_fast(
+    par: &bald_par::Par,
     opts: &Options,
     argv: &[&str],
     context: &InputContext<'_>,
@@ -139,7 +146,7 @@ pub fn try_fast(
         }
         return false;
     }
-    let map = opts.map.as_ref().map(|_| bald_par::temp_root(|par| bald_relink_artifact::load(par, cache.read())));
+    let map = opts.map.as_ref().map(|_| bald_relink_artifact::load(par, cache.read()));
     if matches!(map, Some(None)) {
         if opts.stats {
             eprintln!("bald: fast relink declined: side-output contract: no valid recorded map");
@@ -150,21 +157,20 @@ pub fn try_fast(
     let prepare_map = |replacement: Option<&[u8]>| -> Result<_, String> {
         let Some((path, bytes)) = opts.map.as_ref().zip(replacement.or(map)) else { return Ok(None) };
         let transaction = bald_output_io::OutputTransaction::default();
-        bald_par::temp_root(|par| {
-            bald_output_io::write_artifact(par, path, bytes, &transaction).and_then(|()| transaction.publish(par))
-        })
-        .map_err(|error| format!("{error:#}"))?;
+        bald_output_io::write_artifact(par, path, bytes, &transaction)
+            .and_then(|()| transaction.publish(par))
+            .map_err(|error| format!("{error:#}"))?;
         Ok(Some(transaction))
     };
     let finish_map = |report: Option<bald_output_io::OutputTransaction>| {
         if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
             bald_relink_artifact::after_publish(cache.read(), &opts.output, path, &transaction);
-            return bald_par::temp_root(|par| transaction.commit(par)).is_ok();
+            return transaction.commit(par).is_ok();
         }
         true
     };
     let current = || direct_inputs(opts, argv);
-    let verdict = bald_par::temp_root(|par| bald_fast_relink_cache::foreign_relink(par, cache.read(), &current, None));
+    let verdict = bald_fast_relink_cache::foreign_relink(par, cache.read(), &current, None);
     if matches!(
         &verdict,
         ForeignVerdict::Full(
@@ -174,9 +180,7 @@ pub fn try_fast(
     ) {
         bald_input_cache_state::veto_replan(cache.read());
     }
-    if opts.dependency_file.is_none()
-        && bald_par::temp_root(|par| bald_wasm_replace_relink::after_churn(par, cache, opts, &verdict, &current))
-    {
+    if opts.dependency_file.is_none() && bald_wasm_replace_relink::after_churn(par, cache, opts, &verdict, &current) {
         timer.phase("replace-link");
         return true;
     }
@@ -192,7 +196,7 @@ pub fn try_fast(
                 ctime_ns: loaded.out_ctime_ns,
             });
             if let Ok(report) = prepare_map(None)
-                && bald_par::temp_root(|par| bald_fast_relink_commit::commit_null(par, cache, &plan)).is_ok()
+                && bald_fast_relink_commit::commit_null(par, cache, &plan).is_ok()
             {
                 if let Some(before) = before {
                     let renamed = plan.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
@@ -205,9 +209,7 @@ pub fn try_fast(
             }
         }
         ForeignVerdict::Changed(changes) if opts.record_patch => {
-            match bald_par::temp_root(|par| {
-                bald_wasm_incr::patch(par, context, cache, opts, &changes, map, prepare_map)
-            }) {
+            match bald_wasm_incr::patch(par, context, cache, opts, &changes, map, prepare_map) {
                 Ok(report) => {
                     if finish_map(report) {
                         timer.phase("patch-link");
@@ -218,9 +220,7 @@ pub fn try_fast(
                     if opts.stats {
                         eprintln!("bald: fast relink declined: {reason}");
                     }
-                    if bald_par::temp_root(|par| {
-                        bald_wasm_replace_relink::after_decline(par, cache, opts, &changes, &current)
-                    }) {
+                    if bald_wasm_replace_relink::after_decline(par, cache, opts, &changes, &current) {
                         timer.phase("replace-link");
                         return true;
                     }
@@ -240,7 +240,7 @@ pub fn try_fast(
 
 /// Record what the link reads outside its inputs: files named by options,
 /// and the library candidates a `-l` search passed over.
-pub fn note_side_inputs(context: &InputContext<'_>, opts: &Options) -> anyhow::Result<()> {
+pub fn note_side_inputs(par: &bald_par::Par, context: &InputContext<'_>, opts: &Options) -> anyhow::Result<()> {
     if !context.cache_recorder().is_enabled() {
         return Ok(());
     }
@@ -248,7 +248,7 @@ pub fn note_side_inputs(context: &InputContext<'_>, opts: &Options) -> anyhow::R
         bald_input_cache_state::veto_null(context.cache_recorder());
     }
     for path in &opts.aux_files {
-        bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path))?;
+        bald_input_load::mmap_input(par, context, path)?;
     }
     for path in &opts.library_misses {
         bald_input_cache_state::note_miss(context.cache_recorder(), path);
@@ -279,6 +279,7 @@ pub fn note_toolchain(context: &InputContext<'_>, opts: &Options, toolchain: &ba
 /// After the output is published: store what a later null link proves.
 /// Best effort, like every cache write.
 pub fn finish<'a>(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'a>,
     warned: bool,
@@ -297,13 +298,13 @@ pub fn finish<'a>(
     let direct =
         if bald_input_cache_state::needs_direct_inputs(cache) { direct_inputs(opts, argv) } else { Vec::new() };
     match bald_input_cache_state::finish_recording(cache, direct) {
-        Ok(finalized) => bald_par::temp_root(|par| {
+        Ok(finalized) => {
             bald_input_cache_store::persist_best_effort(par, finalized.with_dependency_order(dependencies), true)
-        }),
+        }
         // No rewrite is stored: the old cache must not take this output.
         Err(_) => bald_input_cache_store::disown_output_best_effort(cache),
     }
-    bald_par::temp_root(|par| bald_input_cache_store::finalize_output_best_effort(par, cache));
+    bald_input_cache_store::finalize_output_best_effort(par, cache);
 }
 
 /// After the cache is stored: the snapshot a later link patches from, or

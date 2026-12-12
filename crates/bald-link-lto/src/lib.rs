@@ -607,12 +607,15 @@ pub fn run<'link: 'options, 'options>(
     }
     if !options.symbols.extraction.ld_lld {
         if !lto_references.is_empty() {
-            bald_link_lto_generated::deferred::references(
-                &kept,
-                (&kept_positions, selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed),
-                &lto_undefined,
-                &mut native,
-            );
+            bald_par::temp_root(|par| {
+                bald_link_lto_generated::deferred::references(
+                    par,
+                    &kept,
+                    (&kept_positions, selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed),
+                    &lto_undefined,
+                    &mut native,
+                )
+            });
         }
         bald_lto_symbols::initial_bindings::preserve_definitions_at(
             &kept,
@@ -790,15 +793,18 @@ pub fn run<'link: 'options, 'options>(
     let strong =
         if options.symbols.extraction.ld_lld { lto_undefined.iter().copied().collect() } else { Default::default() };
     let saved_objects = (options.plugin.lld && options.plugin.save_temps).then(|| generated.objects.clone());
-    let mut out = integrate_generated(
-        input_context,
-        kept,
-        generated_at,
-        generated,
-        (options.plugin.kind, report_names.as_ref().map(|names| (options.plugin.output, names))),
-        options.libraries,
-        ((options.symbols.wrap, ir.as_deref()), &strong, &gcc_objects, native_preempted.as_ref()),
-    )?;
+    let mut out = bald_par::temp_root(|par| {
+        integrate_generated(
+            par,
+            input_context,
+            kept,
+            generated_at,
+            generated,
+            (options.plugin.kind, report_names.as_ref().map(|names| (options.plugin.output, names))),
+            options.libraries,
+            ((options.symbols.wrap, ir.as_deref()), &strong, &gcc_objects, native_preempted.as_ref()),
+        )
+    })?;
     if !options.symbols.extraction.ld_lld {
         retain_shared(&mut out, generated_at..generated_at + generated_count, (&kept_positions, &claimed), &native);
     }
@@ -814,15 +820,18 @@ pub fn run<'link: 'options, 'options>(
         )?;
     }
     let mut restored_reads = Vec::new();
-    let (start, restored) = bald_link_lto_generated::pending_fat::restore(
-        storage,
-        &mut out,
-        &pending_fat,
-        (&kept_positions, |input, read| restored_reads.push((input, read))),
-        (generated_at, generated_count, ordinary_position(&claimed), claimed_member),
-        options.symbols.extraction,
-        (&lto_undefined, &resolutions.visibility, Some(&native), !options.plugin.kind.is_relocatable()),
-    )?;
+    let (start, restored) = bald_par::temp_root(|par| {
+        bald_link_lto_generated::pending_fat::restore(
+            par,
+            storage,
+            &mut out,
+            &pending_fat,
+            (&kept_positions, |input, read| restored_reads.push((input, read))),
+            (generated_at, generated_count, ordinary_position(&claimed), claimed_member),
+            options.symbols.extraction,
+            (&lto_undefined, &resolutions.visibility, Some(&native), !options.plugin.kind.is_relocatable()),
+        )
+    })?;
     generated_at = start;
     let library_rescan = library_rescan.map(|at| at + restored);
     let plugin_count = plugins.len();

@@ -275,12 +275,16 @@ fn place(
         let (inputs, _) = bald_par::temp_root(|par| {
             changed_objects(par, loaded, &parsed, Some(s), &attempt.changes, (&[], &Default::default()))
         })?;
-        if let Some(quiet) = bald_elf_replace_again::plan(&parsed, Some(s), &inputs, false, precomputed.take()) {
+        if let Some(quiet) = bald_par::temp_root(|par| {
+            bald_elf_replace_again::plan(par, &parsed, Some(s), &inputs, false, precomputed.take())
+        }) {
             drop(parsed);
             drop(map);
             timer.phase("replace-inputs");
             let destination = (&file, output, transaction);
-            return quiet.apply(state.unwrap_or_default(), destination, (cache, &attempt.changes), false, timer);
+            return bald_par::temp_root(|par| {
+                quiet.apply(par, state.unwrap_or_default(), destination, (cache, &attempt.changes), false, timer)
+            });
         }
     }
     let (room, empty) = bald_elf_replace_room::read_with_tables(cache_path, &loaded.generation);
@@ -316,7 +320,7 @@ fn place(
         && eager.len() == attempt.inputs.len()
         && attempt.changes.churn.is_none()
         && attempt.exports.is_none();
-    let demand = complete::gc::preflight(ordinary, &shelf, &tables)?;
+    let demand = bald_par::temp_root(|par| complete::gc::preflight(par, ordinary, &shelf, &tables))?;
     let call_metadata = !attempt.lld && !attempt.shared && parsed.pie && parsed.symtab.is_some();
     if call_metadata {
         parsed.has_gnu_hidden_calls = Some(&has_hidden_calls);
@@ -361,20 +365,25 @@ fn place(
     // A quiet edit of objects laid out before is written where they are, unless the link reads code.
     let read = attempt.icf || attempt.coded.0 || attempt.coded.1 || attempt.changes.churn.is_some();
     let parallel = attempt.parallel && precomputed.is_none();
-    if let Some(quiet) = bald_elf_replace_again::plan(
-        &parsed,
-        state.as_ref(),
-        &inputs,
-        read || !matches!(demand, complete::gc::Demand::Admitted),
-        precomputed,
-    ) {
+    if let Some(quiet) = bald_par::temp_root(|par| {
+        bald_elf_replace_again::plan(
+            par,
+            &parsed,
+            state.as_ref(),
+            &inputs,
+            read || !matches!(demand, complete::gc::Demand::Admitted),
+            precomputed,
+        )
+    }) {
         // (The output is staged only with no mapping of it left.)
         drop((tables, parsed));
         drop(shelf);
         drop(map);
         let output = (&file, output, transaction);
         let changes = (cache, &attempt.changes);
-        return quiet.apply(state.unwrap_or_default(), output, changes, parallel, timer);
+        return bald_par::temp_root(|par| {
+            quiet.apply(par, state.unwrap_or_default(), output, changes, parallel, timer)
+        });
     }
     bald_elf_replace_spaced::waiting()?;
     bald_par::temp_root(|par| {
@@ -433,7 +442,9 @@ fn place(
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
     let relaid = std::cell::RefCell::new(bald_elf_replace_relay::Relaid::default());
     let roots = ordinary.then_some(&attempt.required);
-    let mut gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
+    let mut gc = bald_par::temp_root(|par| {
+        complete::gc::Collection::read(par, &parsed, &shelf, &changed, roots, attempt.default_hooks, demand)
+    })?;
     if let complete::gc::Collection::Archive(s) = &gc
         && let Some(inputs) = s.property_sources(&shelf)?
     {
@@ -463,8 +474,9 @@ fn place(
                 attempt.lld,
             )
         })?;
-        let complete::Completed { changed: all, mut unused, wanted } =
-            complete::complete(&parsed, std::mem::take(&mut changed), &shelf, &tables, grows, &mut gc)?;
+        let complete::Completed { changed: all, mut unused, wanted } = bald_par::temp_root(|par| {
+            complete::complete(par, &parsed, std::mem::take(&mut changed), &shelf, &tables, grows, &mut gc)
+        })?;
         changed = all;
         let rebound = match &gc {
             complete::gc::Collection::Archive(s) => Some(s.rebound()),
@@ -501,8 +513,9 @@ fn place(
             )
         })?;
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
-        let complete::Bindings { bounds_unused, imports, unimported } =
-            complete::transitions(&parsed, &changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
+        let complete::Bindings { bounds_unused, imports, unimported } = bald_par::temp_root(|par| {
+            complete::transitions(par, &parsed, &changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)
+        })?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {
@@ -667,8 +680,9 @@ fn place(
                     return Err("a changed object's thread-local data changes each thread's block".into());
                 }
                 Err(Refused::Template) => {
-                    let places =
-                        complete::template::objects(loaded, &parsed, state.as_ref(), &mut changed, &shelf, &tables)?;
+                    let places = bald_par::temp_root(|par| {
+                        complete::template::objects(par, loaded, &parsed, state.as_ref(), &mut changed, &shelf, &tables)
+                    })?;
                     template = Some(places);
                     continue 'round;
                 }
@@ -736,8 +750,15 @@ fn place(
         }
         Ok(())
     };
-    let saved =
-        bald_elf_replace_again::write_and_publish(&state, (output, cache_path, transaction), attempt.parallel, write)?;
+    let saved = bald_par::temp_root(|par| {
+        bald_elf_replace_again::write_and_publish(
+            par,
+            &state,
+            (output, cache_path, transaction),
+            attempt.parallel,
+            write,
+        )
+    })?;
     timer.phase("replace-write");
     bald_par::temp_root(|par| commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision)));
     if attempt.stats {

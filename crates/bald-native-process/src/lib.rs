@@ -12,7 +12,7 @@ pub fn configure_static_loader_guard() {
     });
 }
 
-pub type WasmLink = fn(&[&str]) -> anyhow::Result<()>;
+pub type WasmLink = fn(&bald_par::Par, &[&str]) -> anyhow::Result<()>;
 
 pub fn main_with_version<const PE_FRONTEND: bool>(
     version: &'static str,
@@ -118,7 +118,7 @@ fn run<const PE_FRONTEND: bool>(
                 1,
             )
         })?;
-        wasm(&argv).map_err(|error| {
+        bald_par::temp_root(|par| wasm(par, &argv)).map_err(|error| {
             CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1).with_color(
                 bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value)
                     .enabled(),

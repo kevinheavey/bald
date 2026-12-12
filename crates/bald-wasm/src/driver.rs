@@ -36,7 +36,7 @@ pub fn run<const REPLAY: bool>() {
         #[cfg(not(target_os = "linux"))]
         let _ = replay;
         let argv: Vec<_> = args.iter().collect();
-        bald_wasm_frontend::run_one_shot(&argv).inspect_err(|_| {
+        bald_par::temp_root(|par| bald_wasm_frontend::run_one_shot(par, &argv)).inspect_err(|_| {
             color = bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value);
         })?;
         Ok(bald_env::isolated::complete()?)

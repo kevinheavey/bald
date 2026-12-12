@@ -11,6 +11,7 @@ use bald_layout_placement::Deletions;
 use bald_resolve_types::Resolution;
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 pub fn prepare<'link>(
+    par: &bald_par::Par,
     (reuse, diagnostics): (Option<&bald_relink_reuse::Session>, &Diagnostics),
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -32,27 +33,24 @@ pub fn prepare<'link>(
     if mixed && let Some((inputs, outputs)) = fixed_inputs(files, &bin, &shape, options, deletions) {
         // Whole aligned slots can move without changing any section geometry.
         bin.link_order_targets.retain(|target| !outputs[target.section.index()]);
-        let mut prepared = bald_par::temp_root(|par| {
-            prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
-        })?;
+        let mut prepared =
+            prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))?;
         let sections = &mut prepared.layout.sections;
         let mut ranks: Vec<_> = sections.outsecs.iter().map(|section| section.addr).collect();
         for (rank, section) in sections.order.iter().enumerate() {
             ranks[section.index()] = rank as u64;
         }
-        let targets = bald_par::temp_root(|par| {
-            bald_layout_bin_ordering::apply_link_order(
-                par,
-                diagnostics,
-                files,
-                deletions,
-                (&inputs, &mut []),
-                &mut sections.outsecs,
-                &mut sections.placements,
-                (options.incremental.1, true, false),
-                Some(&ranks),
-            )
-        });
+        let targets = bald_layout_bin_ordering::apply_link_order(
+            par,
+            diagnostics,
+            files,
+            deletions,
+            (&inputs, &mut []),
+            &mut sections.outsecs,
+            &mut sections.placements,
+            (options.incremental.1, true, false),
+            Some(&ranks),
+        );
         sections.link_order_targets.extend(targets);
         return Ok(prepared);
     }
@@ -72,18 +70,16 @@ pub fn prepare<'link>(
             })
             .collect();
         for _ in 0..16 {
-            let mut candidate = bald_par::temp_root(|par| {
-                prepare_once(
-                    par,
-                    (None, diagnostics),
-                    files,
-                    resolution,
-                    bald_par::temp_root(|par| bin.duplicate(par, storage)),
-                    shape.duplicate(),
-                    options,
-                    (deletions, folded),
-                )
-            })?;
+            let mut candidate = prepare_once(
+                par,
+                (None, diagnostics),
+                files,
+                resolution,
+                bin.duplicate(par, storage),
+                shape.duplicate(),
+                options,
+                (deletions, folded),
+            )?;
             let mut addresses: Vec<_> = candidate.layout.sections.outsecs.iter().map(|s| s.addr).collect();
             if options.lld {
                 for (rank, section) in candidate.layout.sections.order.iter().enumerate() {
@@ -91,19 +87,17 @@ pub fn prepare<'link>(
                 }
             }
             let before: Vec<_> = bin.placements.iter().map(|p| p.to_vec()).collect();
-            let targets = bald_par::temp_root(|par| {
-                bald_layout_bin_ordering::apply_link_order(
-                    par,
-                    diagnostics,
-                    files,
-                    deletions,
-                    (&inputs, &mut bin.script_plans),
-                    &mut bin.outsecs.secs,
-                    &mut bin.placements,
-                    (options.incremental.1, options.lld, false),
-                    Some(&addresses),
-                )
-            });
+            let targets = bald_layout_bin_ordering::apply_link_order(
+                par,
+                diagnostics,
+                files,
+                deletions,
+                (&inputs, &mut bin.script_plans),
+                &mut bin.outsecs.secs,
+                &mut bin.placements,
+                (options.incremental.1, options.lld, false),
+                Some(&addresses),
+            );
             if before
                 .iter()
                 .zip(&bin.placements)
@@ -120,9 +114,7 @@ pub fn prepare<'link>(
     if let Some(prepared) = staged {
         Ok(prepared)
     } else {
-        bald_par::temp_root(|par| {
-            prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
-        })
+        prepare_once(par, (reuse, diagnostics), files, resolution, bin, shape, options, (deletions, folded))
     }
 }
 

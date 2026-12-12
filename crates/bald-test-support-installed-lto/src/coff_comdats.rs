@@ -43,7 +43,7 @@ fn link<const BALD: bool>(binary: &Path, objects: &[PathBuf], output: &Path) -> 
     cmd
 }
 
-pub fn check(bald: &Path) {
+pub fn check(par: &bald_par::Par, bald: &Path) {
     let Some(helper) = native_helper(bald) else {
         return;
     };
@@ -118,7 +118,7 @@ pub fn check(bald: &Path) {
             )
             .unwrap();
             let mut select = |probes: &[bald_llvm_lto_bridge::Probe<'_>]| {
-                bald_par::temp_root(|par| selection.select(par, &[], probes, (&[], &positions), &bindings))
+                selection.select(par, &[], probes, (&[], &positions), &bindings)
             };
             let objects = session.native_link(&refs, options).compile_selected(
                 &helper,

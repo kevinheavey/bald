@@ -623,7 +623,7 @@ pub fn finish_link_expanded<'link>(
         script_warnings.flush();
         let stack = (opts.image.execstack, opts.image.missing_stack_note);
         bald_elf_diagnostics::check_partial_stack(args, &files, stack, diagnostics)?;
-        partial_warnings(args, &files, &bin.link_warnings, &resolution, diagnostics)?;
+        bald_par::temp_root(|par| partial_warnings(par, args, &files, &bin.link_warnings, &resolution, diagnostics))?;
         if let Some(native) = object_only_native {
             bald_elf_partial_policy::object_only::append(
                 args,
@@ -639,34 +639,37 @@ pub fn finish_link_expanded<'link>(
             .as_deref()
             .map(|path| bald_par::temp_root(|par| output_transaction.check_artifact(par, path)))
             .transpose()?;
-        bald_output_rel::write(
-            storage,
-            bald_output_rel::RelocatableOutput {
-                alignment_padding: &alignment_padding,
-                entry: (args.common.entry.requested())
-                    .then_some((args.common.entry.as_bytes(), args.common.thumb_entry)),
-                diagnostics,
-                script_data: &script_data,
-                output_machine: opts.target.output_machine,
-                osabi: opts.target.osabi,
-                cache: input_context.cache_recorder(),
-                stats: args.common.stats,
-                compression_reuse: args.elf.linking.incremental,
-                path: &args.common.output,
-                compress: compress.then_some(&scheme as &bald_output_rel_compress::Scheme<'_>),
-                transaction: output_transaction,
-                stack_note: args.elf.linking.ld_lld || opts.image.gnu_stack.is_some(),
-                deletions: &deletions,
-                symbols: bald_elf_partial_policy::symbols(args, arch.is_32bit()),
-                script_symbols: script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
-                note_offsets: script_symbols.as_ref().map_or(&[][..], |symbols| symbols.note_offsets.as_slice()),
-            },
-            &files,
-            &resolution,
-            &bin,
-            arch,
-            e_flags,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_output_rel::write(
+                par,
+                storage,
+                bald_output_rel::RelocatableOutput {
+                    alignment_padding: &alignment_padding,
+                    entry: (args.common.entry.requested())
+                        .then_some((args.common.entry.as_bytes(), args.common.thumb_entry)),
+                    diagnostics,
+                    script_data: &script_data,
+                    output_machine: opts.target.output_machine,
+                    osabi: opts.target.osabi,
+                    cache: input_context.cache_recorder(),
+                    stats: args.common.stats,
+                    compression_reuse: args.elf.linking.incremental,
+                    path: &args.common.output,
+                    compress: compress.then_some(&scheme as &bald_output_rel_compress::Scheme<'_>),
+                    transaction: output_transaction,
+                    stack_note: args.elf.linking.ld_lld || opts.image.gnu_stack.is_some(),
+                    deletions: &deletions,
+                    symbols: bald_elf_partial_policy::symbols(args, arch.is_32bit()),
+                    script_symbols: script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
+                    note_offsets: script_symbols.as_ref().map_or(&[][..], |symbols| symbols.note_offsets.as_slice()),
+                },
+                &files,
+                &resolution,
+                &bin,
+                arch,
+                e_flags,
+            )
+        })?;
         if args.common.map_file.is_some() || args.elf.diagnostics.print_map {
             let order: Vec<_> = (0..bin.outsecs.secs.len())
                 .map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked)
@@ -818,71 +821,74 @@ pub fn finish_link_expanded<'link>(
     let ir = lto_ir.as_ref();
     let (weak, defs) = ir.map_or((&[][..], &[][..]), |ir| (&ir.weak_undefined[..], &ir.plugin_definitions[..]));
     let ir = (weak, &lto_undefined[..], defs);
-    bald_elf_diagnostics::check(
-        bald_elf_diagnostics::PostLayoutChecks {
-            diagnostics,
-            output_transaction,
-            post_layout: bald_elf_diagnostics::PostLayoutOptions {
-                symbol_uses: bald_elf_diagnostics::SymbolUseOptions {
-                    trace: &[],
-                    cross_reference: args.elf.diagnostics.cref,
-                    demangle: diagnostics.demangles(),
+    bald_par::temp_root(|par| {
+        bald_elf_diagnostics::check(
+            par,
+            bald_elf_diagnostics::PostLayoutChecks {
+                diagnostics,
+                output_transaction,
+                post_layout: bald_elf_diagnostics::PostLayoutOptions {
+                    symbol_uses: bald_elf_diagnostics::SymbolUseOptions {
+                        trace: &[],
+                        cross_reference: args.elf.diagnostics.cref,
+                        demangle: diagnostics.demangles(),
+                    },
+                    print_memory_usage: args.elf.optimization.print_memory_usage,
+                    warning_entry: if opts.image.entry_warning { opts.image.entry } else { &[] },
+                    exec_stack: bald_elf_diagnostics::ExecStackOptions {
+                        requested: args.elf.layout.execstack,
+                        missing: opts.image.missing_stack_note,
+                        explicit: args.elf.diagnostics.warn_execstack_explicit,
+                        warn: args.elf.diagnostics.warn_execstack && !args.elf.linking.z_flags.execstack_if_needed,
+                        error: args.elf.diagnostics.error_execstack,
+                    },
+                    warn_textrel: args.elf.diagnostics.warn_textrel.unwrap_or(
+                        !args.elf.linking.ld_lld
+                            && matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
+                            && args.elf.linking.z_flags.notext != Some(true),
+                    ),
+                    rwx_segments: bald_elf_diagnostics::RwxSegmentOptions {
+                        warn: args.elf.diagnostics.warn_rwx_segments
+                            && args.elf.optimization.oformat.is_none()
+                            && (arch != bald_elf_types::Arch::Sparc64 || args.elf.diagnostics.error_rwx_segments),
+                        error: args.elf.diagnostics.error_rwx_segments,
+                        output: &args.common.output_name,
+                    },
+                    shared_objects: SharedObjectOptions::from_args(args.elf, effective_interp, ir, lto.is_some()),
+                    no_cross_refs: &args.elf.linking.no_cross_refs,
+                    no_cross_refs_from: cross_ref_from,
+                    map: bald_elf_diagnostics::MapOptions {
+                        lld: args.elf.linking.ld_lld,
+                        path: args.common.map_file.as_deref(),
+                        print: args.elf.diagnostics.print_map,
+                        archive_members: archive_members.as_deref().unwrap_or_default(),
+                    },
                 },
-                print_memory_usage: args.elf.optimization.print_memory_usage,
-                warning_entry: if opts.image.entry_warning { opts.image.entry } else { &[] },
-                exec_stack: bald_elf_diagnostics::ExecStackOptions {
-                    requested: args.elf.layout.execstack,
-                    missing: opts.image.missing_stack_note,
-                    explicit: args.elf.diagnostics.warn_execstack_explicit,
-                    warn: args.elf.diagnostics.warn_execstack && !args.elf.linking.z_flags.execstack_if_needed,
-                    error: args.elf.diagnostics.error_execstack,
-                },
-                warn_textrel: args.elf.diagnostics.warn_textrel.unwrap_or(
-                    !args.elf.linking.ld_lld
-                        && matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
-                        && args.elf.linking.z_flags.notext != Some(true),
-                ),
-                rwx_segments: bald_elf_diagnostics::RwxSegmentOptions {
-                    warn: args.elf.diagnostics.warn_rwx_segments
-                        && args.elf.optimization.oformat.is_none()
-                        && (arch != bald_elf_types::Arch::Sparc64 || args.elf.diagnostics.error_rwx_segments),
-                    error: args.elf.diagnostics.error_rwx_segments,
-                    output: &args.common.output_name,
-                },
-                shared_objects: SharedObjectOptions::from_args(args.elf, effective_interp, ir, lto.is_some()),
-                no_cross_refs: &args.elf.linking.no_cross_refs,
-                no_cross_refs_from: cross_ref_from,
-                map: bald_elf_diagnostics::MapOptions {
-                    lld: args.elf.linking.ld_lld,
-                    path: args.common.map_file.as_deref(),
-                    print: args.elf.diagnostics.print_map,
-                    archive_members: archive_members.as_deref().unwrap_or_default(),
+                files: &files,
+                dsos: &dsos,
+                needed: &needed,
+                resolution: &resolution,
+            },
+            bald_elf_diagnostics::PostLayoutView {
+                symtab: &layout.symbols.symtab,
+                script_regions: &layout.script.script_regions,
+                stack_exec: layout.image.stack_exec,
+                segments: &layout.image.segments,
+                script_phdrs: layout.script.script_phdrs.as_deref(),
+                dynamic: layout.dynamic.info.as_deref(),
+                link_warnings: &layout.sections.link_warnings,
+                map: bald_elf_map::MapLayout {
+                    full: Some(&layout),
+                    order: &layout.sections.order,
+                    outsecs: &layout.sections.outsecs,
+                    placements: &layout.sections.placements,
+                    deletions: Some(&layout.relocations.deletions),
+                    regions: &layout.script.script_regions,
+                    script: args.elf.script.script_sections.as_deref(),
                 },
             },
-            files: &files,
-            dsos: &dsos,
-            needed: &needed,
-            resolution: &resolution,
-        },
-        bald_elf_diagnostics::PostLayoutView {
-            symtab: &layout.symbols.symtab,
-            script_regions: &layout.script.script_regions,
-            stack_exec: layout.image.stack_exec,
-            segments: &layout.image.segments,
-            script_phdrs: layout.script.script_phdrs.as_deref(),
-            dynamic: layout.dynamic.info.as_deref(),
-            link_warnings: &layout.sections.link_warnings,
-            map: bald_elf_map::MapLayout {
-                full: Some(&layout),
-                order: &layout.sections.order,
-                outsecs: &layout.sections.outsecs,
-                placements: &layout.sections.placements,
-                deletions: Some(&layout.relocations.deletions),
-                regions: &layout.script.script_regions,
-                script: args.elf.script.script_sections.as_deref(),
-            },
-        },
-    )?;
+        )
+    })?;
     let debug_blobs =
         if opts.sections.compress_debug == Default::default() && opts.sections.compress_sections.is_empty() {
             Vec::new()

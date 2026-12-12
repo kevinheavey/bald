@@ -88,7 +88,9 @@ fn original_strong_callback_reads_preserve_exportability_without_adding_regular_
                             native.shared_references.insert(b"cb", 4);
                         }
                         let undefined = if external_provider { vec![b"provider".as_slice()] } else { vec![] };
-                        deferred::references(&inputs, (&[4], None, &claims), &undefined, &mut native);
+                        bald_test_support_par::par(|par| {
+                            deferred::references(par, &inputs, (&[4], None, &claims), &undefined, &mut native)
+                        });
                         let retained = kind == LDPK_UNDEF && at < 4 && (external_provider || (registered && !probed));
                         assert_eq!(
                             native.dynamic.contains(b"cb".as_slice()),
@@ -146,7 +148,7 @@ fn a_callback_read_does_not_demand_another_dsos_definition_or_callbacks() {
     let mut native = NativeSymbols::default();
     native.shared_references.insert(b"cb", 4);
     native.shared_references.insert(b"other", 5);
-    deferred::references(&inputs, (&[4, 5], None, &claims), &[], &mut native);
+    bald_test_support_par::par(|par| deferred::references(par, &inputs, (&[4, 5], None, &claims), &[], &mut native));
     assert!(native.dynamic.contains(b"cb".as_slice()));
     assert!(!native.dynamic.contains(b"other".as_slice()));
     assert!(native.references.is_empty());

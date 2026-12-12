@@ -68,16 +68,19 @@ impl<'a, 'link> Planner<'a, 'link> {
             bald_relink_reuse::Session::open_derived(self.cache.read(), bald_relink_reuse::ReuseStore::ElfLayout);
         let mut deletions = Deletions::default();
         deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
-        let bald_layout_assign_state::Prepared { layout, .. } = bald_layout_assign_link_order::prepare(
-            (reuse.as_deref(), self.diagnostics),
-            self.storage,
-            files,
-            resolution,
-            bin,
-            shape,
-            sections,
-            (&deletions, &folded),
-        )?;
+        let bald_layout_assign_state::Prepared { layout, .. } = bald_par::temp_root(|par| {
+            bald_layout_assign_link_order::prepare(
+                par,
+                (reuse.as_deref(), self.diagnostics),
+                self.storage,
+                files,
+                resolution,
+                bin,
+                shape,
+                sections,
+                (&deletions, &folded),
+            )
+        })?;
         if let Some(session) = reuse {
             session.save();
         }
