@@ -121,17 +121,27 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
     if state.elf_link.args.incremental
         && let Some(probe) = debug_info
     {
-        // Under `--chroot` (a `--repro` replay) the inputs are read where
-        // the link reads them, so a replay lays out as the original did.
-        let root = state.common.args.chroot.as_deref();
         let paths: Vec<_> = (state.input.inputs.iter())
             .filter(|input| input.direct)
-            .filter_map(|input| input.kind.file_path())
-            .map(|path| bald_chroot::resolve(root, std::path::Path::new(path)))
+            .filter_map(|input| input.kind.file_path().map(std::path::Path::new))
             .collect();
-        let paths: Vec<&std::path::Path> = paths.iter().map(AsRef::as_ref).collect();
-        state.elf_link.args.incremental = probe(&paths) != Some(false);
+        // Under `--chroot` (a `--repro` replay) the inputs are read where
+        // the link reads them, so a replay lays out as the original did.
+        let probed = match state.common.args.chroot.as_deref() {
+            Some(root) => probe_under(root, &paths, probe),
+            None => probe(&paths),
+        };
+        state.elf_link.args.incremental = probed != Some(false);
     }
+}
+
+/// Probe `paths` as a link under `--chroot root` opens them. Out of line,
+/// so the probe of every other link stays as small as it was.
+#[cold]
+#[inline(never)]
+fn probe_under(root: &std::path::Path, paths: &[&std::path::Path], probe: DebugProbe) -> Option<bool> {
+    let rooted: Vec<_> = paths.iter().map(|path| bald_chroot::resolve(Some(root), path)).collect();
+    probe(&rooted.iter().map(AsRef::as_ref).collect::<Vec<_>>())
 }
 
 /// An lld-link command line as rustc writes it for a debug build: `/DEBUG`

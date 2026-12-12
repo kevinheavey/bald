@@ -111,7 +111,8 @@ fn a_reproducer_leaves_the_original_cache_alone() {
         let _ = std::fs::remove_dir_all(dir.join("replay"));
         std::fs::create_dir(dir.join("replay")).unwrap();
         let mut original = bald(dir);
-        original.env_remove("BALD_CACHE").args(["--flavor", "ld.lld"]).args(spelling);
+        // Without --no-fork the cache is written after the link returns.
+        original.env_remove("BALD_CACHE").args(["--flavor", "ld.lld", "--no-fork"]).args(spelling);
         ok(original.args(["main.o", "--reproduce=repro.tar", "-o", "out"]));
         let before = std::fs::read(&cache).unwrap();
         ok(Command::new("tar").current_dir(dir).args(["-xf", "repro.tar", "-C", "replay"]));
@@ -119,7 +120,7 @@ fn a_reproducer_leaves_the_original_cache_alone() {
         let response = std::fs::read_to_string(replayed.join("response.txt")).unwrap();
         assert!(!response.contains("--cache") && !response.contains("build.cache"), "{spelling:?}: {response}");
         let mut replay_command = bald(&replayed);
-        replay_command.env_remove("BALD_CACHE").args(["--flavor", "ld.lld", "@response.txt"]);
+        replay_command.env_remove("BALD_CACHE").args(["--flavor", "ld.lld", "--no-fork", "@response.txt"]);
         ok(&mut replay_command);
         assert!(std::fs::read(&cache).unwrap() == before, "{spelling:?}: the replay rewrote the original cache");
     }
