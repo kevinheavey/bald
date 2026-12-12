@@ -172,7 +172,7 @@ The survey compares GNU ld 2.44 with named and automatically selected Bald drive
 
 ```sh
 cargo kani --tests -p bald-args-pe-gnu --harness one_gnu_pe_header_request_preserves_the_other_five_choices
-cargo kani --tests -p bald-pe-driver-finish --harness resolved_pe_options_select_only_their_documented_header_bits
+cargo kani --tests -p bald-pe-driver-lld-options --harness resolved_pe_options_select_only_their_documented_header_bits
 python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
@@ -666,7 +666,7 @@ The COFF survey checks 360 links for x86-64 executables and DLLs. It varies all 
 Kani checks the production PE functions that supply these two fields to the writer for all combinations of their boolean inputs, all three terminal-server settings and both image kinds. It checks seven optional-header bits, three file-header bits and the absence of any other bits in either contribution. It starts from resolved PE options, with the remaining fields held at their defaults. With unwind 12, all 422 checks passed (four unreachable) and both coverage probes were reached. Wiring the removable-media bit to the network setting failed the corresponding assertion.
 
 ```sh
-cargo kani --tests -p bald-pe-driver-finish --harness resolved_pe_options_select_only_their_documented_header_bits
+cargo kani --tests -p bald-pe-driver-lld-options --harness resolved_pe_options_select_only_their_documented_header_bits
 cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness explicit_icf_disable_overrides_every_prior_request
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-native-fixed-aliases.py --bald target/debug/bald

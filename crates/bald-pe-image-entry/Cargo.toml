@@ -1,0 +1,19 @@
+[package]
+name = "bald-pe-image-entry"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff-types.workspace = true
+bald-pe-warning.workspace = true
+bald-pe-write-plan.workspace = true
+bald-pe-write-prepare.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

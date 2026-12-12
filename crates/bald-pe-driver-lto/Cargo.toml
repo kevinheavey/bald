@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-driver-lto-roots.workspace = true
 bald-par.workspace = true
 bald-error-core.workspace = true
 bald-coff-directive-option.workspace = true
@@ -20,9 +21,7 @@ bald-pe-lto-policy.workspace = true
 bald-coff-archive.workspace = true
 bald-pe-lto-support.workspace = true
 bald-lto-runtime-symbols.workspace = true
-bstr.workspace = true
 bald-pe-auto-export.workspace = true
-bald-pe-export-request.workspace = true
 bald-input-probe.workspace = true
 bald-coff-types.workspace = true
 bald-llvm-lto-bridge.workspace = true
@@ -33,7 +32,6 @@ anyhow.workspace = true
 bald-error.workspace = true
 bald-coff.workspace = true
 bald-input-load.workspace = true
-bald-pe-write-types.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-pe-command-symbols.workspace = true

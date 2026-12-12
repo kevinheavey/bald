@@ -469,7 +469,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         &mut self,
         par: &bald_par::Par,
         objects: &[ParsedCoff<'link>],
-        roots: crate::roots::Roots<'_>,
+        roots: bald_pe_driver_lto_roots::Roots<'_>,
         unresolved: (&[bald_coff_archive::ShortImport], bool),
     ) -> Result<Option<Vec<&'link [u8]>>> {
         if self.session.is_none() {

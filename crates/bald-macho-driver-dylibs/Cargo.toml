@@ -9,15 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-dylib-stamp.workspace = true
 bald-par.workspace = true
-bald-input-generation-note.workspace = true
 bald-error-core.workspace = true
 bald-macho-reexport-memo.workspace = true
 bald-macho-dylib-search.workspace = true
 bald-macho-dylib-retain.workspace = true
 bald-macho-driver-paths.workspace = true
-bald-input-cache-io.workspace = true
-bald-input-name.workspace = true
 bald-macho-dylib-directives.workspace = true
 bald-macho-stub-prepare.workspace = true
 bald-cache-codec.workspace = true

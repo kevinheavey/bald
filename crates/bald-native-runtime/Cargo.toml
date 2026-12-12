@@ -9,12 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-native-route.workspace = true
 bald-par.workspace = true
 bald-exiting.workspace = true
 bald-output-unmap.workspace = true
 bald-driver-options.workspace = true
 bald-error-core.workspace = true
-bald-lto-control.workspace = true
 bald-teardown-marker.workspace = true
 bald-cache-path-policy.workspace = true
 bald-input-file-name.workspace = true
@@ -47,9 +47,7 @@ bald-process-lifetime.workspace = true
 bald-args.workspace = true
 bald-args-incremental.workspace = true
 bald-args-diagnostics.workspace = true
-bald-args-types.workspace = true
 bald-args-values.workspace = true
-bald-args-common.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-load.workspace = true

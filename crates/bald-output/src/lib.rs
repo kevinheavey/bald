@@ -1,9 +1,8 @@
 use anyhow::Result;
-use bald_args_elf::BuildId;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use bald_input_cache_io::output_digest::{OutputDigests, needed};
+use bald_input_cache_io::output_digest::needed;
 use bald_input_cache_state as cache;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
@@ -14,10 +13,7 @@ use bald_output_apply_eh::{EhLayout, write_eh_frame};
 use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_build::DebugBlob;
 use bald_output_build::symbol_metadata::{SymbolMetadata, symbol_metadata};
-use bald_output_digest::{
-    DIGEST_CHUNK, DIGEST_LEN, DigestPartial, build_id_digest, digest_chunk_partial, digest_finish, digest_partials,
-    digest_rewritten,
-};
+use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 use bald_output_dyn::{DynamicLayout, write_dynamic};
 use bald_output_image_edits::ImageEdits;
 use bald_output_io::OutputTransaction;
@@ -161,7 +157,7 @@ struct ParallelWriteResult {
     rooms: Vec<(u64, u64)>,
 }
 
-/// A chunk's digest, taken early; `bald_output_content::EarlyDigest` names the type.
+/// A chunk's digest, taken early; `bald_output_content_gate::EarlyDigest` names the type.
 type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 
 fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
@@ -330,7 +326,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                         prepared_covers_output: mode.prepared_covers_output,
                         retained_merge_bytes: mode.retained_merge_bytes,
                     },
-                    early_digest: early_digest_discard.then_some(bald_output_content::EarlyDigest {
+                    early_digest: early_digest_discard.then_some(bald_output_content_gate::EarlyDigest {
                         boundary_chunk,
                         early_partials: &early_partials,
                     }),
@@ -499,109 +495,6 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
         hash_id,
         rooms,
     })
-}
-
-struct BuildIdRequest<'a, 'link> {
-    cache: cache::CacheRecorder<'link>,
-    out: &'a mut [u8],
-    build_id: Option<(usize, &'a BuildId)>,
-    content_partials: &'a Option<Vec<DigestPartial>>,
-    tail_partials: &'a Option<Vec<DigestPartial>>,
-    boundary_chunk: usize,
-    tail_chunk: usize,
-    /// The chunks that are room a full link leaves as zeros.
-    zero_chunks: &'a [usize],
-    retain: Option<&'a bald_par::Once<bald_output_patch::RetainedBuildId>>,
-    /// Where the cache needs the finished output's digest (see `digests`).
-    digests: Option<&'a OutputDigests>,
-    snapshot: bool,
-}
-
-/// Write the build ID, and note the finished output's digest in `digests`
-/// unless a 20-byte content-hash ID, which is that digest, stands for it.
-fn write_build_id(par: &bald_par::Par, request: BuildIdRequest<'_, '_>) {
-    let BuildIdRequest {
-        cache,
-        out,
-        build_id,
-        content_partials,
-        tail_partials,
-        boundary_chunk,
-        tail_chunk,
-        zero_chunks,
-        retain,
-        digests,
-        snapshot,
-    } = request;
-    let whole = |out: &[u8]| {
-        if let Some(digests) = digests {
-            digests.record_written(out.len() as u64, build_id_digest(par, out));
-        }
-    };
-    let Some((descriptor, build_id)) = build_id else {
-        return whole(out);
-    };
-    let kind = match build_id {
-        BuildId::Hash(_) => bald_cache_metadata_types::BuildIdKind::Hash,
-        BuildId::Hex(_) | BuildId::Uuid(_) => bald_cache_metadata_types::BuildIdKind::Hex,
-    };
-    let sha256 = build_id.verbatim().is_none() && build_id.len() > bald_layout_types::BUILD_ID_LEN;
-    let descriptor_len = if sha256 { build_id.len() } else { build_id.len().min(bald_layout_types::BUILD_ID_LEN) };
-    cache::record_build_id(
-        cache,
-        bald_cache_metadata_types::BuildIdRecord::new(descriptor as u64, descriptor_len as u32, kind),
-    );
-    match build_id.verbatim() {
-        Some(bytes) => {
-            out[descriptor..descriptor + bytes.len()].copy_from_slice(bytes);
-            whole(out);
-        }
-        // SHA-256 is one serial pass over the finished image.
-        None if sha256 => {
-            let digest = bald_output_patch::build_id_bytes(par, out, descriptor_len);
-            if let Some(retain) = retain {
-                let _ = retain.set(bald_output_patch::RetainedBuildId {
-                    partials: Vec::new(),
-                    descriptor,
-                    len: descriptor_len,
-                });
-            }
-            out[descriptor..descriptor + descriptor_len].copy_from_slice(&digest);
-            whole(out);
-        }
-        None => {
-            let chunks = out.len().div_ceil(DIGEST_CHUNK);
-            let mut partials = match (content_partials, tail_partials) {
-                (Some(content), Some(tail)) => {
-                    let mut partials = Vec::with_capacity(chunks);
-                    partials.extend_from_slice(content);
-                    partials.extend(digest_partials(par, out, boundary_chunk, tail_chunk));
-                    partials.extend_from_slice(tail);
-                    debug_assert_eq!(partials.len(), chunks);
-                    partials
-                }
-                _ => bald_output_digest::digest_partials_but(par, out, zero_chunks),
-            };
-            let digest = digest_finish(&partials, out.len());
-            // A later step that rewrites the image settles its own ID.
-            if let Some(path) = cache.read().cache_path().filter(|_| retain.is_none()) {
-                bald_build_id_ledger::save(path, out.len(), &partials);
-            }
-            out[descriptor..descriptor + descriptor_len].copy_from_slice(&digest[..descriptor_len]);
-            if snapshot && let Some(digests) = cache::output_digests(cache.read()) {
-                digests.record_retained(out.len() as u64, descriptor as u64, digest);
-            }
-            if let Some(digests) = digests.filter(|d| descriptor_len != DIGEST_LEN || d.required()) {
-                let id = descriptor..descriptor + descriptor_len;
-                let written = digest_rewritten(&mut partials, out, id);
-                digests.record_written(out.len() as u64, written);
-            }
-            if let Some(retain) = retain {
-                let len = descriptor_len;
-                let _ = retain.set(bald_output_patch::RetainedBuildId { partials, descriptor, len });
-            }
-        }
-    }
 }
 
 pub fn write_reusing(
@@ -951,7 +844,11 @@ fn write_inner(
         && storage.is_one_shot()
         && cache.is_enabled()
         && !bald_input_cache_io::output_digest::forked()
-        && layout.metadata.build_id.as_ref().is_some_and(|m| m.value.hash_len() == Some(DIGEST_LEN))
+        && layout
+            .metadata
+            .build_id
+            .as_ref()
+            .is_some_and(|m| m.value.hash_len() == Some(bald_output_digest::DIGEST_LEN))
         && out.len() as u64 >= bald_retained_build_id::MIN_SIZE
         && rayon::current_thread_index().is_some()
         && rayon::current_num_threads() > 1
@@ -959,9 +856,9 @@ fn write_inner(
         && bald_retained_build_id::supported(&file);
     #[cfg(not(target_os = "linux"))]
     let snapshot = false;
-    write_build_id(
+    bald_output_build_id::write_build_id(
         par,
-        BuildIdRequest {
+        bald_output_build_id::BuildIdRequest {
             snapshot,
             cache,
             out,
@@ -972,7 +869,7 @@ fn write_inner(
                 .filter(|metadata| !layout.sections.outsecs[metadata.section].is_nobits())
                 .map(|metadata| {
                     (
-                        bald_output_synthetic::note_offset(
+                        bald_output_notes::note_offset(
                             &layout.sections.outsecs,
                             &layout.sections.linker_contents,
                             metadata.section,

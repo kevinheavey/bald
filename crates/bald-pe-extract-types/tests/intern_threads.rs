@@ -33,3 +33,21 @@ fn one_worker_interns_as_the_batch_path_does() {
     assert_eq!(one.3, four.3, "import names");
     assert_eq!(one.4, four.4);
 }
+
+#[test]
+fn batches_assign_serial_ids() {
+    let name = |i: usize| format!("sym{}", (i * 7919) % 40_000).into_bytes();
+    let mut serial = ArchiveNames::default();
+    let mut batched = ArchiveNames::default();
+    for i in 0..1000 {
+        assert_eq!(serial.intern_owned(name(i)), batched.intern_owned(name(i)));
+    }
+    let batch: Vec<Vec<u8>> = (500..60_000).map(name).collect();
+    let expected: Vec<usize> = batch.iter().map(|n| serial.intern(n)).collect();
+    let owned = batch.into_iter().map(Cow::Owned).collect();
+    assert_eq!(bald_test_support_par::par(|par| batched.intern_all(par, owned)), expected);
+    assert_eq!(batched.symbol_count(), serial.symbol_count());
+    for i in 0..70_000 {
+        assert_eq!(batched.intern_owned(name(i)), serial.intern_owned(name(i)));
+    }
+}

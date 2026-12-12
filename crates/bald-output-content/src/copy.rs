@@ -1,7 +1,5 @@
 use crate::digest::{EarlyChunks, hash_and_discard_chunks, hash_missing_chunks};
-use crate::gate::ChunkGate;
-use crate::validate::{ValidatedOutput, validate_jobs, validate_reused_gaps, validate_spans};
-use crate::{CopyError, CopyRequest, EarlyDigest};
+use crate::{CopyError, CopyRequest};
 use anyhow::Result;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_COMPRESSED, SHF_EXECINSTR, SHT_NOBITS};
 use bald_error::InternalErrorExt as _;
@@ -13,6 +11,8 @@ use bald_output_apply_types::prefetch_job_source;
 use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_bytes::{copy_bytes, copy_bytes_unchecked};
 use bald_output_compare::Context;
+use bald_output_content_gate::{ChunkGate, EarlyDigest};
+use bald_output_content_validate::{ValidatedOutput, validate_jobs, validate_reused_gaps, validate_spans};
 use bald_output_digest::DIGEST_CHUNK;
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::SharedMut;

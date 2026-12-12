@@ -1,0 +1,19 @@
+[package]
+name = "bald-output-notes"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-arithmetic.workspace = true
+bald-binary-read.workspace = true
+bald-elf-types.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-records.workspace = true
+
+[lints]
+workspace = true
