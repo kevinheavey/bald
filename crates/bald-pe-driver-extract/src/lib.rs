@@ -97,19 +97,24 @@ pub fn extract_coff_inputs<'a>(
                 objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
             // Proving a retained selection parses and hashes every member of every
             // archive, costing more than extraction, which parses only selected members.
-            bald_pe_extract_traverse::extract(bald_pe_extract_traverse::Input {
-                paths,
-                datas,
-                entry,
-                exports,
-                objects,
-                cache,
-                lto,
-                phase,
-                requesters: &fallbacks.requesters,
-                library_indexes: &mut fallbacks.library_indexes,
-                force_multiple: fallbacks.force_multiple,
-                resume: (&mut fallbacks.gnu_resume, &mut fallbacks.lld_resume),
+            bald_par::temp_root(|par| {
+                bald_pe_extract_traverse::extract(
+                    par,
+                    bald_pe_extract_traverse::Input {
+                        paths,
+                        datas,
+                        entry,
+                        exports,
+                        objects,
+                        cache,
+                        lto,
+                        phase,
+                        requesters: &fallbacks.requesters,
+                        library_indexes: &mut fallbacks.library_indexes,
+                        force_multiple: fallbacks.force_multiple,
+                        resume: (&mut fallbacks.gnu_resume, &mut fallbacks.lld_resume),
+                    },
+                )
             })?
         }
     };

@@ -31,7 +31,10 @@ pub struct Input<'ctx, 'lto, 'a> {
     pub resume: (&'ctx mut Option<Box<bald_pe_extract_resume::Snapshot<'a>>>, &'ctx mut Option<LldResume<'a>>),
 }
 type LldResume<'a> = Box<bald_pe_extract_member::walk::Resume<'a>>;
-pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
+pub fn extract<'a>(
+    par: &bald_par::Par,
+    input: Input<'_, '_, 'a>,
+) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
     let Input {
         paths,
         datas,
@@ -92,8 +95,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     // must not clone and rehash every long C++ name in the corpus.
     let keyed: Vec<_> =
         objects.iter().zip(object_slots.iter()).map(|(object, &slot)| (object.as_ref(), (slot, u64::MAX))).collect();
-    let mut summaries =
-        bald_par::temp_root(|par| cached_archive_symbols_all(par, &keyed, names, symbol_cache, exports.gnu));
+    let mut summaries = cached_archive_symbols_all(par, &keyed, names, symbol_cache, exports.gnu);
     let eager_count = summaries.len();
     let slots: Cow<'_, [usize]> = if retained_native_members.is_empty() {
         Cow::Borrowed(object_slots)
@@ -215,8 +217,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         .transpose()?;
     if let Some(gnu) = &mut gnu {
         if exports.auto_import {
-            let aliases =
-                bald_par::temp_root(|par| gnu::Providers::cached_aliases(par, import_aliases, names, archives));
+            let aliases = gnu::Providers::cached_aliases(par, import_aliases, names, archives);
             gnu.auto_imports(aliases, ar_index);
         }
         gnu.restore_events(gnu_member_events);
@@ -297,9 +298,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         passes += 1;
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = bald_par::temp_root(|par| {
-                bald_pe_extract_runtime::roots(par, paths, archives, names, ar_index, lto, &objects)
-            })?
+            && let Some(roots) = bald_pe_extract_runtime::roots(par, paths, archives, names, ar_index, lto, &objects)?
         {
             runtime_checked = true;
             runtime_roots = roots;
@@ -359,10 +358,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         };
         let queue_inputs = (!exports.gnu).then(|| {
             let known = &*names;
-            bald_par::temp_root(|par| {
-                bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
-                    known.lookup(name)
-                })
+            bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
+                known.lookup(name)
             });
             // lld-link roots the delay-load helper with the entry point, after
             // reading the inputs, not with the command line's /INCLUDEs.
@@ -444,9 +441,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         };
         let (_, mut live_state) = if let Some(gnu) = &gnu {
             let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-                let load = bald_par::temp_root(|par| {
-                    bald_pe_extract_member::load(par, &mut held, (&inputs, &mut caches), loc, *reason, frontier)
-                })?;
+                let load =
+                    bald_pe_extract_member::load(par, &mut held, (&inputs, &mut caches), loc, *reason, frontier)?;
                 Ok(load.symbols().clone())
             };
             bald_pe_extract_scan::walk::extend_with_retry(
@@ -485,9 +481,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             let mut taken = None;
             let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                 let step = (loc, *reason, frontier);
-                let (entry, new) = bald_par::temp_root(|par| {
-                    bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)
-                })?;
+                let (entry, new) =
+                    bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)?;
                 if first && new && entry.requests_unloaded && taken.is_none() {
                     let view = held.view((walk_base, import_base), requesters.len());
                     taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
@@ -501,10 +496,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 let mut fresh = before.walk();
                 let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                     let step = (loc, *reason, frontier);
-                    Ok(bald_par::temp_root(|par| {
-                        bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)
-                    })?
-                    .0)
+                    Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?.0)
                 };
                 let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
                 let mut differs = held.differs(&fresh);
@@ -541,9 +533,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // its speculative roots before any LTO/code generation is allowed.
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = bald_par::temp_root(|par| {
-                bald_pe_extract_runtime::roots(par, paths, archives, names, ar_index, lto, &objects)
-            })?
+            && let Some(roots) = bald_pe_extract_runtime::roots(par, paths, archives, names, ar_index, lto, &objects)?
         {
             runtime_checked = true;
             runtime_roots = roots;
