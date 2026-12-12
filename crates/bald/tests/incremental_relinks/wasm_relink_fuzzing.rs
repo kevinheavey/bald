@@ -55,6 +55,7 @@ impl Wasm {
                 hub_tail: "__attribute__((export_name(\"run\"))) unsigned run(void) \
                            { return fuzz_check(); }\n",
                 call_hook: None,
+                data_hook: None,
                 table: None,
                 custom_section: None,
                 imports: &[],
