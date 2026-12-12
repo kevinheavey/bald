@@ -12,7 +12,10 @@ pub const PAGE: u64 = 1 << bald_macho_types::CS_PAGE_SIZE_LOG2;
 /// them. A borrowed page was compared and found changed when inserted.
 type Page<'i> = (Option<Vec<u8>>, Cow<'i, [u8]>);
 
-pub struct Overlay<'f, 'i> {
+/// Only this phase can be passed to the link-edit rebuilder and signer.
+pub type LinkeditOverlay<'f, 'i> = Overlay<'f, 'i, true>;
+
+pub struct Overlay<'f, 'i, const LINKEDIT: bool = false> {
     file: &'f File,
     /// Writes must stay below this: the old file's link-edit data, which
     /// the patch rebuilds separately.
@@ -61,13 +64,26 @@ impl<'f, 'i> Overlay<'f, 'i> {
         }
     }
 
+    /// A cached partial page cannot be reused across a widened limit.
+    /// The full linker places __LINKEDIT at a page boundary.
+    pub fn into_linkedit(self) -> Option<LinkeditOverlay<'f, 'i>> {
+        if !self.limit.is_multiple_of(PAGE) {
+            return None;
+        }
+        Some(Overlay {
+            file: self.file,
+            limit: u64::MAX,
+            file_len: self.file_len,
+            mapped: self.mapped,
+            compare_unmapped: self.compare_unmapped,
+            pages: self.pages,
+        })
+    }
+}
+
+impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
     pub fn file(&self) -> &'f File {
         self.file
-    }
-
-    /// Allow writes into the link-edit region after its layout is rebuilt.
-    pub fn allow_linkedit_writes(&mut self) {
-        self.limit = u64::MAX;
     }
 
     /// Page `index` as the patch leaves it, if it is loaded.
@@ -276,9 +292,26 @@ mod tests {
             assert!(overlay.write(PAGE, b"bad").is_none());
             assert!(overlay.write(u64::MAX, b"bad").is_none());
             assert_eq!(overlay.read(PAGE - 3, 5).unwrap(), b"\x07axyz");
-            overlay.allow_linkedit_writes();
-            assert!(overlay.write(PAGE + 2, b"!").is_none());
+            assert!(overlay.read(PAGE + 1, 2).is_none());
+            assert!(overlay.read(PAGE + 3, 1).is_none());
+            assert!(overlay.into_linkedit().is_none());
         }
+    }
+
+    #[test]
+    fn linkedit_keeps_body_edits_and_failed_writes_do_not_publish() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![7; PAGE as usize + 2]).unwrap();
+        let mut body = Overlay::new(&file, PAGE);
+        body.write(PAGE - 1, b"x").unwrap();
+        assert!(body.write(PAGE, b"y").is_none());
+        let mut overlay = body.into_linkedit().unwrap();
+        overlay.write(PAGE, b"y").unwrap();
+        assert!(overlay.write(u64::MAX, b"z").is_none());
+        assert_eq!(overlay.read(PAGE - 1, 2).unwrap(), b"xy");
+        let mut original = [0; 2];
+        overlay.read_original(PAGE - 1, &mut original).unwrap();
+        assert_eq!(original, [7; 2]);
     }
 
     #[test]

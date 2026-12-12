@@ -35,17 +35,19 @@ pub struct NeededLibraries<'link> {
 }
 
 /// The libraries a link keeps: GNU ld reads their symbols.
-pub struct Kept<'a> {
+pub struct Kept<'a, 'link> {
+    dsos: &'a [SharedObject<'link>],
+    needed: &'a NeededLibraries<'link>,
     /// By index into the libraries on the line.
-    pub line: Vec<bool>,
+    line: Vec<bool>,
     /// By index into `NeededLibraries::libraries`.
-    pub loaded: Vec<bool>,
+    loaded: Vec<bool>,
     /// The entries a kept library needs and nothing answers: the name, and
     /// the needing library's `name`.
     missing: Vec<(&'a [u8], &'a str)>,
 }
 
-impl Kept<'_> {
+impl<'a, 'link> Kept<'a, 'link> {
     /// GNU ld's warning for each entry the search did not find.
     pub fn missing_warnings(&self) -> Vec<String> {
         (self.missing.iter())
@@ -58,14 +60,37 @@ impl Kept<'_> {
             .collect()
     }
 
+    pub fn command_line(&self) -> &'a [SharedObject<'link>] {
+        self.dsos
+    }
+
+    pub fn keeps_loaded(&self, index: usize) -> bool {
+        self.loaded.get(index) == Some(&true)
+    }
+
+    /// Preserves the same command-line then transitive order as libraries().
+    pub fn searches(&self) -> impl Iterator<Item = (&'a SharedObject<'link>, &'a [Found])> + '_ {
+        let needed = self.needed;
+        let line = self
+            .dsos
+            .iter()
+            .zip(&self.line)
+            .filter(|(_, keep)| **keep)
+            .map(move |(library, _)| (library, needed.line.get(&library.name).map_or(&[][..], Vec::as_slice)));
+        let loaded = needed
+            .libraries
+            .iter()
+            .zip(&self.loaded)
+            .zip(&needed.loaded)
+            .filter(|((_, keep), _)| **keep)
+            .map(|((library, _), found)| (library, found.as_slice()));
+        line.chain(loaded)
+    }
+
     /// The kept libraries, those on the line first.
-    pub fn libraries<'s, 'link>(
-        &self,
-        dsos: &'s [SharedObject<'link>],
-        needed: &'s NeededLibraries<'link>,
-    ) -> Vec<&'s SharedObject<'link>> {
-        let line = (dsos.iter().zip(&self.line)).filter(|(_, kept)| **kept);
-        let loaded = (needed.libraries.iter().zip(&self.loaded)).filter(|(_, kept)| **kept);
+    pub fn libraries(&self) -> Vec<&'a SharedObject<'link>> {
+        let line = (self.dsos.iter().zip(&self.line)).filter(|(_, kept)| **kept);
+        let loaded = (self.needed.libraries.iter().zip(&self.loaded)).filter(|(_, kept)| **kept);
         line.chain(loaded).map(|(dso, _)| dso).collect()
     }
 }
@@ -81,12 +106,14 @@ enum By {
 /// from `needed`. A library on the line answers to its soname or the name
 /// it was given; a kept one ends the search, and a dropped --as-needed one
 /// is loaded instead, as GNU ld prefers it to the search directories.
-pub fn closure<'a>(
-    dsos: &'a [SharedObject<'_>],
+pub fn closure<'a, 'link>(
+    dsos: &'a [SharedObject<'link>],
     kept_line: impl Fn(usize) -> bool,
-    needed: &'a NeededLibraries<'_>,
-) -> Kept<'a> {
+    needed: &'a NeededLibraries<'link>,
+) -> Kept<'a, 'link> {
     let mut kept = Kept {
+        dsos,
+        needed,
         // Indirect weak-provider views can include speculative alternatives
         // with the same SONAME. Only the actual DT_NEEDED walk roots them.
         line: (0..dsos.len()).map(|index| !dsos[index].indirect && kept_line(index)).collect(),
@@ -146,11 +173,11 @@ pub fn closure<'a>(
 /// The libraries kept when `used_dsos` holds the --as-needed ones the
 /// link keeps; None when it keeps every library on the line and so every
 /// one loaded for DT_NEEDED.
-pub fn kept_by_selection<'a>(
-    dsos: &'a [SharedObject<'_>],
+pub fn kept_by_selection<'a, 'link>(
+    dsos: &'a [SharedObject<'link>],
     used_dsos: &FxHashSet<DsoId>,
-    needed: &'a NeededLibraries<'_>,
-) -> Option<Kept<'a>> {
+    needed: &'a NeededLibraries<'link>,
+) -> Option<Kept<'a, 'link>> {
     let kept_at = |index: usize| {
         !dsos[index].indirect && (!dsos[index].as_needed || used_dsos.contains(&DsoId::from_usize_unchecked(index)))
     };

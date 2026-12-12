@@ -145,7 +145,7 @@ pub fn drop_unneeded_exports(
     if let Some(kept) = &kept {
         let wanted: FxHashSet<GlobalId> = if rayon::current_num_threads() == 1 {
             // A single worker can collect directly without staging both vectors.
-            (kept.libraries(dsos, needed).into_iter())
+            (kept.libraries().into_iter())
                 .flat_map(|dso| bald_dynamic::export_candidate_names(std::slice::from_ref(dso), &[]))
                 .filter_map(|name| resolution.lookup_idx(name))
                 .map(|gidx| exported_spelling(files, resolution, gidx))
@@ -153,7 +153,7 @@ pub fn drop_unneeded_exports(
         } else {
             // Thousands of library names: hash and look them up in parallel.
             use rayon::prelude::*;
-            let names: Vec<&[u8]> = (kept.libraries(dsos, needed).into_iter())
+            let names: Vec<&[u8]> = (kept.libraries().into_iter())
                 .flat_map(|dso| bald_dynamic::export_candidate_names(std::slice::from_ref(dso), &[]))
                 .collect();
             let found: Vec<GlobalId> = {
@@ -175,8 +175,7 @@ pub fn drop_unneeded_exports(
         });
     }
     if script.is_some() || !resolution.start_stop_defined.is_empty() || !resolution.original_script_defs.is_empty() {
-        let libraries =
-            kept.map_or_else(|| dsos.iter().chain(&needed.libraries).collect(), |kept| kept.libraries(dsos, needed));
+        let libraries = kept.map_or_else(|| dsos.iter().chain(&needed.libraries).collect(), |kept| kept.libraries());
         bald_layout_dyn_common::export_versions::finish(
             &libraries,
             resolution,

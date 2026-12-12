@@ -62,15 +62,11 @@ pub fn apply(
         let text = std::mem::take(&mut script.version);
         let checked = script.implicit_version.take();
         let result = if let Some(checked) = checked {
-            match &mut elf.dynamic.version_script {
-                Some(version) => version.append_tokenized(&checked.text, checked.tokens),
-                None => bald_version_script::VersionScript::parse_tokenized(
-                    &checked.text,
-                    checked.tokens,
-                    elf.linking.ld_lld,
-                )
-                .map(|version| elf.dynamic.version_script = Some(version)),
-            }
+            bald_version_script::VersionScript::merge_implicit(
+                &mut elf.dynamic.version_script,
+                *checked,
+                elf.linking.ld_lld,
+            )
         } else {
             let text = text.join(&b'\n');
             match &mut elf.dynamic.version_script {

@@ -1,11 +1,14 @@
 use bald_macho_atoms::Folds;
 use bald_macho_input::MachoObject;
 
+use bald_macho_icf_candidates::Candidates;
 use bald_macho_icf_types::equality::equivalent;
-use bald_macho_icf_types::{Candidates, RefinementTarget, hash};
+use bald_macho_icf_types::{RefinementTarget, hash};
 
 pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates) -> Folds {
-    let Candidates { atoms, prepared, unwind } = candidates;
+    let atoms = candidates.atoms();
+    let prepared = candidates.prepared();
+    let unwind = candidates.unwind_by_object();
     let mut folds = Folds::default();
     let has_plain = unwind.iter().any(|object| !object.plain.is_empty());
     let coarse = vec![0; atoms.len()];
@@ -19,7 +22,7 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
                     || equivalent(
                         objects,
                         &coarse,
-                        &unwind,
+                        unwind,
                         has_plain,
                         (atoms[a], atoms[b]),
                         (&prepared[a].1, &prepared[b].1),

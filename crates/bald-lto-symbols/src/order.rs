@@ -60,25 +60,26 @@ pub fn retain_members<'link>(
     ranks: Option<&[usize]>,
 ) -> Result<()> {
     let ranks = ranks.filter(|ranks| !ranks.is_sorted());
+    let overflow = || anyhow::anyhow!("native load order exceeds 31 bits");
     for (index, unit) in raw.iter_mut().enumerate() {
         if live[index]
             && let RawInput::Member(member) = unit
         {
             let object = parse_object(par, storage, member.name, member.data)?;
-            let mut origin = object
-                .origin
-                .with_archive_name_len(member.archive_name_len)
-                .with_rank(member.rank)
-                .with_extraction_order(extracted[index]);
-            if let Some(ranks) = ranks {
-                origin = origin.with_load_order(ranks[index] as u32 + 1, extracted[index] != 0);
-            }
+            let mut origin = object.origin.with_archive_name_len(member.archive_name_len).with_rank(member.rank);
+            let order = match ranks {
+                Some(ranks) => ranks[index].checked_add(1).ok_or_else(overflow)?,
+                None => extracted[index] as usize,
+            };
+            origin = origin.try_with_load_order(order, extracted[index] != 0).ok_or_else(overflow)?;
             object.origin = origin;
             *unit = RawInput::Object(object);
         } else if live[index]
             && let (Some(ranks), RawInput::Object(object)) = (ranks, &*unit)
         {
-            let origin = object.origin.with_load_order(ranks[index] as u32 + 1, object.origin.extraction_order() != 0);
+            let order = ranks[index].checked_add(1).ok_or_else(overflow)?;
+            let origin =
+                object.origin.try_with_load_order(order, object.origin.extraction_order() != 0).ok_or_else(overflow)?;
             *unit = storage.with_arena(|arena| {
                 // SAFETY: the object and every borrowed view belong to link storage.
                 RawInput::Object(unsafe { arena.boxed_borrowed(ObjectFile { origin, ..(**object).clone() }) })

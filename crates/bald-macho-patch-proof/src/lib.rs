@@ -8,7 +8,7 @@ use bald_macho_patch_saved::{Edit, Saved};
 use bald_macho_patch_snapshot::fingerprint::{
     can_omit_member_hash, content, raw_bytes, structure, supported, window_bytes, windows,
 };
-use bald_macho_patch_snapshot::record::{member_name, selection_symbols};
+use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberRecord, ObjectRecord, Snapshot, path_beside};
 use std::os::unix::fs::FileExt as _;
 use std::path::Path;
@@ -237,8 +237,7 @@ fn patch_member<'input>(
     match record.object() {
         Err(symbols) => {
             // Selection reads only external names: the member stays out.
-            let now = selection_symbols(name, data, None);
-            if now == u64::MAX || now != symbols {
+            if selection_digest(name, data, None) != Some(symbols) {
                 return Err("an archive member the link left out now defines or needs other symbols".into());
             }
         }

@@ -19,7 +19,7 @@ pub fn complete_link(
     dependencies: &[std::path::PathBuf],
     phases: &[bald_timing::PhaseSample],
     done_fd: Option<i32>,
-    redirect: Option<&bald_special_output::Redirect>,
+    mut redirect: Option<&mut bald_special_output::Redirect>,
     elf: bool,
 ) -> bald_error_core::Result<Option<bald_output_retain::snapshot::Snapshot>> {
     use bald_error::ResultExt as _;
@@ -58,7 +58,7 @@ pub fn complete_link(
     // Rename the finished outputs into place before anything reads them by
     // name, and before the build system is told the link is done.
     output_transaction.publish(par).with_kind(ErrorKind::Environment)?;
-    if let Some(redirect) = redirect {
+    if let Some(redirect) = &mut redirect {
         redirect.finish(!args.common.relocatable).with_kind(ErrorKind::Environment)?;
     }
     bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some());

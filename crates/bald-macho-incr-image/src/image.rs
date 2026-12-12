@@ -76,10 +76,47 @@ pub struct Dysymtab {
     pub indirect_count: u32,
 }
 
+/// The original header and commands. Changes to the output are staged in
+/// the overlay, so these bytes and the parsed target always agree.
+pub struct Header {
+    bytes: Vec<u8>,
+    arch: bald_macho_core::Arch,
+    subtype: i32,
+}
+impl Header {
+    fn decode(bytes: Vec<u8>) -> Option<(Self, bald_macho_types::MachHeader64)> {
+        let header: bald_macho_types::MachHeader64 = bald_binary_read::pod(&bytes, 0)?;
+        if header.magic != bald_macho_types::MH_MAGIC_64 {
+            return None;
+        }
+        let arch = bald_macho_core::Arch::from_cputype(header.cputype)?;
+        Some((Self { bytes, arch, subtype: header.cpusubtype }, header))
+    }
+    /// The fixed 64-bit header, with optional load commands.
+    pub fn parse(bytes: Vec<u8>) -> Option<Self> {
+        Self::decode(bytes).map(|(head, _)| head)
+    }
+    #[inline]
+    pub fn arch(&self) -> bald_macho_core::Arch {
+        self.arch
+    }
+    pub fn target(&self) -> (bald_macho_core::Arch, i32) {
+        (self.arch, self.subtype)
+    }
+    pub fn arm64e(&self) -> bool {
+        self.arch == bald_macho_core::Arch::Arm64 && self.subtype & 0x00ff_ffff == bald_macho_types::CPU_SUBTYPE_ARM64E
+    }
+}
+impl std::ops::Deref for Header {
+    type Target = [u8];
+    fn deref(&self) -> &Self::Target {
+        &self.bytes
+    }
+}
+
 pub struct OutputImage {
     /// The header and load commands.
-    pub head: Vec<u8>,
-    pub arch: bald_macho_core::Arch,
+    pub head: Header,
     pub uuid_field: usize,
     pub segments: Vec<Segment>,
     pub sections: Vec<Section>,
@@ -159,18 +196,14 @@ impl OutputImage {
     pub fn read(file: &File) -> Option<Self> {
         let mut head = vec![0; 32];
         read_exact_at(file, &mut head, 0).ok()?;
-        if read_u32_le(&head, 0)? != bald_macho_types::MH_MAGIC_64 {
-            return None;
-        }
-        let arch = bald_macho_core::Arch::from_cputype(read_u32_le(&head, 4)? as i32)?;
-        head.resize(32 + read_u32_le(&head, 20)? as usize, 0);
-        read_exact_at(file, &mut head[32..], 32).ok()?;
+        let (mut head, header) = Header::decode(head)?;
+        head.bytes.resize(32 + header.sizeofcmds as usize, 0);
+        read_exact_at(file, &mut head.bytes[32..], 32).ok()?;
         let (mut uuid_field, mut symtab, mut dysymtab, mut dyld_info) = (None, None, None, None);
         let mut segments = Vec::new();
         let mut sections = Vec::new();
         let mut linkedit = [LinkeditData::default(); 5];
         let mut dylibs = Vec::new();
-        let header: bald_macho_types::MachHeader64 = bald_binary_read::pod(&head, 0)?;
         for (at, command, bytes) in bald_macho_read::command_iter(&head, &header).ok()? {
             let (command, size) = (command.cmd, bytes.len());
             let data = |offset| -> Option<LinkeditData> {
@@ -262,7 +295,6 @@ impl OutputImage {
         }
         Some(Self {
             head,
-            arch,
             uuid_field: uuid_field?,
             segments,
             sections,
@@ -349,5 +381,23 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
             // SAFETY: as above.
             unsafe { libc::posix_fadvise(file.as_raw_fd(), offset, i64::from(len), libc::POSIX_FADV_WILLNEED) };
         }
+    }
+}
+
+#[test]
+fn target_preserves_capability_bits_but_masks_them_for_arm64e() {
+    use bald_macho_types::{CPU_SUBTYPE_ARM64E, CPU_TYPE_ARM64, CPU_TYPE_X86_64, MH_MAGIC_64};
+    let subtype = CPU_SUBTYPE_ARM64E | i32::MIN;
+    for cpu in [CPU_TYPE_ARM64, CPU_TYPE_X86_64] {
+        let mut bytes = vec![0; 32];
+        bytes[..4].copy_from_slice(&MH_MAGIC_64.to_le_bytes());
+        bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
+        bytes[8..12].copy_from_slice(&subtype.to_le_bytes());
+        let header = Header::parse(bytes.clone()).unwrap();
+        assert_eq!(header.target().1, subtype);
+        assert_eq!(header.arm64e(), cpu == CPU_TYPE_ARM64);
+        assert_eq!(&*header, bytes.as_slice());
+        bytes.truncate(31);
+        assert!(Header::parse(bytes).is_none());
     }
 }

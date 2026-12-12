@@ -6,9 +6,26 @@ use bald_wasm_object::object::{Import, Object};
 use bald_wasm_options::Options;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Immutable liveness after all archive, wrapper and synthetic objects were appended.
+pub struct Activity(Vec<bool>);
+impl Activity {
+    pub fn for_objects(objects: &[Object<'_>], mask: Vec<bool>) -> Option<Self> {
+        (objects.len() == mask.len()).then_some(Self(mask))
+    }
+    pub fn into_mask(self) -> Vec<bool> {
+        self.0
+    }
+}
+impl std::ops::Deref for Activity {
+    type Target = [bool];
+    fn deref(&self) -> &[bool] {
+        &self.0
+    }
+}
+
 /// Resolved input data carried through memory placement and symbol assignment.
 pub struct ResolvedInputs<'a> {
-    pub active: Vec<bool>,
+    pub active: Activity,
     pub address_limit: u64,
     pub archive_pool: Option<ArchivePool>,
     pub defs: Definitions<'a>,
@@ -155,4 +172,14 @@ pub struct Initializer {
 
 pub fn reserve_ctors(opts: &Options) -> bool {
     !opts.module.gc.enabled() && !opts.relocatable()
+}
+
+#[test]
+fn post_resolution_activity_includes_generated_objects() {
+    let objects = [Object::default(), Object::default(), Object::default()];
+    assert!(Activity::for_objects(&objects, vec![true; 2]).is_none());
+    assert!(Activity::for_objects(&objects, vec![true; 4]).is_none());
+    let mask = Activity::for_objects(&objects, vec![true, false, true]).unwrap();
+    assert!(mask[2]);
+    assert_eq!(mask.into_mask(), [true, false, true]);
 }

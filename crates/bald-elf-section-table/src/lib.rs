@@ -155,6 +155,39 @@ pub fn parse(data: &[u8]) -> Result<Image> {
     Ok(Image { format, phoff: e_phoff, ehdr: data[..format.ehdr_size()].to_vec(), phdrs, shdrs, shstrndx: e_shstrndx })
 }
 
+/// A section-table row for emission. The name indexes the output string table.
+#[derive(Clone, Copy, Default)]
+pub struct WireShdr {
+    pub name: u32,
+    pub sh_type: u32,
+    pub flags: u64,
+    pub addr: u64,
+    pub offset: u64,
+    pub size: u64,
+    pub link: u32,
+    pub info: u32,
+    pub align: u64,
+    pub entsize: u64,
+}
+
+impl WireShdr {
+    pub fn append(self, format: Format, out: &mut Vec<u8>) -> Result<()> {
+        let Self { name, sh_type, flags, addr, offset, size, link, info, align, entsize } = self;
+        let endian = format.endian;
+        out.extend_from_slice(&endian.bytes32(name));
+        out.extend_from_slice(&endian.bytes32(sh_type));
+        for value in [flags, addr, offset, size] {
+            format.append_word(out, value)?;
+        }
+        out.extend_from_slice(&endian.bytes32(link));
+        out.extend_from_slice(&endian.bytes32(info));
+        for value in [align, entsize] {
+            format.append_word(out, value)?;
+        }
+        Ok(())
+    }
+}
+
 /// Append one section header in the image's class and byte order.
 #[expect(clippy::too_many_arguments)]
 pub fn write_shdr(
@@ -171,18 +204,7 @@ pub fn write_shdr(
     align: u64,
     entsize: u64,
 ) -> Result<()> {
-    let endian = format.endian;
-    out.extend_from_slice(&endian.bytes32(name));
-    out.extend_from_slice(&endian.bytes32(sh_type));
-    for value in [flags, addr, offset, size] {
-        format.append_word(out, value)?;
-    }
-    out.extend_from_slice(&endian.bytes32(link));
-    out.extend_from_slice(&endian.bytes32(info));
-    for value in [align, entsize] {
-        format.append_word(out, value)?;
-    }
-    Ok(())
+    WireShdr { name, sh_type, flags, addr, offset, size, link, info, align, entsize }.append(format, out)
 }
 
 /// Append the headers a rewritten table ends with: the appended section's,
@@ -194,36 +216,25 @@ pub fn write_trailing_shdrs(
     (shstrtab_name, shstrtab_offset, shstrtab_len): (u32, u64, usize),
 ) -> Result<()> {
     if let Some((name, offset, len)) = appended {
-        write_shdr(
-            format,
-            out,
+        WireShdr {
             name,
-            SHT_PROGBITS,
-            0,
-            0,
+            sh_type: SHT_PROGBITS,
             offset,
-            u64::try_from(len).map_err(|e| int_context(e, "ELF extra-section size exceeds u64"))?,
-            0,
-            0,
-            4,
-            0,
-        )?;
+            size: u64::try_from(len).map_err(|e| int_context(e, "ELF extra-section size exceeds u64"))?,
+            align: 4,
+            ..WireShdr::default()
+        }
+        .append(format, out)?;
     }
-    write_shdr(
-        format,
-        out,
-        shstrtab_name,
-        SHT_STRTAB,
-        0,
-        0,
-        shstrtab_offset,
-        u64::try_from(shstrtab_len).map_err(|e| int_context(e, "ELF section-name table size exceeds u64"))?,
-        0,
-        0,
-        1,
-        0,
-    )?;
-    Ok(())
+    WireShdr {
+        name: shstrtab_name,
+        sh_type: SHT_STRTAB,
+        offset: shstrtab_offset,
+        size: u64::try_from(shstrtab_len).map_err(|e| int_context(e, "ELF section-name table size exceeds u64"))?,
+        align: 1,
+        ..WireShdr::default()
+    }
+    .append(format, out)
 }
 
 /// How the ELF header and section 0 number a table of `count` headers whose
@@ -254,7 +265,7 @@ impl Numbering {
     pub fn write_null(&self, format: Format, out: &mut Vec<u8>) -> Result<()> {
         let size = if self.e_shnum == 0 { self.count } else { 0 };
         let link = if self.e_shstrndx == SHN_XINDEX { self.names } else { 0 };
-        write_shdr(format, out, 0, SHT_NULL, 0, 0, 0, size, link, 0, 0, 0)
+        WireShdr { sh_type: SHT_NULL, size, link, ..WireShdr::default() }.append(format, out)
     }
 }
 
@@ -285,6 +296,40 @@ mod tests {
     use crate::format::Format;
     use bald_binary_read::endian::Endian;
     use bald_elf_types::{SHT_NULL, SHT_STRTAB};
+
+    #[test]
+    fn wire_header_writes_named_fields_in_both_classes_and_orders() {
+        let row = super::WireShdr {
+            name: 1,
+            sh_type: 2,
+            flags: 3,
+            addr: 4,
+            offset: 5,
+            size: 6,
+            link: 7,
+            info: 8,
+            align: 9,
+            entsize: 10,
+        };
+        for is64 in [false, true] {
+            for endian in [Endian::Little, Endian::Big] {
+                let format = Format { is64, endian };
+                let mut actual = Vec::new();
+                row.append(format, &mut actual).unwrap();
+                let mut expected = Vec::new();
+                for value in 1..=10 {
+                    if is64 && matches!(value, 3..=6 | 9 | 10) {
+                        expected.extend_from_slice(&endian.bytes64(u64::from(value)));
+                    } else {
+                        expected.extend_from_slice(&endian.bytes32(value));
+                    }
+                }
+                assert_eq!(actual, expected);
+                let wide = super::WireShdr { offset: 1 << 32, ..row };
+                assert_eq!(wide.append(format, &mut Vec::new()).is_ok(), is64);
+            }
+        }
+    }
 
     #[test]
     fn extended_numbering_round_trips() {

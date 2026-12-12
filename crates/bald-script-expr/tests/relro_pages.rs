@@ -64,3 +64,17 @@ fn gnu_keeps_max_page_rounding_and_its_operands() {
         assert_eq!(env.note.get(), enabled.then_some((env.dot + 24, 0x20000, env.dot)));
     }
 }
+
+#[test]
+fn segment_operands_follow_section_and_dialect_rules() {
+    use bald_script_expr::eval::eval_in;
+    for lld in [false, true] {
+        let env = Context { dot: 42, common: 4096, lld, enabled: true, note: Cell::new(None) };
+        let end = Expr::DataSegmentEnd(Box::new(Expr::Num(99)));
+        assert_eq!(eval_in(&end, &env, Some(".text")).unwrap().0, if lld { 42 } else { 0 });
+        assert_eq!(eval(&end, &env).unwrap(), if lld { 42 } else { 99 });
+        let relro = Expr::DataSegmentRelroEnd(Box::new(Expr::Num(0)), Box::new(Expr::Dot));
+        eval_in(&relro, &env, Some(".text")).unwrap();
+        assert_eq!(env.note.get().is_some(), lld);
+    }
+}

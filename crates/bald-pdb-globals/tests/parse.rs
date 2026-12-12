@@ -173,10 +173,11 @@ fn alias_flags_follow_the_named_provider_at_a_shared_address() {
             (public(b"z", true), key(b"c")),
             (public(b"q", false), key(b"d")),
             (public(b"r", true), key(b"missing")),
+            (public(b"s", false), key(b"missing")),
         ],
         name_key: key,
     }
     .append(&mut publics, &psi, &records)
     .unwrap();
-    assert_eq!(publics[2..].iter().map(|p| p.function).collect::<Vec<_>>(), [false, true, false, true, true]);
+    assert_eq!(publics[2..].iter().map(|p| p.function).collect::<Vec<_>>(), [false, true, false, true, true, false]);
 }

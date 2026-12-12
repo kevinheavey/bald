@@ -143,7 +143,7 @@ fn verify_sources<const SELECTED: bool>(
         &inputs,
         &options.donors,
         options.cet,
-        bald_gnu_properties::Target::new(true, false, lld),
+        bald_gnu_properties::Target::new(bald_elf_types::Arch::X86_64, lld),
     )
     .map_err(|e| e.to_string())?;
     if !lld {

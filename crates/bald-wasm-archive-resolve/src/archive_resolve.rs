@@ -76,24 +76,10 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let eager = objects.len();
     let mut symbol_ids = load_order::Symbols::default();
     let mut member_objects = vec![None; lazy.len()];
-    let mut member_bitcode = vec![None; lazy.len()];
-    let bald_wasm_archive_index::Providers {
-        mut names,
-        ids: member_ids,
-        lengths: member_lengths,
-        count: provider_names,
-    } = bald_wasm_archive_index::intern(par, &lazy, archive_pool.as_ref());
-    let mut remaining = member_ids.as_slice();
-    let member_definitions: Vec<_> = member_lengths
-        .into_iter()
-        .map(|len| {
-            let (member, rest) = remaining.split_at(len);
-            remaining = rest;
-            member
-        })
-        .collect();
-    debug_assert!(remaining.is_empty());
-    let mut extraction = bald_wasm_archive_index::order(&names, provider_names, &lazy, &member_definitions)?;
+    let mut member_bitcode = bald_wasm_archive_lto::SelectedBitcode::new(lazy.len());
+    let mut member_ids = Vec::new();
+    let bald_wasm_archive_index::Providers { mut names, members: member_definitions, order: mut extraction } =
+        bald_wasm_archive_index::intern(par, &lazy, archive_pool.as_ref(), &mut member_ids)?;
     // Include interned bitcode metadata, unlike the native fast-path estimate.
     let lazy_names = names.symbol_count();
     timer.phase("wasm-inputs");
@@ -354,13 +340,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     extraction_rows.push((index, (reference, member.name.to_owned(), symbol)));
                 }
                 if bald_llvm_lto::is_bitcode(member.bytes) {
-                    member_bitcode[index] = Some(lto.input_count());
-                    lto.add_lazy_metadata(
-                        member.name,
-                        member.bytes,
-                        member.bitcode_metadata.take().expect("unselected bitcode metadata"),
-                        opts,
-                    )?;
+                    member_bitcode.admit(index, &mut lazy, &mut lto, opts)?;
                 } else {
                     // A selected member can introduce an earlier dependency than
                     // another cached member. Consume errors only when selected.
@@ -425,7 +405,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     members: &member_objects,
                     symbols: &symbol_ids,
                     bitcode_positions: &bitcode_positions,
-                    bitcode_members: &member_bitcode,
+                    bitcode_members: member_bitcode.positions(),
                     selected_for: &selected_for,
                     shared: (&shared_definitions, &library_positions),
                     runtime_roots: &runtime.selected_roots,
@@ -448,22 +428,10 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     let unreached = order.unreached;
                     extract_as_wasm_ld(&mut active, &member_objects, &unreached);
                     extraction_rows.retain(|(member, _)| !unreached.contains(member));
-                    // Return unreached bitcode members to their archives, last
-                    // input first, and replay without them.
-                    let mut returned = (unreached.iter())
-                        .filter_map(|&member| Some((member_bitcode[member]?, member)))
-                        .collect::<Vec<_>>();
-                    returned.sort_unstable_by(|a, b| b.cmp(a));
-                    for &(input, member) in &returned {
-                        lazy[member].bitcode_metadata = Some(lto.remove(input));
-                        member_bitcode[member] = None;
-                        for later in member_bitcode.iter_mut().flatten() {
-                            *later -= usize::from(*later > input);
-                        }
+                    if member_bitcode.return_unreached(&unreached, &mut lazy, &mut lto, |member| {
                         extraction.deselect(member);
                         queue.invalidate();
-                    }
-                    if !returned.is_empty() {
+                    }) {
                         if lto.input_count() == 0 {
                             // Nothing is left to compile.
                             for object in lto.retire_generated() {

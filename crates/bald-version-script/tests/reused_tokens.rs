@@ -17,3 +17,16 @@ fn checked_implicit_tokens_keep_symbol_and_node_policies() {
         assert!(VersionScript::parse_tokenized(body, tokenize_gnu_implicit(body).unwrap(), false).is_err());
     }
 }
+
+#[test]
+fn implicit_input_uses_the_destination_dialect_when_appending() {
+    use bald_version_script_lex::ImplicitVersion;
+    let first = b"FIRST { global: first; };";
+    let second = b"SECOND {\n global: second;\n} FIRST;";
+    for lld in [true, false] {
+        let mut slot = None;
+        VersionScript::merge_implicit(&mut slot, ImplicitVersion::gnu(first.to_vec()).unwrap(), lld).unwrap();
+        VersionScript::merge_implicit(&mut slot, ImplicitVersion::gnu(second.to_vec()).unwrap(), !lld).unwrap();
+        assert!(slot.unwrap().has_named_version());
+    }
+}

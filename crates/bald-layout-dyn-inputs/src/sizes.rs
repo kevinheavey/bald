@@ -20,7 +20,7 @@ pub fn settle(
     }
     let mut changed = false;
     for (&global, metadata) in &selection.effective_dynamic {
-        if metadata.source.dso().is_none() && imports.0.contains_key(&global) && imports.0[&global].size() {
+        if metadata.source.dso().is_none() && imports.0.get(&global).is_some_and(|references| references.size()) {
             flags[global.index()] |= GF_STATIC_SIZE;
             changed = true;
         }

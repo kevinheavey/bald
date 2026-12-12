@@ -14,6 +14,7 @@ static int (*get[3])(void *, int, struct sym *);
 static int (*input)(const void *, struct file *);
 static int (*release)(const void *);
 static int (*view)(void *, const void **);
+static int (*message)(int, const char *, ...);
 static int (*addfile)(const char *);
 static int (*addlib)(const char *);
 static int (*addpath)(const char *);
@@ -30,6 +31,17 @@ static int claim(const struct file *f, int *claimed) {
   if(input(f->handle,&reopened) || reopened.size != f->size ||
      read(reopened.fd,copy,4)!=4 || view(f->handle,&bytes) ||
      memcmp(copy,bytes,4) || release(f->handle)) return 3;
+  if(mode == 10) {
+    if(!count) {
+      handles[count++]=f->handle;
+      *claimed=1;
+      return message(2,"failed during claim");
+    }
+    /* The next claim may reuse its descriptor, but never its handle. */
+    if(!input(handles[0],&reopened)) return 3;
+    *claimed=0;
+    return 0;
+  }
   handles[count++]=f->handle;
   struct sym s={.name="probe",.def=0,.size=4};
   if(add(f->handle,1,&s)) return 3;
@@ -87,6 +99,7 @@ int onload(struct tv *t) {
     case 25: get[1]=t->u.ptr; break;
     case 28: get[2]=t->u.ptr; break;
     case 10: addfile=t->u.ptr; break;
+    case 11: message=t->u.ptr; break;
     case 12: input=t->u.ptr; break;
     case 13: release=t->u.ptr; break;
     case 14: addlib=t->u.ptr; break;
@@ -94,7 +107,7 @@ int onload(struct tv *t) {
     case 18: view=t->u.ptr; break;
   }
   if(!regclaim||!regall||!regclean||!add||!get[0]||!get[1]||!get[2]||
-     !addfile||!input||!release||!addlib||!addpath||!view||!output) return 3;
+     !addfile||!input||!release||!addlib||!addpath||!view||!output||!message) return 3;
   if(mode==5) return 3;
   if((mode==7 || mode==8 || mode==9) && (!regclaim2 || regclaim2(claim_v2))) return 3;
   return regclaim(claim) || regall(finish) || regclean(cleanup);

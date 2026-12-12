@@ -25,9 +25,7 @@ fn output_executor_observes_every_alias_before_rewriting_any_alias() {
         put(160, 8, 0x20);
         image[0x200..0x204].copy_from_slice(&kind.pad());
         std::fs::write(&path, image).unwrap();
-        let groups: Vec<_> = (0..2)
-            .map(|_| Arc::new(LandingPads { sites: vec![(0x200, true)], kind, observed: bald_par::Once::new() }))
-            .collect();
+        let groups: Vec<_> = (0..2).map(|_| Arc::new(LandingPads::new(kind, vec![(0x200, true)]))).collect();
         let plan = PatchPlan {
             lld: false,
             repairs: Vec::new(),
@@ -45,7 +43,7 @@ fn output_executor_observes_every_alias_before_rewriting_any_alias() {
         .unwrap();
         bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
         for group in groups {
-            assert_eq!(group.observed.get().unwrap(), &[kind.pad()]);
+            assert_eq!(group.observed().unwrap(), &[kind.pad()]);
         }
         assert_eq!(&std::fs::read(&path).unwrap()[0x200..0x204], &kind.nop());
     }

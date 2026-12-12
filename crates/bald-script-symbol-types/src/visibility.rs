@@ -29,7 +29,6 @@ pub(super) fn inherit<'a>(
                     edge(target, index);
                     visibility
                 }
-                TypeSource::Visiting => unreachable!("sources have not been visited"),
             };
             visibility.push(value);
             if let Some(prior) = previous.insert(name, index) {

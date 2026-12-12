@@ -153,15 +153,25 @@ pub fn protected_room(slack: bool, arch: Arch, got_size: u64, outsecs: &mut [Out
 pub fn rooms(outsecs: &[OutputSection], order: &[OutputSectionId], end: u64) -> Vec<(u64, u64)> {
     let mut rooms = Vec::new();
     let mut pending: Option<(u64, u64)> = None;
+    let mut previous_end = 0;
     for &i in order {
         let section = &outsecs[i];
         if section.flags & SHF_ALLOC != 0 || section.is_nobits() {
             continue;
         }
         let offset = section.offset.get();
-        rooms.extend(pending.take().filter(|&(start, stop)| offset >= stop || offset + section.size <= start));
+        // Only add_room's monotone, disjoint layout proves that a gap is
+        // vacant. A later section could otherwise invalidate any earlier gap.
+        if offset < previous_end {
+            return Vec::new();
+        }
+        let Some(next) = offset.checked_add(section.size).filter(|&next| next <= end) else {
+            return Vec::new();
+        };
+        previous_end = next;
+        rooms.extend(pending.take().filter(|&(_, stop)| offset >= stop));
         if section.name.starts_with(b".debug_") && section.size != 0 {
-            pending = Some((offset + section.size, offset + section.size + room(section.size)));
+            pending = next.checked_add(room(section.size)).map(|stop| (next, stop));
         }
     }
     rooms.extend(pending.filter(|&(_, stop)| end >= stop));

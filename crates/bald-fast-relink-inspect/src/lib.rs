@@ -532,7 +532,7 @@ fn record_digest(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes, has
 fn cache_repair(loaded: &Loaded<'_>, candidate: &FileCheck<'_>, verified_time: Option<NoteTime>) -> CacheMtimeRepair {
     CacheMtimeRepair {
         path: candidate.path.to_owned(),
-        note_mtime_off: candidate.mtime_field_off,
+        note_mtime_off: candidate.fields.mtime(),
         entry_mtime_off: candidate
             .renamed
             .then(|| loaded.index.get(candidate.cache_path.as_bytes()))
@@ -562,9 +562,7 @@ pub fn build_patch_file(
             size: candidate.size,
             mtime_ns: candidate.mtime_ns,
             chash: candidate.chash,
-            size_field_off: candidate.size_field_off,
-            mtime_field_off: candidate.mtime_field_off,
-            chash_field_off: candidate.chash_field_off,
+            fields: candidate.fields,
             path_field_off: candidate.path_field_off,
         },
         data,
@@ -578,6 +576,28 @@ mod tests {
     use super::{Candidate, CandidateKind, FileCheck, inspection_bytes};
     use bald_input_name::MetadataIdentity;
     #[test]
+    fn note_fields_keep_the_optional_row_compact() {
+        use bald_input_cache_patch::NoteFields;
+        assert_eq!(std::mem::size_of::<Option<NoteFields>>(), std::mem::size_of::<usize>());
+        let fields = test_fields();
+        assert_eq!((fields.size(), fields.mtime(), fields.hash()), (40, 48, 56));
+    }
+    fn test_fields() -> bald_input_cache_patch::NoteFields {
+        (&bald_input_cache_notes::CacheNoteView {
+            path: "input.o",
+            size: 4,
+            mtime_ns: 0,
+            stamp: 0,
+            content_hash: 0,
+            size_field_offset: 40,
+            mtime_field_offset: 48,
+            content_hash_field_offset: 56,
+            path_field_offset: 64,
+        })
+            .try_into()
+            .unwrap()
+    }
+    #[test]
     fn inspection_budget_counts_current_sizes() {
         let check = FileCheck {
             cache_path: "input.o",
@@ -588,9 +608,7 @@ mod tests {
             mtime_ns: 0,
             stamp: 0,
             chash: 0,
-            size_field_off: 0,
-            mtime_field_off: 0,
-            chash_field_off: 0,
+            fields: test_fields(),
             path_field_off: 0,
         };
         let candidate = Candidate {
@@ -620,9 +638,7 @@ mod tests {
             mtime_ns: observed.mtime_ns,
             stamp: 0,
             chash: 0,
-            size_field_off: 0,
-            mtime_field_off: 0,
-            chash_field_off: 0,
+            fields: test_fields(),
             path_field_off: 0,
         };
         let reads = Reads {

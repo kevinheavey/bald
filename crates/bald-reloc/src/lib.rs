@@ -572,6 +572,11 @@ pub fn relr_packability_changed(
     deletions: &Deletions,
     word: u64,
 ) -> Result<bool> {
+    // Missing file rows are not evidence that relaxation preserved the
+    // packed set. Request a fresh scan instead of truncating the comparison.
+    if files.len() != sites.len() {
+        return Ok(true);
+    }
     for (file_index, (object, sites)) in files.iter().zip(sites).enumerate() {
         for site in sites {
             let section = site.section();
@@ -862,4 +867,11 @@ pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[
 /// RISC-V, which can only crash; Bald imports it wherever a loader runs.
 pub fn imports_ignored_strong(shared: bool, lld: bool, loader: bool) -> bool {
     shared || lld || loader
+}
+
+#[test]
+fn relr_recount_requires_one_site_row_per_file() {
+    let deleted = Deletions::default();
+    assert!(!relr_packability_changed(&[], &[], &deleted, 8).unwrap());
+    assert!(relr_packability_changed(&[], &[vec![]], &deleted, 8).unwrap());
 }

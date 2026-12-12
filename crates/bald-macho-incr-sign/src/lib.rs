@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{Be, ByteOrder};
 use bald_macho_incr_image::image::OutputImage;
-use bald_macho_incr_image::overlay::{Overlay, PAGE};
+use bald_macho_incr_image::overlay::{LinkeditOverlay, PAGE};
 use bald_macho_incr_linkedit::linkedit::Tail;
 use bald_macho_sign::pages::changed_hash_slots;
 use std::fs::File;
@@ -50,7 +50,7 @@ pub fn sign(
     par: &bald_par::Par,
     file: &File,
     image: &OutputImage,
-    overlay: &mut Overlay<'_, '_>,
+    overlay: &mut LinkeditOverlay<'_, '_>,
     tail: &Tail,
     cached: &mut Vec<[u8; 32]>,
 ) -> Result<Signed, String> {
@@ -78,7 +78,7 @@ pub fn sign(
     };
     let end = code_limit + size as u64;
     // The commands first: they are on the pages the hashes cover.
-    let write = |overlay: &mut Overlay<'_, '_>, at: usize, bytes: &[u8]| -> Result<(), String> {
+    let write = |overlay: &mut LinkeditOverlay<'_, '_>, at: usize, bytes: &[u8]| -> Result<(), String> {
         overlay.write(at as u64, bytes).ok_or_else(|| "a load command cannot be written".into())
     };
     if !unsigned {
@@ -87,7 +87,7 @@ pub fn sign(
     }
     let linkedit = image.segment("__LINKEDIT").ok_or("the image has no __LINKEDIT")?;
     let filesize = end - linkedit.fileoff;
-    write(overlay, linkedit.command + 32, &filesize.next_multiple_of(image.arch.page()).to_le_bytes())?;
+    write(overlay, linkedit.command + 32, &filesize.next_multiple_of(image.head.arch().page()).to_le_bytes())?;
     write(overlay, linkedit.command + 48, &filesize.to_le_bytes())?;
 
     // Page hashes with the UUID zero, from which the UUID derives.
@@ -96,7 +96,7 @@ pub fn sign(
         return Err("the UUID straddles a page".into());
     }
     overlay.write(image.uuid_field as u64, &[0; 16]).ok_or("the UUID cannot be written")?;
-    let page_bytes = |overlay: &mut Overlay<'_, '_>, index: u64| -> Option<Vec<u8>> {
+    let page_bytes = |overlay: &mut LinkeditOverlay<'_, '_>, index: u64| -> Option<Vec<u8>> {
         let start = index * PAGE;
         overlay.read(start, (code_limit - start).min(PAGE) as usize)
     };

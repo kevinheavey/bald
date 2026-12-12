@@ -47,6 +47,18 @@ pub struct Needed {
     pub by_ordinal: bool,
 }
 
+/// A PE thunk write and the range checked for it must have the same width.
+#[derive(Clone, Copy)]
+struct ThunkWidth(u64);
+impl ThunkWidth {
+    fn checked(entry: u64) -> DiagnosticResult<Self> {
+        match entry {
+            4 | 8 => Ok(Self(entry)),
+            _ => Err(invariant(format!("invalid PE import thunk width {entry}"))),
+        }
+    }
+}
+
 pub struct Idata {
     pub size: u64,
     pub dir_off: u64,
@@ -153,7 +165,7 @@ fn plan_at(
     dir_size: u64,
     ilt_off: u64,
     iat_off: u64,
-    entry: u64,
+    ThunkWidth(entry): ThunkWidth,
 ) -> DiagnosticResult<Idata> {
     let mut ilt_cur = ilt_off;
     let mut iat_cur = iat_off;
@@ -221,6 +233,7 @@ pub fn plan_gnu(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata>
 }
 
 fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResult<Idata> {
+    let width = ThunkWidth::checked(entry)?;
     // GNU scripts retain the null descriptor and align its end even without imports.
     // Other personalities elide the empty directory.
     if needed.is_empty() {
@@ -245,7 +258,7 @@ fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResul
     let ilt_size =
         groups.iter().try_fold(0u64, |size, (_, imports)| add(size, bytes_for::<1>(imports.len(), entry)?))?;
     let iat_off = add(ilt_off, ilt_size)?;
-    plan_at(&groups, 0, dir_size, ilt_off, iat_off, entry)
+    plan_at(&groups, 0, dir_size, ilt_off, iat_off, width)
 }
 
 /// Plan short-import records inside an existing traditional `.idata` output
@@ -271,9 +284,10 @@ fn plan_mixed_inner(
     body_off: u64,
     entry: u64,
 ) -> DiagnosticResult<Idata> {
+    let width = ThunkWidth::checked(entry)?;
     let groups = group(needed, false);
     let dir_size = bytes_for::<1>(groups.len(), 20)?;
-    plan_at(&groups, dir_off, dir_size, body_off, iat_off, entry)
+    plan_at(&groups, dir_off, dir_size, body_off, iat_off, width)
 }
 
 pub fn write(idata: &Idata, rva: u64) -> bald_error_core::Result<Vec<u8>> {
@@ -325,6 +339,7 @@ fn visit_writes<'a, const OVERLAY: bool>(
     planned_size: usize,
     mut visit: impl FnMut(ValidatedWrite<'a>),
 ) -> DiagnosticResult<()> {
+    let ThunkWidth(width) = ThunkWidth::checked(idata.entry)?;
     if OVERLAY && !idata.dlls.is_empty() {
         let null = add(idata.dir_off, bytes_for::<0>(idata.dlls.len(), 20)?)?;
         visit(ValidatedWrite::Zero(checked_range(null, 20, planned_size, "null descriptor")?, 20));
@@ -344,20 +359,18 @@ fn visit_writes<'a, const OVERLAY: bool>(
         for (import_index, import) in dll.imports.iter().enumerate() {
             let entry_offset = u64::try_from(import_index)
                 .ok()
-                .and_then(|index| index.checked_mul(idata.entry))
+                .and_then(|index| index.checked_mul(width))
                 .ok_or_else(|| invariant("PE import entry offset overflows u64"))?;
-            let ilt =
-                checked_range(add(dll.ilt_off, entry_offset)?, idata.entry as usize, planned_size, "lookup entry")?;
-            let iat =
-                checked_range(add(dll.iat_off, entry_offset)?, idata.entry as usize, planned_size, "address entry")?;
+            let ilt = checked_range(add(dll.ilt_off, entry_offset)?, width as usize, planned_size, "lookup entry")?;
+            let iat = checked_range(add(dll.iat_off, entry_offset)?, width as usize, planned_size, "address entry")?;
             // The ordinal flag is the entry's top bit, 31 in a PE32 image.
-            let ordinal_flag = 1u64 << (idata.entry * 8 - 1);
+            let ordinal_flag = 1u64 << (width * 8 - 1);
             let entry = if import.by_ordinal {
                 ordinal_flag | u64::from(import.hint)
             } else {
                 u64::from(encoded_rva(rva, import.hint_name_off, "hint/name")?)
             };
-            if idata.entry == 4 {
+            if width == 4 {
                 visit(ValidatedWrite::U32(ilt, entry as u32));
                 visit(ValidatedWrite::U32(iat, entry as u32));
             } else {
@@ -383,10 +396,10 @@ fn visit_writes<'a, const OVERLAY: bool>(
         visit(ValidatedWrite::Bytes(name_offset, dll.name.as_bytes()));
         if OVERLAY {
             visit(ValidatedWrite::Zero(name_offset + dll.name.len(), 1));
-            let end = bytes_for::<0>(dll.imports.len(), idata.entry)?;
+            let end = bytes_for::<0>(dll.imports.len(), width)?;
             for start in [dll.ilt_off, dll.iat_off] {
-                let offset = checked_range(add(start, end)?, idata.entry as usize, planned_size, "null thunk")?;
-                visit(ValidatedWrite::Zero(offset, idata.entry as usize));
+                let offset = checked_range(add(start, end)?, width as usize, planned_size, "null thunk")?;
+                visit(ValidatedWrite::Zero(offset, width as usize));
             }
         }
     }

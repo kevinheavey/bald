@@ -637,10 +637,12 @@ fn relax_layout<'link>(
         return complete(unrelaxed, resolution);
     }
     let prepared = match rebin {
-        Some((first, rebin)) if first.shape.can_rebin(inputs.files, &dels, options.scan.arch.word_size())? => rebin
-            .rebin(par, &dels, first.bin, &mut unrelaxed.sections.merge_writes)?
+        Some((first, rebin)) => rebin
+            .rebin_if(par, &dels, first.bin, &mut unrelaxed.sections.merge_writes, |files, deletions| {
+                first.shape.can_rebin(files, deletions, options.scan.arch.word_size())
+            })?
             .map(|bin| Prepared { bin, shape: first.shape, jump_sites: first.jump_sites }),
-        _ => None,
+        None => None,
     };
     drop(unrelaxed);
     build(par, diagnostics, cache, inputs, options, resolution, dels, prepared, hints)

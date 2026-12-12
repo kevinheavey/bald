@@ -7,7 +7,7 @@ use bald_elf_types::{
     R_X86_64_REX_GOTPCRELX, R_X86_64_SIZE32, R_X86_64_SIZE64, R_X86_64_TLSGD, R_X86_64_TLSLD, R_X86_64_TPOFF32,
     R_X86_64_TPOFF64,
 };
-use bald_x86_got_relax::{GotUse, classify_gotpcrel_for};
+use bald_x86_got_relax::{GotUse, GotWrite, classify_gotpcrel_for};
 
 /// What a relocation's symbol resolves to in the patched image.
 #[derive(Clone, Copy, Debug, Default)]
@@ -122,42 +122,64 @@ pub fn needs_got(
     executable: bool,
     context: &Context,
 ) -> bool {
-    is_got_load(kind) && relaxed(kind, section, offset, addend, target, executable, context) == GotUse::Slot
+    is_got_load(kind)
+        && matches!(relaxed(kind, section, (offset, 0), addend, target, executable, context), Relaxed::Slot)
 }
 
 fn is_got_load(kind: u32) -> bool {
     matches!(kind, R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX | R_X86_64_REX_GOTPCRELX)
 }
 
+enum Relaxed {
+    Lea,
+    Immediate(bald_x86_got_relax::Immediate),
+    Call,
+    Jump,
+    Slot,
+}
+
+#[inline]
 fn relaxed(
     kind: u32,
     section: &[u8],
-    offset: u64,
+    (offset, place): (u64, i64),
     addend: i64,
     target: &Target,
     executable: bool,
     context: &Context,
-) -> GotUse {
+) -> Relaxed {
     if !context.relax
         || !target.relaxable
         || target.import.is_some()
         || target.weak_undefined
         || context.pie && target.absolute
     {
-        return GotUse::Slot;
+        return Relaxed::Slot;
     }
     let form = classify_gotpcrel_for(kind, section, offset, addend, executable, context.lld);
-    if matches!(form, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
-        && bald_x86_got_relax::gotpcrel_reach::<0>(
+    let write = || {
+        GotWrite::decide(
             form,
+            kind,
             context.pie,
-            target.absolute,
-            (target.address as i64, addend, 0),
-        ) != bald_x86_got_relax::GotReach::Immediate
-    {
-        GotUse::Slot
-    } else {
-        form
+            target.absolute || !context.lld,
+            (target.address as i64, addend, place),
+        )
+    };
+    match form {
+        // A MOV never requests a new slot. If neither encoding fits,
+        // the existing PC32 check declines the patch at the final address.
+        GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea => match write() {
+            GotWrite::Immediate(plan) => Relaxed::Immediate(plan),
+            GotWrite::PcRelative | GotWrite::Slot => Relaxed::Lea,
+        },
+        GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => match write() {
+            GotWrite::Immediate(plan) => Relaxed::Immediate(plan),
+            GotWrite::PcRelative | GotWrite::Slot => Relaxed::Slot,
+        },
+        GotUse::RelaxCallToDirect => Relaxed::Call,
+        GotUse::RelaxJumpToDirect => Relaxed::Jump,
+        GotUse::Slot => Relaxed::Slot,
     }
 }
 
@@ -257,37 +279,26 @@ pub fn apply(
             Ok(None)
         }
         R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX | R_X86_64_REX_GOTPCRELX => {
-            match relaxed(kind, section, offset, addend, target, executable, context) {
-                form @ (GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea) => {
-                    if bald_x86_got_relax::gotpcrel_reach::<0>(
-                        form,
-                        context.pie,
-                        target.absolute || !context.lld,
-                        (s, addend, place),
-                    ) == bald_x86_got_relax::GotReach::Immediate
-                    {
-                        bald_x86_got_relax::rewrite_immediate(section, at, form, kind);
-                        write32(section, at, s as u32)?;
-                    } else {
-                        *section.get_mut(at - 2).ok_or("bad GOT load")? = 0x8d;
-                        write32(section, at, pc32(sap)?)?;
-                    }
+            match relaxed(kind, section, (offset, place), addend, target, executable, context) {
+                Relaxed::Lea => {
+                    *section.get_mut(at - 2).ok_or("bad GOT load")? = 0x8d;
+                    write32(section, at, pc32(sap)?)?;
                 }
-                form @ (GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate) => {
-                    bald_x86_got_relax::rewrite_immediate(section, at, form, kind);
-                    write32(section, at, s as u32)?;
+                Relaxed::Immediate(plan) => {
+                    let value = plan.rewrite(section, at);
+                    write32(section, at, value)?;
                 }
-                GotUse::RelaxCallToDirect => {
+                Relaxed::Call => {
                     // `addr32 call`, as GNU ld writes it.
                     section.get_mut(at - 2..at).ok_or("bad GOT call")?.copy_from_slice(&[0x67, 0xe8]);
                     write32(section, at, pc32(sap)?)?;
                 }
-                GotUse::RelaxJumpToDirect => {
+                Relaxed::Jump => {
                     *section.get_mut(at - 2).ok_or("bad GOT jump")? = 0xe9;
                     write32(section, at - 1, pc32(sap.wrapping_add(1))?)?;
                     *section.get_mut(at + 3).ok_or("bad GOT jump")? = 0x90;
                 }
-                GotUse::Slot => {
+                Relaxed::Slot => {
                     let slot = target.got.ok_or("a GOT load has no slot")? as i64;
                     write32(section, at, pc32(slot.wrapping_add(addend).wrapping_sub(place))?)?;
                 }
@@ -401,6 +412,21 @@ mod tests {
         let rel = 0x2000i64 - 4 - 0x1002;
         assert_eq!(code[..2], [0x67, 0xe8]);
         assert_eq!(i32::from_le_bytes(code[2..].try_into().unwrap()), rel as i32);
+    }
+
+    #[test]
+    fn alu_width_controls_slot_fallback_and_immediate_bytes() {
+        let context = Context { thread_pointer: None, pie: false, shared: false, relax: true, lld: false };
+        let target = Target { address: 1 << 31, got: Some(0x2000), relaxable: true, ..Target::default() };
+        for (rex, slot, expected) in
+            [(0x48, true, [0x48, 0x03, 0x05, 0xf9, 0x0f, 0, 0]), (0x40, false, [0x40, 0x81, 0xc0, 0, 0, 0, 0x80])]
+        {
+            let mut code = [rex, 0x03, 0x05, 0, 0, 0, 0];
+            let kind = R_X86_64_REX_GOTPCRELX;
+            assert_eq!(needs_got(kind, &code, 3, -4, &target, true, &context), slot);
+            assert_eq!(apply(&mut code, 0x1000, true, (kind, 3, -4), &target, &context), Ok(None));
+            assert_eq!(code, expected);
+        }
     }
 
     #[test]

@@ -221,7 +221,7 @@ pub fn warn_missing_needed(
     // A relink repeats only what this link showed: none under -w.
     let replay = replay.filter(|_| !diagnostics.silenced());
     let mut warnings = kept.missing_warnings();
-    warnings.extend(version_conflicts(dsos, opts.needed, &kept));
+    warnings.extend(version_conflicts(&kept));
     for (order, text) in warnings.iter().enumerate() {
         diagnostics.warn(format_args!("{text}"));
         if let Some(replay) = replay {
@@ -232,12 +232,9 @@ pub fn warn_missing_needed(
 
 /// Compare loaded SONAME families once, rather than searching all libraries
 /// separately for each dependency. No dependency walk means no extra work.
-fn version_conflicts(
-    dsos: &[bald_dynamic::SharedObject<'_>],
-    needed: &bald_layout_dyn_common::needed::NeededLibraries<'_>,
-    kept: &bald_layout_dyn_common::needed::Kept<'_>,
-) -> Vec<String> {
-    let libraries = kept.libraries(dsos, needed);
+fn version_conflicts(kept: &bald_layout_dyn_common::needed::Kept<'_, '_>) -> Vec<String> {
+    let dsos = kept.command_line();
+    let libraries = kept.libraries();
     let family = |name: &[u8]| name.windows(4).position(|part| part == b".so.").map(|at| at + 4);
     let mut versions: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
     for library in &libraries {
@@ -257,26 +254,14 @@ fn version_conflicts(
         .filter(|library| !library.indirect)
         .flat_map(|library| [library.soname.as_slice(), library.name.as_bytes()])
         .collect();
-    let line = dsos
-        .iter()
-        .zip(&kept.line)
-        .filter(|(_, keep)| **keep)
-        .map(|(library, _)| (library, needed.line.get(&library.name).map_or(&[][..], Vec::as_slice)));
-    let loaded = needed
-        .libraries
-        .iter()
-        .zip(&kept.loaded)
-        .zip(&needed.loaded)
-        .filter(|((_, keep), _)| **keep)
-        .map(|((library, _), found)| (library, found.as_slice()));
     let mut seen = FxHashSet::default();
     let mut warnings = Vec::new();
-    for (library, found) in line.chain(loaded) {
+    for (library, found) in kept.searches() {
         for (&name, result) in library.needed.iter().zip(found) {
             if !seen.insert(name)
                 || direct.contains(name)
                 || !matches!(result, bald_layout_dyn_common::needed::Found::Loaded(index)
-                    if kept.loaded.get(*index) == Some(&true))
+                    if kept.keeps_loaded(*index))
             {
                 continue;
             }

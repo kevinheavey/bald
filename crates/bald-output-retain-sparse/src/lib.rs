@@ -31,6 +31,25 @@ pub fn written(extents: Vec<(u64, u64)>, unwritten: &[(u64, u64)]) -> Vec<(u64, 
     kept
 }
 
+struct Spare<'a> {
+    output: &'a Path,
+    path: std::path::PathBuf,
+}
+
+impl<'a> Spare<'a> {
+    fn beside_retained(output: &'a Path, retained: &Path) -> Self {
+        Self { output, path: bald_output_spare::beside(retained) }
+    }
+
+    fn name(&self) {
+        bald_output_spare::name(self.output, &self.path);
+    }
+
+    fn drop_old_name(&self) {
+        bald_output_spare::drop_name(&self.path, self.output);
+    }
+}
+
 pub fn copy(
     par: &bald_par::Par,
     from: &Path,
@@ -72,8 +91,8 @@ pub fn copy(
     // The file the output before this one was, written over: a third of
     // what a new file costs (`bald_output_spare`). A forked link's parent
     // has gone, and cargo drops its name for the old output about now.
-    let spare = bald_output_spare::beside(to);
-    if let Some(file) = claim_spare(&spare, &source, len) {
+    let spare = Spare::beside_retained(from, to);
+    if let Some(file) = claim_spare(&spare.path, &source, len) {
         // Only what the patch changed, where the link's record of the
         // output's digests tells that from what the file has.
         let id = expected.and_then(|seal| seal.digest()).and_then(|id| Some((id.build_id_at()? as usize, id.bytes())));
@@ -85,12 +104,12 @@ pub fn copy(
             .and_then(|()| file.set_permissions(before.permissions()))
             .and_then(|()| file.set_modified(modified));
         drop(file);
-        if filled.is_ok() && std::fs::rename(&spare, to).is_ok() {
-            bald_output_spare::name(from, &spare);
+        if filled.is_ok() && std::fs::rename(&spare.path, to).is_ok() {
+            spare.name();
             return Ok(());
         }
     }
-    bald_output_spare::drop_name(&spare, from);
+    spare.drop_old_name();
     let result = bald_atomic_write::replace_with(to, |destination| {
         // Preserve cheap extent sharing on file systems with reflinks.
         if reflink(&source, destination).is_err() {
@@ -108,7 +127,7 @@ pub fn copy(
         destination.set_modified(modified)
     });
     if result.is_ok() && len >= bald_output_spare::LEAST {
-        bald_output_spare::name(from, &spare);
+        spare.name();
     }
     if result.as_ref().is_err_and(|error| {
         matches!(error.raw_os_error(), Some(libc::EINVAL | libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP))

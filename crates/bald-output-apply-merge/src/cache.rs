@@ -1,10 +1,10 @@
 /// A cache borrowing one immutable object and layout, with one lookup mode.
-/// Its map pointer and prepared radix cannot outlive that layout. Context is
+/// Its map reference and prepared radix cannot outlive that layout. Context is
 /// passed explicitly to keep it in the caller's registers; reusing a cache
 /// with another context requires violating `resolve`'s safety contract.
 ///
 /// Lookup mode belongs to the cache, so an ordinary lookup cannot publish a
-/// map pointer that a later prepared lookup mistakes for an installed radix.
+/// map reference that a later prepared lookup mistakes for an installed radix.
 /// ```compile_fail,E0308
 /// use bald_output_apply_merge::MergeState;
 /// fn change_mode(state: &mut MergeState<'_, '_, false>) {
@@ -28,7 +28,7 @@
 pub struct MergeState<'a, 'link, const PREPARED: bool> {
     context: std::marker::PhantomData<(&'a Job, &'a ObjectFile<'link>, &'a MergeLayout<'a, 'link>)>,
     last_shndx: CachedSection,
-    last_map: *const FragMap<'link>,
+    last_map: Option<&'a FragMap<'link>>,
     last_base: u64,
     last_sym: CachedSymbol,
     last_sym_value: u64,
@@ -150,7 +150,7 @@ impl<'a, 'link, const PREPARED: bool> MergeState<'a, 'link, PREPARED> {
         Self {
             context: std::marker::PhantomData,
             last_shndx: CachedSection::EMPTY,
-            last_map: std::ptr::null(),
+            last_map: None,
             last_base: 0,
             last_sym: CachedSymbol::EMPTY,
             last_sym_value: 0,
@@ -191,10 +191,10 @@ impl<'a, 'link, const PREPARED: bool> MergeState<'a, 'link, PREPARED> {
         // reloading the base address on every one. Cache the section symbol's
         // value with them: repeated references avoid the ELF symbol table.
         let (fm, base, sym_value) = if PREPARED && self.last_sym.is(sym_idx) {
-            debug_assert!(!self.last_map.is_null());
+            debug_assert!(self.last_map.is_some());
             // SAFETY: `last_sym` is installed only together with `last_map`,
             // which points into immutable `layout`.
-            (unsafe { &*self.last_map }, self.last_base, self.last_sym_value)
+            (unsafe { self.last_map.unwrap_unchecked() }, self.last_base, self.last_sym_value)
         } else {
             if sym_idx >= obj.first_global
                 && let Some(resolution) = layout.resolution
@@ -203,16 +203,16 @@ impl<'a, 'link, const PREPARED: bool> MergeState<'a, 'link, PREPARED> {
             }
             let shndx = SectionId::from_u32(obj.sym_shndx(sym_idx));
             let cached = if self.last_shndx.is(shndx) {
-                debug_assert!(!self.last_map.is_null());
+                debug_assert!(self.last_map.is_some());
                 // SAFETY: a matching section index was installed with this
-                // pointer, which points into immutable `layout`.
-                (unsafe { &*self.last_map }, self.last_base)
+                // map borrowed from immutable `layout`.
+                (unsafe { self.last_map.unwrap_unchecked() }, self.last_base)
             } else {
                 let placement = &layout.placements[job.section.file().index()][shndx.index()];
                 let fm = &layout.merge[placement.merge_map().index()];
                 let base = layout.outsecs[fm.outsec].addr;
                 self.last_shndx.set(shndx);
-                self.last_map = fm;
+                self.last_map = Some(fm);
                 self.last_base = base;
                 if PREPARED {
                     self.prepared.install(fm.prepare_offset_map());

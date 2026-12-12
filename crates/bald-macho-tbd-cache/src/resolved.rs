@@ -161,4 +161,25 @@ mod tests {
         bad.dylibs[0].reexported.push("/external".into());
         assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
     }
+
+    #[test]
+    fn equally_sized_closed_tables_keep_their_own_parent_order() {
+        for parents in [[0, 1], [1, 0]] {
+            let rows = Rows {
+                dylibs: ["/first", "/second", "/left", "/right"]
+                    .into_iter()
+                    .map(|name| MachoDylib { install_name: name.into(), ..MachoDylib::default() })
+                    .collect(),
+                implicit_parents: parents.to_vec(),
+                previous_dylibs: vec![bald_macho_types::PreviousDylib {
+                    provider: 3,
+                    parent: parents[1],
+                    symbols: vec![b"_name".to_vec()],
+                }],
+            };
+            let parsed = decode(&encode(&rows, 17, &[3; 32]), 17, &[3; 32], 2).unwrap();
+            assert_eq!(parsed.implicit_parents, parents);
+            assert_eq!(parsed.previous_dylibs[0].parent, parents[1]);
+        }
+    }
 }

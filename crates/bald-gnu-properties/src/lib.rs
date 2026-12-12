@@ -43,7 +43,9 @@ pub fn merge(
     cet: CetOptions,
     target: Target,
 ) -> Result<Vec<GnuProperty>> {
-    let Target { x86, aarch64, lld } = target;
+    let Target { arch, lld } = target;
+    let x86 = matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);
+    let aarch64 = arch.is_aarch64();
     anyhow::ensure!(aarch64 || cet.pauth_report == CetReport::None, "-z pauth-report only supported on AArch64");
     // These passes touch every object's cold record: spread them.
     let riscv = par.iter(files).any(|file| file.e_machine == bald_elf_types::EM_RISCV);
@@ -349,14 +351,13 @@ pub fn merge(
 /// contributor population the merge follows.
 #[derive(Clone, Copy)]
 pub struct Target {
-    x86: bool,
-    aarch64: bool,
+    arch: bald_elf_types::Arch,
     lld: bool,
 }
 
 impl Target {
-    pub fn new(x86: bool, aarch64: bool, lld: bool) -> Self {
-        Self { x86, aarch64, lld }
+    pub fn new(arch: bald_elf_types::Arch, lld: bool) -> Self {
+        Self { arch, lld }
     }
 }
 

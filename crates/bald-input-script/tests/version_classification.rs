@@ -28,12 +28,13 @@ fn implicit_version_cache_moves_with_directives_and_keeps_original_bytes() {
     let source = b"VERSION { A { global: first; }; } VERSION { B { global: \"raw\xff\"; } A; }";
     let mut script = parse_for(source, None, false).unwrap().unwrap();
     let expected = script.version.join(&b'\n');
-    assert_eq!(script.implicit_version.as_ref().unwrap().text, expected);
+    assert_eq!(script.implicit_version.as_ref().unwrap().text(), expected);
     let directives = bald_input_script::directives("input.ld", &mut script).unwrap();
     assert!(script.implicit_version.is_none());
     let checked = directives.implicit_version.unwrap();
-    assert_eq!(checked.text, expected);
-    assert_eq!(checked.tokens, bald_version_script_lex::tokenize_bytes_for(&expected, false).unwrap());
+    let (text, tokens) = checked.into_parts_for(false).unwrap();
+    assert_eq!(text, expected);
+    assert_eq!(tokens, bald_version_script_lex::tokenize_bytes_for(&expected, false).unwrap());
     assert!(parse_for(source, None, true).unwrap().unwrap().implicit_version.is_none());
     assert!(parse_for(b"INPUT(input.o)", None, false).unwrap().unwrap().implicit_version.is_none());
 }

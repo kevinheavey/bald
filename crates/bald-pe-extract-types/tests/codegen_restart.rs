@@ -28,3 +28,16 @@ fn codegen_restart_does_not_replay_optional_includes_satisfied_by_selected_ir() 
     cache.reset();
     assert_eq!(cache.optional_roots, [b"future_plugin".to_vec(), b"absent_plugin".to_vec()]);
 }
+
+#[test]
+fn the_lazy_object_at_offset_zero_is_distinct_from_a_direct_object() {
+    use bald_pe_extract_types::{ArchiveSymbols, SymbolCache, direct_object_key};
+    let mut cache = SymbolCache::default();
+    for (offset, symbol) in [(0, 1), (8, 2)] {
+        cache.insert((4, offset), Arc::new(ArchiveSymbols { defined: vec![symbol], ..Default::default() }));
+    }
+    cache.insert(direct_object_key(4), Arc::new(ArchiveSymbols { defined: vec![3], ..Default::default() }));
+    assert_eq!(cache.summary((4, 0)).unwrap().defined, [1]);
+    assert_eq!(cache.summary((4, 8)).unwrap().defined, [2]);
+    assert_eq!(cache.summary(direct_object_key(4)).unwrap().defined, [3]);
+}

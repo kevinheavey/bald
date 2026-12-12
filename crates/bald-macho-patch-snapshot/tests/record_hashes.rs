@@ -2,7 +2,9 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_core::{MachoPlacements, Placement};
 use bald_macho_ids::{AtomId, OutputSectionId};
 use bald_macho_patch_snapshot::MemberKind;
-use bald_macho_patch_snapshot::record::{IncrementalSource, InputFile, PatchSource, record};
+use bald_macho_patch_snapshot::record::{
+    CacheGeneration, ImageUuid, IncrementalSource, InputFile, PatchSource, record, selection_digest, selection_symbols,
+};
 use bald_macho_types::{CPU_TYPE_ARM64, LC_SEGMENT_64, MH_MAGIC_64, MH_OBJECT};
 
 #[test]
@@ -72,8 +74,9 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                     data: &bytes,
                     members: archive.then(|| vec![(name, bytes.as_slice())]),
                 }];
-                let snapshot =
-                    bald_test_support_par::par(|par| record(par, [1; 16], [2; 16], vec![Some(0)], &files, &mut source));
+                let snapshot = bald_test_support_par::par(|par| {
+                    record(par, ImageUuid([1; 16]), CacheGeneration([2; 16]), vec![Some(0)], &files, &mut source)
+                });
                 let member = &snapshot.files[0].members[0];
                 assert_eq!(member.content != 0, archive && (incremental || folded));
                 let MemberKind::Linked(object) = &member.kind else {
@@ -84,7 +87,24 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                 assert_ne!(object.sections[1].content, 0, "discarded debug bytes need a digest");
                 let decoded = bald_macho_patch_snapshot::Snapshot::decode(&snapshot.encode()).unwrap();
                 assert_eq!(decoded.files[0].members[0].content, member.content);
+                assert_eq!(decoded.uuid, [1; 16]);
+                assert_eq!(decoded.generation, [2; 16]);
+                assert_eq!(decoded.encode(), snapshot.encode());
             }
         }
     }
+}
+
+#[test]
+fn unavailable_scans_survive_only_as_a_reserved_wire_value() {
+    for data in [&[][..], &[1, 2, 3][..]] {
+        assert_eq!(selection_digest("a.o", data, None), None);
+        assert_eq!(selection_symbols("a.o", data, None), u64::MAX);
+    }
+    let mut empty = [0; 32];
+    Le::put_at(&mut empty, 0, MH_MAGIC_64);
+    Le::put_at(&mut empty, 4, CPU_TYPE_ARM64 as u32);
+    Le::put_at(&mut empty, 12, MH_OBJECT);
+    let hash = selection_digest("a.o", &empty, None).unwrap();
+    assert_eq!(selection_symbols("a.o", &empty, None), hash);
 }

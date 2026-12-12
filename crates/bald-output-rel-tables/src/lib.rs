@@ -4,9 +4,47 @@ use bald_elf_abi::{Rela, put_reloc32};
 use bald_elf_types::SHT_LLVM_CALL_GRAPH_PROFILE;
 use bald_layout_merge_types::OutputSection;
 use bald_output_rel_copy::{bounds::output_range, image::Image};
+/// The representation advertised by the name, ELF header and relocation bytes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Encoding<'a> {
+    Crel(&'a [u8]),
+    Rel,
+    Rela,
+}
+
+impl<'a> Encoding<'a> {
+    #[inline]
+    pub fn for_section(crel: &'a [Vec<u8>], index: usize, native_rel: bool, section_type: u32) -> Self {
+        if let Some(bytes) = crel.get(index).filter(|bytes| !bytes.is_empty()) {
+            Self::Crel(bytes)
+        } else if native_rel || section_type == SHT_LLVM_CALL_GRAPH_PROFILE {
+            Self::Rel
+        } else {
+            Self::Rela
+        }
+    }
+
+    fn prefix(self) -> &'static [u8] {
+        match self {
+            Self::Crel(_) => b".crel",
+            Self::Rel => b".rel",
+            Self::Rela => b".rela",
+        }
+    }
+
+    #[inline]
+    pub fn section_type(self) -> u32 {
+        match self {
+            Self::Crel(_) => bald_elf_types::SHT_CREL,
+            Self::Rel => bald_elf_types::SHT_REL,
+            Self::Rela => bald_elf_types::SHT_RELA,
+        }
+    }
+}
+
 #[inline]
 pub fn is_rel(native: bool, section: &OutputSection) -> bool {
-    native || section.sh_type == SHT_LLVM_CALL_GRAPH_PROFILE
+    matches!(Encoding::for_section(&[], 0, native, section.sh_type), Encoding::Rel)
 }
 #[inline]
 pub fn entry_size(native: u64, class32: bool, section: &OutputSection) -> u64 {
@@ -91,15 +129,7 @@ pub fn build_section_names(
             continue;
         }
         relocation_names.push(name_offset(&table, "relocation section name")?);
-        // The section name must advertise the table representation a reader
-        // will decode: i386 uses REL, every other target RELA.
-        table.extend_from_slice(if crel.get(index).is_some_and(|b| !b.is_empty()) {
-            b".crel".as_slice()
-        } else if is_rel(rel, section) {
-            b".rel".as_slice()
-        } else {
-            b".rela"
-        });
+        table.extend_from_slice(Encoding::for_section(crel, index, rel, section.sh_type).prefix());
         table.extend_from_slice(&section.name);
         table.push(0);
     }
@@ -189,5 +219,22 @@ mod tests {
         for (a, b) in records.iter().zip(decoded) {
             assert_eq!((a.r_offset, a.r_info, a.r_addend), (b.r_offset, b.r_info, b.r_addend));
         }
+    }
+}
+
+#[test]
+fn empty_crel_uses_the_targets_native_representation() {
+    use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_PROGBITS, SHT_REL, SHT_RELA};
+    let bytes = [vec![], vec![5, 6, 7]];
+    for (index, rel, section, encoding, prefix, kind) in [
+        (0, true, SHT_PROGBITS, Encoding::Rel, b".rel".as_slice(), SHT_REL),
+        (0, false, SHT_PROGBITS, Encoding::Rela, b".rela", SHT_RELA),
+        (1, false, SHT_PROGBITS, Encoding::Crel(&bytes[1]), b".crel", SHT_CREL),
+        (2, false, SHT_LLVM_CALL_GRAPH_PROFILE, Encoding::Rel, b".rel", SHT_REL),
+    ] {
+        let selected = Encoding::for_section(&bytes, index, rel, section);
+        assert_eq!(selected, encoding);
+        assert_eq!(selected.prefix(), prefix);
+        assert_eq!(selected.section_type(), kind);
     }
 }

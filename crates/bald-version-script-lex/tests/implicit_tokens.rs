@@ -26,3 +26,15 @@ fn implicit_lexer_preserves_checked_token_boundaries_for_every_byte() {
         }
     }
 }
+
+#[test]
+fn cached_tokens_belong_to_the_original_gnu_body() {
+    use bald_version_script_lex::ImplicitVersion;
+    for lld in [false, true] {
+        for text in [b"V { global: a;\n b; };".as_slice(), br#"V { global: "name*"; };"#, b"V { global: a-b; };"] {
+            let checked = ImplicitVersion::gnu(text.to_vec()).unwrap();
+            assert_eq!(checked.text(), text);
+            assert_eq!(checked.into_parts_for(lld).map(|(_, tokens)| tokens), tokenize_bytes_for(text, lld));
+        }
+    }
+}

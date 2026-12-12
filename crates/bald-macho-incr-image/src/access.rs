@@ -1,4 +1,4 @@
-impl<'f, 'i> Overlay<'f, 'i> {
+impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
     /// Page `index` as the patch leaves it, read from the file if it is
     /// not loaded yet.
     pub fn page_mut(&mut self, index: u64) -> Option<&mut [u8]> {
@@ -70,7 +70,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
             let offset = at + out.len() as u64;
             let within = (offset % PAGE) as usize;
             let page = self.page_mut(offset / PAGE)?;
-            let count = (page.len() - within).min(len - out.len());
+            let count = page.len().checked_sub(within).filter(|&n| n != 0)?.min(len - out.len());
             out.extend_from_slice(&page[within..within + count]);
         }
         Some(out)

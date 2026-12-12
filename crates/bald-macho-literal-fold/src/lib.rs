@@ -11,7 +11,7 @@ use std::collections::hash_map::Entry;
 /// denotes a byte of that whole fragment, rather than a separate suffix.
 /// Folding is independent of code ICF: S_CSTRING_LITERALS permits sharing.
 pub fn fold_literals(par: &bald_par::Par, objects: &[MachoObject<'_>]) -> Folds {
-    fold_impl::<false>(par, objects, true, None, None)
+    fold_impl(par, objects, true, std::convert::identity, None)
 }
 
 /// Output literal namespace used by ld64's default and explicit separate mode.
@@ -31,21 +31,23 @@ pub fn fold_literals_routed<'a>(
     candidates: Option<&[Vec<u32>]>,
 ) -> Folds {
     if routing.active() {
-        fold_impl::<true>(par, objects, separate, Some(routing), candidates)
+        fold_impl(par, objects, separate, |(segment, section)| routing.input(segment, section), candidates)
     } else {
-        fold_impl::<false>(par, objects, separate, None, candidates)
+        fold_impl(par, objects, separate, std::convert::identity, candidates)
     }
 }
 
-fn fold_impl<'a, const ROUTED: bool>(
+fn fold_impl<'a>(
     par: &bald_par::Par,
     objects: &'a [MachoObject<'_>],
     separate: bool,
-    routing: Option<&'a bald_macho_section_renames::Routing<'_>>,
+    route: impl Fn((&'a str, &'a str)) -> (&'a str, &'a str) + Copy + Send + Sync,
     candidates: Option<&[Vec<u32>]>,
 ) -> Folds {
     use rayon::prelude::*;
     use std::hash::{Hash as _, Hasher as _};
+    let namespace =
+        move |section: &'a MachoSection| route(literal_names(&section.segname, &section.sectname, separate));
     // Each C string atom by the hash of its output namespace and bytes, in
     // parallel. Sorted by hash then position, each group of equal bytes
     // keeps its first atom, which a serial pass in object order would.
@@ -57,7 +59,7 @@ fn fold_impl<'a, const ROUTED: bool>(
                 .filter(|(_, section)| section.sect_type() == 0x2 && section.size != 0)
                 .map(move |(si, section)| {
                     let mut hasher = rustc_hash::FxHasher::default();
-                    namespace::<ROUTED>(section, separate, routing).hash(&mut hasher);
+                    namespace(section).hash(&mut hasher);
                     bytes(obj, section).hash(&mut hasher);
                     (hasher.finish(), oi as u32, si as u32)
                 })
@@ -68,7 +70,7 @@ fn fold_impl<'a, const ROUTED: bool>(
     let content = |(_, oi, si): (u64, u32, u32)| {
         let obj = &objects[oi as usize];
         let section = &obj.sections[si as usize];
-        (namespace::<ROUTED>(section, separate, routing), bytes(obj, section))
+        (namespace(section), bytes(obj, section))
     };
     let groups: Vec<&[(u64, u32, u32)]> = keyed.chunk_by(|a, b| a.0 == b.0).filter(|group| group.len() > 1).collect();
     let pairs: Vec<(AtomId, AtomId)> = (par.iter(&groups))
@@ -91,15 +93,6 @@ fn fold_impl<'a, const ROUTED: bool>(
         fold_cfstrings(objects, &mut folds);
     }
     folds
-}
-
-fn namespace<'a, const ROUTED: bool>(
-    section: &'a MachoSection,
-    separate: bool,
-    routing: Option<&'a bald_macho_section_renames::Routing<'_>>,
-) -> (&'a str, &'a str) {
-    let names = literal_names(&section.segname, &section.sectname, separate);
-    if ROUTED { routing.unwrap().input(names.0, names.1) } else { names }
 }
 
 fn bytes<'a>(object: &'a MachoObject<'_>, section: &MachoSection) -> &'a [u8] {

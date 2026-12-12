@@ -22,13 +22,19 @@ const _: () = assert!(size_of::<LazyRelocations>() <= 72);
 /// A non-allocated section's CREL or profile REL table, size-checked at parse.
 #[derive(Clone)]
 pub struct LazyRelocations<'link> {
-    pub target: u32,
+    target: u32,
     encoding: LazyEncoding<'link>,
     // An arena-owned view's address, without a lifetime: ObjectFile remains
     // covariant in 'link.
     decoded: Once<usize>,
 }
 impl<'link> LazyRelocations<'link> {
+    /// The section whose bytes were captured when this table was registered.
+    #[inline]
+    pub fn target(&self) -> u32 {
+        self.target
+    }
+
     pub(crate) fn new(target: u32, table: CrelTable<'link>) -> Self {
         Self { target, encoding: LazyEncoding::Crel(table), decoded: Once::new() }
     }
@@ -206,6 +212,20 @@ mod tests {
         let storage = bald_input_storage::LinkStorage::new();
         assert_eq!(table.decoded(&storage).unwrap().iter().next().unwrap().sym(), 1);
     }
+    #[test]
+    fn implicit_addend_stays_with_its_target() {
+        let storage = LinkStorage::new();
+        // R_386_32 at offset zero, symbol one.
+        let bytes = [0, 0, 0, 0, 1, 1, 0, 0];
+        let target = (-19i32).to_le_bytes();
+        let wire = bald_reloc_wire::Wire::Rel32 { big: false };
+        let lazy = LazyRelocations::wire(7, &bytes, 1, (wire, bald_elf_types::EM_386, &target));
+        assert_eq!(lazy.target(), 7);
+        assert_eq!(fields(lazy.scratch().unwrap().view()), [(0, 1, 1, -19)]);
+        assert_eq!(fields(*lazy.decoded(&storage).unwrap()), [(0, 1, 1, -19)]);
+        assert_eq!(lazy.target(), 7);
+    }
+
     #[test]
     fn scratch_and_retained_decodes_agree() {
         let storage = LinkStorage::new();

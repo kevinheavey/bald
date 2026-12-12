@@ -212,7 +212,6 @@ pub enum Value {
 /// Read one attribute value, returning what it is and leaving the cursor
 /// after it. Forms whose value cannot matter here are skipped. `version` is
 /// the unit's: DWARF 2's DW_FORM_ref_addr is address-sized, not offset-sized.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn read_form(
     r: &mut Reader<'_>,
     form: u64,
@@ -221,87 +220,97 @@ pub fn read_form(
     offset_size: u8,
     version: u16,
 ) -> Result<Value> {
-    Ok(match form {
-        DW_FORM_ADDR => Value::Addr(match addr_size {
-            8 => r.u64()?,
-            4 => u64::from(r.u32()?),
-            2 => u64::from(r.u16()?),
-            n => {
-                return Err(bald_error::unsupported(format!("unsupported DWARF address size {n}")));
+    UnitFormat { addr_size, offset_size, version }.read(r, form, implicit_const)
+}
+
+#[derive(Clone, Copy)]
+struct UnitFormat {
+    addr_size: u8,
+    offset_size: u8,
+    version: u16,
+}
+impl UnitFormat {
+    fn address(self, r: &mut Reader<'_>) -> Result<u64> {
+        match self.addr_size {
+            8 => r.u64(),
+            4 => r.u32().map(u64::from),
+            2 => r.u16().map(u64::from),
+            n => Err(bald_error::unsupported(format!("unsupported DWARF address size {n}"))),
+        }
+    }
+    fn read(self, r: &mut Reader<'_>, form: u64, implicit_const: i64) -> Result<Value> {
+        Ok(match form {
+            DW_FORM_ADDR => Value::Addr(self.address(r)?),
+            DW_FORM_BLOCK1 => {
+                let n = usize::from(r.u8()?);
+                r.bytes(n)?;
+                Value::Other
             }
-        }),
-        DW_FORM_BLOCK1 => {
-            let n = usize::from(r.u8()?);
-            r.bytes(n)?;
-            Value::Other
-        }
-        DW_FORM_BLOCK2 => {
-            let n = usize::from(r.u16()?);
-            r.bytes(n)?;
-            Value::Other
-        }
-        DW_FORM_BLOCK4 => {
-            let n = usize::try_from(r.u32()?).map_err(|e| int_context(e, "DWARF block length exceeds usize"))?;
-            r.bytes(n)?;
-            Value::Other
-        }
-        DW_FORM_BLOCK | DW_FORM_EXPRLOC => {
-            let n = usize::try_from(r.uleb()?).map_err(|e| int_context(e, "DWARF block length exceeds usize"))?;
-            r.bytes(n)?;
-            Value::Other
-        }
-        DW_FORM_DATA1 | DW_FORM_REF1 | DW_FORM_FLAG | DW_FORM_STRX1 => Value::Num(u64::from(r.u8()?)),
-        DW_FORM_DATA2 | DW_FORM_REF2 | DW_FORM_STRX2 => Value::Num(u64::from(r.u16()?)),
-        DW_FORM_STRX3 | DW_FORM_ADDRX3 => {
-            let b = r.bytes(3)?;
-            let index = u64::from(match r.endian {
-                Endian::Little => u32::from_le_bytes([b[0], b[1], b[2], 0]),
-                Endian::Big => u32::from_be_bytes([0, b[0], b[1], b[2]]),
-            });
-            if form == DW_FORM_ADDRX3 { Value::AddrIndex(index) } else { Value::Num(index) }
-        }
-        DW_FORM_DATA4 | DW_FORM_REF4 | DW_FORM_REF_SUP4 | DW_FORM_STRX4 => Value::Num(u64::from(r.u32()?)),
-        DW_FORM_DATA8 | DW_FORM_REF8 | DW_FORM_REF_SIG8 | DW_FORM_REF_SUP8 => Value::Num(r.u64()?),
-        DW_FORM_DATA16 => {
-            r.bytes(16)?;
-            Value::Other
-        }
-        DW_FORM_SDATA => Value::Num(u64::from_ne_bytes(r.sleb()?.to_ne_bytes())),
-        DW_FORM_UDATA | DW_FORM_REF_UDATA | DW_FORM_STRX | DW_FORM_LOCLISTX => Value::Num(r.uleb()?),
-        // An index into .debug_addr: the value is only an address once the
-        // unit's addr_base is known, which may come later in this same DIE,
-        // so it retains its index class and is resolved by the caller.
-        DW_FORM_RNGLISTX => Value::RangeIndex(r.uleb()?),
-        DW_FORM_ADDRX => Value::AddrIndex(r.uleb()?),
-        DW_FORM_ADDRX1 => Value::AddrIndex(u64::from(r.u8()?)),
-        DW_FORM_ADDRX2 => Value::AddrIndex(u64::from(r.u16()?)),
-        DW_FORM_ADDRX4 => Value::AddrIndex(u64::from(r.u32()?)),
-        DW_FORM_STRING => {
-            r.cstr()?;
-            Value::Other
-        }
-        DW_FORM_REF_ADDR if version <= 2 => match read_form(r, DW_FORM_ADDR, 0, addr_size, 4, 2)? {
-            Value::Addr(offset) => Value::Num(offset),
-            other => other,
-        },
-        DW_FORM_STRP | DW_FORM_LINE_STRP | DW_FORM_SEC_OFFSET | DW_FORM_REF_ADDR | DW_FORM_STRP_SUP => {
-            Value::Num(r.offset(offset_size)?)
-        }
-        DW_FORM_FLAG_PRESENT => Value::Num(1),
-        DW_FORM_IMPLICIT_CONST => Value::Num(u64::from_ne_bytes(implicit_const.to_ne_bytes())),
-        DW_FORM_INDIRECT => {
-            // A chain of indirections is read in a loop: recursing once per
-            // byte would let a hostile unit exhaust the stack.
-            let mut inner = r.uleb()?;
-            while inner == DW_FORM_INDIRECT {
-                inner = r.uleb()?;
+            DW_FORM_BLOCK2 => {
+                let n = usize::from(r.u16()?);
+                r.bytes(n)?;
+                Value::Other
             }
-            read_form(r, inner, 0, addr_size, offset_size, version)?
-        }
-        other => {
-            return Err(bald_error::unsupported(format!("unsupported DWARF form {other:#x}")));
-        }
-    })
+            DW_FORM_BLOCK4 => {
+                let n = usize::try_from(r.u32()?).map_err(|e| int_context(e, "DWARF block length exceeds usize"))?;
+                r.bytes(n)?;
+                Value::Other
+            }
+            DW_FORM_BLOCK | DW_FORM_EXPRLOC => {
+                let n = usize::try_from(r.uleb()?).map_err(|e| int_context(e, "DWARF block length exceeds usize"))?;
+                r.bytes(n)?;
+                Value::Other
+            }
+            DW_FORM_DATA1 | DW_FORM_REF1 | DW_FORM_FLAG | DW_FORM_STRX1 => Value::Num(u64::from(r.u8()?)),
+            DW_FORM_DATA2 | DW_FORM_REF2 | DW_FORM_STRX2 => Value::Num(u64::from(r.u16()?)),
+            DW_FORM_STRX3 | DW_FORM_ADDRX3 => {
+                let b = r.bytes(3)?;
+                let index = u64::from(match r.endian {
+                    Endian::Little => u32::from_le_bytes([b[0], b[1], b[2], 0]),
+                    Endian::Big => u32::from_be_bytes([0, b[0], b[1], b[2]]),
+                });
+                if form == DW_FORM_ADDRX3 { Value::AddrIndex(index) } else { Value::Num(index) }
+            }
+            DW_FORM_DATA4 | DW_FORM_REF4 | DW_FORM_REF_SUP4 | DW_FORM_STRX4 => Value::Num(u64::from(r.u32()?)),
+            DW_FORM_DATA8 | DW_FORM_REF8 | DW_FORM_REF_SIG8 | DW_FORM_REF_SUP8 => Value::Num(r.u64()?),
+            DW_FORM_DATA16 => {
+                r.bytes(16)?;
+                Value::Other
+            }
+            DW_FORM_SDATA => Value::Num(u64::from_ne_bytes(r.sleb()?.to_ne_bytes())),
+            DW_FORM_UDATA | DW_FORM_REF_UDATA | DW_FORM_STRX | DW_FORM_LOCLISTX => Value::Num(r.uleb()?),
+            // An index into .debug_addr: the value is only an address once the
+            // unit's addr_base is known, which may come later in this same DIE,
+            // so it retains its index class and is resolved by the caller.
+            DW_FORM_RNGLISTX => Value::RangeIndex(r.uleb()?),
+            DW_FORM_ADDRX => Value::AddrIndex(r.uleb()?),
+            DW_FORM_ADDRX1 => Value::AddrIndex(u64::from(r.u8()?)),
+            DW_FORM_ADDRX2 => Value::AddrIndex(u64::from(r.u16()?)),
+            DW_FORM_ADDRX4 => Value::AddrIndex(u64::from(r.u32()?)),
+            DW_FORM_STRING => {
+                r.cstr()?;
+                Value::Other
+            }
+            DW_FORM_REF_ADDR if self.version <= 2 => Value::Num(self.address(r)?),
+            DW_FORM_STRP | DW_FORM_LINE_STRP | DW_FORM_SEC_OFFSET | DW_FORM_REF_ADDR | DW_FORM_STRP_SUP => {
+                Value::Num(r.offset(self.offset_size)?)
+            }
+            DW_FORM_FLAG_PRESENT => Value::Num(1),
+            DW_FORM_IMPLICIT_CONST => Value::Num(u64::from_ne_bytes(implicit_const.to_ne_bytes())),
+            DW_FORM_INDIRECT => {
+                // A chain of indirections is read in a loop: recursing once per
+                // byte would let a hostile unit exhaust the stack.
+                let mut inner = r.uleb()?;
+                while inner == DW_FORM_INDIRECT {
+                    inner = r.uleb()?;
+                }
+                self.read(r, inner, 0)?
+            }
+            other => {
+                return Err(bald_error::unsupported(format!("unsupported DWARF form {other:#x}")));
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -354,6 +363,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn indirect_references_keep_both_unit_widths() {
+        let bytes = [DW_FORM_INDIRECT as u8, DW_FORM_REF_ADDR as u8, 1, 0, 0, 0, 0, 0, 0, 0];
+        for (version, remaining) in [(2, 4), (3, 0)] {
+            let mut reader = Reader::new(&bytes);
+            assert!(matches!(read_form(&mut reader, DW_FORM_INDIRECT, 0, 4, 8, version).unwrap(), Value::Num(1)));
+            assert_eq!(reader.left(), remaining);
+        }
+    }
     #[test]
     fn dwarf2_ref_addr_is_address_sized() {
         let bytes = [1, 0, 0, 0, 0, 0, 0, 0];

@@ -35,6 +35,26 @@ pub fn page_of(segments: &[SegmentStarts], base: u64, address: u64) -> Option<(S
     })
 }
 
+/// Cache the last page while locating runs of nearby fixups.
+#[inline]
+pub fn lookup(segments: &[SegmentStarts], base: u64) -> impl FnMut(u64) -> Option<(StartsIndex, u64)> + '_ {
+    let mut previous_page = None;
+    move |address| {
+        if let Some((start, end, page)) = previous_page
+            && start <= address
+            && address < end
+        {
+            return Some(page);
+        }
+        let page = page_of(segments, base, address)?;
+        let segment = &segments[page.0.index()];
+        let start = base.checked_add(segment.offset)?.checked_add(page.1.checked_mul(segment.page_size)?)?;
+        let end = start.checked_add(segment.page_size)?;
+        previous_page = Some((start, end, page));
+        Some(page)
+    }
+}
+
 pub fn prepare(
     blob: &mut Vec<u8>,
     image: &OutputImage,
@@ -42,7 +62,7 @@ pub fn prepare(
 ) -> Result<Vec<SegmentStarts>, String> {
     let segments = parse(blob, image)?;
     let mut required = vec![0u16; image.segments.len()];
-    let mut shifts = vec![image.arch.page().trailing_zeros(); image.segments.len()];
+    let mut shifts = vec![image.head.arch().page().trailing_zeros(); image.segments.len()];
     for segment in &segments {
         required[segment.root.0] = segment.page_count as u16;
         shifts[segment.root.0] = segment.shift;
@@ -69,9 +89,7 @@ pub fn prepare(
     if required == old_counts {
         return Ok(segments);
     }
-    let subtype = read_u32_le(&image.head, 8).ok_or("missing Mach-O subtype")? & 0x00ff_ffff;
-    let arm64e = read_u32_le(&image.head, 4) == Some(bald_macho_types::CPU_TYPE_ARM64 as u32)
-        && subtype == bald_macho_types::CPU_SUBTYPE_ARM64E as u32;
+    let arm64e = image.head.arm64e();
     for (index, pages) in required.into_iter().enumerate() {
         if pages > old_counts[index] {
             let old = segments.iter().find(|segment| segment.root.0 == index);
@@ -80,7 +98,7 @@ pub fn prepare(
                 index,
                 pages,
                 image.segments[index].vmaddr.checked_sub(image.base()).ok_or("fixup is before image base")?,
-                old.map_or(image.arch.page(), |segment| segment.page_size),
+                old.map_or(image.head.arch().page(), |segment| segment.page_size),
                 old.map_or(arm64e, |segment| segment.arm64e),
             )?;
         }
@@ -141,6 +159,26 @@ fn parse(blob: &[u8], image: &OutputImage) -> Result<Vec<SegmentStarts>, String>
     Ok(segments)
 }
 
+// In an overflow list the high bit terminates the list. Only a page
+// start word can encode a list index or the NONE sentinel.
+enum PageStart {
+    Empty,
+    Single(u16),
+    Overflow(u16),
+}
+impl PageStart {
+    #[inline]
+    fn decode(word: u16) -> Self {
+        if word == DYLD_CHAINED_PTR_START_NONE {
+            Self::Empty
+        } else if word & DYLD_CHAINED_PTR_START_MULTI == 0 {
+            Self::Single(word)
+        } else {
+            Self::Overflow(word & !DYLD_CHAINED_PTR_START_MULTI)
+        }
+    }
+}
+
 pub struct PageChains<'a> {
     blob: &'a [u8],
     next: NextChain,
@@ -185,16 +223,16 @@ impl SegmentStarts {
             return Err("chain page is outside its segment".into());
         }
         let value = read_u16_le(blob, self.starts + page * 2).ok_or("bad chained page start")?;
-        let next = if value == DYLD_CHAINED_PTR_START_NONE {
-            NextChain::Done
-        } else if value & DYLD_CHAINED_PTR_START_MULTI == 0 {
-            NextChain::Single(value)
-        } else {
-            let index = usize::from(value & !DYLD_CHAINED_PTR_START_MULTI);
-            if index < self.page_count {
-                return Err("chain overflow index overlaps page starts".into());
+        let next = match PageStart::decode(value) {
+            PageStart::Empty => NextChain::Done,
+            PageStart::Single(start) => NextChain::Single(start),
+            PageStart::Overflow(entry) => {
+                let index = usize::from(entry);
+                if index < self.page_count {
+                    return Err("chain overflow index overlaps page starts".into());
+                }
+                NextChain::Overflow(self.starts + index * 2)
             }
-            NextChain::Overflow(self.starts + index * 2)
         };
         Ok(PageChains { blob, next, end: self.end })
     }

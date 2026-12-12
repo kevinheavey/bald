@@ -44,3 +44,20 @@ fn generated_auto_import_serialization_is_derived_from_hashed_inputs() {
     assert_eq!(identity([1; 16], [2; 16]), identity([3; 16], [2; 16]));
     assert_ne!(identity([1; 16], [2; 16]), identity([1; 16], [4; 16]));
 }
+
+#[test]
+fn tagged_policy_mixes_after_the_image_identity() {
+    use bald_pe_guid::codec::{PolicyDigest, mix_policy, split_policy, with_policy};
+    let (guid, policy) = ([1; 16], [2; 16]);
+    let records = with_policy(vec![], policy);
+    let (imports, decoded) = split_policy(&records).unwrap();
+    assert!(imports.is_empty());
+    let mut expected = GuidHash::new();
+    expected.mix(b"bald-image-pdb-guid-policy");
+    expected.mix(&guid);
+    expected.mix(&policy);
+    let mixed = PolicyDigest(decoded.unwrap()).mix_into(guid);
+    assert_eq!(mixed, expected.finish());
+    assert_eq!(mixed, mix_policy(guid, policy));
+    assert_ne!(mixed, mix_policy(policy, guid));
+}

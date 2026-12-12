@@ -26,6 +26,14 @@ fn symbol_views_preserve_resolution_kinds_and_directives() {
     let bytes = summary(0x8664, &metadata).unwrap();
     let lld_bytes = summary_for_linker::<true>(0x8664, &metadata).unwrap();
     let object = coff::CoffObject::parse("summary", &bytes).unwrap();
+    let plan = bald_pe_symbol_plan::SymbolPlan::new(&object, false);
+    for (name, &origin) in plan.names.iter().zip(&plan.symbols) {
+        if name.as_ref() == b"root" {
+            assert_eq!(origin, u32::MAX);
+        } else if origin != u32::MAX {
+            assert_eq!(object.symbol_name(&object.symbols[origin as usize]), name.as_ref());
+        }
+    }
     let mut names = ArchiveNames::default();
     let symbols = coff_archive_symbols(&object, &mut names);
     for name in [b"ordinary_definition".as_slice(), b"common", b"weak_definition"] {

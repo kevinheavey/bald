@@ -30,6 +30,33 @@ pub fn selected_lto_definitions<'link>(
     }
 }
 
+fn bound_assignments(
+    script: &bald_script_sections::Sections,
+    bound_before: bool,
+    bound_after: bool,
+) -> (FxHashMap<bald_script_expr::AssignId, usize>, FxHashSet<&[u8]>) {
+    let (mut effective, mut explicit) = (FxHashMap::default(), FxHashSet::default());
+    if bound_before || bound_after {
+        // Effective assignments are a subsequence of this same final command
+        // order. Advance one cursor, including nested assignments after INSERT.
+        let mut commands = script
+            .commands()
+            .iter()
+            .enumerate()
+            .flat_map(|(index, command)| positional::assignments(command).map(move |a| (a.id, index)));
+        for assignment in script.effective_assignments().filter(|assignment| bound(&assignment.name)) {
+            if assignment.provide && bound_after {
+                if let Some((id, index)) = commands.find(|&(id, _)| id == assignment.id) {
+                    effective.insert(id, index);
+                }
+            } else if !assignment.provide && bound_before {
+                explicit.insert(assignment.name.as_bytes());
+            }
+        }
+    }
+    (effective, explicit)
+}
+
 pub fn record(
     storage: &bald_input_storage::LinkStorage,
     args: &LinkArgs<'_, '_>,
@@ -38,9 +65,6 @@ pub fn record(
     extraction: &[(Vec<u8>, usize, bool)],
     ir_references: &FxHashSet<bald_script_expr::AssignId>,
 ) {
-    // This function appends unsorted events; preserve the original sorted
-    // prefix produced by defined::record for assignment-specific queries.
-    let observed = prepared.early_defined.as_ref().map_or(0, |facts| facts.len());
     if positions.is_empty()
         && args.elf.script.cli_script_order.as_ref().is_none_or(|order| order.gnu_defaults.is_empty())
     {
@@ -61,16 +85,7 @@ pub fn record(
             ProvidePhase::AfterDefault => bound_after = true,
         }
     }
-    let (mut effective, mut explicit) = (FxHashSet::default(), FxHashSet::default());
-    if bound_before || bound_after {
-        for assignment in script.effective_assignments().filter(|assignment| bound(&assignment.name)) {
-            if assignment.provide && bound_after {
-                effective.insert(assignment.id);
-            } else if !assignment.provide && bound_before {
-                explicit.insert(assignment.name.as_bytes());
-            }
-        }
-    }
+    let (effective, explicit) = bound_assignments(script, bound_before, bound_after);
     let grouped = args
         .elf
         .script
@@ -117,15 +132,8 @@ pub fn record(
             });
         }
     }
-    for provider in positions
-        .iter()
-        .filter(|provider| effective.contains(&provider.assignment) && provider.phase == ProvidePhase::AfterDefault)
-    {
-        let command = script.commands().iter().position(|command| match command {
-            bald_script_sections::Command::Assign(assign) => assign.id == provider.assignment,
-            bald_script_sections::Command::Output(output) => output.body.iter().any(|command| matches!(command, bald_script_sections::SecCommand::Assign(assign) if assign.id == provider.assignment)),
-            bald_script_sections::Command::Discard(_) | bald_script_sections::Command::Assert(..) => false,
-        }).expect("provider has a final command");
+    for provider in positions.iter().filter(|provider| provider.phase == ProvidePhase::AfterDefault) {
+        let Some(&command) = effective.get(&provider.assignment) else { continue };
         opened.push(Defined {
             kind: FactKind::Default { command, phase: DefaultPhase::After },
             assignment: Some(provider.assignment),
@@ -134,9 +142,8 @@ pub fn record(
             value: true,
         });
     }
-    if !opened.is_empty() {
-        prepared.early_defined.get_or_insert_with(|| Box::new(Vec::new())).extend(opened);
-    }
+    let mut observations = bald_script_early::Observations::new(prepared.early_defined.take());
+    observations.append(opened);
     let candidates = || {
         positions.iter().filter(|position| {
             position.phase == ProvidePhase::BeforeDefault && !explicit.contains(position.name.as_slice())
@@ -144,7 +151,7 @@ pub fn record(
     };
     let boundary = candidates().map(read_at).max().unwrap_or(0);
     if boundary == 0 && ir_references.is_empty() {
-        sort(prepared);
+        prepared.early_defined = observations.finish();
         return;
     }
     // Readiness adds only dynamic-retention events. Without a shared LHS
@@ -194,7 +201,7 @@ pub fn record(
             .as_ref()
             .map(|provided| provided.iter().any(|(name, at)| *name == position.name && *at == boundary));
         if accepted == Some(false) {
-            prepared.early_defined.get_or_insert_with(|| Box::new(Vec::new())).push(Defined {
+            observations.push(Defined {
                 kind: FactKind::Provide,
                 boundary,
                 assignment: Some(position.assignment),
@@ -209,7 +216,7 @@ pub fn record(
                 && definitions.get(&position.name).is_none_or(|&at| at >= boundary),
         ) && activated.insert(position.name.as_slice())
         {
-            prepared.early_defined.get_or_insert_with(|| Box::new(Vec::new())).push(Defined {
+            observations.push(Defined {
                 kind: FactKind::Provide,
                 boundary,
                 assignment: Some(position.assignment),
@@ -221,9 +228,7 @@ pub fn record(
             if operands.get(&position.assignment).and_then(Option::as_deref).is_some_and(|reads| {
                 let available = |name: &[u8]| definitions.get(name).is_some_and(|&at| at < boundary);
                 positional::arithmetic_ready_with(reads, &available, &|name| {
-                    let recorded = prepared.early_defined.as_ref().and_then(|facts| {
-                        bald_script_early::observed_defined(&facts[..observed], position.assignment, name)
-                    });
+                    let recorded = observations.recorded(position.assignment, name);
                     if available(name) || recorded == Some(true) {
                         Some(true)
                     } else {
@@ -240,7 +245,7 @@ pub fn record(
                     }
                 })
             }) {
-                prepared.early_defined.as_mut().unwrap().push(Defined {
+                observations.push(Defined {
                     kind: FactKind::Assignment,
                     boundary,
                     assignment: Some(position.assignment),
@@ -250,19 +255,12 @@ pub fn record(
             }
         }
     }
-    sort(prepared);
+    prepared.early_defined = observations.finish();
 }
 fn phase(phase: ProvidePhase) -> DefaultPhase {
     match phase {
         ProvidePhase::BeforeDefault => DefaultPhase::Before,
         ProvidePhase::AfterDefault => DefaultPhase::After,
-    }
-}
-fn sort(prepared: &mut PreparedLink<'_>) {
-    if let Some(facts) = &mut prepared.early_defined {
-        facts.sort_unstable_by(|a, b| {
-            a.kind.cmp(&b.kind).then_with(|| a.assignment.cmp(&b.assignment)).then_with(|| a.name.cmp(&b.name))
-        });
     }
 }
 
@@ -632,6 +630,17 @@ mod tests {
                 value: true,
             })
             .collect()
+    }
+
+    #[test]
+    fn effective_default_provider_uses_final_command_after_reordering() {
+        let script = script("_end", [1, 0], [true; 2], [false; 2], false);
+        let (selected, explicit) = super::bound_assignments(&script, true, true);
+        assert!(explicit.is_empty());
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected.get(&AssignId::from_u32(1)), Some(&0));
+        let (selected, _) = super::bound_assignments(&script, true, false);
+        assert!(selected.is_empty());
     }
 
     #[test]

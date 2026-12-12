@@ -18,6 +18,39 @@ fn resolution<'a>(storage: &'a LinkStorage) -> Resolution<'a> {
 }
 
 #[test]
+fn cached_confirmations_follow_definition_order_after_an_edit() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let image = shared_image(0x11);
+    let mut library =
+        bald_test_support_par::par(|par| SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &image, true))
+            .unwrap();
+    let check = |dso: &SharedObject<'_>| {
+        let expected: Vec<_> = dso.defs.keys().map(|name| bald_resolve_types::name_confirm(keys, name)).collect();
+        bald_test_support_par::par(|par| {
+            assert_eq!(dso.defs.confirms(par, keys), Some(expected.as_slice()));
+        });
+    };
+    check(&library);
+    assert!(library.defs.map_mut().remove(b"f3".as_slice()).is_some());
+    check(&library);
+}
+
+#[test]
+fn positions_preserve_kind_and_generated_tail_gaps() {
+    use bald_dso_selection_policy::order::InputOrder;
+    use bald_input_types::FileId;
+    let order = InputOrder { positional: true, file_positions: &[6, 1, 11], dso_positions: &[2, 4] };
+    assert_eq!(order.file_position(FileId::from_u32(0)), Some(6));
+    assert_eq!(order.dso_position(DsoId::from_u32(0)), Some(2));
+    assert_eq!(order.file_position(FileId::from_u32(2)), Some(11));
+    assert_eq!(order.dso_position(DsoId::from_u32(2)), None);
+    let empty = InputOrder { positional: false, file_positions: &[], dso_positions: &[] };
+    assert_eq!(empty.file_position(FileId::from_u32(0)), None);
+    assert_eq!(empty.dso_position(DsoId::from_u32(0)), None);
+}
+
+#[test]
 fn final_common_fallback_respects_visibility_and_the_original_lto_library_read() {
     let storage = LinkStorage::new();
     let mut resolution = resolution(&storage);

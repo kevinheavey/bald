@@ -50,7 +50,7 @@ pub enum ObjSym {
     Bound(bald_layout_script_bounds::Bound),
     Common { sec: OutputSectionId, off: u64, val: u64 },
     Sec { sec: OutputSectionId, off: u64, input: InputSectionId, val: u64 },
-    Merged { sec: OutputSectionId, off: u64, block: u32, base: u64 },
+    Merged { sec: OutputSectionId, off: u64, block: Option<u32>, base: u64 },
     DefinedOnly,
     // GNU ld: defined in an input section the link dropped (`/DISCARD/`, GC):
     // it reads as 0, yet DEFINED holds, as for a kept definition.
@@ -132,7 +132,7 @@ pub fn refresh_merged_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, bases: &
         return;
     }
     for symbol in symbols.values_mut() {
-        if let ObjSym::Merged { block, base, off, .. } = symbol
+        if let ObjSym::Merged { block: Some(block), base, off, .. } = symbol
             && let Some((_, next)) = bases.iter().find(|(id, _)| id == block)
         {
             *off = off.wrapping_sub(*base).wrapping_add(*next);

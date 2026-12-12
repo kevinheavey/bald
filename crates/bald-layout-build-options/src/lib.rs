@@ -134,8 +134,7 @@ pub fn bin_finish_options<'opts>(opts: &'opts Options<'opts>) -> bald_layout_bin
         cet: opts.image.cet,
         property_stack_size: opts.image.property_stack_size,
         memory_seal: opts.image.memory_seal,
-        x86: matches!(opts.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
-        aarch64: opts.target.arch.is_aarch64(),
+        arch: opts.target.arch,
         just_symbols: opts.image.just_symbols,
         sframe_relocation: bald_sframe::start_relocation(opts.target.arch)
             .filter(|_| !opts.image.relocatable && opts.script.sections.is_none()),

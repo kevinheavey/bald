@@ -142,3 +142,17 @@ fn shared_repeats_provide_as_copied_ones() {
     assert_eq!(providers(true)[0], [(3, 10), (5, 10)]);
     assert_eq!(providers(true)[1], [(1, 40), (3, 20), (4, 40), (5, 20)]);
 }
+
+#[test]
+fn restoring_event_zero_does_not_change_natural_order() {
+    let paths = ["a.a", "b.a"].map(PathBuf::from);
+    let mut events = vec![];
+    let providers =
+        Providers::new(&paths, &FxHashMap::default(), Default::default(), &ArchiveNames::default(), &[], &[]).unwrap();
+    let loaded = providers.loaded(0);
+    providers.restore_events(&mut events);
+    let restored = Providers::from_state(providers.into_state());
+    restored.restore_events(&mut events);
+    assert_eq!(restored.key(1, 0), (1 << 32, 0));
+    assert_eq!(restored.key(1, loaded), (0, 1));
+}

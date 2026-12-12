@@ -239,9 +239,8 @@ pub struct ChangedInput {
     pub verified_time: Option<bald_input_name::NoteTime>,
     /// Raw file-handle identity for a later borrowed-byte publication check.
     pub read_time: Option<bald_input_name::NoteTime>,
-    pub note_size_off: usize,
-    pub note_mtime_off: usize,
-    pub note_chash_off: usize,
+    /// Newly added inputs have no record to update in place.
+    pub fields: Option<bald_input_cache_patch::NoteFields>,
 }
 
 pub enum ForeignVerdict {

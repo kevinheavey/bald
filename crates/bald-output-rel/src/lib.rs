@@ -13,7 +13,7 @@ use bald_elf_arm::{EXIDX_CANTUNWIND, R_ARM_PREL31};
 use bald_elf_types::{
     Arch, EI_OSABI, ELF_MAGIC, ELFCLASS32, ELFCLASS64, ELFDATA2LSB, ELFOSABI_GNU, ET_REL, EV_CURRENT, SHF_EXECINSTR,
     SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, SHT_LLVM_CALL_GRAPH_PROFILE,
-    SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
+    SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
 use bald_error::implementation::{integer_context as integer, io_context_message as io_msg};
 use bald_input_storage::LinkStorage;
@@ -26,7 +26,7 @@ use bald_output_rel_copy::bounds::{add, output_range};
 use bald_output_rel_copy::image::Image;
 use bald_output_rel_copy::tombstones::write as write_tombstones;
 use bald_output_rel_plan::{RelPlan, plan as plan_relocatable};
-use bald_output_rel_tables::{SectionNames, build_section_names, entry_size, is_rel};
+use bald_output_rel_tables::{Encoding, SectionNames, build_section_names, entry_size};
 use bald_resolve_types::Resolution;
 use bytemuck::Zeroable;
 use std::path::Path;
@@ -72,6 +72,13 @@ struct OutputLayout {
     needs_extended_indices: bool,
     /// GNU ld writes `.note.GNU-stack` only when an input had one.
     stack_note: bool,
+}
+
+impl OutputLayout {
+    #[inline]
+    fn encoding(&self, index: usize, section: &OutputSection) -> Encoding<'_> {
+        Encoding::for_section(&self.crel, index, self.rel, section.sh_type)
+    }
 }
 
 struct PayloadLayout {
@@ -130,7 +137,8 @@ fn layout_payload(
             indices[index] = Some(next);
         }
         next = next.checked_add(1).context("relocation-section index exceeds u32")?;
-        let size = if let Some(bytes) = crel.get(index).filter(|bytes| !bytes.is_empty()) {
+        let size = if let Encoding::Crel(bytes) = Encoding::for_section(crel, index, !arch.uses_rela(), section.sh_type)
+        {
             bytes.len() as u64
         } else {
             byte_size(entries.len(), entry_size(relocation_entry_size, arch.is_32bit(), section), "relocation table")?
@@ -279,7 +287,7 @@ fn write_payload_tables(
             .relocations
             .get(section_index)
             .context("relocation table layout is missing an output section")?;
-        if let Some(bytes) = layout.crel.get(section_index).filter(|b| !b.is_empty()) {
+        if let Encoding::Crel(bytes) = layout.encoding(section_index, &outsecs[section_index]) {
             copy_output(out, offset, bytes, "CREL relocation table")?;
             continue;
         }
@@ -452,11 +460,13 @@ fn append_relocation_headers(
             *layout.names.relocations.get(index).context("relocation-name layout is missing an output section")?;
         let output_section = outsecs.get(index).context("relocation plan references a missing output section")?;
         let target_index = *plan.shndx_of.get(index).context("relocation plan is missing a target section index")?;
-        let (kind, align, width) = if layout.crel.get(index).is_some_and(|b| !b.is_empty()) {
-            (bald_elf_types::SHT_CREL, 1, 1)
-        } else {
-            let kind = if is_rel(layout.rel, output_section) { SHT_REL } else { SHT_RELA };
-            (kind, arch.word_size(), entry_size(layout.relocation_entry_size, layout.class32, output_section))
+        let encoding = layout.encoding(index, output_section);
+        let kind = encoding.section_type();
+        let (align, width) = match encoding {
+            Encoding::Crel(_) => (1, 1),
+            Encoding::Rel | Encoding::Rela => {
+                (arch.word_size(), entry_size(layout.relocation_entry_size, layout.class32, output_section))
+            }
         };
         let offset = layout.payload.relocations[index];
         headers.push(Shdr {
@@ -832,10 +842,11 @@ fn swap_tables(
     table(layout.tables.section_headers, layout.section_count, class.shdr)?;
     table(layout.tables.symbols, plan.syms.len(), class.sym)?;
     for (section, relocations) in plan.out_relas.iter().enumerate() {
-        if layout.crel.get(section).is_some_and(|b| !b.is_empty()) {
-            continue;
-        }
-        let relocation = if is_rel(layout.rel, &bin.outsecs.secs[section]) { class.rel } else { class.rela };
+        let relocation = match layout.encoding(section, &bin.outsecs.secs[section]) {
+            Encoding::Crel(_) => continue,
+            Encoding::Rel => class.rel,
+            Encoding::Rela => class.rela,
+        };
         table(layout.payload.relocations[section], relocations.len(), relocation)?;
     }
     for (section, &offset) in bin.outsecs.secs.iter().zip(&layout.payload.sections) {

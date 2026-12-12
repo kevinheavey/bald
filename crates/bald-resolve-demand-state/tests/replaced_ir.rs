@@ -1,6 +1,25 @@
 use bald_resolve_demand_state::FirstSeen;
 
 #[test]
+fn late_weak_batches_and_reused_histories_remain_separate() {
+    let mut seen = FirstSeen::new(2);
+    *seen.plugin_reference_slot(0, false) = 1;
+    seen.weak_reference.extend([(1, 4), (0, 7)]);
+    seen.order_weak_references();
+    assert!(!seen.replaced_ir(0, 6, 9));
+    seen.weak_reference.extend([(0, 5), (0, 5)]);
+    seen.order_weak_references();
+    assert!(seen.replaced_ir(0, 6, 9));
+    assert_eq!(seen.weak_reference, [(0, 5), (0, 7), (1, 4)]);
+    seen.forget_inputs();
+    assert!(seen.weak_reference.is_empty());
+    assert!(seen.plugin_reference.is_empty());
+    *seen.plugin_reference_slot(1, true) = 2;
+    assert_eq!(seen.reference, [usize::MAX, 2]);
+    assert!(seen.plugin_reference.is_empty());
+}
+
+#[test]
 fn native_weak_replacement_respects_the_original_library_read() {
     let mut seen = FirstSeen::new(2);
     seen.plugin_reference = vec![1, 5];

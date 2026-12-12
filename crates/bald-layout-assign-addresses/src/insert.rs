@@ -116,35 +116,35 @@ pub(super) fn assign(
             && segments
                 .first()
                 .is_some_and(|s| outputs[input.order[s.first]].flags & bald_elf_types::SHF_EXECINSTR != 0);
-        projection.apply(outputs, input.order);
-        bald_layout_builtin_segments::layout(BuiltinLayout {
-            outsecs: outputs,
-            order: input.order,
-            segments: &mut segments,
-            section_start: input.section_start,
-            control: input.control,
-            arch: input.arch,
-            magic: input.magic,
-            now: input.now,
-            got_plt_header: input.arch.got_plt_reserved() * input.arch.word_size(),
-            script_addresses: Some(&addresses),
-            scriptless: script.lld,
-            gnu_insert: (!script.lld).then_some(script),
-            base: &mut base,
-            page: input.page,
-            bss_word: if script.lld { 0 } else { input.arch.word_size() },
-            relro_enabled: input.relro_enabled,
-            headerless: input.headerless,
-            separate: input.separate,
-            headers_apart,
-            ld_relro: input.ld_relro,
-            vaddr: &mut vaddr,
-            off: &mut off,
-            relro_start: &mut relro_start,
-            relro_end: &mut relro_end,
-            relro_pin: cycle.pin(),
+        projection.with_projection(outputs, input.order, |outputs| {
+            bald_layout_builtin_segments::layout(BuiltinLayout {
+                outsecs: outputs,
+                order: input.order,
+                segments: &mut segments,
+                section_start: input.section_start,
+                control: input.control,
+                arch: input.arch,
+                magic: input.magic,
+                now: input.now,
+                got_plt_header: input.arch.got_plt_reserved() * input.arch.word_size(),
+                script_addresses: Some(&addresses),
+                scriptless: script.lld,
+                gnu_insert: (!script.lld).then_some(script),
+                base: &mut base,
+                page: input.page,
+                bss_word: if script.lld { 0 } else { input.arch.word_size() },
+                relro_enabled: input.relro_enabled,
+                headerless: input.headerless,
+                separate: input.separate,
+                headers_apart,
+                ld_relro: input.ld_relro,
+                vaddr: &mut vaddr,
+                off: &mut off,
+                relro_start: &mut relro_start,
+                relro_end: &mut relro_end,
+                relro_pin: cycle.pin(),
+            })
         })?;
-        projection.restore(outputs);
         let extras = match extra_headers {
             Some(extras) => extras,
             None => {

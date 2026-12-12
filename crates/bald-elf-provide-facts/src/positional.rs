@@ -4,6 +4,15 @@ use bald_script_expr::AssignId;
 use bald_script_sections::{Command, SecCommand};
 use rustc_hash::FxHashSet;
 
+pub(crate) fn assignments(command: &Command) -> impl Iterator<Item = &bald_script_expr::Assign> {
+    let (top, body): (Option<_>, &[_]) = match command {
+        Command::Assign(assign) => (Some(assign), &[]),
+        Command::Output(output) => (None, &output.body),
+        Command::Assert(..) | Command::Discard(_) => (None, &[]),
+    };
+    top.into_iter().chain(body.iter().filter_map(SecCommand::assign))
+}
+
 /// A name an expression reads, and the DEFINED predicate guarding the read.
 pub type GuardedRead<'a> = (&'a [u8], Option<Box<bald_script_expr::Expr>>);
 
@@ -16,19 +25,7 @@ pub fn explicit(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize, provides
     };
     let known: FxHashSet<_> = provides.iter().map(|p| p.assignment).collect();
     for (command, &at) in script.commands().iter().zip(commands) {
-        let (top, body): (Option<_>, &[_]) = match command {
-            Command::Assign(assign) => (Some(assign), &[]),
-            Command::Output(output) => (None, &output.body),
-            Command::Assert(..) | Command::Discard(_) => continue,
-        };
-        for assign in top
-            .into_iter()
-            .chain(body.iter().filter_map(|item| match item {
-                SecCommand::Assign(assign) => Some(assign),
-                SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-            }))
-            .filter(|a| a.provide && !known.contains(&a.id))
-        {
+        for assign in assignments(command).filter(|a| a.provide && !known.contains(&a.id)) {
             provides.push(PositionalProvide {
                 name: assign.name.as_bytes().to_vec(),
                 assignment: assign.id,

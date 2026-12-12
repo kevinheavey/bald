@@ -491,6 +491,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         gnu_stack = Some(if first_missing { stack.with_partial_request(exec) } else { stack });
     }
     let build_id = args.elf.layout.build_id.as_ref();
+    let incremental = bald_elf_replace_admit::incremental(args, arch, files);
     let image = ImageOptions {
         data_end: None,
         noinhibit_exec: args.elf.linking.noinhibit_exec,
@@ -536,10 +537,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         gnu_stack: (!args.elf.linking.z_flags.nognustack && gnu_stack.is_none_or(|stack| stack.header()))
             .then(|| args.elf.linking.z_flags.stack_size.unwrap_or(0)),
         shared: args.elf.output_kind.is_shared(),
-        incremental: args.elf.linking.incremental
-            && !args.elf.output_kind.is_relocatable()
-            && args.elf.optimization.oformat.is_none(),
-        slots: bald_elf_replace_admit::slots(args, arch, files),
+        incremental: incremental != bald_elf_replace_admit::Incremental::Off,
+        slots: incremental == bald_elf_replace_admit::Incremental::Slots,
         relocatable: args.elf.output_kind.is_relocatable(),
         image_base: args
             .common

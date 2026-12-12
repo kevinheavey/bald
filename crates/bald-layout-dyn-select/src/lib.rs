@@ -81,24 +81,23 @@ impl ImportFlags {
         }
         Self::Sparse(flags)
     }
-    pub fn contains_key(&self, global: &GlobalId) -> bool {
+    /// Sparse forced roots can be present with no reference bits set.
+    /// Only the dense representation uses zero as the absence sentinel.
+    #[inline]
+    pub fn get(&self, global: &GlobalId) -> Option<&RefFlags> {
         match self {
-            Self::Sparse(flags) => flags.contains_key(global),
-            Self::Dense(flags) => flags.get(global.index()).is_some_and(|flags| flags.0 != 0),
+            Self::Sparse(flags) => flags.get(global),
+            Self::Dense(flags) => flags.get(global.index()).filter(|flags| flags.0 != 0),
         }
+    }
+    pub fn contains_key(&self, global: &GlobalId) -> bool {
+        self.get(global).is_some()
     }
 }
 impl std::ops::Index<&GlobalId> for ImportFlags {
     type Output = RefFlags;
     fn index(&self, global: &GlobalId) -> &RefFlags {
-        match self {
-            Self::Sparse(flags) => &flags[global],
-            Self::Dense(flags) => {
-                let flags = &flags[global.index()];
-                assert!(flags.0 != 0, "global {} is not imported", global.index());
-                flags
-            }
-        }
+        self.get(global).unwrap_or_else(|| panic!("global {} is not imported", global.index()))
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]

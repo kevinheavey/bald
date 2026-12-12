@@ -6,6 +6,7 @@ use bald_binary_read::endian::Endian;
 use bald_elf_abi::Sym;
 use bald_elf_types::STT_SECTION;
 use bald_gc_edges::{GcEdge, MergeOffset};
+use bald_input_relocations::Walked;
 use bald_input_types::{ObjectFile, SymbolId};
 use bald_reloc_records::Relocations;
 use bald_section_class::is_pinned;
@@ -98,17 +99,24 @@ pub fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> R
     let walked = scan_section_walk(obj, si, sink)?;
     let header = &obj.sections[si];
     if obj.relas.deferred_checks() && header.sh_flags & bald_elf_types::SHF_ALLOC != 0 {
-        let table = *obj.relas_for(si)?;
-        if !table.is_empty() {
-            bald_input_relocations::check_deferred(obj.name, obj.symbols.len(), table, header.sh_size, walked)?;
-        }
+        let walked = match walked {
+            Some(walked) => walked,
+            None => {
+                let table = obj.relas_for(si)?;
+                if table.is_empty() {
+                    return Ok(());
+                }
+                Walked::scan(table, |_| {})
+            }
+        };
+        walked.check_deferred(obj.name, obj.symbols.len(), header.sh_size)?;
     }
     Ok(())
 }
 
 /// The section's scan proper: the largest symbol index and offset among
 /// its relocations when it walked all of them.
-fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Result<Option<(u32, u64)>> {
+fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S) -> Result<Option<Walked<'a>>> {
     // Compact flags skip unneeded metadata before decoding names.
     if !obj.sec_class[si].gc_source()
         && !(obj.may_have_link_order && obj.sections[si].sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
@@ -147,32 +155,29 @@ fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> 
         // sections are never swept as whole sections.
         let data = obj.section_bytes(si)?;
         let relas = obj.relas_for(si)?;
-        let (mut max_symbol, mut max_offset) = (0u32, 0u64);
         // Fragment GC's roots from unwind relocations, taken
         // while the stream is hot. Deliberately conservative
         // over every input FDE; dead-FDE filtering happens
         // independently in the unwind rebuilder.
-        for rela in relas {
-            max_symbol = max_symbol.max(rela.sym());
-            max_offset = max_offset.max(rela.r_offset);
+        let walked = Walked::scan(relas, |rela| {
             let sym_idx = SymbolId::from_u32(rela.sym()).index();
             if sym_idx >= obj.first_global {
-                continue;
+                return;
             }
             let Some(sym) = obj.symbols.get(sym_idx) else {
-                continue;
+                return;
             };
             let Some(target_section) = obj.sym_real_section(sym_idx) else {
-                continue;
+                return;
             };
             if !obj.sec_class[target_section.index()].merge() {
-                continue;
+                return;
             }
             if merge_offset(sym, rela.r_addend).is_none() {
-                continue;
+                return;
             }
             sink.edge(GcEdge::local(target_section));
-        }
+        });
         // A tool may reorder relocations. Sort that rare
         // stream once: partitioning an unsorted view can
         // attach another FDE's edges and retain dead code.
@@ -242,7 +247,7 @@ fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> 
                 }
             }
         }
-        return Ok(Some((max_symbol, max_offset)));
+        return Ok(Some(walked));
     }
     // Debug relocations never fire as roots; ungrouped notes
     // are the intentional non-allocated exception above.
@@ -254,18 +259,15 @@ fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> 
     // Exact comparisons retain colliding edges. Each section
     // needs its own edges, whichever section eventually lives.
     let mut filter = EdgeFilter::new();
-    let (mut max_symbol, mut max_offset) = (0u32, 0u64);
     macro_rules! scan_relas {
         ($note:literal) => {
-            for rela in relas {
-                max_symbol = max_symbol.max(rela.sym());
-                max_offset = max_offset.max(rela.r_offset);
+            Walked::scan(relas, |rela| {
                 if $note && rela.rtype() == 0 {
-                    continue;
+                    return;
                 }
                 let sym_idx = SymbolId::from_u32(rela.sym()).index();
                 if obj.symbols.get(sym_idx).is_none() {
-                    continue;
+                    return;
                 }
                 let global = sym_idx >= obj.first_global;
                 let edge = if global {
@@ -276,22 +278,18 @@ fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> 
                     // reference into one is an ordinary section edge.
                     GcEdge::local(x)
                 } else {
-                    continue;
+                    return;
                 };
                 if !filter.insert(edge) {
-                    continue;
+                    return;
                 }
                 if global {
                     sink.referenced(sym_idx);
                 }
                 sink.edge(edge);
-            }
+            })
         };
     }
-    if class.alloc() {
-        scan_relas!(false);
-    } else {
-        scan_relas!(true);
-    }
-    Ok(Some((max_symbol, max_offset)))
+    let walked = if class.alloc() { scan_relas!(false) } else { scan_relas!(true) };
+    Ok(Some(walked))
 }

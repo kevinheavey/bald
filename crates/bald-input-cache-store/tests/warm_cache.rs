@@ -3,7 +3,6 @@
 
 use bald_env::CacheMode;
 use bald_input_cache_format::Key;
-use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_cache_state::{CacheHandles, args_identity, finish_recording, note_input, open_for_output, veto_null};
 use bald_input_cache_store::{
     ParsedFileRecord, disown_output_best_effort, finalize_output_best_effort, persist_best_effort, record,
@@ -76,7 +75,7 @@ impl Links {
     fn stored(&self) -> (u64, u64) {
         self.link(|handles| {
             let loaded = handles.recorder().read().loaded().unwrap();
-            let notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
+            let notes = loaded.decode_notes().unwrap();
             (loaded.args_hash, { notes.cursor }.next_note().unwrap().mtime_ns)
         })
     }
@@ -148,9 +147,11 @@ fn racy_large_inputs_always_record_a_content_digest() {
         });
         links.link(|handles| {
             let loaded = handles.recorder().read().loaded().unwrap();
-            let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
+            let mut notes = loaded.decode_notes().unwrap();
             let note = notes.cursor.next_note().unwrap();
             assert_eq!(note.content_hash != 0, RACY);
+            let at = note.mtime_field_offset - loaded.notes_off;
+            assert_eq!(loaded.notes[at..at + 8], 10u64.to_le_bytes());
         });
     }
     check::<false>();
@@ -181,7 +182,7 @@ fn teardown_hashes_the_rooted_source_instead_of_its_host_shadow() {
     bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
-        let notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
+        let notes = loaded.decode_notes().unwrap();
         let stored = { notes.cursor }.next_note().unwrap();
         assert_eq!(stored.content_hash, bald_input_fingerprint::probe_hash(contents));
         assert_eq!(stored.size, contents.len() as u64);
@@ -247,7 +248,7 @@ fn racy_mapped_inputs_keep_the_digest_of_the_foreground_read() {
     });
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
-        let notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
+        let notes = loaded.decode_notes().unwrap();
         let stored = { notes.cursor }.next_note().unwrap();
         assert_eq!(stored.content_hash, bald_input_fingerprint::probe_hash(&old));
         assert_ne!(stored.content_hash, bald_input_fingerprint::probe_hash(mapped));
@@ -296,7 +297,7 @@ fn immutable_reads_keep_original_hashes_and_mutable_reads_reject_later_generatio
             }
             links.link(|handles| {
                 let loaded = handles.recorder().read().loaded().unwrap();
-                let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap().cursor;
+                let mut notes = loaded.decode_notes().unwrap().cursor;
                 let note = notes.next_note().unwrap();
                 let expected = if stable || racy { bald_input_fingerprint::probe_hash(&original) } else { 0 };
                 assert_eq!(note.content_hash, expected);
@@ -386,7 +387,7 @@ fn private_reads_do_not_inherit_a_digest_from_before_the_read() {
     }
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
-        let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap().cursor;
+        let mut notes = loaded.decode_notes().unwrap().cursor;
         let note = notes.next_note().unwrap();
         assert_eq!(note.content_hash, bald_input_fingerprint::probe_hash(&private));
     });
@@ -473,7 +474,7 @@ fn declined_compact_proof_publishes_a_complete_primary_binding_once() {
     let fresh = open_for_output(&storage, &CacheMode::Path(primary), &out, 7, 8, 0, true).unwrap();
     assert_eq!(fresh.loaded().unwrap().args_hash, fresh.arguments().args_hash());
     assert!(fresh.loaded().unwrap().incremental);
-    let notes = DecodedCacheNotes::decode(fresh.loaded().unwrap().notes, fresh.loaded().unwrap().notes_off).unwrap();
+    let notes = fresh.loaded().unwrap().decode_notes().unwrap();
     assert_eq!(notes.counts.notes, 1);
 }
 

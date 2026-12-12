@@ -30,13 +30,62 @@ pub fn section_name_is_lazy(sh_type: u32) -> bool {
     matches!(sh_type, SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_RELA | SHT_CREL | SHT_GROUP | SHT_LLVM_ADDRSIG)
 }
 
+/// The exact table used by the parser's header walk. The measured lengths
+/// are only available with those headers and that string table.
+#[derive(Clone, Copy, Default)]
+pub struct MeasuredNames<'a> {
+    sections: &'a [Shdr],
+    shstrtab: &'a [u8],
+    lengths: &'a [SectionNameLength],
+}
+
+impl<'a> MeasuredNames<'a> {
+    pub fn lengths(self) -> &'a [SectionNameLength] {
+        self.lengths
+    }
+}
+
+pub struct NameScan<'a> {
+    sections: &'a [Shdr],
+    shstrtab: &'a [u8],
+    lengths: &'a mut [SectionNameLength],
+    next: usize,
+}
+
+impl<'a> NameScan<'a> {
+    pub fn new(sections: &'a [Shdr], shstrtab: &'a [u8], lengths: &'a mut [SectionNameLength]) -> Result<Self> {
+        anyhow::ensure!(sections.len() == lengths.len(), "section name table has the wrong length");
+        Ok(Self { sections, shstrtab, lengths, next: 0 })
+    }
+
+    /// Measure alongside the parser's existing validation and feature scan.
+    #[inline(always)]
+    pub fn measure_next(&mut self) -> Result<()> {
+        let Some(shdr) = self.sections.get(self.next) else {
+            anyhow::bail!("too many section name measurements");
+        };
+        self.lengths[self.next] = if section_name_is_lazy(shdr.sh_type) {
+            SectionNameLength::LAZY
+        } else {
+            let length = c_str(self.shstrtab, shdr.sh_name).len();
+            anyhow::ensure!(length < u32::MAX as usize, "section name is too long");
+            SectionNameLength::from_validated_length(length)
+        };
+        self.next += 1;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<MeasuredNames<'a>> {
+        anyhow::ensure!(self.next == self.sections.len(), "incomplete section name scan");
+        Ok(MeasuredNames { sections: self.sections, shstrtab: self.shstrtab, lengths: self.lengths })
+    }
+}
+
 /// What classification needs to know about the object.
 #[derive(Clone, Copy)]
 pub struct Inputs<'a> {
     pub name: &'a str,
-    pub sections: &'a [Shdr],
-    pub shstrtab: &'a [u8],
-    pub lengths: &'a [SectionNameLength],
+    pub names: MeasuredNames<'a>,
     pub e_machine: u16,
     pub lld: bool,
     pub gc_names: bool,
@@ -66,6 +115,12 @@ pub fn classify(
     classes: &mut [SectionClass],
     hints: &mut [u32],
 ) -> Result<Summary> {
+    let count = inputs.names.sections.len();
+    anyhow::ensure!(count == classes.len(), "section classification has the wrong length");
+    anyhow::ensure!(
+        hints.len() == if inputs.hinter.is_some() { count } else { 0 },
+        "section hints have the wrong length"
+    );
     let Some(per) = chunk_len(classes.len()) else {
         return classify_range(inputs, 0, classes, hints);
     };
@@ -97,7 +152,7 @@ fn classify_range(
     classes: &mut [SectionClass],
     hints: &mut [u32],
 ) -> Result<Summary> {
-    let Inputs { name, sections, shstrtab, lengths, .. } = inputs;
+    let Inputs { name, names: MeasuredNames { sections, shstrtab, lengths }, .. } = inputs;
     let mut summary = Summary::default();
     for (offset, class) in classes.iter_mut().enumerate() {
         let index = first + offset;
@@ -133,7 +188,7 @@ fn classify_range(
         }
         if shdr.sh_flags & SHF_ALLOC == 0
             && (!inputs.relas.get(index).is_empty()
-                || inputs.lazy_relas.binary_search_by_key(&(index as u32), |table| table.target).is_ok())
+                || inputs.lazy_relas.binary_search_by_key(&(index as u32), |table| table.target()).is_ok())
         {
             summary.name_flags.note_gc_metadata(measured(), shdr.sh_type);
         }
@@ -166,4 +221,35 @@ fn classify_range(
         }
     }
     Ok(summary)
+}
+
+#[test]
+fn measured_names_replace_stale_lengths_and_preserve_lazy_sections() {
+    let section = |sh_name, sh_type| Shdr {
+        sh_name,
+        sh_type,
+        sh_flags: 0,
+        sh_addr: 0,
+        sh_offset: 0,
+        sh_size: 0,
+        sh_link: 0,
+        sh_info: 0,
+        sh_addralign: 1,
+        sh_entsize: 0,
+    };
+    let headers = [section(0, 1), section(10, 1), section(0, SHT_NULL)];
+    let strings = b".text.foo\0.text\0";
+    let mut lengths = [5, 9, 1].map(SectionNameLength::from_validated_length);
+    assert!(NameScan::new(&headers, strings, &mut lengths[..2]).is_err());
+    let mut scan = NameScan::new(&headers, strings, &mut lengths).unwrap();
+    scan.measure_next().unwrap();
+    assert!(scan.finish().is_err());
+    let mut scan = NameScan::new(&headers, strings, &mut lengths).unwrap();
+    for _ in headers {
+        scan.measure_next().unwrap();
+    }
+    let measured = scan.finish().unwrap();
+    assert_eq!(measured.lengths()[0].get(), Some(9));
+    assert_eq!(measured.lengths()[1].get(), Some(5));
+    assert_eq!(measured.lengths()[2].get(), None);
 }

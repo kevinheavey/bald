@@ -9,7 +9,7 @@ use crate::{
     types::{self, FIRST, Index, Map, Space, u16_at, u32_at},
 };
 use anyhow::{Context, Result, ensure};
-use bald_pdb_globals::globals::PublicAliases;
+use bald_pdb_globals::globals::{GlobalsHash, PublicAliases, replace_procedures};
 use bald_pdb_incremental_edits::edits::{retire_definitions, retire_source_lines, same_types, type_digest};
 use bald_pdb_incremental_state::state::{
     History, State, names, position, rebuild_graph, serialize_state, state, supersede,
@@ -437,21 +437,24 @@ pub fn prepare_with_aliases(
     let old_global_len = global.len();
     let mut global_rewritten = reindexed.is_some();
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
-    let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
+    let mut globals_hash = None;
     // Whether a patch changed the hash, which is then written again.
     let mut hash_changed = false;
     // Whether the full link found every global and public name ASCII, and
     // no patch since added one that is not (`bald_pdb_uses`).
     let names_ascii = uses.as_ref().is_some_and(Uses::names_ascii);
     let mut psi_ascii = names_ascii;
+    let read_hash = || -> Result<GlobalsHash> {
+        let mut hash = GlobalsHash::parse(&stream(globals_hash_stream)?)?;
+        hash.trust_ascii(names_ascii);
+        Ok(hash)
+    };
     if let Some(repair) = &reindexed {
         streams.extend(reindex::modules(par, &reader, &dbi, repair, &types[1], &mut global)?);
     }
     phase("pe-patch-module-symbols");
     let mut module_streams = Vec::with_capacity(updates.len());
-    // Each change's module, its DBI record, stream and old bytes, and then
-    // its procedures' new offsets, patched in one pass over the global
-    // records for every module (hundreds of MiB, once per patch).
+    // Keep the old module streams for one shared pass over global procedure references.
     let prior = (par.iter(&updates))
         .map_par(|par, (change, _)| {
             let module = index_of(change.module)?;
@@ -462,14 +465,15 @@ pub fn prepare_with_aliases(
                 Some(data) => std::borrow::Cow::Borrowed(data.as_slice()),
                 None => std::borrow::Cow::Owned(reader.stream(par, module_stream)?.context("missing PDB stream")?),
             };
-            Ok((module, at, module_stream, u32_at(&dbi, at + 36)?, old))
+            Ok((module, at, module_stream, Prior { stream: old, size: u32_at(&dbi, at + 36)? }))
         })
         .collect::<Result<Vec<_>>>()?;
     let mut jobs = Vec::new();
     let mut job_of = Vec::with_capacity(updates.len());
     let patches: Vec<_> = (par.iter(&updates).zip(&prior))
-        .map(|((_, built), (_, _, _, old_size, old))| {
-            crate::index::procedure_patches(old, *old_size, &built.bytes, built.symbols_size)
+        .map(|((_, built), (_, _, _, previous))| {
+            let (old, new) = previous.symbols(built)?;
+            crate::index::procedure_patches(old, old.len() as u32, new, new.len() as u32)
         })
         .collect();
     for (patches, (module, ..)) in patches.into_iter().zip(&prior) {
@@ -486,18 +490,14 @@ pub fn prepare_with_aliases(
     let good = if jobs.is_empty() {
         Vec::new()
     } else {
-        let hash = match &mut globals_hash {
-            Some(hash) => hash,
-            None => globals_hash.insert(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?),
-        };
+        let hash = globals_hash.insert(read_hash()?);
         bald_pdb_globals::globals::patch_procedure_references(par, &mut global, &jobs, hash)
     };
     for (index, (change, built)) in updates.iter_mut().enumerate() {
-        let (module, at, module_stream, old_size, old_module) = &prior[index];
-        let (module, at, old_size, old_module) = (*module, *at, *old_size, old_module.as_ref());
-        module_streams.push(*module_stream);
+        let (module, at, module_stream, ref previous) = prior[index];
+        module_streams.push(module_stream);
         let old_lines_end =
-            (old_size as usize).checked_add(u32_at(&dbi, at + 44)? as usize).context("module size overflow")?;
+            (previous.size as usize).checked_add(u32_at(&dbi, at + 44)? as usize).context("module size overflow")?;
         let patched = match &job_of[index] {
             Ok(job) if good[*job] => Ok(()),
             Ok(_) => Err(anyhow::anyhow!("missing or ambiguous procedure reference")),
@@ -507,20 +507,13 @@ pub fn prepare_with_aliases(
             Ok(()) => global_rewritten = true,
             Err(_) if change.contributions.is_some() => {
                 if globals_hash.is_none() {
-                    globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
+                    globals_hash = Some(read_hash()?);
                 }
                 hash_changed = true;
                 phase("pe-patch-globals-parse");
-                bald_pdb_globals::globals::replace_procedures(
-                    par,
-                    old_module,
-                    old_size,
-                    &built.bytes,
-                    built.symbols_size,
-                    module,
-                    &mut global,
-                    globals_hash.as_mut().unwrap(),
-                )?;
+                let (old, new) = previous.symbols(built)?;
+                let hash = globals_hash.as_mut().unwrap();
+                replace_procedures(par, old, old.len() as u32, new, new.len() as u32, module, &mut global, hash)?;
             }
             Err(error) => return Err(error),
         }
@@ -532,13 +525,14 @@ pub fn prepare_with_aliases(
                 }),
             );
         }
+        let old_module = &previous.stream;
         let carried = crate::index::carry_global_references(old_module, old_lines_end, &built.globals, &global);
         let references = match carried {
             Ok(references) => references,
             Err(_) if change.contributions.is_some() => {
                 phase("pe-patch-procedures");
                 if globals_hash.is_none() {
-                    globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
+                    globals_hash = Some(read_hash()?);
                 }
                 hash_changed = true;
                 let previous: Vec<u32> = old_module
@@ -775,9 +769,15 @@ pub fn prepare_with_aliases(
     })
 }
 
-/// The globals hash `gsi`, knowing its names all ASCII if `names_ascii`.
-fn globals_hash_of(gsi: &[u8], names_ascii: bool) -> Result<bald_pdb_globals::globals::GlobalsHash> {
-    let mut hash = bald_pdb_globals::globals::GlobalsHash::parse(gsi)?;
-    hash.trust_ascii(names_ascii);
-    Ok(hash)
+struct Prior<'a> {
+    stream: std::borrow::Cow<'a, [u8]>,
+    size: u32,
+}
+impl Prior<'_> {
+    /// Both the fast patch and the full replacement see only symbol prefixes.
+    fn symbols<'a, 'b>(&'a self, new: &'b bald_pdb_model::ModuleStream) -> Result<(&'a [u8], &'b [u8])> {
+        let old = self.stream.get(..self.size as usize).context("invalid PDB module symbol size")?;
+        let new = new.bytes.get(..new.symbols_size as usize).context("invalid PDB module symbol size")?;
+        Ok((old, new))
+    }
 }

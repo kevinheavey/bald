@@ -71,3 +71,29 @@ fn gnu_input_free_links_keep_the_default_machine() {
     assert_eq!(target(false, &[], None).unwrap(), Arch::X86_64);
     assert!(target(false, &["elf64-littleaarch64"], None).is_err());
 }
+
+#[test]
+fn slots_only_for_final_incremental_elf_images() {
+    use bald_elf_replace_admit::{Incremental, incremental, slots};
+    for (option, expected) in [
+        ("-r", Incremental::Off),
+        ("--oformat=binary", Incremental::Off),
+        ("--eh-frame-hdr", Incremental::Slots),
+        ("--emit-relocs", Incremental::Slots),
+    ] {
+        let std::ops::ControlFlow::Continue(mut parsed) =
+            bald_test_support_par::par(|par| bald_args::parse(par, [option, "empty.a"].into_iter())).unwrap()
+        else {
+            panic!("expected link arguments")
+        };
+        for arch in [Arch::X86_64, Arch::M68k] {
+            for enabled in [false, true] {
+                parsed.elf.linking.incremental = enabled;
+                let args = LinkArgs { common: &parsed.common, elf: &parsed.elf };
+                let mode = incremental(&args, arch, &[]);
+                assert_eq!(mode, if enabled { expected } else { Incremental::Off });
+                assert_eq!(slots(&args, arch, &[]), mode == Incremental::Slots);
+            }
+        }
+    }
+}

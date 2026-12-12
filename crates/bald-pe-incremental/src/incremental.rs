@@ -747,12 +747,12 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         import_hash.record(fields);
     }
     import_hash.mix_into(&mut guid);
-    let policy = cur.array::<16>().ok_or(CORRUPT)?;
-    snapshot.extend_from_slice(&policy);
+    let policy = bald_pe_guid::codec::PolicyDigest(cur.array::<16>().ok_or(CORRUPT)?);
+    snapshot.extend_from_slice(&policy.0);
     if !cur.is_done() {
         return Err(CORRUPT.into());
     }
-    let guid = if fixed_guid { old_guid } else { bald_pe_guid::codec::mix_policy(guid.finish(), policy) };
+    let guid = if fixed_guid { old_guid } else { policy.mix_into(guid.finish()) };
     if let Some(GuidSite(at)) = guid_offset
         && !fixed_guid
     {

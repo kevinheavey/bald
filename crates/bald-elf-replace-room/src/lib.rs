@@ -117,6 +117,35 @@ pub fn read(cache: &Path, generation: &[u8; 16]) -> Room {
     read_with_tables(cache, generation).0
 }
 
+/// A read-side certificate. Its cache, generation and absence flags always
+/// come from the same room read, even with two snapshots live at once.
+#[derive(Clone, Copy)]
+pub struct TableSnapshot<'a> {
+    cache: &'a Path,
+    generation: &'a [u8; 16],
+    empty: EmptyTables,
+}
+
+impl<'a> TableSnapshot<'a> {
+    /// No side-file read is needed when this generation certified no routes.
+    pub fn route_source(self) -> Option<(&'a Path, &'a [u8; 16])> {
+        self.empty.routes.is_none().then_some((self.cache, self.generation))
+    }
+
+    pub fn kept(self) -> Option<NoKept> {
+        self.empty.kept
+    }
+
+    pub fn zeroed(self) -> Option<NoZeroed> {
+        self.empty.zeroed
+    }
+}
+
+pub fn snapshot<'a>(cache: &'a Path, generation: &'a [u8; 16]) -> (Room, TableSnapshot<'a>) {
+    let (room, empty) = read_with_tables(cache, generation);
+    (room, TableSnapshot { cache, generation, empty })
+}
+
 pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTables) {
     let read = || {
         let record = std::fs::read(path(cache)).ok().filter(|record| record.len() == LEN)?;

@@ -179,6 +179,26 @@ pub struct SectionNames {
     pub shstrtab: u32,
 }
 
+impl SectionNames {
+    /// Borrow the name bytes and their offsets together, including the
+    /// optional extended-index table selected for this header order.
+    pub fn headers(&self, strtab_end: u64, symbols: u64, no_shdrs: bool) -> SectionHeaderPlan<'_> {
+        let symtab_shndx = ShndxTable::after(self.symtab_shndx, strtab_end, symbols);
+        let shstrtab_off = symtab_shndx.map_or(strtab_end, ShndxTable::end);
+        SectionHeaderPlan {
+            shstrtab_off,
+            shoff: if no_shdrs { 0 } else { (shstrtab_off + self.bytes.len() as u64).next_multiple_of(8) },
+            no_shdrs,
+            shstrtab: &self.bytes,
+            name_offsets: &self.offsets,
+            symtab_name: self.symtab,
+            strtab_name: self.strtab,
+            symtab_shndx,
+            shstrtab_name: self.shstrtab,
+        }
+    }
+}
+
 /// Build `.shstrtab`: each output section's name in header order, then
 /// `.symtab` and `.strtab` when `symbol_tables` (and `.symtab_shndx` when
 /// a section index reaches `SHN_LORESERVE`), then `.shstrtab`.

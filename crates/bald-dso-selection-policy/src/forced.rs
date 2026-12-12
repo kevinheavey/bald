@@ -44,8 +44,9 @@ pub fn archive_demands<'link>(
     state: &mut bald_layout_dyn_demand::DemandState<'link>,
 ) {
     for (index, dso) in dsos.iter().enumerate().filter(|(_, dso)| dso.archive_mode.is_some()) {
+        let library = bald_input_types::DsoId::from_usize_unchecked(index);
         for &name in dso.defs.keys() {
-            if resolution.lookup(name).is_some_and(|global| crate::forced_archive_root(global, order, index)) {
+            if resolution.lookup(name).is_some_and(|global| crate::forced_archive_root(global, order, library)) {
                 state.unresolved.entry(name).or_default().archive = true;
             }
         }

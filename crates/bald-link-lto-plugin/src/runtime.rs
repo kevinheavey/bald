@@ -237,7 +237,7 @@ pub fn select<'link>(
                 })
                 .collect();
             let mut previous_why = std::mem::take(&mut why);
-            let mut next = select_raw_with_options(
+            let next = select_raw_with_options(
                 par,
                 context.storage(),
                 &inputs,
@@ -247,26 +247,15 @@ pub fn select<'link>(
                 globs,
             )?
             .unwrap();
-            bald_lto_rescan::groups::preserve_read_order(&mut selection, &mut next);
-            let mut order = selection.order.clone();
-            order.extend(next.order.iter().copied().filter(|member| !selection.live[*member]));
-            next.order = order;
-            previous_why.extend(why.drain(..).filter(|reason| !selection.live[reason.member.index()]));
+            let round = Rescan::new(selection, next, raw.len())?;
+            previous_why.extend(why.drain(..).filter(|reason| round.new_member(reason.member.index())));
             why = previous_why;
-            let mut same = true;
-            for (index, (live, &previous)) in next.live.iter_mut().zip(&selection.live).enumerate() {
-                if common_rescan && *live && !previous && matches!(raw[index], RawInput::Member(_)) {
+            let (merged, same) = round.finish(|index| {
+                if common_rescan && matches!(raw[index], RawInput::Member(_)) {
                     after_plugin.insert(index);
                 }
-                same &= previous || !*live;
-                *live |= previous;
-            }
-            for &position in &selection.load_at {
-                if !next.load_at.contains(&position) {
-                    next.load_at.push(position);
-                }
-            }
-            selection = next;
+            });
+            selection = merged;
             if same {
                 break;
             }
@@ -476,4 +465,58 @@ pub fn retain_shared(
         }
     }
     deferred
+}
+
+/// The previous liveness mask remains immutable until both the order and
+/// extraction diagnostics have been filtered against it.
+struct Rescan {
+    previous: Selection,
+    next: Selection,
+}
+impl Rescan {
+    fn new(previous: Selection, next: Selection, count: usize) -> Result<Self> {
+        anyhow::ensure!(previous.live.len() == count && next.live.len() == count, "mismatched LTO rescan inputs");
+        Ok(Self { previous, next })
+    }
+    fn new_member(&self, index: usize) -> bool {
+        !self.previous.live[index]
+    }
+    fn finish(self, mut added: impl FnMut(usize)) -> (Selection, bool) {
+        let Self { mut previous, mut next } = self;
+        bald_lto_rescan::groups::preserve_read_order(&mut previous, &mut next);
+        let mut order = previous.order;
+        order.extend(next.order.iter().copied().filter(|member| !previous.live[*member]));
+        next.order = order;
+        let mut same = true;
+        for (index, (live, &was_live)) in next.live.iter_mut().zip(&previous.live).enumerate() {
+            if *live && !was_live {
+                added(index);
+                same = false;
+            }
+            *live |= was_live;
+        }
+        for position in previous.load_at {
+            if !next.load_at.contains(&position) {
+                next.load_at.push(position);
+            }
+        }
+        (next, same)
+    }
+}
+
+#[test]
+fn rescan_checks_both_masks_and_appends_only_new_members() {
+    assert!(Rescan::new(Selection::eager(vec![true]), Selection::eager(vec![]), 1).is_err());
+    let mut previous = Selection::eager(vec![true, false, true]);
+    previous.order = vec![2, 0];
+    let mut next = Selection::eager(vec![false, true, true]);
+    next.order = vec![2, 1];
+    let mut added = Vec::new();
+    let (merged, same) = Rescan::new(previous, next, 3).unwrap().finish(|index| added.push(index));
+    assert!(!same);
+    assert_eq!(added, [1]);
+    assert_eq!(merged.live, [true; 3]);
+    assert_eq!(merged.order, [2, 0, 1]);
+    let (_, same) = Rescan::new(merged, Selection::eager(vec![true; 3]), 3).unwrap().finish(|_| panic!());
+    assert!(same);
 }

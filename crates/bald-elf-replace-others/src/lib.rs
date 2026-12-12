@@ -5,7 +5,6 @@
 use bald_elf_types::ET_REL;
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_cache_format::Loaded;
-use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_load::InputContext;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -65,7 +64,7 @@ impl<'l> Others<'l, '_, '_> {
         let file =
             |note: &bald_input_cache_notes::CacheNoteView<'l>| note.size != bald_input_cache_notes::directory::SIZE;
         let decode = || {
-            let notes = DecodedCacheNotes::decode(self.loaded.notes, self.loaded.notes_off)?;
+            let notes = self.loaded.decode_notes()?;
             Some(notes.into_notes().filter(file).map(|note| note.path).collect())
         };
         self.noted.get_or_init(decode).as_ref()
@@ -79,8 +78,7 @@ impl<'link> Others<'_, '_, 'link> {
     /// together.
     pub fn all(&self, par: &bald_par::Par) -> Result<&[Mapped<'link>], String> {
         if self.read.get().is_none() {
-            let notes = DecodedCacheNotes::decode(self.loaded.notes, self.loaded.notes_off)
-                .ok_or("the input manifest is unreadable")?;
+            let notes = self.loaded.decode_notes().ok_or("the input manifest is unreadable")?;
             // An input rustc renamed is where it is now; a codegen unit
             // that went is no input.
             let renamed: FxHashMap<&str, &str> = (self.changes.cache.rename.iter())

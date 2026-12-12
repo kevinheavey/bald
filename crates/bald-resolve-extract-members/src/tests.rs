@@ -46,6 +46,27 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link> + Sync>(
 }
 
 #[test]
+fn mismatched_lazy_columns_report_the_first_input_without_truncating() {
+    let context = NameHashContext::default();
+    let symbols = [LazySym::StrongDef(b"a"), LazySym::StrongUndef(b"b")];
+    let rows = metadata(context.keys(), &symbols);
+    let valid = lazy_member("valid", &symbols, &rows);
+    let empty = lazy_member("empty", &[], &[]);
+    let missing = lazy_member("missing", &symbols, &[]);
+    let short = lazy_member("short", &symbols, &rows[..1]);
+    let long = lazy_member("long", &symbols[..1], &rows);
+    bald_test_support_par::par(|par| {
+        let files = [LoadedFile::Lazy(&valid), LoadedFile::Lazy(&empty)];
+        let columns = super::metadata::try_collect_lazy_metadata(par, &files, None).unwrap();
+        assert_eq!((columns[0].1, columns[1].1), (1, 0));
+        for bad in [&short, &long, &missing] {
+            let files = [&empty, bad, &valid, &missing].map(LoadedFile::Lazy);
+            assert!(matches!(super::metadata::try_collect_lazy_metadata(par, &files, None), Err(1)));
+        }
+    });
+}
+
+#[test]
 fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_definitions};
     let context = NameHashContext::default();

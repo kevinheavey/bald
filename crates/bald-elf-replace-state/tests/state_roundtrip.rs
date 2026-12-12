@@ -1,6 +1,27 @@
 use bald_elf_replace_state::{Area, Name, Object, Region, State};
 
 #[test]
+fn restored_areas_have_representable_ends_and_fit_their_reservations() {
+    let full = Area { vaddr: u64::MAX - 8, offset: u64::MAX - 8, used: 8, capacity: 8 };
+    let mut state = State { code: full, ..State::default() };
+    assert_eq!(State::decode(&state.encode()), Some(state.clone()));
+    for invalid in
+        [Area { used: 9, ..full }, Area { vaddr: full.vaddr + 1, ..full }, Area { offset: full.offset + 1, ..full }]
+    {
+        state.code = invalid;
+        assert!(State::decode(&state.encode()).is_none());
+    }
+}
+
+#[test]
+fn synthetic_and_real_owner_words_round_trip_without_migration() {
+    let owners = [u32::MAX, 0, u32::MAX, u32::MAX - 1];
+    let objects = owners.into_iter().map(|owner| Object { owner, ..Object::default() }).collect();
+    let state = State { objects, ..State::default() };
+    assert_eq!(State::decode(&state.encode()), Some(state));
+}
+
+#[test]
 fn states_round_trip() {
     let state = State {
         generation: [7; 16],

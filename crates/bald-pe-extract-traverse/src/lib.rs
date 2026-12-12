@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_archive_extract as archive_extract;
 use bald_coff_archive as coff_archive;
+use bald_pe_extract_types::direct_object_key;
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -94,6 +95,7 @@ pub fn extract<'a>(
         replay: recorded_members,
         ..
     } = cache;
+    check_inputs(paths.len(), datas.len(), objects.len(), object_slots.len())?;
     active_alias_targets.clear();
     let mut imports = eager_imports.clone();
     // The public and `__imp_` name IDs of each selected import.
@@ -111,8 +113,11 @@ pub fn extract<'a>(
         .collect();
     // Cache compact symbol IDs once per object. Repeated reachability rounds
     // must not clone and rehash every long C++ name in the corpus.
-    let keyed: Vec<_> =
-        objects.iter().zip(object_slots.iter()).map(|(object, &slot)| (object.as_ref(), (slot, u64::MAX))).collect();
+    let keyed: Vec<_> = objects
+        .iter()
+        .zip(object_slots.iter())
+        .map(|(object, &slot)| (object.as_ref(), direct_object_key(slot)))
+        .collect();
     let mut summaries = cached_archive_symbols_all(par, &keyed, names, symbol_cache, exports.gnu);
     let eager_count = summaries.len();
     let slots: Cow<'_, [usize]> = if retained_native_members.is_empty() {
@@ -120,6 +125,7 @@ pub fn extract<'a>(
     } else {
         let mut slots = object_slots.clone();
         for (loc, object) in retained_native_members.iter() {
+            anyhow::ensure!(*loc != direct_object_key(loc.0), "retained PE member has a direct object key");
             cached_objects.insert(*loc, object.clone());
             summaries.push(cached_archive_symbols(object, *loc, names, symbol_cache, exports.gnu));
             slots.push(loc.0);
@@ -130,17 +136,18 @@ pub fn extract<'a>(
     // Generated definitions and alias references (LTO output, `<...>`
     // inputs such as GNU `<auto-import>`) stand for the command line that
     // caused them, so they reach members as a command-line reference would.
-    let definition_slots: Vec<usize> = (slots.iter())
-        .map(|&slot| {
-            let generated =
-                lto.is_generated(datas[slot]) || paths[slot].as_os_str().as_encoded_bytes().starts_with(b"<");
-            if generated { 0 } else { slot }
-        })
-        .collect();
+    let mut definition_slots = Vec::with_capacity(slots.len());
+    for &slot in slots.iter() {
+        anyhow::ensure!(slot < datas.len(), "PE object slot {slot} exceeds the input list");
+        let generated = lto.is_generated(datas[slot]) || paths[slot].as_os_str().as_encoded_bytes().starts_with(b"<");
+        definition_slots.push(if generated { 0 } else { slot });
+    }
     // GNU ld treats a weak external as no definition and pulls a member that
     // defines the name; only lld-link lets the alias keep the member out.
     let weak_defined = if !exports.gnu {
-        bald_pe_extract_weak::weak_definitions(&objects, &summaries, &definition_slots, &slots, ar_index, names)
+        let inputs = bald_pe_extract_weak::WeakInputs::new(&objects, &summaries, &definition_slots, &slots)
+            .ok_or_else(|| anyhow::anyhow!("inconsistent PE weak extraction inputs"))?;
+        inputs.definitions(ar_index, names)
     } else {
         Vec::new()
     };
@@ -715,4 +722,18 @@ pub fn extract<'a>(
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
+}
+
+fn check_inputs(paths: usize, datas: usize, objects: usize, slots: usize) -> Result<()> {
+    anyhow::ensure!(paths == datas, "PE extraction needs one path per input");
+    anyhow::ensure!(objects == slots, "PE extraction needs one input slot per eager object");
+    Ok(())
+}
+
+#[test]
+fn weak_passes_require_paired_eager_inputs() {
+    assert!(check_inputs(3, 3, 2, 2).is_ok());
+    for (paths, datas, objects, slots) in [(3, 2, 2, 2), (2, 3, 2, 2), (3, 3, 1, 2), (3, 3, 2, 1)] {
+        assert!(check_inputs(paths, datas, objects, slots).is_err());
+    }
 }

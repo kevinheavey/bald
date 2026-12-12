@@ -1,6 +1,6 @@
 use bald_env::CacheMode;
 use bald_fast_relink_commit::commit_foreign_state;
-use bald_fast_relink_plan::{CacheUpdatePlan, ChangedInput, ForeignChanges};
+use bald_fast_relink_plan::{CacheUpdatePlan, ChangedInput, Churn, ForeignChanges};
 use bald_input_cache_format::{CacheHeader, load, seal_notes};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_notes::{CacheNoteRecord, DecodedCacheNotes, cache_notes_encoded_len, encode_cache_notes};
@@ -61,17 +61,23 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
             .iter()
             .enumerate()
             .map(|(i, path)| {
-                let note = decoded.cursor.next_note().unwrap();
+                let mut note = decoded.cursor.next_note().unwrap();
+                if invalid && i == 63 {
+                    // Valid geometry at an invalid file location exercises
+                    // the mapped write bounds independently of construction.
+                    note.size_field_offset += bytes.len();
+                    note.mtime_field_offset += bytes.len();
+                    note.content_hash_field_offset += bytes.len();
+                    note.path_field_offset += bytes.len();
+                }
                 ChangedInput {
                     path: path.clone(),
                     cache_path: path.clone(),
                     data: b"new bytes",
                     read_time: None,
                     content_hash: 100 + i as u64,
-                    verified_time: Some(NoteTime { mtime_ns: 40, stamp: 50 }),
-                    note_size_off: note.size_field_offset,
-                    note_mtime_off: note.mtime_field_offset,
-                    note_chash_off: if invalid && i == 63 { bytes.len() + 8 } else { note.content_hash_field_offset },
+                    verified_time: Some(NoteTime { mtime_ns: 40 + i as u64, stamp: 50 + i as u32 }),
+                    fields: Some((&note).try_into().unwrap()),
                 }
             })
             .collect();
@@ -80,15 +86,21 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
         let handles = CacheHandles::new(Some(&session));
         assert!(handles.commit().read().loaded().is_some());
         std::fs::write(&output, b"new output bytes").unwrap();
-        bald_test_support_par::par(|par| {
-            commit_foreign_state(
-                par,
-                handles.commit(),
-                &ForeignChanges::new(CacheUpdatePlan::default(), files),
-                &[],
-                state,
-            )
-        });
+        let mut plan = ForeignChanges::new(CacheUpdatePlan::default(), files);
+        if !invalid {
+            let mut last = plan.files.pop().unwrap();
+            plan.churn = Some(Churn { direct: names[..63].to_vec(), removed: vec![last.path.clone()], added: vec![] });
+            bald_test_support_par::par(|par| commit_foreign_state(par, handles.commit(), &plan, &[], state));
+            assert_eq!(std::fs::read(&cache).unwrap(), bytes, "removals require a manifest rebuild");
+            let recorded = last.fields.take();
+            plan.files.push(last);
+            plan.churn = Some(Churn { direct: names.clone(), removed: vec![], added: vec![names[63].clone()] });
+            bald_test_support_par::par(|par| commit_foreign_state(par, handles.commit(), &plan, &[], state));
+            assert_eq!(std::fs::read(&cache).unwrap(), bytes, "no earlier row may land before an addition");
+            plan.files[63].fields = recorded;
+            plan.churn = None;
+        }
+        bald_test_support_par::par(|par| commit_foreign_state(par, handles.commit(), &plan, &[], state));
         let next_storage = LinkStorage::new();
         let loaded = load(&next_storage, &cache);
         if invalid {
@@ -103,7 +115,32 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
         let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
         for i in 0..64 {
             let note = notes.cursor.next_note().unwrap();
-            assert_eq!((note.size, note.mtime_ns, note.stamp, note.content_hash), (9, 40, 50, 100 + i));
+            assert_eq!((note.size, note.mtime_ns, note.stamp, note.content_hash), (9, 40 + i, 50 + i as u32, 100 + i));
         }
     }
+}
+
+#[test]
+fn note_fields_require_a_complete_record_and_reject_mixed_offsets() {
+    use bald_input_cache_notes::CacheNoteView;
+    use bald_input_cache_patch::NoteFields;
+    let mut note = CacheNoteView {
+        path: "",
+        size: 0,
+        mtime_ns: 0,
+        stamp: 0,
+        content_hash: 0,
+        size_field_offset: 8,
+        mtime_field_offset: 16,
+        content_hash_field_offset: 24,
+        path_field_offset: 32,
+    };
+    assert_eq!(NoteFields::try_from(&note).unwrap().size(), 8);
+    note.mtime_field_offset = 0;
+    assert!(NoteFields::try_from(&note).is_err());
+    note.mtime_field_offset = 16;
+    note.content_hash_field_offset = 56;
+    assert!(NoteFields::try_from(&note).is_err());
+    note.size_field_offset = usize::MAX;
+    assert!(NoteFields::try_from(&note).is_err());
 }

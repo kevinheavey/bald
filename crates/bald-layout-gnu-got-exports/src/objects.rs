@@ -65,23 +65,18 @@ pub fn bind(
                 && is_object(files, resolution, aliases.as_ref(), id)
                 && seen.insert(id)
         })
-        .map(|id| GotEntry::Addr(GotTarget::Global(id)))
         .collect();
     if entries.is_empty() {
         return;
     }
-    if got.has_dense_global_addresses(resolution.globals.len()) {
-        got.entries.reserve(entries.len());
-    } else if entries.len() >= 64 {
-        got.reserve(&entries, resolution.globals.len());
-    }
-    if !got.extend_global_targets(entries.iter().map(global), |_| true) {
-        for &entry in &entries {
-            got.add(entry);
+    got.reserve_global_targets(&entries, resolution.globals.len());
+    if !got.extend_global_targets(entries.iter().copied(), |_| true) {
+        for &id in &entries {
+            got.add(GotEntry::Addr(GotTarget::Global(id)));
         }
     }
     metadata.glob_dat.reserve(entries.len());
-    for id in entries.iter().map(global) {
+    for id in entries {
         record(metadata, &mut symbolic, id, resolution.globals.len());
     }
 }
@@ -154,11 +149,6 @@ fn object_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> Option<FxHa
         }
     }
     (!objects.is_empty()).then_some(objects)
-}
-
-fn global(entry: &GotEntry) -> GlobalId {
-    let GotEntry::Addr(GotTarget::Global(id)) = *entry else { unreachable!("qualified global address") };
-    id
 }
 
 fn record(metadata: &mut DynamicMetadata, symbolic: &mut Option<GlobalSet>, id: GlobalId, globals: usize) {

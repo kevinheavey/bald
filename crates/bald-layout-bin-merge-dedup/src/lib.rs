@@ -348,17 +348,13 @@ fn record_and_strip<'link, const OFFSETS: usize>(
     record_mergescan_batch(
         cache_session,
         merge_inputs.iter().zip(scanned.sections.iter()).map(|(&section, &(sec, hit, hashed2, _))| {
-            (
-                files[section.file().index()].cache_record,
-                MergeScanSec {
-                    shndx: section.section(),
-                    nfrags: sec.0.len() as u32,
-                    offsets: bytemuck::cast_slice(&sec.1[..]),
-                    frags: bytemuck::cast_slice(sec.0),
-                    hashed2,
-                },
-                hit,
-            )
+            let scan = MergeScanSec {
+                shndx: section.section(),
+                offsets: bytemuck::cast_slice(&sec.1[..]),
+                frags: bytemuck::cast_slice(sec.0),
+                hashed2,
+            };
+            (files[section.file().index()].cache_record, scan, hit)
         }),
     );
     DedupScans {

@@ -46,4 +46,12 @@ fn parsed_hashes_match_raw_names_and_the_interner() {
     // Synthetic records have no parsed metadata slot.
     object.symbols.push(object.symbols[2]);
     assert_eq!(object.sym_name_hashed(object.symbols.last().unwrap()), (b"_\xff".as_slice(), name_hash(b"_\xff")));
+
+    // Both bulk and indexed lookup must honor a shorter parsed prefix.
+    let bulk = object.symbol_names();
+    assert_eq!(bulk.len(), object.symbols.len());
+    for (index, &(name, hash)) in bulk.iter().enumerate() {
+        assert_eq!(hash, name_hash(name));
+        assert_eq!(object.symbol_hash(index), hash);
+    }
 }

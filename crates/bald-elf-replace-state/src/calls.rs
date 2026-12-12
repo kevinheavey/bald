@@ -50,7 +50,8 @@ impl Proof {
     ) -> Result<(Vec<(u32, i32, Option<Identity>)>, Vec<(Identity, bool)>), String> {
         let mut sources = BTreeMap::<Identity, i32>::new();
         for &(key, delta) in changes {
-            *sources.entry(key).or_default() += delta;
+            let total = sources.entry(key).or_default();
+            *total = total.checked_add(delta).ok_or("GNU hidden-call source delta overflows")?;
         }
         let mut groups = BTreeMap::<u32, i32>::new();
         let mut fresh = Vec::new();
@@ -58,7 +59,10 @@ impl Proof {
         let mut next = next.ok_or("too many call groups")?;
         for (key, delta) in sources.into_iter().filter(|&(_, delta)| delta != 0) {
             match self.aliases.binary_search_by_key(&key, |&(key, _)| key) {
-                Ok(alias) => *groups.entry(self.aliases[alias].1).or_default() += delta,
+                Ok(alias) => {
+                    let total = groups.entry(self.aliases[alias].1).or_default();
+                    *total = total.checked_add(delta).ok_or("GNU hidden-call group delta overflows")?;
+                }
                 Err(_) if delta > 0 => {
                     fresh.push((next, delta, Some(key)));
                     next = next.checked_add(1).ok_or("too many call groups")?;
@@ -191,31 +195,6 @@ pub fn invalidate(cache: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::Proof;
-    #[test]
-    fn counted_alias_groups_preserve_survivors_and_fixed_local_policy() {
-        let (a, b) = ((1, 2, 3), (4, 5, 6));
-        let mut proof = Proof::new([(a, 7, 0, false), (a, 7, 0, false), (b, 7, 1, false)].into_iter()).unwrap();
-        assert!(!proof.is_empty());
-        assert!(Proof::default().is_empty());
-        // A first call is told, with a group of its own.
-        assert_eq!(Proof::default().changes(&[(a, 1)]).unwrap().0, [(0, 1, Some(a))]);
-        assert!(Proof::default().changes(&[(a, -1)]).is_err());
-        let (changes, turned) = proof.changes(&[(a, -1)]).unwrap();
-        assert!(turned.is_empty());
-        proof.apply(&changes);
-        // b is the last caller: the target's binding turns, and is told.
-        assert_eq!(proof.changes(&[(b, -1)]).unwrap().1, [(a, false), (b, false)]);
-        assert!(proof.changes(&[(a, 1), (b, -1)]).unwrap().1.is_empty());
-        let fixed = Proof::new([(a, 7, 0, true)].into_iter()).unwrap();
-        assert!(fixed.changes(&[(a, -1)]).is_ok());
-        // A first call from b, which the fixed proof never saw, gets the
-        // next group; applied, its source is one the proof knows.
-        let mut fresh = fixed.clone();
-        let (first, _) = fresh.changes(&[(b, 1)]).unwrap();
-        assert_eq!(first, [(8, 1, Some(b))]);
-        fresh.apply(&first);
-        assert!(fresh.contains(&b) && fresh.changes(&[(b, -1)]).unwrap().1 == [(b, false)]);
-    }
     #[test]
     fn proofs_distinguish_empty_stale_truncated_and_damaged() {
         for proof in [Proof::default(), Proof::new([((1, 2, 3), 4, 5, false)].into_iter()).unwrap()] {

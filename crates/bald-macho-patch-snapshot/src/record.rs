@@ -81,11 +81,15 @@ pub struct InputFile<'a> {
     pub members: Option<Vec<(&'a str, &'a [u8])>>,
 }
 
+/// The executed image and the cache that supplied its inputs have independent identities.
+pub struct ImageUuid(pub [u8; 16]);
+pub struct CacheGeneration(pub [u8; 16]);
+
 /// The snapshot of a link whose output has `uuid`.
 pub fn record(
     par: &bald_par::Par,
-    uuid: [u8; 16],
-    generation: [u8; 16],
+    ImageUuid(uuid): ImageUuid,
+    CacheGeneration(generation): CacheGeneration,
     direct_files: Vec<Option<usize>>,
     files: &[InputFile<'_>],
     linked: &mut PatchSource<'_>,
@@ -153,7 +157,12 @@ pub fn member_name(archive: &str, full: &str) -> String {
 
 /// What archive selection reads of a member: its external names. A member
 /// the link left out stays out while these are unchanged.
-pub fn selection_symbols(name: &str, data: &[u8], mut providers: Option<&mut Providers>) -> u64 {
+pub fn selection_symbols(name: &str, data: &[u8], providers: Option<&mut Providers>) -> u64 {
+    selection_digest(name, data, providers).unwrap_or(u64::MAX)
+}
+
+/// MAX is reserved for unavailable evidence in existing snapshots.
+pub fn selection_digest(name: &str, data: &[u8], mut providers: Option<&mut Providers>) -> Option<u64> {
     let mut hash = 0x243F_6A88_85A3_08D3u64;
     let mut add = |bytes: &[u8]| {
         let value = probe_hash(bytes);
@@ -187,14 +196,14 @@ pub fn selection_symbols(name: &str, data: &[u8], mut providers: Option<&mut Pro
                     }
                 }
             }
-            Err(_) => return u64::MAX,
+            Err(_) => return None,
         },
-        Err(_) => return u64::MAX,
+        Err(_) => return None,
     }
     if let Some(providers) = providers {
         providers.finish();
     }
-    hash
+    (hash != u64::MAX).then_some(hash)
 }
 
 fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<AtomId>) -> ObjectRecord {

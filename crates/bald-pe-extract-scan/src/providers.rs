@@ -69,6 +69,21 @@ fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
     }
 }
 
+/// A one-based object load order. Zero is reserved for natural command order.
+#[derive(Clone, Copy)]
+struct LoadOrder(std::num::NonZeroU32);
+impl LoadOrder {
+    fn append(events: &mut Vec<u64>, event: u64) -> Self {
+        let order = u32::try_from(events.len()).ok().and_then(|n| n.checked_add(1)).expect("too many PE loads");
+        events.push(event);
+        Self(std::num::NonZeroU32::new(order).unwrap())
+    }
+
+    fn event(self, events: &[u64]) -> Option<u64> {
+        events.get(self.0.get() as usize - 1).copied()
+    }
+}
+
 pub struct Providers {
     candidates: Arc<Candidates>,
     auto_imports: FxHashMap<usize, usize>,
@@ -253,7 +268,7 @@ impl Providers {
         ((self.ranks[slot] as u64) << 32) | (slot - self.ranks[slot]) as u64
     }
     pub fn reference(&self, id: usize) -> u64 {
-        self.references.borrow().get(id).copied().filter(|&event| event != u64::MAX).unwrap_or(0)
+        self.referenced(id).unwrap_or(0)
     }
     pub fn arrival(&self, id: usize, slot: usize) -> u64 {
         let reference = self.references.borrow().get(id).copied().unwrap_or(u64::MAX);
@@ -278,12 +293,14 @@ impl Providers {
         std::mem::swap(&mut *self.events.borrow_mut(), events);
     }
     pub fn loaded(&self, event: u64) -> u32 {
-        let mut events = self.events.borrow_mut();
-        events.push(event);
-        events.len() as u32
+        LoadOrder::append(&mut self.events.borrow_mut(), event).0.get()
     }
     pub fn key(&self, slot: usize, arrival: u32) -> (u64, u32) {
-        (if arrival == 0 { self.event(slot) } else { self.events.borrow()[arrival as usize - 1] }, arrival)
+        let event = match std::num::NonZeroU32::new(arrival) {
+            None => self.event(slot),
+            Some(order) => LoadOrder(order).event(&self.events.borrow()).expect("missing PE load event"),
+        };
+        (event, arrival)
     }
     pub fn resolve(&self, id: usize, fallback: &[Option<Member>]) -> Option<Member> {
         let direct = self.resolve_provider(id, id, fallback);
@@ -371,4 +388,15 @@ fn pairs(names: &ArchiveNames<'_>, archives: &FxHashMap<usize, CachedArchive<'_>
         }
     }
     bare_of
+}
+
+#[test]
+fn load_order_requires_a_matching_restored_event() {
+    let mut events = vec![];
+    let order = LoadOrder::append(&mut events, 0);
+    assert_eq!(order.event(&[]), None);
+    assert_eq!(order.event(&events), Some(0));
+    let next = LoadOrder::append(&mut events, u64::MAX);
+    assert_eq!(next.event(&events[..1]), None);
+    assert_eq!(next.event(&events), Some(u64::MAX));
 }

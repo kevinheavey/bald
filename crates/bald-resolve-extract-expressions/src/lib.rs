@@ -391,12 +391,14 @@ pub fn seed<'link, 'table>(
         queued.blocked |= lazy.order().expression_backward(queued.target(), read.scan_position);
         queued.expression = !lazy.order().is_lld();
         queued.late_expression = lazy.order().is_lld();
-        seed.queue.push(queued);
-        if want_why {
-            let name = storage.retain(read.name.clone().into_bytes());
-            expression_names.push(name.as_ptr() as usize);
-            seed.names.push(name);
-        }
+        bald_resolve_extract_queue::QueueWriter::new(&mut seed.queue, want_why.then_some(&mut seed.names)).push(
+            queued,
+            || {
+                let name = storage.retain(read.name.clone().into_bytes());
+                expression_names.push(name.as_ptr() as usize);
+                name
+            },
+        );
     }
     expression_names.sort_unstable();
     expression_names

@@ -150,10 +150,10 @@ pub fn parse_with_memory_and_dirs(
     }
     if !lld && !script.version.is_empty() {
         let text = script.version.join(&b'\n');
-        let Ok(tokens) = bald_version_script_lex::tokenize_gnu_implicit(&text) else {
+        let Ok(checked) = ImplicitVersion::gnu(text) else {
             return Ok(None);
         };
-        script.implicit_version = Some(Box::new(ImplicitVersion { text, tokens }));
+        script.implicit_version = Some(Box::new(checked));
     }
     if script.invalid_input_target {
         anyhow::bail!("INPUT uses an unsupported TARGET");

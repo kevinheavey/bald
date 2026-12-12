@@ -9,6 +9,50 @@ use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 
 pub type Cause<'link> = (&'link [u8], WhyReferrer);
 
+/// Borrow a queue with its optional parallel trace. Eager seed collection
+/// retains names only for reports. Ordered replay needs causes even when
+/// there are no names, so it uses a separate writer with a different row type.
+pub struct QueueWriter<'a, 'table, T> {
+    queue: &'a mut Vec<QueueEntry<'table>>,
+    trace: Option<&'a mut Vec<T>>,
+}
+
+impl<'a, 'table, T: Copy> QueueWriter<'a, 'table, T> {
+    #[inline]
+    pub fn new(queue: &'a mut Vec<QueueEntry<'table>>, trace: Option<&'a mut Vec<T>>) -> Self {
+        debug_assert!(trace.as_ref().is_none_or(|rows| rows.len() == queue.len()));
+        Self { queue, trace }
+    }
+
+    #[inline]
+    pub fn push(&mut self, entry: QueueEntry<'table>, row: impl FnOnce() -> T) {
+        self.queue.push(entry);
+        if let Some(trace) = &mut self.trace {
+            trace.push(row());
+        }
+    }
+
+    /// Compact both columns in the same order, evaluating the predicate once.
+    #[inline]
+    pub fn retain(&mut self, mut keep: impl FnMut(&QueueEntry<'table>) -> bool) {
+        let Some(trace) = &mut self.trace else {
+            self.queue.retain(keep);
+            return;
+        };
+        let (mut read, mut written) = (0, 0);
+        self.queue.retain(|entry| {
+            let retain = keep(entry);
+            if retain {
+                trace[written] = trace[read];
+                written += 1;
+            }
+            read += 1;
+            retain
+        });
+        trace.truncate(written);
+    }
+}
+
 /// A definition or reference's exact point within an eager input. Ordinary
 /// objects publish definitions at zero; DSOs retain dynsym order.
 #[derive(Clone, Copy)]

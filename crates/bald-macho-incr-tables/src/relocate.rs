@@ -74,7 +74,7 @@ pub fn relocate(
             object_names: &mini.object_names,
             globals: &globals,
             imports: &mini.imports,
-            arch: image.arch,
+            arch: image.head.arch(),
             // The hints may rewrite the instructions the thunks' references
             // are patched in afterwards.
             optimize_hints: optimize_hints && mini.thunks.is_empty(),
@@ -94,7 +94,7 @@ pub fn relocate(
     let mut writes = Vec::with_capacity(mini.placed.len() + mini.thunks.len());
     for thunk in &mini.thunks {
         let at = image.file_offset(thunk.at).ok_or("a thunk lies outside the file")?;
-        writes.push((at, bald_macho_incr_thunks::code(image.arch, thunk.at, thunk.target)?));
+        writes.push((at, bald_macho_incr_thunks::code(image.head.arch(), thunk.at, thunk.target)?));
     }
     let mut frames = Vec::new();
     let mut borrowed = Vec::new();

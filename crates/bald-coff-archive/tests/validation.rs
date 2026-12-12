@@ -239,3 +239,19 @@ fn symbol_index_order_need_not_follow_member_order() {
     let backward = indexed_archive(count, &backward, Some(u32::MAX));
     assert!(parse(&backward).is_err());
 }
+
+#[test]
+fn import_ordinal_and_name_hint_can_both_be_zero() {
+    let mut bytes = short_import(0x8664);
+    assert_eq!(parse_short_import(&bytes).unwrap().ordinal(), None);
+    bytes[18] = 0;
+    assert_eq!(parse_short_import(&bytes).unwrap().ordinal(), Some(0));
+    bytes[18] = 4 << 2;
+    bytes.extend_from_slice(b"bar\0");
+    let len = bytes.len() - 20;
+    Le::put_at(&mut bytes, 12, len as u32);
+    let mut named = parse_short_import(&bytes).unwrap();
+    named.direct_dll = true;
+    assert_eq!(named.ordinal(), None);
+    assert_eq!(named.import_name, "bar");
+}

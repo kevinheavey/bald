@@ -123,7 +123,7 @@ fn collect_initial_demands<'link>(
         {
             if order.positional {
                 let position = match global.strong_reference() {
-                    Some(StrongReference::File(file)) => order.file_positions.get(file.index()).copied().unwrap_or(0),
+                    Some(StrongReference::File(file)) => order.file_position(file).unwrap_or(0),
                     None if resolution.positional_history.iter().any(|event| {
                         matches!(
                         event, PositionalHistory::CommonDefinition { global, .. } if *global == global_index)
@@ -249,7 +249,8 @@ fn walk_occurrences<'link>(
                 Event::Library(index) => index,
             };
             let dso = &dsos[index];
-            let position = order.dso_positions.get(index).copied().map_or(InputBoundary::End, InputBoundary::At);
+            let position =
+                order.dso_position(DsoId::from_usize_unchecked(index)).map_or(InputBoundary::End, InputBoundary::At);
             if order.positional {
                 apply_regular_before(position, dsos, state, schedule);
                 apply_definitions_before(position, dsos, resolution, state, schedule);
@@ -466,7 +467,7 @@ fn regular_definition_available<'link>(
             if state.available_regular_defs.contains(name) {
                 return true;
             }
-            let position = order.file_positions.get(definition.file.index()).copied().unwrap_or(0);
+            let position = order.file_position(definition.file).unwrap_or(0);
             if InputBoundary::At(position) < dso_position {
                 state.available_regular_defs.insert(global.name());
                 true

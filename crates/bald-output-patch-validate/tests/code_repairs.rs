@@ -151,11 +151,10 @@ fn original_and_final_writes_are_ordered_and_build_id_never_overlaps() {
             width: 4,
         }],
         metadata: None,
-        code_rewrites: vec![std::sync::Arc::new(bald_code_rewrite::LandingPads {
-            sites: vec![(0x200, true)],
-            kind: bald_code_rewrite::Kind::X64,
-            observed: bald_par::Once::new(),
-        })],
+        code_rewrites: vec![std::sync::Arc::new(bald_code_rewrite::LandingPads::new(
+            bald_code_rewrite::Kind::X64,
+            vec![(0x200, true)],
+        ))],
         files: Vec::new(),
         build_id: None,
     };

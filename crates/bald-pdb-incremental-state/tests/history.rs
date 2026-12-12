@@ -131,3 +131,21 @@ fn state_wire_format_is_length_prefixed_little_endian_words() {
     }
     assert_eq!(serialize_state(b"r", &s), expected);
 }
+
+#[test]
+fn ownership_requires_one_map_per_module_even_without_servers() {
+    use bald_pdb_incremental_state::state::{Maps, record_modules};
+    let modules = [Some((b"types".as_slice(), vec![])), None];
+    let maps = [Map::embedded(vec![]), Map::embedded(vec![]), Map::embedded(vec![])];
+    bald_test_support_par::par(|par| {
+        let record = |n| record_modules(par, &modules, Maps { maps: &maps[..n], servers: &[], lens: [0; 2] });
+        for n in [1, 3] {
+            let result = record(n);
+            assert_eq!(result.len(), modules.len());
+            assert!(result.iter().all(Vec::is_empty));
+        }
+        let result = record(2);
+        assert_eq!(state(&result[0]).unwrap().types, b"types");
+        assert!(result[1].is_empty());
+    });
+}

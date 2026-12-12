@@ -23,7 +23,7 @@ pub fn input_manifest(cache: CacheRead<'_>) -> Option<u64> {
             return None;
         }
         let loaded = cache.loaded()?;
-        let mut notes = bald_input_cache_notes::DecodedCacheNotes::decode(loaded.notes, loaded.notes_off)?;
+        let mut notes = loaded.decode_notes()?;
         for _ in 0..notes.counts.notes {
             let note = notes.cursor.next_note()?;
             if note.content_hash == 0 {

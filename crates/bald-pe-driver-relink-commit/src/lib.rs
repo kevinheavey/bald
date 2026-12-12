@@ -204,9 +204,12 @@ pub fn commit(
             pdb.stage(request.output_transaction)?;
         }
         bald_output_patch_write::write_mapped(par, &image.file, &c.writes, c.len)?;
-        if let Some((pdb, writes)) = &pdb_file {
+        let update = if let Some((pdb, writes)) = &pdb_file {
             bald_output_patch_write::write_mapped(par, &pdb.file, &writes.writes, Some(writes.len as u64))?;
-        }
+            Update::Pdb
+        } else {
+            Update::Image
+        };
         let published = staged.publish(par)?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
@@ -236,12 +239,7 @@ pub fn commit(
         }
         timer.phase("pe-patch-state");
         let repaired = tx.repair_notes(&c.repairs);
-        let (finished, payload) =
-            published.finish(c.cache.read(), if c.pdb.is_some() { Update::Pdb } else { Update::Image });
-        valid &= finished;
-        if let Some(payload) = payload {
-            c.context.defer_before_cache(move |par, context| payload.save(par, context.cache_read()));
-        }
+        valid &= published.finish_deferred(c.context, update);
         timer.phase("pe-patch-proof");
         // The old mapping may be overwritten by the bounded manifest rewrite.
         if let Manifest::Rebuilt(plan) = &manifest {

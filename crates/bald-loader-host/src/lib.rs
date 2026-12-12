@@ -45,11 +45,24 @@ pub fn prepare_optional_handoff(eligible: impl FnOnce() -> bool) {
 
 // A configured frontend is one-shot. Move its existing buffers into process-
 // lifetime storage without copying tokens; exec may need them from a worker.
-pub fn retain(arguments: &mut Option<Arguments>) -> &Arguments {
+pub enum Retained {
+    Local(Arguments),
+    Process(&'static Arguments),
+}
+impl AsRef<Arguments> for Retained {
+    fn as_ref(&self) -> &Arguments {
+        match self {
+            Self::Local(arguments) => arguments,
+            Self::Process(arguments) => arguments,
+        }
+    }
+}
+
+pub fn retain(arguments: Arguments) -> Retained {
     if ENABLED.load(Ordering::Relaxed) {
-        ARGUMENTS.get_or_init(|| arguments.take().unwrap())
+        Retained::Process(ARGUMENTS.get_or_init(|| arguments))
     } else {
-        arguments.as_ref().unwrap()
+        Retained::Local(arguments)
     }
 }
 
@@ -187,7 +200,9 @@ mod tests {
         ];
         let data: Vec<u8> = tokens.iter().flat_map(|s| s.bytes().chain([0])).collect();
         let arguments = bald_response::Arguments::from_expanded(Some("LiNk.ExE".into()), data).unwrap();
-        let file = super::snapshot(&arguments).unwrap();
+        let retained = super::retain(arguments);
+        assert!(matches!(retained, super::Retained::Local(_)));
+        let file = super::snapshot(retained.as_ref()).unwrap();
         let fd = file.into_raw_fd();
         let command = format!("{}{fd}\0", super::REPLAY_OPTION).into_bytes();
         // SAFETY: into_raw_fd transferred ownership of the snapshot descriptor.

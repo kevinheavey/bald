@@ -115,7 +115,10 @@ fn global_section_value(
         .sym_real_section(reference.sym.index())
         .ok_or_else(|| anyhow::anyhow!("merge section symbol has no input section"))?;
     let placement = &layout.placements[reference.file.index()][section.index()];
-    let map = &layout.merge[placement.merge_map().index()];
+    let map = placement
+        .checked_merge_map()
+        .and_then(|id| layout.merge.get(id.index()))
+        .ok_or_else(|| anyhow::anyhow!("merge symbol has no valid fragment map"))?;
     let offset = target.symbols[reference.sym.index()].st_value.wrapping_add(addend as u64);
     map.map_addr(layout.outsecs, offset)
 }
@@ -132,7 +135,10 @@ pub fn merge_value(
     let file = job.section.file().index();
     let shndx = obj.sym_shndx(symbol) as usize;
     let placement = &layout.placements[file][shndx];
-    let map = &layout.merge[placement.merge_map().index()];
+    let map = placement
+        .checked_merge_map()
+        .and_then(|id| layout.merge.get(id.index()))
+        .ok_or_else(|| anyhow::anyhow!("merge symbol has no valid fragment map"))?;
     let base = layout.outsecs[map.outsec].addr;
     let offset = obj.symbols[symbol].st_value.wrapping_add_signed(addend);
     match map.map_offset(offset) {

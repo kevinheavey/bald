@@ -123,3 +123,25 @@ fn small_sections_do_not_open_a_persistent_store() {
     drop(cache);
     assert!(!temp.path().join("cache.small-reuse").exists());
 }
+
+#[test]
+fn rejected_direct_hit_retains_only_the_valid_reference_key() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = payload(8192);
+    let key = Cache::zstd_key(&source);
+    let reference = Cache::reference_key(key);
+    let packed = crate::store::pack(&source, &source).unwrap();
+    {
+        let cache = open(temp.path());
+        let session = cache.session.get().unwrap().as_ref().unwrap();
+        session.record(key, &[0]);
+        session.record(reference, &packed);
+    }
+    let cache = open(temp.path());
+    let session = cache.session.get().unwrap().as_ref().unwrap();
+    assert!(session.retained(key).is_some());
+    let hit = Cache::piece::<2>(session, key, &source, || panic!("valid fallback should be reused"));
+    assert_eq!(&*hit, source.as_slice());
+    assert!(session.recorded(key).is_none());
+    assert_eq!(session.recorded(reference).as_deref(), Some(packed.as_slice()));
+}

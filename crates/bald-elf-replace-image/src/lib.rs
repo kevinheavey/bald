@@ -22,7 +22,8 @@ type Named<'a> = Vec<(&'a [u8], Symbol)>;
 /// the image holds as plain locals: each found name with its address.
 pub type Localized<'a> = Box<dyn Fn(&Par, &[&[u8]]) -> Vec<(Vec<u8>, u64)> + Send + Sync + 'a>;
 
-pub struct Image<'a> {
+/// Immutable parse and policy facts shared by every retry of this image.
+pub struct ParsedImage<'a> {
     pub elf: Elf<'a>,
     pub symtab: Option<usize>,
     pub dynsym: Option<usize>,
@@ -34,6 +35,26 @@ pub struct Image<'a> {
     pub pads: bald_elf_replace_arch::LandingPadPolicy,
     pub dynamic: Option<Dynamic>,
     pub tls: Option<Tls>,
+}
+
+impl<'a> std::ops::Deref for Image<'a> {
+    type Target = ParsedImage<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.parsed
+    }
+}
+
+/// Verification and lookup caches belong to one immutable parse.
+///
+/// ```compile_fail
+/// use bald_elf_replace_image::Image;
+/// fn replace<'a>(a: &mut Image<'a>, b: &mut Image<'a>) {
+///     std::mem::swap(&mut a.elf, &mut b.elf);
+/// }
+/// ```
+pub struct Image<'a> {
+    parsed: ParsedImage<'a>,
     symbols: RaceOnce<Option<Vec<Symbol>>>,
     /// The symbols `globals` answers from, named once: a patch asks half a
     /// dozen times.
@@ -46,7 +67,7 @@ pub struct Image<'a> {
     /// Set for a link that writes global definitions as plain locals (a
     /// version script's, or hidden ones where the link exports
     /// dynamically): `globals` then answers for those too.
-    pub localized: Option<Localized<'a>>,
+    localized: Option<Localized<'a>>,
     /// The names of functions patches have moved, each with its pinned
     /// address, where a jump to its body is. `.symtab` names the body;
     /// `globals` answers with the address everything refers to.
@@ -107,7 +128,19 @@ pub struct Import {
 }
 
 impl<'a> Image<'a> {
+    /// A new resolver invalidates only the answers that relied on its predecessor.
+    pub fn set_localized(&mut self, resolver: Option<Localized<'a>>) {
+        if self.localized.is_some() {
+            self.asked = bald_par::Mutex::default();
+        }
+        self.localized = resolver;
+    }
+
     pub fn parse(data: &'a [u8]) -> Result<Self, String> {
+        Self::parse_with_rewrites(data, |_| false)
+    }
+
+    pub fn parse_with_rewrites(data: &'a [u8], rewrites: impl FnOnce(u16) -> bool) -> Result<Self, String> {
         let elf = Elf::parse(data).ok_or("the output is not ELF64 little-endian")?;
         let symtab = (0..elf.sections.len()).find(|&i| elf.sections[i].kind == SHT_SYMTAB);
         let dynsym = (0..elf.sections.len()).find(|&i| elf.sections[i].kind == SHT_DYNSYM);
@@ -158,15 +191,10 @@ impl<'a> Image<'a> {
             end: s.vaddr + s.memsz.next_multiple_of(s.align.max(1)),
             align: s.align.max(1),
         });
+        let mut pads = bald_elf_replace_arch::LandingPadPolicy::from_note(ibt);
+        pads.include_rewrites(rewrites(elf.header.machine));
         Ok(Self {
-            elf,
-            tls,
-            machine,
-            pads: bald_elf_replace_arch::LandingPadPolicy::from_note(ibt),
-            symtab,
-            dynsym,
-            pie,
-            dynamic,
+            parsed: ParsedImage { elf, tls, machine, pads, symtab, dynsym, pie, dynamic },
             symbols: RaceOnce::new(),
             named: RaceOnce::new(),
             relocations: RaceOnce::new(),

@@ -230,3 +230,43 @@ fn suffix_presence_bounds_and_unflagged_blob_boundaries_are_checked() {
         assert!(decode_patch_blob(&bad).is_none());
     }
 }
+
+#[test]
+fn swapped_window_proofs_do_not_override_the_output_comparison_policy() {
+    let bytes = assemble(
+        ".section .data.a,\"aw\"\n.rept 65\n.quad target\n.space 8\n.endr\n\
+                          .section .data.b,\"aw\"\n.rept 65\n.quad target\n.space 8\n.endr\n",
+    );
+    let initial = fingerprint(&bytes).unwrap();
+    let indices: Vec<_> =
+        initial.secs.iter().enumerate().filter(|(_, s)| s.eligible && s.rela.is_some()).map(|(i, _)| i).collect();
+    let [first, second]: [usize; 2] = indices.try_into().unwrap();
+    let mut changed = bytes.clone();
+    // Keep both sections eligible for regular-window proofs. Changing just
+    // one word would drop the proof we want to present to the other input.
+    let body = initial.secs[first].body;
+    for record in changed[body.offset..body.offset + body.len].as_chunks_mut::<16>().0 {
+        record[0] ^= 1;
+    }
+    let blob = |data: &[u8], output: usize| {
+        let fp = fingerprint_for_cache(data, false, &|i| i == output, &[]).unwrap();
+        encode(&fp, data, false)
+    };
+    let a = blob(&bytes, first);
+    let b = blob(&changed, second);
+    assert_eq!(a.len(), b.len());
+    let (a, b) = (decode_patch_blob(&a).unwrap(), decode_patch_blob(&b).unwrap());
+    let id = SectionId::from_usize_unchecked(first);
+    assert_ne!(a.check(id), b.check(id));
+    assert_ne!(a.winhash[first], b.winhash[first]);
+    for (data, policy, proofs) in [(&bytes, &a, &b), (&changed, &b, &a)] {
+        let output =
+            |i| policy.check(SectionId::from_usize_unchecked(i)) == bald_input_fingerprint::SectionCheck::Output;
+        let expected = bald_input_fingerprint::fingerprint_for_patch(data, &output).unwrap();
+        let actual = fingerprint_for_patch_reusing(data, &output, &proofs.window_proofs).unwrap();
+        compare(&actual, &expected);
+        let windows = actual.patch_windows.as_ref().unwrap();
+        assert!(windows[first].explicit().is_some());
+        assert!(windows[second].explicit().is_none());
+    }
+}

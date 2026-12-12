@@ -56,3 +56,19 @@ fn a_spare_that_names_the_output_already_leaves_its_ctime() {
     bald_output_spare::name(&output, &spare);
     assert!(bald_output_spare::names(&spare, &output));
 }
+
+#[test]
+fn dropping_an_old_spare_preserves_the_published_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("out");
+    let spare = directory.path().join("old.spare");
+    std::fs::write(&output, b"live").unwrap();
+    std::fs::write(&spare, b"old").unwrap();
+    let identity = recorded(&output);
+    bald_output_spare::drop_name(&spare, &output);
+    assert!(!spare.exists());
+    assert_eq!(identity, recorded(&output));
+    std::fs::hard_link(&output, &spare).unwrap();
+    bald_output_spare::drop_name(&spare, &output);
+    assert!(bald_output_spare::names(&spare, &output));
+}

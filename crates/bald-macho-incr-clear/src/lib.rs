@@ -55,7 +55,7 @@ pub fn fill(
                 cleared,
                 |a| image.file_offset(a),
                 || {
-                    let value = if image.arch == bald_macho_core::Arch::X86_64
+                    let value = if image.head.arch() == bald_macho_core::Arch::X86_64
                         && image.sections.iter().any(|s| {
                             s.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
                                 && (s.addr..s.addr + s.size).contains(&atom.addr)

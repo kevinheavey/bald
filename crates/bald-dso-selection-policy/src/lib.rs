@@ -10,15 +10,15 @@ use rustc_hash::FxHashSet;
 
 /// A command-line root can retain an archive DSO before a later regular
 /// definition replaces it; an earlier definition already settled the root.
-fn forced_archive_root(global: &Global<'_>, order: order::InputOrder<'_>, dso: usize) -> bool {
+fn forced_archive_root(global: &Global<'_>, order: order::InputOrder<'_>, dso: DsoId) -> bool {
     if !matches!(global.strong_reference(), Some(bald_resolve_types::StrongReference::Forced)) {
         return false;
     }
     match global.def {
         Definition::Dynamic { .. } => true,
         Definition::Section(origin) => {
-            let definition = order.file_positions.get(origin.file.index()).copied().unwrap_or(origin.file.index());
-            let library = order.dso_positions.get(dso).copied().unwrap_or(dso);
+            let definition = order.file_position(origin.file).unwrap_or(origin.file.index());
+            let library = order.dso_position(dso).unwrap_or(dso.index());
             definition > library
         }
         Definition::WeakUndef

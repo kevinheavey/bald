@@ -3,7 +3,6 @@
 use bald_args_types::Args;
 use bald_cache_path_policy::{CachePaths, opened::Inputs as OpenedInputs};
 use bald_input_cache_format::recorded::RecordedCommand;
-use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_cache_state::{CacheCommit, CacheHandles};
 use bald_input_format::InputFormat;
 use bald_relink_cost::{Cost, ENCODED_LEN, History, work};
@@ -589,7 +588,7 @@ fn cached_work(cache: CacheCommit<'_>) -> Option<u64> {
     loaded_work(cache.read().loaded()?)
 }
 fn loaded_work(loaded: &bald_input_cache_format::Loaded<'_>) -> Option<u64> {
-    let notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off)?;
+    let notes = loaded.decode_notes()?;
     let count = notes.counts.notes;
     if count != loaded.index.len() {
         return None;
@@ -623,7 +622,7 @@ fn broad_edit<'a>(
     paths: Option<&CachePaths>,
     storage: &'a bald_input_storage::LinkStorage,
 ) -> Option<(u64, u64, Vec<inputs::Record>, OpenedInputs<'a>)> {
-    let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off)?;
+    let mut notes = loaded.decode_notes()?;
     if notes.counts.notes != loaded.index.len() || notes.counts.misses != 0 {
         return None;
     }

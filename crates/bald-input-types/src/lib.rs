@@ -878,7 +878,7 @@ impl<'link> ObjectFile<'link> {
         if self.lazy_relas.is_empty() || !self.relas.get(idx).is_empty() {
             return None;
         }
-        let index = self.lazy_relas.binary_search_by_key(&idx, |table| table.target as usize).ok()?;
+        let index = self.lazy_relas.binary_search_by_key(&idx, |table| table.target() as usize).ok()?;
         Some(&self.lazy_relas[index])
     }
 }

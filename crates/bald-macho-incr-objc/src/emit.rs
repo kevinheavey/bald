@@ -7,12 +7,12 @@ use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_tables::relocate::Fixup;
 pub type Contents = (Vec<(u64, Vec<u8>)>, Vec<(u64, Fixup)>);
 pub fn contents(added: &Added, image: &OutputImage) -> Result<Contents, String> {
-    let width = match image.arch {
+    let width = match image.head.arch() {
         Arch::Arm64 => bald_macho_link_synthetics::OBJC_STUB_SIZE,
         Arch::X86_64 => bald_macho_link_synthetics::OBJC_STUB_SIZE_X86_64,
     };
     let mut code = vec![0; width];
-    if image.arch == Arch::Arm64 {
+    if image.head.arch() == Arch::Arm64 {
         for (pc, target) in [(added.stub, added.selref), (added.stub + 8, added.got)] {
             let pages = (i128::from(target & !0xfff) - i128::from(pc & !0xfff)) >> 12;
             if !(-(1 << 20)..(1 << 20)).contains(&pages) {

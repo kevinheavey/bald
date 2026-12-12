@@ -4,7 +4,7 @@ use bald_elf_abi::Sym;
 use bald_elf_types::STB_WEAK;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
-use bald_resolve_extract_queue::QueueEntry;
+use bald_resolve_extract_queue::{QueueEntry, QueueWriter};
 use bald_resolve_extract_shadows::common_names::Names;
 use bald_resolve_extract_types::demand::Kind as DemandKind;
 use bald_resolve_lazy_providers::MemberIndex;
@@ -84,6 +84,12 @@ pub struct FileSeed<'link, 'table> {
     pub demand_hits: Vec<(usize, DemandKind)>,
 }
 impl<'link, 'table> FileSeed<'link, 'table> {
+    /// Add a reference with its reason name only when reporting.
+    #[inline]
+    pub fn enqueue(&mut self, entry: QueueEntry<'table>, name: &'link [u8], want_why: bool) {
+        QueueWriter::new(&mut self.queue, want_why.then_some(&mut self.names)).push(entry, || name);
+    }
+
     /// Append a later symbol range's object hits, keeping symbol order.
     fn append_symbol_hits(&mut self, mut part: Self) {
         self.queue.append(&mut part.queue);
@@ -240,13 +246,9 @@ fn record_object_hit<'link, 'table, const SPARC: bool>(
             if symbol.st_other & 3 != 0 && seed.track_weak && lazy.order().is_lld() {
                 seed.local_undefined.get_or_insert_with(Default::default).push(target);
             }
-            seed.queue.push(QueueEntry {
-                local: symbol.st_other & 3 != 0,
-                ..QueueEntry::reference_from(lazy, target, file_index)
-            });
-            if want_why {
-                seed.names.push(name);
-            }
+            let entry =
+                QueueEntry { local: symbol.st_other & 3 != 0, ..QueueEntry::reference_from(lazy, target, file_index) };
+            seed.enqueue(entry, name, want_why);
         } else {
             weak_reference(lazy, file_index, target, symbol.st_other & 3 != 0, seed);
         }
@@ -340,10 +342,7 @@ pub fn upgrade_common<'link, 'table>(
     }
     // A COMMON-only or weak-only archive has nothing to upgrade a GNU COMMON.
     upgrade.blocked |= !lazy.order().is_lld() && upgrade.member.is_none();
-    seed.queue.push(upgrade);
-    if want_why {
-        seed.names.push(name);
-    }
+    seed.enqueue(upgrade, name, want_why);
 }
 
 #[expect(
@@ -404,10 +403,7 @@ pub fn collect_summary_seed<'link, 'table, R>(
                     seed.local_undefined.get_or_insert_with(Default::default).push(target);
                 }
                 queued.blocked |= plugin && lazy.order().common_backward(queued.target(), file_index);
-                seed.queue.push(queued);
-                if want_why {
-                    seed.names.push(name);
-                }
+                seed.enqueue(queued, name, want_why);
             }
         }
     }

@@ -120,6 +120,9 @@ fn dense_prepared_member_actions_preserve_the_transition() {
     assert!(tracker.allows(first));
     assert!(!tracker.allows(next));
     raise_definition_state(entry.state(&lazy), Definition::Real);
+    let mut library = tracker.clone();
+    library.released_library(&lazy, first, &strong, &[None], &|_| None);
+    assert!(library.allows(next));
     tracker.extracted(&lazy, (2, first), &strong, &hook_meta, &[Some(entry)], &|_| None);
     assert!(tracker.allows(next));
 }

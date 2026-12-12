@@ -200,7 +200,7 @@ fn run(
     // GNU ld writes through an output's symbolic link to no file (ld.lld and
     // lld-link replace it); a link to a regular file all of them replace.
     let follow = !parsed.pe.lld_link && !parsed.elf.linking.ld_lld;
-    let redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
+    let mut redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
         .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
     let automatic_width = parsed.common.threads.is_none() && !worker_environment.configured();
     let (worker_environment, threads) = pool::resolve_request(worker_environment, parsed.common.threads);
@@ -759,7 +759,7 @@ fn run(
                     &dependencies,
                     timer.samples(),
                     done_fd,
-                    redirect.as_ref(),
+                    redirect.as_mut(),
                     elf_input,
                 );
                 let outputs = output_transaction.paths();

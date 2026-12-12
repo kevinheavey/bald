@@ -62,7 +62,7 @@ pub fn object_symbols(
                                 ObjSym::Merged {
                                     sec: map.outsec,
                                     off,
-                                    block: block.map_or(u32::MAX, |(i, _)| i as u32),
+                                    block: block.map(|(i, _)| i as u32),
                                     base: block.map_or(0, |(_, b)| b.base),
                                 },
                             ));

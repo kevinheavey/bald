@@ -47,3 +47,42 @@ fn native_load_order_keeps_extraction_identity() {
     let whole = Origin::default().with_archive_name_len(4).with_load_order(3, false);
     assert_eq!((whole.load_order(), whole.extraction_order()), (3, 0));
 }
+
+#[test]
+fn malformed_native_boundaries_preserve_the_whole_name() {
+    let name = String::from("archive");
+    for len in [1, 7, usize::MAX] {
+        let _registration = register(&name, b"archive".to_vec(), len);
+        assert_eq!(get(&name).unwrap().parts(), (b"archive".as_slice(), None));
+    }
+}
+
+#[test]
+fn thin_lto_uses_three_independent_coordinates() {
+    use bald_input_origin::native::{register_lto_member, register_thin_member};
+    let name = String::from("�.a(x.o)");
+    let _thin = register_thin_member(&name, b"\xff.a(x.o)".to_vec(), 3, b"/tmp/x.o".to_vec());
+    let _lto = register_lto_member(&name, "�.a".len(), 2800);
+    let native = get(&name).unwrap();
+    assert_eq!(native.parts(), (b"\xff.a".as_slice(), Some(b"x.o".as_slice())));
+    assert_eq!(
+        native.lto_parts(&name),
+        Some(bald_input_origin::native::LtoMember { archive: "�.a", member: "x.o", physical_offset: 2800 })
+    );
+    assert_eq!(native.lto_parts("x"), None);
+}
+
+#[test]
+fn load_order_and_extraction_bit_never_alias() {
+    let origin = Origin::default();
+    assert_eq!(size_of::<Origin>(), 12);
+    for extracted in [false, true] {
+        for order in [0, 0x7fff_ffff] {
+            let packed = origin.try_with_load_order(order, extracted).unwrap();
+            assert_eq!(packed.load_order(), order as u32);
+            assert_eq!(packed.extraction_order(), if extracted { order as u32 } else { 0 });
+        }
+        assert!(origin.try_with_load_order(0x8000_0000, extracted).is_none());
+        assert!(origin.try_with_load_order(usize::MAX, extracted).is_none());
+    }
+}

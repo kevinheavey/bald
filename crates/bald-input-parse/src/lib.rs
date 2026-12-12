@@ -63,7 +63,7 @@ struct SectionScan<'link> {
     attributes_section: Option<NonZeroU32>,
     /// Each section's name length, measured while this walk had the name in
     /// cache (`LAZY` for types whose names are read only on demand).
-    name_lengths: &'link [SectionNameLength],
+    names: bald_input_section_classify::MeasuredNames<'link>,
 }
 #[derive(Clone, Copy)]
 struct SymbolTables<'link> {
@@ -160,12 +160,13 @@ fn scan_sections<'link>(
         name_facts: Default::default(),
         has_deplibs: false,
         attributes_section: None,
-        name_lengths: &[],
+        names: Default::default(),
     };
     let name_lengths = storage.with_arena(|arena| {
         // SAFETY: one four-byte length per much larger, already-valid Shdr.
         unsafe { arena.slice_zeroed_trusted_len::<SectionNameLength>(headers.sections.len()) }
     });
+    let mut names = bald_input_section_classify::NameScan::new(headers.sections, headers.shstrtab, name_lengths)?;
     for (i, shdr) in headers.sections.iter().enumerate() {
         if let Some(ahead) = headers.sections.get(i + 16)
             && let Some(byte) = headers.shstrtab.get(ahead.sh_name as usize)
@@ -183,9 +184,7 @@ fn scan_sections<'link>(
             return Err(bad_section_header(name, i, shdr, headers.shstrtab.len()));
         }
         let nm = name_at(headers.shstrtab, shdr.sh_name);
-        if !bald_input_section_classify::section_name_is_lazy(shdr.sh_type) {
-            name_lengths[i] = SectionNameLength::from_validated_length(c_str(headers.shstrtab, shdr.sh_name).len());
-        }
+        names.measure_next()?;
         scan.section_features.observe(shdr, nm);
         scan.name_facts.observe(shdr, nm);
         if nm.get(1) == Some(&b'g') {
@@ -241,7 +240,7 @@ fn scan_sections<'link>(
         }
     }
     scan.section_features.finish_names(scan.name_facts);
-    scan.name_lengths = name_lengths;
+    scan.names = names.finish()?;
     Ok(Some((headers, scan)))
 }
 #[cold]
@@ -682,7 +681,7 @@ fn object_parse_impl<'link>(
         None
     };
     let lookup = lookup_cache(options.cache.read(), headers, symbols, options.cache_key);
-    let cached = options.cache.is_enabled().then_some((headers, scan.name_lengths));
+    let cached = options.cache.is_enabled().then_some((headers, scan.names.lengths()));
     let gsym_meta = global_symbol_metadata(storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
     // An archive member's scan already searched its global names for `@`
     // and noted the answer on its first metadata row: reuse it rather than
@@ -709,7 +708,7 @@ fn object_parse_impl<'link>(
         options.cache_key.is_some(),
     )?;
     // Measured by the section walk; a relink cache's lengths are the same.
-    let sec_name_lens = scan.name_lengths;
+    let sec_name_lens = scan.names.lengths();
     let sec_class = storage.with_arena(|arena| arena.slice(headers.sections.len(), SectionClass::default()));
     let hinter = storage.section_hinter();
     let place_hints: &mut [u32] =
@@ -720,9 +719,7 @@ fn object_parse_impl<'link>(
             par,
             bald_input_section_classify::Inputs {
                 name,
-                sections: headers.sections,
-                shstrtab: headers.shstrtab,
-                lengths: sec_name_lens,
+                names: scan.names,
                 e_machine: headers.ehdr.e_machine,
                 lld: options.lld,
                 gc_names: storage.gc_names_enabled(),

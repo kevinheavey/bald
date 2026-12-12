@@ -89,7 +89,7 @@ pub fn map_stubs<'link>(
                 (addr + 32, b"$t".as_slice(), Some(plt)),
             ]);
         } else {
-            let stride = if layout.target.arm.long_plt { 20 } else { 16 };
+            let stride = bald_layout_types::ArmPlt::Interworking { long: layout.target.arm.long_plt }.entry_size();
             let entries = (size - 20) / stride;
             let marks = PLT0
                 .iter()

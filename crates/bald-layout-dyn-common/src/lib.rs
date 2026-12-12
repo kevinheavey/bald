@@ -115,7 +115,7 @@ pub fn kept_libraries<'a, 'link>(
     needed: &'a needed::NeededLibraries<'link>,
 ) -> Vec<&'a bald_dynamic::SharedObject<'link>> {
     match needed::kept_by_selection(dsos, used_dsos, needed) {
-        Some(kept) => kept.libraries(dsos, needed),
+        Some(kept) => kept.libraries(),
         None => dsos.iter().chain(&needed.libraries).collect(),
     }
 }

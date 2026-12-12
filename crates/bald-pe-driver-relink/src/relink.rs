@@ -225,12 +225,8 @@ fn attempt(
         match replay {
             Err(error) => result = Some(Err(error)),
             Ok(published) => {
-                let (finished, payload) = published.finish(cache.read(), update);
-                if !finished {
+                if !published.finish_deferred(context, update) {
                     veto_null(context.cache_recorder());
-                }
-                if let Some(payload) = payload {
-                    context.defer_before_cache(move |par, context| payload.save(par, context.cache_read()));
                 }
             }
         }
@@ -262,7 +258,7 @@ fn patch(
     (selected, permission): (Option<bald_pe_incr_selection::Selected>, PatchPermission),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     use bald_input_cache_io::read_stable_patch_candidate;
-    use bald_input_cache_notes::{DecodedCacheNotes, note_stamp_field_offset};
+    use bald_input_cache_notes::note_stamp_field_offset;
     use std::collections::BTreeMap;
     const CACHE: &str = "the relink cache is unreadable";
     // These links record no patch state (see bald-pe-driver-finish): a patch
@@ -297,7 +293,7 @@ fn patch(
     if request.icf.enabled() {
         return Err("/OPT:ICF links do not patch".into());
     }
-    let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).ok_or(CACHE)?;
+    let mut notes = loaded.decode_notes().ok_or(CACHE)?;
     // Whether a note names an input by an old temporary path: the cache
     // then keeps its old strict hash, so the next link matches by stable
     // names and maps each note to its current path.

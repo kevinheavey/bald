@@ -178,7 +178,6 @@ fn script_symbols_observed(
 enum TypeSource {
     Value((u8, u8, bool)),
     Assignment(usize, u8),
-    Visiting,
 }
 
 /// Metadata follows assignment dependencies, not text order: a forward TLS alias
@@ -280,7 +279,6 @@ fn assignment_types(
             if !ld_lld {
                 nondefault_history |= match kind {
                     TypeSource::Value((_, visibility, _)) | TypeSource::Assignment(_, visibility) => visibility != 0,
-                    TypeSource::Visiting => unreachable!("sources have not been visited"),
                 };
             }
         }
@@ -289,25 +287,7 @@ fn assignment_types(
     // from earlier assignments of the same name. Keep the extra graph off
     // unique-assignment, default-visibility and LLD paths.
     let history = nondefault_history.then(|| visibility::inherit(assigned, &sources, previous.as_mut().unwrap()));
-    let mut path = Vec::new();
-    for start in 0..sources.len() {
-        let mut at = start;
-        let mut value = loop {
-            match sources[at] {
-                TypeSource::Assignment(target, visibility) => {
-                    sources[at] = TypeSource::Visiting;
-                    path.push((at, visibility));
-                    at = target;
-                }
-                TypeSource::Value(value) => break value,
-                TypeSource::Visiting => break (STT_NOTYPE, 0, false),
-            }
-        };
-        for (index, visibility) in path.drain(..).rev() {
-            value.1 = bald_resolve_types::merge_visibility(value.1, visibility);
-            sources[index] = TypeSource::Value(value);
-        }
-    }
+    settle(&mut sources);
     if let Some(history) = history {
         for (source, inherited) in sources.iter_mut().zip(history) {
             let TypeSource::Value((_, visibility, _)) = source else {
@@ -320,7 +300,7 @@ fn assignment_types(
         .into_iter()
         .map(|source| match source {
             TypeSource::Value(value) => value,
-            TypeSource::Assignment(..) | TypeSource::Visiting => {
+            TypeSource::Assignment(..) => {
                 unreachable!("every assignment type was settled")
             }
         })
@@ -427,5 +407,45 @@ fn lld_base(expr: &Expr, assigned: &[u8], resolution: &Resolution<'_>, files: &[
             rest.iter().fold(base(first), |acc, (op, operand)| combine(*op, acc, base(operand)))
         }
         _ => Base::Unknown,
+    }
+}
+
+fn settle(sources: &mut [TypeSource]) {
+    let mut path = Vec::new();
+    for start in 0..sources.len() {
+        let mut at = start;
+        let mut value = loop {
+            match sources[at] {
+                TypeSource::Assignment(target, visibility) => {
+                    // Revisiting this edge means a cycle. Leave its fallback
+                    // in place until the path unwinds and merges visibility.
+                    sources[at] = TypeSource::Value((STT_NOTYPE, 0, false));
+                    path.push((at, visibility));
+                    at = target;
+                }
+                TypeSource::Value(value) => break value,
+            }
+        };
+        for (index, visibility) in path.drain(..).rev() {
+            value.1 = bald_resolve_types::merge_visibility(value.1, visibility);
+            sources[index] = TypeSource::Value(value);
+        }
+    }
+}
+
+#[test]
+fn cycles_use_default_type_but_retain_visibility() {
+    use TypeSource::{Assignment, Value};
+    let mut sources =
+        [Assignment(0, 0), Assignment(2, 2), Assignment(1, 3), Assignment(4, 0), Value((STT_OBJECT, 2, true))];
+    settle(&mut sources);
+    for (source, expected) in sources.into_iter().zip([
+        (STT_NOTYPE, 0, false),
+        (STT_NOTYPE, 2, false),
+        (STT_NOTYPE, 3, false),
+        (STT_OBJECT, 2, true),
+        (STT_OBJECT, 2, true),
+    ]) {
+        assert!(matches!(source,Value(value) if value==expected));
     }
 }

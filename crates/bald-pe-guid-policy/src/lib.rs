@@ -322,7 +322,7 @@ pub fn apply(debug: Option<&mut DebugPlan>, opts: &PeOptions) {
         && !debug.unsigned_record
         && opts.build_id_guid.is_none()
     {
-        debug.guid = bald_pe_guid::codec::mix_policy(debug.guid, fingerprint(opts));
+        debug.guid = bald_pe_guid::codec::PolicyDigest(fingerprint(opts)).mix_into(debug.guid);
     }
 }
 pub fn records(imports: Option<&[bald_coff_archive::ShortImport]>, opts: &PeOptions) -> Option<Vec<Vec<u8>>> {

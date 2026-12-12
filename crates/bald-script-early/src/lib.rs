@@ -444,3 +444,39 @@ pub fn default_provided(facts: Option<&Vec<Defined>>, assignment: bald_script_ex
 pub fn provide_used(facts: Option<&Vec<Defined>>, assignment: bald_script_expr::AssignId, selected: bool) -> bool {
     !default_provided(facts, assignment) && (selected || input_provided(facts, assignment))
 }
+
+/// Accumulate unsorted events while queries see only the initial sorted facts.
+/// Retain the driver's existing allocation and absence representation.
+pub struct Observations {
+    #[expect(
+        clippy::box_collection,
+        reason = "move PreparedLink's optional boxed vector in and out without reallocating"
+    )]
+    facts: Option<Box<Vec<Defined>>>,
+    prefix: usize,
+}
+impl Observations {
+    pub fn new(facts: Option<Box<Vec<Defined>>>) -> Self {
+        let prefix = facts.as_ref().map_or(0, |facts| facts.len());
+        Self { facts, prefix }
+    }
+    pub fn recorded(&self, assignment: AssignId, name: &[u8]) -> Option<bool> {
+        observed_defined(&self.facts.as_ref()?[..self.prefix], assignment, name)
+    }
+    pub fn append(&mut self, events: Vec<Defined>) {
+        if !events.is_empty() {
+            self.facts.get_or_insert_with(Default::default).extend(events);
+        }
+    }
+    pub fn push(&mut self, event: Defined) {
+        self.facts.get_or_insert_with(Default::default).push(event);
+    }
+    pub fn finish(mut self) -> Option<Box<Vec<Defined>>> {
+        if let Some(facts) = &mut self.facts {
+            facts.sort_unstable_by(|a, b| {
+                a.kind.cmp(&b.kind).then_with(|| a.assignment.cmp(&b.assignment)).then_with(|| a.name.cmp(&b.name))
+            });
+        }
+        self.facts
+    }
+}

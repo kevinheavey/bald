@@ -1,7 +1,7 @@
 use bald_fast_relink_plan::CacheRenamePlan;
 use bald_fast_relink_plan::input::{FileCheck, InputManifest};
 use bald_input_cache_format::Loaded;
-use bald_input_cache_notes::{CacheNotesCursor, DecodedCacheNotes};
+use bald_input_cache_notes::CacheNotesCursor;
 use std::borrow::Cow;
 use std::path::Path;
 
@@ -13,11 +13,11 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     prove_rename: bool,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> Option<InputManifest<'link>> {
-    let decoded = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off)?;
+    let decoded = loaded.decode_notes()?;
     let mut cursor = decoded.cursor;
     let counts = decoded.counts;
 
-    // Decode both lists before the filesystem sweep. `mtime_field_off` is the
+    // Decode both lists before the filesystem sweep. `fields.mtime()` is the
     // absolute cache-file position used by a later accepted repair plan.
     let mut files = Vec::with_capacity(counts.notes);
     for _ in 0..counts.notes {
@@ -31,9 +31,7 @@ pub(crate) fn decode<'arg: 'link, 'link>(
             mtime_ns: note.mtime_ns,
             stamp: note.stamp,
             chash: note.content_hash,
-            size_field_off: note.size_field_offset,
-            mtime_field_off: note.mtime_field_offset,
-            chash_field_off: note.content_hash_field_offset,
+            fields: (&note).try_into().ok()?,
             path_field_off: note.path_field_offset,
         });
     }

@@ -300,15 +300,15 @@ pub fn apply_script_order(
     };
     for rank in 0..nspecs {
         let spec = InputSpecId::from_usize_unchecked(rank);
-        let pattern_order = sc.lld && specs[rank].is_some_and(|spec| spec.sections.len() > 1);
-        let mixed = pattern_order || specs[rank].is_some_and(bald_script_pattern_order::mixed);
+        let patterns = specs[rank].filter(|spec| sc.lld && spec.sections.len() > 1);
+        let mixed = patterns.or_else(|| specs[rank].filter(|spec| bald_script_pattern_order::mixed(spec)));
         let (kind, file_sort) = (sc.sort_kind(spec), sc.file_sort(spec));
         let range = ends[rank] as usize..ends[rank + 1] as usize;
-        if !mixed && kind == SortKind::None && file_sort == FileSort::None && !commons {
+        if mixed.is_none() && kind == SortKind::None && file_sort == FileSort::None && !commons {
             sort_priority(&mut sorted[range]);
             continue;
         }
-        if !mixed && file_sort == FileSort::None && !commons {
+        if mixed.is_none() && file_sort == FileSort::None && !commons {
             match kind {
                 SortKind::ByName => {
                     sorted[range.clone()].sort_by(|a, b| a.name.cmp(b.name).then_with(|| a.section.cmp(&b.section)));
@@ -323,13 +323,13 @@ pub fn apply_script_order(
                 _ => {}
             }
         }
-        // Sorted files come first; the section order applies within each.
-        let file = |c: &Contrib<'_>| files.get(c.section.file().index()).copied();
+        // Pattern buckets use their dedicated sorts below. Only file sorting needs the owner here.
+        let file = |c: &Contrib<'_>| (file_sort != FileSort::None).then(|| files[c.section.file().index()]);
         let order = |a: &Contrib<'_>, b: &Contrib<'_>| {
             bald_layout_script_input_order::compare_contributions(
-                mixed.then(|| specs[rank].unwrap()),
+                None,
                 file_sort,
-                pattern_order,
+                false,
                 kind,
                 (file(a), a.name, a.align, source_key(a)),
                 (file(b), b.name, b.align, source_key(b)),
@@ -341,16 +341,16 @@ pub fn apply_script_order(
             let count = numbered.count();
             count != 0 && count != bucket.len()
         };
-        if priorities_mix || mixed {
+        if priorities_mix || mixed.is_some() {
             if commons {
                 bucket.sort_by_key(source_key);
             }
-            if pattern_order {
-                sort_pattern_contributions(bucket, specs[rank].unwrap(), file_sort, |c| {
+            if let Some(spec) = patterns {
+                sort_pattern_contributions(bucket, spec, file_sort, |c| {
                     (files[c.section.file().index()], c.name, c.align)
                 });
-            } else if mixed {
-                sort_gnu_contributions(bucket, specs[rank].unwrap(), file_sort, |c| {
+            } else if let Some(spec) = mixed {
+                sort_gnu_contributions(bucket, spec, file_sort, |c| {
                     (files[c.section.file().index()], c.name, c.align, source_key(c))
                 });
             } else {
@@ -544,7 +544,7 @@ pub fn apply_script_order(
             outsecs.secs[idx].inputs.add_ordinary();
             outsecs.secs[idx].flags |= SHF_ALLOC | SHF_WRITE;
         }
-        outsecs.secs[idx].script_command = NonZeroU32::new(ci as u32 + 1);
+        outsecs.secs[idx].set_script_index(ci);
         outsecs.by_command.insert(ci, idx);
         let memory_eligible = outsecs.secs[idx].flags & SHF_ALLOC != 0;
         bald_layout_script_flags::validate_type(&outsecs.secs[idx], os, lld).map_err(anyhow::Error::msg)?;

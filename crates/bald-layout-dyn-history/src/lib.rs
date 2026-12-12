@@ -95,7 +95,7 @@ pub fn collect_history_events<'link>(
         }
         historical_globals.insert(global_index);
         schedule.events.push((
-            order.file_positions.get(file.index()).copied().unwrap_or(0),
+            order.file_position(file).unwrap_or(0),
             RegularEvent::Demand(resolution.globals[global_index.index()].name(), false),
         ));
     }
@@ -104,7 +104,7 @@ pub fn collect_history_events<'link>(
             && relevant_globals.contains(&global)
         {
             schedule.events.push((
-                order.file_positions.get(file.index()).copied().unwrap_or(0),
+                order.file_position(file).unwrap_or(0),
                 RegularEvent::WeakDefinition(resolution.globals[global.index()].name()),
             ));
         }
@@ -133,10 +133,9 @@ pub fn collect_history_events<'link>(
                 continue;
             }
             schedule.scheduled_definitions.insert(global_index);
-            schedule.events.push((
-                order.file_positions.get(definition.file.index()).copied().unwrap_or(0),
-                RegularEvent::Definition(global.name()),
-            ));
+            schedule
+                .events
+                .push((order.file_position(definition.file).unwrap_or(0), RegularEvent::Definition(global.name())));
         }
     }
 }

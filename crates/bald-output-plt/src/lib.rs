@@ -345,7 +345,7 @@ pub fn write_plt_arm(
     long: bool,
 ) -> anyhow::Result<()> {
     let arch = if big { Arch::ArmBe } else { Arch::Arm };
-    let stride = if long { 20 } else { 16 };
+    let stride = bald_layout_types::ArmPlt::Interworking { long }.entry_size();
     let p0 = plt.offset.get() as usize;
     Le::put_at::<u32>(out, p0, 0xe52d_e004); // push {lr}
     Le::put_at::<u32>(out, p0 + 4, 0xe59f_e004); // ldr lr, [pc, #4]

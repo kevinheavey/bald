@@ -1,6 +1,6 @@
 //! Startup for shared static memory. Ordinary data is initialized once across
 //! instances; TLS templates remain available for runtime-allocated thread areas.
-use bald_wasm_binary::binary::{sint, uint};
+use bald_wasm_binary::binary::{Pointer, sint, uint};
 
 #[derive(Clone)]
 pub struct Segment {
@@ -20,7 +20,14 @@ pub struct Tls<'a> {
     pub got: &'a [(u32, u64)],
     pub stores: &'a [(u64, crate::shared::Address)],
 }
+pub struct Cooperative<'a> {
+    tls: &'a Tls<'a>,
+    setter: u32,
+}
 impl Tls<'_> {
+    pub fn cooperative(&self) -> Option<Cooperative<'_>> {
+        Some(Cooperative { tls: self, setter: self.set? })
+    }
     fn update_got(&self, body: &mut Vec<u8>, memory64: bool) -> Checked<()> {
         for &(global, offset) in self.got {
             body.push(0x23);
@@ -39,27 +46,9 @@ fn i32(out: &mut Vec<u8>, value: u32) {
     sint(out, value as i32);
 }
 type Checked<T> = Result<T, std::num::TryFromIntError>;
-enum Pointer {
-    Narrow(u32),
-    Wide(u64),
-}
-impl Pointer {
-    fn checked(value: u64, memory64: bool) -> Checked<Self> {
-        Ok(if memory64 { Self::Wide(value) } else { Self::Narrow(value.try_into()?) })
-    }
-    fn emit(self, out: &mut Vec<u8>) {
-        match self {
-            Self::Narrow(n) => i32(out, n),
-            Self::Wide(n) => {
-                out.push(0x42);
-                bald_binary_write::write_sleb128(out, n as i64);
-            }
-        }
-    }
-}
 #[inline]
 fn ptr(out: &mut Vec<u8>, value: u64, memory64: bool) -> Checked<()> {
-    Pointer::checked(value, memory64)?.emit(out);
+    Pointer::checked(value, memory64)?.instruction(out);
     Ok(())
 }
 /// Push `offset`, relative to the `memory_base` global when there is one.
@@ -230,7 +219,7 @@ fn cooperative_fixups(body: &mut Vec<u8>, tls: &Tls<'_>, memory64: bool) -> Chec
 /// stays active.
 pub fn init_memory_cooperative(
     segments: &[Segment],
-    tls: &Tls<'_>,
+    Cooperative { tls, setter }: Cooperative<'_>,
     clear_bss: bool,
     memory64: bool,
     memory_base: Option<u32>,
@@ -254,7 +243,6 @@ pub fn init_memory_cooperative(
         match segment.index {
             Some(index) if segment.tls => {
                 address(&mut body, segment.address)?;
-                let set = tls.set.expect("cooperative TLS base setter");
                 if segment.address == tls.base {
                     if pic_tls {
                         body.extend([0x22, 0, 0x20, 0, 0x24]);
@@ -263,7 +251,7 @@ pub fn init_memory_cooperative(
                         address(&mut body, segment.address)?;
                     }
                     body.push(0x10);
-                    uint(&mut body, set);
+                    uint(&mut body, setter);
                     if pic_tls {
                         body.extend([0x20, 0]);
                     }
@@ -306,4 +294,30 @@ fn pointer_limits() {
     assert!(Pointer::checked(n, false).is_ok());
     assert!(Pointer::checked(n + 1, false).is_err());
     assert!(Pointer::checked(n + 1, true).is_ok());
+}
+
+#[test]
+fn pointer_instructions_and_expressions_have_distinct_framing() {
+    for (value, wide) in [(0, false), (u64::from(u32::MAX), false), (1 << 32, true), (1 << 63, true), (u64::MAX, true)]
+    {
+        let mut instruction = Vec::new();
+        ptr(&mut instruction, value, wide).unwrap();
+        assert_eq!(instruction[0], if wide { 0x42 } else { 0x41 });
+        if value == u64::MAX || value == u64::from(u32::MAX) {
+            assert_eq!(instruction[1..], [0x7f]);
+        }
+        instruction.push(0x0b);
+        let mut expression = Vec::new();
+        bald_wasm_binary::binary::pointer(&mut expression, value, wide);
+        assert_eq!(expression, instruction);
+    }
+}
+#[test]
+fn cooperative_bss_has_no_pic_local() {
+    let mut tls = Tls { base: 16, size: 0, global: 0, set: None, got: &[], stores: &[] };
+    assert!(tls.cooperative().is_none());
+    tls.set = Some(0);
+    let segment = Segment { index: None, address: 16, size: 8, tls: false };
+    let body = init_memory_cooperative(&[segment], tls.cooperative().unwrap(), true, false, Some(0)).unwrap();
+    assert_eq!(body[0], 0);
 }

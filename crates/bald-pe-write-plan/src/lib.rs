@@ -11,7 +11,7 @@ use bald_pe_write_types::{ExportSymbol, OutputSectionId};
 
 use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
-use bald_coff_archive::{IMPORT_NAME_ORDINAL, IMPORT_TYPE_CODE, ShortImport};
+use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
 use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -563,7 +563,7 @@ pub fn select_import(name: &[u8], selection: &mut ImportSelection<'_>) -> bool {
                     symbol: BString::from(base),
                     name: import.import_name.clone(),
                     hint: import.ordinal_or_hint,
-                    by_ordinal: u16::from(import.name_type) == IMPORT_NAME_ORDINAL,
+                    by_ordinal: import.ordinal().is_some(),
                 });
             }
             // A bare code reference (no __imp_ prefix) needs a thunk. A forced
@@ -761,6 +761,9 @@ pub type RelocTarget = bald_pe_write_types::RelocTarget;
 /// Find a loader-visible section for a synthetic address. Hidden merged
 /// ranges share the parent's section number; the earliest RVA is the parent.
 pub fn section_at_rva(sections: &[OutSec], numbers: &[u16], rva: u64) -> Option<OutputSectionId> {
+    if sections.len() != numbers.len() {
+        return None;
+    }
     sections
         .iter()
         .zip(numbers)

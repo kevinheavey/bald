@@ -211,3 +211,12 @@ fn headers_are_observed_only_in_selected_memory_operands() {
         assert_eq!(values, vec![(if gate { 0 } else { 4096 }, 8192)]);
     }
 }
+
+#[test]
+fn a_late_dynamic_length_does_not_duplicate_the_literal_prefix() {
+    for length in [Expr::Num(16), Expr::Length("A".into())] {
+        let regions = vec![region(b"A", Expr::Num(8), Expr::Num(16)), region(b"B", Expr::Num(24), length)];
+        let sections = script(regions, vec![]);
+        assert_eq!(bald_script_memory::evaluate(&sections, 4096, &|_| None).unwrap(), [(8, 16), (24, 16)]);
+    }
+}

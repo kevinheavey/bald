@@ -95,13 +95,13 @@ impl Pending {
     pub fn record(self) -> Option<()> {
         for mut update in self.updates {
             if let Some(Observation { rewrite, targets }) = update.observation {
-                let observed = rewrite.observed.get()?;
-                if observed.len() != targets.len() || rewrite.sites.len() != targets.len() {
+                let observed = rewrite.observed()?;
+                if observed.len() != targets.len() || rewrite.sites().len() != targets.len() {
                     return None;
                 }
-                for ((&(member, head), raw), &(_, enabled)) in targets.iter().zip(observed).zip(&rewrite.sites) {
+                for ((&(member, head), raw), &(_, enabled)) in targets.iter().zip(observed).zip(rewrite.sites()) {
                     update.members.get_mut(member)?.heads.get_mut(head)?.rewritten =
-                        enabled && *raw == rewrite.kind.pad();
+                        enabled && *raw == rewrite.kind().pad();
                 }
             }
             self.session.record(update.key, &codec::encode(&update.members));
@@ -247,7 +247,7 @@ pub fn prepare(
         let observation = if sites.is_empty() {
             None
         } else {
-            let rewrite = Arc::new(LandingPads { sites, kind, observed: bald_par::Once::new() });
+            let rewrite = Arc::new(LandingPads::new(kind, sites));
             plan.output.code_rewrites.push(rewrite.clone());
             Some(Observation { rewrite, targets })
         };

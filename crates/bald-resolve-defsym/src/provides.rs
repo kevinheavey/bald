@@ -42,13 +42,13 @@ pub fn retained(
     let Some(script) = script.filter(|script| !script.lld) else {
         return Vec::new();
     };
-    let reads = bald_script_gc_roots::script_reads(script);
+    let mut reads = bald_script_gc_roots::script_reads(script);
     let plain: FxHashSet<_> = script.symbol_assignments().filter(|a| !a.provide).map(|a| a.name.as_bytes()).collect();
     let mut edges: FxHashMap<_, Vec<_>> = FxHashMap::default();
-    for (name, operands) in reads.provides {
+    for (name, operands) in reads.provides.drain(..) {
         edges.entry(name).or_default().extend(operands);
     }
-    let mut work = reads.always;
+    let mut work = reads.into_always();
     work.extend(facts.into_iter().flatten().filter_map(|fact| {
         (fact.kind == bald_script_early::FactKind::Reference && fact.boundary != usize::MAX)
             .then_some(fact.name.as_slice())

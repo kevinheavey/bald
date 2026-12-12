@@ -42,14 +42,12 @@ impl Binding<'_, '_> {
         let definition = if target.sym.index() >= obj.first_global {
             let global = self.resolution.file_globals[target.file.index()][target.sym.index() - obj.first_global];
             let entry = &self.resolution.globals[global.index()];
-            if matches!(entry.def, Definition::Dynamic { .. })
-                || self.preemptible.contains(&global)
-                || matches!(entry.def, Definition::WeakUndef)
-                    && self.global_flags[global.index()] & GF_INTERPOSABLE != 0
-            {
-                return Kind::Symbolic(global);
-            }
             match entry.def {
+                Definition::Dynamic { .. } => return Kind::Symbolic(global),
+                _ if self.preemptible.contains(&global) => return Kind::Symbolic(global),
+                Definition::WeakUndef if self.global_flags[global.index()] & GF_INTERPOSABLE != 0 => {
+                    return Kind::Symbolic(global);
+                }
                 Definition::WeakUndef | Definition::DeferredUndef => return Kind::Null,
                 Definition::Absolute { .. } => return Kind::Absolute,
                 Definition::Section(origin) => origin,
@@ -63,7 +61,6 @@ impl Binding<'_, '_> {
                 }
                 Definition::Common { .. } | Definition::LinkerDefined => return Kind::Relative,
                 Definition::DiscardedCommon { .. } => return Kind::Absolute,
-                Definition::Dynamic { .. } => unreachable!(),
             }
         } else {
             target

@@ -141,7 +141,8 @@ pub fn configure_dynamic_sections(
         },
         tlsdesc_count,
     );
-    let tlsdesc = bald_tlsdesc::configure(got, outsecs, plt.sections, tlsdesc_count, opts.arch, opts.bind_now);
+    let binding = bald_tlsdesc::Binding::from_plt(tlsdesc_count, opts.bind_now, plt.sections)?;
+    let tlsdesc = bald_tlsdesc::configure(got, outsecs, binding, opts.arch);
     if use_relr && !opts.lld {
         relocations.relative = configure_relative_relocations(
             outsecs,

@@ -314,6 +314,9 @@ where
             selection = corrected;
         }
     }
+    if let Some(closure) = closure {
+        closure.finish(&selection, &why_records, timer.prints_stats());
+    }
     let bald_resolve_extract_types::Selection {
         live,
         order,
@@ -323,16 +326,6 @@ where
         script_provided,
         ..
     } = selection;
-    if let Some(closure) = closure {
-        closure.finish(
-            &live,
-            &order,
-            &load_at,
-            (load_order.as_deref(), script_undefined.as_deref(), script_provided.as_deref()),
-            &why_records,
-            timer.prints_stats(),
-        );
-    }
     let name_of = |index: bald_input_types::FileId| units[index.index()].unit_name();
     if let Some(diagnostics) = options.reports.backrefs {
         warn_backward_references::<true>(diagnostics, &why_records, units, &name_of);

@@ -60,7 +60,14 @@ impl FdeIndex {
     /// Resolve a range obtained from this index.
     #[inline]
     pub fn records(&self, span: &std::ops::Range<u32>) -> &[FdeRef] {
-        &self.fdes[span.start as usize..span.end as usize]
+        self.checked_records(span).expect("range obtained from this index")
+    }
+
+    /// Resolve a candidate's cached record range without treating an
+    /// out-of-bounds range as an empty unwind description.
+    #[inline]
+    pub fn checked_records(&self, span: &std::ops::Range<u32>) -> Option<&[FdeRef]> {
+        self.fdes.get(span.start as usize..span.end as usize)
     }
 }
 

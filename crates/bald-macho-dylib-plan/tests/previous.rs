@@ -92,3 +92,39 @@ fn direct_export_with_the_same_name_can_win_over_a_previous_provider() {
         assert_eq!(plan.dylibs.len(), if prior_first { 2 } else { 1 });
     }
 }
+
+#[test]
+fn duplicate_compaction_preserves_the_winning_parent_and_transitive_weak_uses() {
+    for parent in [0, 1] {
+        let mut libs = vec![library("/outer", &[]), library("/other", &[])];
+        if parent == 1 {
+            libs.swap(0, 1);
+        }
+        let mut weak = library("/provider", &[b"_value"]);
+        weak.weak_exports.push(b"_value".to_vec());
+        libs.extend([library("/outer", &[]), weak, library("/deep", &[]), library("/provider", &[b"_value"])]);
+        let inherited = |index| DylibUse { autolinked: true, reexport_parent: Some(index), ..Default::default() };
+        let mut names = NameTable::default();
+        let plan = plan_with_previous(
+            libs,
+            &[
+                DylibUse::default(),
+                DylibUse::default(),
+                DylibUse { weak: true, ..Default::default() },
+                inherited(parent),
+                inherited(3),
+                inherited(2),
+            ],
+            (&[], &[]),
+            &mut names,
+            &[PreviousDylib { provider: 5, parent: 2, symbols: vec![b"_value".to_vec()] }],
+        );
+        assert_eq!(plan.dylibs.len(), 4);
+        assert_eq!(plan.previous[0].provider, 2);
+        assert_eq!(plan.previous[0].parent, parent);
+        assert_eq!(plan.previous[0].symbols, [b"_value".to_vec()]);
+        assert!(plan.dylibs[2].weak_exports.is_empty());
+        assert!(plan.uses[parent].weak && plan.uses[2].weak && plan.uses[3].weak);
+        assert!(!plan.uses[1 - parent].weak);
+    }
+}

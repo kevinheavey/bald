@@ -102,17 +102,11 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
                 0 => Some(u64::from(
                     memory.function_ids[r.0][s.index as usize - o.imports.len()].expect("missing function index"),
                 )),
-                1 => Some(
-                    o.data_strings[s.index as usize]
-                        .then(|| memory.strings.address((r.0, s.index as usize), s.offset))
-                        .flatten()
-                        .unwrap_or(
-                            memory.data_addrs[r.0][s.index as usize]
-                                .expect("missing data address")
-                                .checked_add(s.offset)
-                                .context("symbol address overflow")?,
-                        ),
-                ),
+                1 => {
+                    let chunk = (r.0, s.index as usize);
+                    let pooled = o.data_strings[chunk.1].then(|| memory.strings.address(chunk, s.offset)).flatten();
+                    Some(placed_address(memory.data_addrs[chunk.0][chunk.1], s.offset, pooled)?)
+                }
                 _ => None,
             }
         };
@@ -146,4 +140,19 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         }
     }
     Ok(Memory { memory, provisional: bald_wasm_memory_types::ProvisionalFunctions { ctors_id, tls_id, weak_start } })
+}
+
+/// Pooled spellings may move within a segment. The original placement
+/// still has to be present and representable even when the pool hits.
+fn placed_address(base: Option<u64>, offset: u64, pooled: Option<u64>) -> Result<u64> {
+    let ordinary = base.context("missing data address")?.checked_add(offset).context("symbol address overflow")?;
+    Ok(pooled.unwrap_or(ordinary))
+}
+
+#[test]
+fn pooled_addresses_require_a_valid_original_placement() {
+    assert_eq!(placed_address(Some(9), 1, Some(3)).unwrap(), 3);
+    assert_eq!(placed_address(Some(9), 1, None).unwrap(), 10);
+    assert!(placed_address(None, 1, Some(3)).is_err());
+    assert_eq!(placed_address(Some(u64::MAX), 1, Some(3)).unwrap_err().to_string(), "symbol address overflow");
 }

@@ -120,9 +120,24 @@ struct Section<'s, 'a, 'link> {
     obj: &'s FileRef<'link>,
     values: &'s [SymbolValue],
     symbol_flags: &'s [u8],
+    locals: Option<&'s bald_layout_local_value::LocalLayout<'a, 'link>>,
 }
 
-impl Section<'_, '_, '_> {
+impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
+    /// Bind all symbol and placement lookups to the worker's file, and
+    /// decide once whether this object needs eagerly assigned IFUNC values.
+    fn for_file(inputs: &'s RelaxInputs<'a, 'link>, file: FileId) -> Self {
+        let obj = &inputs.files[file.index()];
+        Self {
+            inputs,
+            file,
+            obj,
+            values: inputs.values[file.index()],
+            symbol_flags: inputs.symbol_flags[file.index()],
+            locals: inputs.lazy_locals.as_ref().filter(|_| bald_layout_local_value::eligible(obj)),
+        }
+    }
+
     fn global_id(&self, sym: usize) -> Option<GlobalId> {
         let slot = sym.checked_sub(self.obj.first_global)?;
         Some(self.inputs.resolution.file_globals[self.file.index()][slot])
@@ -133,7 +148,7 @@ impl Section<'_, '_, '_> {
     /// tables, as `bald_veneer_calls::symbol_value` does.
     fn value(&self, sym: usize) -> Option<(SymbolValue, u8)> {
         use bald_input_types::symbol_flags::{DEFERRED, MERGE};
-        let Some(locals) = self.inputs.lazy_locals.filter(|_| bald_layout_local_value::eligible(self.obj)) else {
+        let Some(&locals) = self.locals else {
             return Some((*self.values.get(sym)?, *self.symbol_flags.get(sym)?));
         };
         let merged = |file: usize, sym: usize| {
@@ -414,15 +429,9 @@ fn plan(par: &bald_par::Par, inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
     let per_file: Vec<Result<Vec<(InputSectionId, SectionDels)>>> = par
         .iter(inputs.files)
         .enumerate()
-        .map(|(fi, obj)| {
-            let file = FileId::from_usize_unchecked(fi);
-            let cx = Section {
-                inputs: &inputs,
-                file,
-                obj,
-                values: inputs.values[fi],
-                symbol_flags: inputs.symbol_flags[fi],
-            };
+        .map(|(fi, _)| {
+            let cx = Section::for_file(&inputs, FileId::from_usize_unchecked(fi));
+            let obj = cx.obj;
             let mut out = Vec::new();
             for (shndx, placement) in inputs.placements[fi].iter().enumerate() {
                 if placement.out_sec == DROPPED || placement.out_sec == MERGE_SEC || placement.out_sec == EH_FRAME_SEC {

@@ -132,12 +132,7 @@ fn merge_sequential<const IFC: bool>(
                     let start = server.types.len();
                     let values = merge_records(&records, &references, Some(start), &mut tpi, &mut ipi)?;
                     let map = Map { records: values.into(), id_start: Some(start) };
-                    let server_facts = Arc::new(ServerFacts {
-                        path: path.to_string_lossy().into_owned(),
-                        guid: server.guid,
-                        counts: server.facts.counts,
-                        digest: server.facts.digest,
-                    });
+                    let server_facts = Arc::new(server.recorded_facts(&path));
                     facts[index] = Some(server_facts.clone());
                     servers.insert(path, (server.guid, server.age, map.clone(), server_facts));
                     Ok(map)

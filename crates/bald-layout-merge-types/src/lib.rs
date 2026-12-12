@@ -136,6 +136,12 @@ impl OutputSection {
         self.script_input_policy.input_type(self.sh_type)
     }
 
+    /// Script commands and combined hosts share one biased index and a host tag.
+    pub fn set_script_index(&mut self, command: usize) {
+        assert!(command < (1 << 31) - 1, "script command overlaps combined host tag");
+        self.script_command = std::num::NonZeroU32::new(command as u32 + 1);
+    }
+
     pub fn script_index(&self) -> Option<usize> {
         self.script_command.filter(|command| command.get() & (1 << 31) == 0).map(|command| (command.get() - 1) as usize)
     }
@@ -143,7 +149,8 @@ impl OutputSection {
     pub fn combined_host(&self) -> Option<OutputSectionId> {
         self.script_command
             .filter(|id| id.get() & (1 << 31) != 0)
-            .map(|id| OutputSectionId::from_usize_unchecked(((id.get() & !(1 << 31)) - 1) as usize))
+            .and_then(|id| (id.get() & !(1 << 31)).checked_sub(1))
+            .map(OutputSectionId::from_u32)
     }
     pub fn combine_with<const TAIL: bool>(&mut self, host: OutputSectionId) {
         assert!(host.index() < (1 << 31) - 1);

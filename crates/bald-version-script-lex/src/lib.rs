@@ -89,8 +89,22 @@ pub fn tokenize_for(text: &str, lld: bool) -> Result<Vec<Tok>, &'static str> {
 /// A GNU positional VERSION body, checked before input-file expansion.
 #[derive(Debug)]
 pub struct ImplicitVersion {
-    pub text: Vec<u8>,
-    pub tokens: Vec<Tok>,
+    text: Vec<u8>,
+    tokens: Vec<Tok>,
+}
+impl ImplicitVersion {
+    pub fn gnu(text: Vec<u8>) -> Result<Self, &'static str> {
+        let tokens = tokenize_gnu_implicit(&text)?;
+        Ok(Self { text, tokens })
+    }
+    pub fn text(&self) -> &[u8] {
+        &self.text
+    }
+    /// A cached GNU scan is only valid for the dialect that produced it.
+    pub fn into_parts_for(self, lld: bool) -> Result<(Vec<u8>, Vec<Tok>), &'static str> {
+        let tokens = if lld { tokenize_bytes_for(&self.text, true)? } else { self.tokens };
+        Ok((self.text, tokens))
+    }
 }
 
 /// Reuse the ordinary token scan for the common unquoted GNU grammar. Quoted

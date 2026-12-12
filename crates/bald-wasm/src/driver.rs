@@ -20,7 +20,7 @@ pub fn run<const REPLAY: bool>() {
             }
         }
         #[cfg(target_os = "linux")]
-        let mut arguments = Some(if replay {
+        let arguments = bald_loader_host::retain(if replay {
             // SAFETY: the companion entry point owns the inherited private
             // descriptor; no Rust File has taken ownership before replay.
             let args = unsafe { bald_loader_host::replay(args)? };
@@ -32,7 +32,7 @@ pub fn run<const REPLAY: bool>() {
             args
         });
         #[cfg(target_os = "linux")]
-        let args = bald_loader_host::retain(&mut arguments);
+        let args = arguments.as_ref();
         #[cfg(not(target_os = "linux"))]
         let _ = replay;
         let argv: Vec<_> = args.iter().collect();

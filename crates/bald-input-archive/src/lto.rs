@@ -18,11 +18,9 @@ pub fn parts(name: &str, archive_len: usize) -> Option<(&str, &str, u64)> {
     }
     if archive_len != 0
         && let Some(native) = bald_input_origin::native::get(name)
-        && let Some((boundary, offset)) = native.lto_member
+        && let Some(member) = native.lto_parts(name)
     {
-        let archive = name.get(..boundary)?;
-        let member = name.get(boundary..)?.strip_prefix('(')?.strip_suffix(')')?;
-        return Some((archive, member, offset as u64));
+        return Some((member.archive, member.member, member.physical_offset as u64));
     }
     None
 }

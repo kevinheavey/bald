@@ -37,29 +37,18 @@ pub fn eval(e: &Expr, env: &dyn Env) -> bald_error_core::Result<u64> {
     eval::eval_absolute(e, env)
         .map_err(|diagnostic| bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, diagnostic))
 }
-#[expect(clippy::wildcard_enum_match_arm)]
-fn eval_segment(e: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic> {
-    Ok(match e {
-        Expr::DataSegmentAlign(max, common) => {
-            let max = eval::eval_absolute(max, env)?.max(1);
-            let _common = eval::eval_absolute(common, env)?.max(1);
-            let dot = env.dot();
-            let base = bald_script_operators::data_segment_base(
-                dot,
-                max,
-                env.lld(),
-                env.relro_enabled(),
-                env.relro_adjustment(),
-            );
-            env.note_data_segment(base, max);
-            base
-        }
-        Expr::DataSegmentRelroEnd(off, exp) => {
-            let (off, exp) = (eval::eval_absolute(off, env)?, eval::eval_absolute(exp, env)?);
-            bald_script_env::values::relro_end(env, off, exp)
-        }
-        _ => unreachable!("not a DATA_SEGMENT command"),
-    })
+fn segment_align(max: &Expr, common: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic> {
+    let max = eval::eval_absolute(max, env)?.max(1);
+    eval::eval_absolute(common, env)?;
+    let base = bald_script_operators::data_segment_base(
+        env.dot(),
+        max,
+        env.lld(),
+        env.relro_enabled(),
+        env.relro_adjustment(),
+    );
+    env.note_data_segment(base, max);
+    Ok(base)
 }
 macro_rules! children {
     ($expr:expr, $boxed:ident, $optional:ident, $iter:ident) => {{

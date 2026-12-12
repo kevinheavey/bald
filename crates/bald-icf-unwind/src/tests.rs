@@ -16,6 +16,17 @@ fn record(ordinal: u32) -> FdeRef {
 }
 
 #[test]
+fn cached_span_must_fit_its_own_index() {
+    let section = SectionId::from_u32(0);
+    let first = FdeIndex::new(1, vec![(0, record(1)), (0, record(2))], vec![]).unwrap();
+    let second = FdeIndex::new(1, vec![(0, record(3))], vec![]).unwrap();
+    let span = first.span(section);
+    assert_eq!(first.checked_records(&span).unwrap().len(), 2);
+    assert!(second.checked_records(&span).is_none());
+    assert!(second.checked_records(&(1..1)).unwrap().is_empty());
+}
+
+#[test]
 fn dense_ranges_preserve_sparse_sections_and_stable_duplicate_record_order() {
     for (count, keys) in [
         (0, vec![]),

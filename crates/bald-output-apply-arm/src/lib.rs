@@ -107,10 +107,31 @@ impl ApplyInput {
         addend: i64,
         thumb_target: bool,
     ) -> Self {
-        debug_assert!(bald_elf_arm::static_base_relative(rtype));
-        Self {
+        StaticBaseKind::new(rtype).expect("relocation does not use the ARM static base").input(
             offset,
-            rtype,
+            static_base,
+            symbol,
+            addend,
+            thumb_target,
+        )
+    }
+}
+
+/// A relocation whose field uses a segment origin rather than the place.
+#[derive(Clone, Copy)]
+pub struct StaticBaseKind(u32);
+
+impl StaticBaseKind {
+    #[inline]
+    pub fn new(rtype: u32) -> Option<Self> {
+        bald_elf_arm::static_base_relative(rtype).then_some(Self(rtype))
+    }
+
+    #[inline]
+    pub fn input(self, offset: usize, static_base: i64, symbol: i64, addend: i64, thumb_target: bool) -> ApplyInput {
+        ApplyInput {
+            offset,
+            rtype: self.0,
             static_base,
             symbol,
             addend,
@@ -497,6 +518,19 @@ fn weak_thumb(cpu_arch: u64, lld: bool) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_static_base_fields_accept_a_segment_origin() {
+        assert!(StaticBaseKind::new(R_ARM_ABS32).is_none());
+        let kind = StaticBaseKind::new(9).unwrap();
+        let mut little = [0; 4];
+        let mut big = [0; 4];
+        let error = |message: &str| anyhow::anyhow!("{message}");
+        apply::<false>(&mut little, kind.input(0, 0x1000, 0x1234, 1, false), &error).unwrap();
+        apply::<true>(&mut big, kind.input(0, 0x1000, 0x1234, 1, false), &error).unwrap();
+        assert_eq!(little, 0x235u32.to_le_bytes());
+        assert_eq!(big, 0x235u32.to_be_bytes());
+    }
 
     /// `blx` to a place switches state and `bl` keeps it, in either order of
     /// bytes; other relocations have no call to read.

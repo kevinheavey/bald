@@ -122,6 +122,40 @@ fn widen<'link, const SUMMARY: bool>(
     }
 }
 
+/// Preserve the original record shape after replacing the output header.
+#[derive(Clone, Copy)]
+enum RelocationPlan {
+    Other,
+    Wire,
+    Widen(Addends),
+}
+const _: () = assert!(size_of::<RelocationPlan>() == 1);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Addends {
+    Rel,
+    Rela,
+    Sh4Rela,
+}
+
+impl Addends {
+    fn source(kind: u32, sh_addends: bool) -> Self {
+        if kind == SHT_REL {
+            Self::Rel
+        } else if sh_addends {
+            Self::Sh4Rela
+        } else {
+            Self::Rela
+        }
+    }
+    fn stride(self) -> usize {
+        if self == Self::Rel { 8 } else { 12 }
+    }
+    fn in_place(self) -> bool {
+        self != Self::Rela
+    }
+}
+
 /// `widen`, for one byte order. A big-endian file's tables are read in its
 /// order and written little-endian like every other table the parser reads;
 /// its section contents keep the target's order (see `bald_input_be64`).
@@ -284,7 +318,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     // decoded when applied (`bald_reloc_wire`); not for `-r` output, which
     // rewrites ELF32 tables, nor where the target's bytes are compressed.
     let in_form = !DEDUP && e_type == ET_REL && !summary && !storage.relocatable_output();
-    let mut wire = vec![false; shnum];
+    let mut relocations = vec![RelocationPlan::Other; shnum];
     let mut new_off = vec![0u64; shnum];
     let mut new_size = vec![0u64; shnum];
     let mut new_type = vec![0u32; shnum];
@@ -294,7 +328,8 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     // exceeds the linear image budget is retried with deduplication enabled.
     let mut copies = FxHashMap::default();
     let alias_key = |h: &[u32; 10]| {
-        let target = if h[1] == SHT_REL || (h[1] == SHT_RELA && sh_addends) { h[7] } else { 0 };
+        let in_place = matches!(h[1], SHT_REL | SHT_RELA) && Addends::source(h[1], sh_addends).in_place();
+        let target = if in_place { h[7] } else { 0 };
         (h[4], h[5], h[1], h[2] & SHF_COMPRESSED as u32, target)
     };
     // Disjoint sections expand by at most 3x (REL -> RELA), plus headers
@@ -321,11 +356,12 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             // CREL is byte-oriented and identical in both ELF classes.
             SHT_CREL => (raw, 0),
             SHT_REL | SHT_RELA => {
-                let stride = if sh_type == SHT_REL { 8 } else { 12 };
+                let source = Addends::source(sh_type, sh_addends);
+                let stride = source.stride();
                 if raw % stride != 0 {
                     bail!("{name}: relocation table is not a whole number of entries");
                 }
-                if BE && stride == 8 && !arm && raw != 0 {
+                if BE && source == Addends::Rel && !arm && raw != 0 {
                     bail!("{name}: big-endian REL relocations are not supported");
                 }
                 let unmapped = headers.get(h[7] as usize).is_some_and(|t| {
@@ -334,14 +370,15 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                         && !names.get(t[0] as usize..).is_some_and(|n| n.starts_with(b".zdebug_"))
                 });
                 if in_form && keep[i] && raw != 0 && unmapped {
-                    wire[i] = true;
-                    let form = if stride == 8 {
+                    relocations[i] = RelocationPlan::Wire;
+                    let form = if source == Addends::Rel {
                         bald_reloc_wire::Wire::Rel32 { big: BE }
                     } else {
                         bald_reloc_wire::Wire::Rela32 { big: BE }
                     };
                     (raw, form.header().1)
                 } else {
+                    relocations[i] = RelocationPlan::Widen(source);
                     new_type[i] = SHT_RELA;
                     (raw / stride * size_of::<Rela>(), size_of::<Rela>() as u64)
                 }
@@ -361,7 +398,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         };
         new_entsize[i] = entsize;
         new_size[i] = if sh_type == SHT_NOBITS { h[5] as u64 } else { size as u64 };
-        if splice && keep[i] && size != 0 && (verbatim::<BE>(h) || wire[i]) {
+        if splice && keep[i] && size != 0 && (verbatim::<BE>(h) || matches!(relocations[i], RelocationPlan::Wire)) {
             spliced[i] = true;
             continue;
         }
@@ -436,9 +473,16 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                     d.copy_from_slice(bytemuck::bytes_of(&sym));
                 }
             }
-            SHT_REL | SHT_RELA if wire[i] => dst.copy_from_slice(raw),
             SHT_REL | SHT_RELA => {
-                let stride = if h[1] == SHT_REL { 8 } else { 12 };
+                let source = match relocations[i] {
+                    RelocationPlan::Wire => {
+                        dst.copy_from_slice(raw);
+                        continue;
+                    }
+                    RelocationPlan::Widen(source) => source,
+                    RelocationPlan::Other => unreachable!("relocation selected during image sizing"),
+                };
+                let stride = source.stride();
                 // The section these relocations apply to, whose bytes hold
                 // the addends.
                 let target_header = headers.get(h[7] as usize);
@@ -446,7 +490,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                 // A compressed section (-gz) holds its addends in the
                 // inflated bytes. RELA's are in the record, except SH-4's.
                 let inflated;
-                if (stride == 8 || sh_addends)
+                if source.in_place()
                     && target_header.is_some_and(|t| {
                         u64::from(t[2]) & SHF_COMPRESSED != 0
                             || (names.get(t[0] as usize..).is_some_and(|n| n.starts_with(b".zdebug_"))
@@ -468,7 +512,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                 // the record's, as any other RELA does.
                 let machine = if e_machine == EM_SH && !sh_addends { 0 } else { e_machine };
                 for (e, d) in raw.chunks_exact(stride).zip(dst.as_chunks_mut::<24>().0) {
-                    let rela = bald_reloc_wire::widen32::<BE>(machine, stride == 8, e, target);
+                    let rela = bald_reloc_wire::widen32::<BE>(machine, source == Addends::Rel, e, target);
                     d.copy_from_slice(bytemuck::bytes_of(&rela));
                 }
             }
@@ -629,6 +673,16 @@ fn swap_verbatim_table(par: &Par, bytes: &mut [u8], sh_type: u32, flags: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equal_rela_widths_have_different_target_requirements() {
+        let rel = Addends::source(SHT_REL, false);
+        assert_eq!((rel.stride(), rel.in_place()), (8, true));
+        let sh_object = Addends::source(SHT_RELA, true);
+        let ordinary = Addends::source(SHT_RELA, false);
+        assert_eq!((sh_object.stride(), sh_object.in_place()), (12, true));
+        assert_eq!((ordinary.stride(), ordinary.in_place()), (12, false));
+    }
 
     fn header_with_section_zero() -> Vec<u8> {
         let mut data = vec![0u8; 52 + 40];

@@ -141,3 +141,15 @@ fn unsupported_scalar_projection_targets_decline_before_forming_a_plan() {
         assert!(prepare(shape, &record(0, kind), &record(8, kind)).is_none());
     }
 }
+
+#[test]
+fn old_scalar_can_end_at_capacity_but_a_new_write_must_fit_the_body() {
+    let shape = Section { old_size: 12, size: 16, capacity: 16, ..section() };
+    let at_tail = record(8, R_AARCH64_ABS64);
+    let past_tail = record(9, R_AARCH64_ABS64);
+    assert!(prepare(shape, &at_tail, &at_tail).is_some());
+    let shape = Section { old_size: 12, size: 16, capacity: 16, ..section() };
+    assert!(prepare(shape, &past_tail, &at_tail).is_none());
+    let smaller = Section { old_size: 16, size: 12, capacity: 16, ..section() };
+    assert!(prepare(smaller, &at_tail, &at_tail).is_none());
+}

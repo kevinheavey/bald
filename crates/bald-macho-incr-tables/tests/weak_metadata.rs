@@ -75,7 +75,9 @@ fn rebuild_drops_freed_sites_preserves_definition_markers_and_never_duplicates_r
 fn weak_binding_flag_updates_preserve_weak_definitions_and_namespace_flags() {
     let (file, mut image) = fixture();
     for before in [0x8080u32, 0x18080] {
-        Le::put_at::<u32>(&mut image.head, 24, before);
+        let mut bytes = image.head.to_vec();
+        Le::put_at::<u32>(&mut bytes, 24, before);
+        image.head = bald_macho_incr_image::image::Header::parse(bytes).unwrap();
         for needed in [false, true] {
             let mut overlay = Overlay::new(&file, 4096);
             mark_header(&image, &mut overlay, needed).unwrap();

@@ -8,7 +8,19 @@ fn word(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub(crate) fn encode(
+pub(crate) fn encode_selection(selection: &bald_resolve_extract_types::Selection, why: &[WhyExtract<'_>]) -> Vec<u8> {
+    encode(
+        &selection.live,
+        &selection.order,
+        selection.load_order.as_deref(),
+        &selection.load_at,
+        selection.script_undefined.as_deref(),
+        selection.script_provided.as_deref(),
+        why,
+    )
+}
+
+fn encode(
     live: &[bool],
     order: &[usize],
     load_order: Option<&[u32]>,
@@ -239,15 +251,21 @@ mod tests {
             WhyExtract { member: FileId::from_u32(2), referrer: WhyReferrer::CommandLine, symbol: b"main" },
             WhyExtract { member: FileId::from_u32(1), referrer: WhyReferrer::File(FileId::from_u32(2)), symbol: b"" },
         ];
-        let bytes =
-            encode(&[false, true, true], &[2, 1], Some(&[0, 2, 1]), &[(1, 3)], Some(&["new-root".into()]), None, &why);
-        let Decoded { live, order, load_order, load_at, script_undefined, script_provided: _, why: decoded } =
+        let mut selection = bald_resolve_extract_types::Selection::eager(vec![false, true, true]);
+        selection.order = vec![2, 1];
+        selection.load_order = Some(vec![0, 2, 1]);
+        selection.load_at = vec![(1, 3)];
+        selection.script_undefined = Some(vec!["new-root".into()]);
+        selection.script_provided = Some(vec![(b"provided".to_vec(), 2)]);
+        let bytes = encode_selection(&selection, &why);
+        let Decoded { live, order, load_order, load_at, script_undefined, script_provided, why: decoded } =
             decode(&bytes, 3, |s| s.to_vec().leak()).unwrap();
         assert_eq!(live, [false, true, true]);
         assert_eq!(order, [2, 1]);
         assert_eq!(load_at, [(1, 3)]);
         assert_eq!(load_order.unwrap(), [0, 2, 1]);
         assert_eq!(script_undefined.unwrap(), ["new-root"]);
+        assert_eq!(script_provided, selection.script_provided);
         assert_eq!(decoded.len(), 2);
         assert_eq!(decoded[0].symbol, b"main");
         assert!(matches!(decoded[0].referrer, WhyReferrer::CommandLine));

@@ -54,3 +54,12 @@ fn empty_names_options_and_forwarder_parts_are_errors() {
         Err("audit: a NONAME export requires an explicit ordinal before NONAME".into())
     );
 }
+
+#[test]
+fn only_the_parser_decides_whether_dotted_targets_are_local() {
+    let local = parse_export(b"lib.symbol", "test").unwrap();
+    let remote = parse_export(b"public=lib.symbol", "test").unwrap();
+    assert_eq!(local.target, remote.target);
+    assert_eq!(local.local_target(), Some(b"lib.symbol".as_slice()));
+    assert_eq!(remote.local_target(), None);
+}

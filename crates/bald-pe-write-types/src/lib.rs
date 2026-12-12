@@ -70,6 +70,23 @@ impl RelocationSite {
 
 const _: [(); 12] = [(); std::mem::size_of::<RelocationSite>()];
 
+/// A signed ARM64 branch addend in bytes. The two low bits are available
+/// for metadata in the packed thunk table.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub struct BranchAddend(i32);
+
+impl BranchAddend {
+    #[inline]
+    pub fn new(bytes: i32) -> Option<Self> {
+        (bytes & 3 == 0).then_some(Self(bytes))
+    }
+    #[inline]
+    pub fn bytes(self) -> i32 {
+        self.0
+    }
+}
+
 /// An ARM64 range-extension thunk a branch goes through: its 12-byte slot
 /// in an output section. Branches to one target share a slot, and exactly
 /// one of them writes it.
@@ -81,10 +98,16 @@ pub struct RangeThunk {
     addend_and_write: i32,
 }
 impl RangeThunk {
+    /// # Panics
+    /// Panics for an addend that isn't a multiple of four. Use
+    /// [`BranchAddend::new`] to validate an untrusted value first.
     #[inline]
     pub fn new(out: OutputSectionId, off: u64, addend: i32, write: bool) -> Self {
-        debug_assert_eq!(addend & 3, 0);
-        Self { out, off, addend_and_write: addend | i32::from(write) }
+        Self::from_addend(out, off, BranchAddend::new(addend).expect("unaligned ARM64 branch addend"), write)
+    }
+    #[inline]
+    pub fn from_addend(out: OutputSectionId, off: u64, addend: BranchAddend, write: bool) -> Self {
+        Self { out, off, addend_and_write: addend.bytes() | i32::from(write) }
     }
     #[inline]
     pub fn addend(self) -> i64 {

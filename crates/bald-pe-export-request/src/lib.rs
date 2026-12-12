@@ -63,6 +63,12 @@ pub struct ExportRequest {
 }
 
 impl ExportRequest {
+    /// The COFF symbol rooted by this export. A dotted unaliased spelling
+    /// is still local, so use the parser's decision instead of re-parsing.
+    pub fn local_target(&self) -> Option<&[u8]> {
+        (!self.forwarder).then_some(self.target.as_slice())
+    }
+
     pub fn ordinal(&self) -> Option<u16> {
         self.numbering.number().map(NonZeroU16::get)
     }
