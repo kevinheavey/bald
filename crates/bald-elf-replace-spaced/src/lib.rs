@@ -63,26 +63,37 @@ fn eager() -> bool {
 /// saves 20 to 50. Four or eight links are too few to win that back.
 const RESTED: u32 = 5;
 
+mod counters;
+use counters::{RefusalBackoff, RemainingEdits, RetryPhase};
+
+#[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Default)]
+struct EditKiB(u32);
+struct ElapsedMillis(u32);
+impl ElapsedMillis {
+    fn duration(&self) -> Duration {
+        Duration::from_millis(self.0.into())
+    }
+}
+
 /// The refusals in a row a cache's links have met, and the links still to
 /// pass before the next attempt.
 pub struct Record {
     path: Option<PathBuf>,
-    refused: u32,
-    skip: u32,
+    backoff: RefusalBackoff,
     /// What the last link in full took, in milliseconds; 0 if none is known.
-    full: u32,
+    full: ElapsedMillis,
     /// The KiB of the smallest edit whose patch lost to the link in full
     /// (0 if none has), and the links not tried for being as large.
-    lost: u32,
-    stopped: u32,
+    lost: EditKiB,
+    stopped: RetryPhase,
     /// The links still not to lay a thread-local template out again in:
     /// the last time one was to be, more objects read it than a patch
     /// lays out sooner than a link.
-    template: u32,
+    template: RemainingEdits,
     /// The objects whose last edit reached more than a patch lays out
     /// sooner than a link (each by a hash of its key), and the edits of
     /// each still not to try.
-    outgrown: Vec<(u64, u32)>,
+    outgrown: Vec<(u64, RemainingEdits)>,
 }
 
 impl Record {
@@ -106,22 +117,35 @@ impl Record {
         };
         let [refused, skip, full, lost, stopped, template] = [0, 4, 8, 12, 16, 20].map(|at| word(at).unwrap_or(0));
         // No legitimate countdown can exceed its original pause.
-        let (refused, skip) = if skip <= pause(refused) { (refused, skip) } else { (0, 0) };
+        let backoff = RefusalBackoff::decode(refused, skip);
         let entry = |entry: &[u8; 12]| {
             let (object, left) = entry.split_at(8);
-            Some((u64::from_le_bytes(object.try_into().ok()?), u32::from_le_bytes(left.try_into().ok()?)))
+            Some((
+                u64::from_le_bytes(object.try_into().ok()?),
+                RemainingEdits::decode(u32::from_le_bytes(left.try_into().ok()?)),
+            ))
         };
         let outgrown = bytes.as_deref().and_then(|bytes| bytes.get(24..)).unwrap_or_default();
-        let outgrown = outgrown.as_chunks::<12>().0.iter().filter_map(entry).collect();
-        Self { path, refused, skip, full, lost, stopped, template, outgrown }
+        let outgrown =
+            outgrown[outgrown.len().saturating_sub(32 * 12)..].as_chunks::<12>().0.iter().filter_map(entry).collect();
+        Self {
+            path,
+            backoff,
+            full: ElapsedMillis(full),
+            lost: EditKiB(lost),
+            stopped: RetryPhase::decode(stopped),
+            template: RemainingEdits::decode(template),
+            outgrown,
+        }
     }
 
     fn write(&self) {
         if let Some(path) = &self.path {
-            let words = [self.refused, self.skip, self.full, self.lost, self.stopped, self.template];
+            let (refused, skip) = self.backoff.words();
+            let words = [refused, skip, self.full.0, self.lost.0, self.stopped.word(), self.template.word()];
             let mut bytes = words.map(u32::to_le_bytes).concat();
             for (object, left) in &self.outgrown {
-                bytes.extend(object.to_le_bytes().into_iter().chain(left.to_le_bytes()));
+                bytes.extend(object.to_le_bytes().into_iter().chain(left.word().to_le_bytes()));
             }
             let _ = std::fs::write(path, bytes);
         }
@@ -133,18 +157,22 @@ impl Record {
     /// last of them keeps it, for the link that is tried next. The link is
     /// counted where it would have been tried ([`rested`]).
     pub fn rests(&self) -> Option<u32> {
-        let left =
-            self.skip.checked_sub(1).filter(|&left| left != 0 && self.refused >= if eager() { 3 } else { RESTED })?;
+        let left = self
+            .backoff
+            .words()
+            .1
+            .checked_sub(1)
+            .filter(|&left| left != 0 && self.backoff.words().0 >= if eager() { 3 } else { RESTED })?;
         RESTING.store(true, std::sync::atomic::Ordering::Relaxed);
         Some(left)
     }
 
     /// Whether this link is one not to try: the refusals met, and the
     /// links left after it.
-    pub fn skips(&mut self) -> Option<(u32, u32)> {
-        self.skip = self.skip.checked_sub(1)?;
+    pub fn skips(&mut self) -> Option<counters::RefusalBackoff> {
+        let wait = self.backoff.advance()?;
         self.write();
-        Some((self.refused, self.skip))
+        Some(wait)
     }
 
     /// A thread-local template that changed is to be laid out again, with
@@ -154,17 +182,16 @@ impl Record {
     /// are told so at once, unless this one's patch is made.
     pub fn template_tried(mut self) {
         TEMPLATE.store(true, std::sync::atomic::Ordering::Relaxed);
-        self.template = 32;
+        self.template = RemainingEdits::FULL;
         self.write();
     }
 
     /// Whether this link's changed template is one not to lay out again,
     /// counting it.
     pub fn template_waits(mut self) -> bool {
-        let Some(left) = self.template.checked_sub(1) else {
+        if !self.template.tick() {
             return false;
-        };
-        self.template = left;
+        }
         self.write();
         true
     }
@@ -175,20 +202,16 @@ impl Record {
     /// spaced as refused attempts are, whatever they took. One that is
     /// among those not to try, the last of them, is counted off.
     pub fn unserved(mut self) {
-        match self.skip.checked_sub(1) {
-            Some(left) => self.skip = left,
-            None => {
-                self.refused = self.refused.saturating_add(1);
-                self.skip = pause(self.refused);
-            }
+        if self.backoff.advance().is_none() {
+            self.backoff.reject(false, false);
         }
         self.write();
     }
 
     /// Such a link was patched in place: the next are tried.
     pub fn served(mut self) {
-        if (self.refused, self.skip) != (0, 0) {
-            (self.refused, self.skip) = (0, 0);
+        if self.backoff != RefusalBackoff::default() {
+            self.backoff = RefusalBackoff::default();
             self.write();
         }
     }
@@ -207,12 +230,11 @@ impl Record {
         if waits() {
             return;
         }
-        let late =
-            if self.full == 0 { 2 * COSTLY } else { (2 * COSTLY).min(Duration::from_millis(self.full.into()) / 4) };
+        let late = if self.full.0 == 0 { 2 * COSTLY } else { (2 * COSTLY).min(self.full.duration() / 4) };
         if reason.contains(REACHES) && took >= late {
             let edited = lock(&EDITED).clone();
             self.outgrown.retain(|(object, _)| !edited.contains(object));
-            self.outgrown.extend(edited.into_iter().map(|object| (object, 32)));
+            self.outgrown.extend(edited.into_iter().map(|object| (object, RemainingEdits::FULL)));
             // (The oldest go first, past a few dozen.)
             let extra = self.outgrown.len().saturating_sub(32);
             self.outgrown.drain(..extra);
@@ -236,8 +258,8 @@ impl Record {
             })
         };
         let edited: Vec<u64> = keys.map(hash).collect();
-        let waits = self.outgrown.iter_mut().find(|(object, left)| *left != 0 && edited.contains(object));
-        let waited = waits.map(|(_, left)| *left -= 1).is_some();
+        let waited =
+            self.outgrown.iter_mut().any(|(object, left)| left.word() != 0 && edited.contains(object) && left.tick());
         *lock(&EDITED) = edited;
         if waited {
             self.write();
@@ -263,37 +285,25 @@ impl Record {
         // the attempt. firedancer-dev's re-places were refused in 2 ms, and
         // never counted, while each link kept 10 ms (and 33 ms of CPU) more
         // than one without the incremental layout: not one rested.
-        let kept = Duration::from_millis(self.full.into()) / 6;
+        let kept = self.full.duration() / 6;
         // A refusal for what the edit is predicts the next edit's: for a
         // link shorter than four times `QUICK`, a quarter of it is cost
         // enough. A Rust release edit of ripgrep on an M4 was refused in
         // 2.7 ms of a 13 ms link, and with the 2.2 ms the link kept fell
         // short of 5 ms: no link ever rested, and each lost 2.4 ms (14%)
         // to one without the incremental layout.
-        let quarter = Duration::from_millis(self.full.into()) / 4;
-        let costly = if foreseen && self.full != 0 { self.costly().min(quarter) } else { self.costly() };
+        let quarter = self.full.duration() / 4;
+        let costly = if foreseen && self.full.0 != 0 { self.costly().min(quarter) } else { self.costly() };
         if took.saturating_add(kept) >= costly || eager() {
             // One that took twice what the link in full does is as good as
             // three: the next links are not kept waiting to learn it again.
             let worked = working(took);
-            let twice = self.full != 0 && worked >= 4 * COSTLY && worked.as_millis() > 2 * u128::from(self.full);
+            let twice = self.full.0 != 0 && worked >= 4 * COSTLY && worked.as_millis() > 2 * u128::from(self.full.0);
             // One refused for what its edit is is tried once more at once,
             // and refused again, the links rest: a Rust release build's
             // every edit rewrites most of the crate's code, and waited 20
             // links to rest where the third could.
-            let refused = self.refused.saturating_add(1);
-            let confirm = foreseen && refused < RESTED;
-            self.refused = refused.max(if confirm {
-                RESTED - 1
-            } else if twice {
-                3
-            } else {
-                0
-            });
-            // Twice as many each time, to 64: a build no patch serves then
-            // pays for one attempt in 65 links, and one whose edits become
-            // patchable again waits that long at most to find out.
-            self.skip = if confirm { 0 } else { pause(self.refused) };
+            self.backoff.reject(foreseen, twice);
             self.write();
         }
     }
@@ -301,7 +311,7 @@ impl Record {
     /// What a refusal takes to count: `COSTLY`, or a sixteenth of the link
     /// in full if that is less (but not under `QUICK`).
     fn costly(&self) -> Duration {
-        match self.full {
+        match self.full.0 {
             0 => COSTLY,
             full => (Duration::from_millis(full.into()) / 16).clamp(QUICK, COSTLY),
         }
@@ -312,28 +322,28 @@ impl Record {
     /// their sizes alone say as much. None for every 32nd link, which is
     /// tried whatever its size: `large` then says the same of it.
     pub fn learned(mut self) -> Option<u64> {
-        if self.lost == 0 {
+        if self.lost.0 == 0 {
             return None;
         }
-        self.stopped = (self.stopped + 1) % 32;
+        let tried = self.stopped.tick();
         self.write();
-        *lock(&TRIED) = Some(self.stopped == 0);
-        (self.stopped != 0).then_some(u64::from(self.lost) << 10)
+        *lock(&TRIED) = Some(tried);
+        (!tried).then_some(u64::from(self.lost.0) << 10)
     }
 
     /// Whether an edit of `bytes` is as large as one whose patch lost:
     /// then it is not tried, but for every 32nd link.
     pub fn large(&mut self, bytes: usize) -> bool {
         EDIT.store(bytes, std::sync::atomic::Ordering::Relaxed);
-        if self.lost == 0 || bytes >> 10 < self.lost as usize {
+        if self.lost.0 == 0 || bytes >> 10 < self.lost.0 as usize {
             return false;
         }
         // `learned` counted this link already, if it was asked.
         lock(&TRIED).map_or_else(
             || {
-                self.stopped = (self.stopped + 1) % 32;
+                let tried = self.stopped.tick();
                 self.write();
-                self.stopped != 0
+                !tried
             },
             |tried| !tried,
         )
@@ -348,28 +358,32 @@ impl Record {
         if waits() {
             return;
         }
-        let size = u32::try_from(EDIT.load(std::sync::atomic::Ordering::Relaxed) >> 10).unwrap_or(u32::MAX);
-        if self.full != 0 && working(took) > Duration::from_millis(self.full.into()) + COSTLY {
+        let size = EditKiB(u32::try_from(EDIT.load(std::sync::atomic::Ordering::Relaxed) >> 10).unwrap_or(u32::MAX));
+        if self.full.0 != 0 && working(took) > self.full.duration() + COSTLY {
             // (An edit that was not measured has no size to remember.)
-            self.lost = if self.lost == 0 || size == 0 { self.lost.max(size) } else { self.lost.min(size) };
+            self.lost = if self.lost.0 == 0 || size.0 == 0 { self.lost.max(size) } else { self.lost.min(size) };
             return self.refused(took.max(COSTLY));
         }
         // A template this patch laid out again is one to lay out again.
-        let template = TEMPLATE.load(std::sync::atomic::Ordering::Relaxed) && self.template != 0;
+        let template = TEMPLATE.load(std::sync::atomic::Ordering::Relaxed) && self.template.word() != 0;
         // An object that is patched after all is tried the next time too.
         let edited = lock(&EDITED);
         let known = self.outgrown.len();
         self.outgrown.retain(|(object, _)| !edited.contains(object));
-        if self.refused != 0 || self.lost != 0 && size >= self.lost || template || known != self.outgrown.len() {
-            (self.refused, self.skip) = (0, 0);
-            self.lost = if size >= self.lost { 0 } else { self.lost };
-            self.template = if template { 0 } else { self.template };
+        if self.backoff.words().0 != 0
+            || self.lost.0 != 0 && size >= self.lost
+            || template
+            || known != self.outgrown.len()
+        {
+            self.backoff = RefusalBackoff::default();
+            self.lost = if size >= self.lost { EditKiB(0) } else { self.lost };
+            self.template = if template { RemainingEdits::default() } else { self.template };
             self.write();
         }
     }
 
     fn linked(mut self, took: Duration) {
-        self.full = u32::try_from(took.as_millis()).unwrap_or(u32::MAX).max(1);
+        self.full = ElapsedMillis(u32::try_from(took.as_millis()).unwrap_or(u32::MAX).max(1));
         self.write();
     }
 }
@@ -379,12 +393,12 @@ impl Record {
 /// costs a fraction of the link (an object grown, moved or newly used is
 /// what a re-placing patch was refused for). Its outcome is not counted:
 /// a quiet patch says nothing of the next re-placement.
-static WAITING: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+static WAITING: Mutex<Option<RefusalBackoff>> = Mutex::new(None);
 
 /// This link is one not to lay out again, after `refused` refusals, `left`
 /// more links before the next attempt.
-pub fn wait(refused: u32, left: u32) {
-    *lock(&WAITING) = Some((refused, left));
+pub fn wait(backoff: counters::RefusalBackoff) {
+    *lock(&WAITING) = Some(backoff);
 }
 
 fn waits() -> bool {
@@ -410,7 +424,8 @@ static UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// Why this link is not laid out again, if it waits.
 pub fn waiting() -> Result<(), String> {
     match *lock(&WAITING) {
-        Some((refused, left)) => {
+        Some(backoff) => {
+            let (refused, left) = backoff.words();
             Err(format!("its last {refused} attempts were refused: {left} more links before the next"))
         }
         None => Ok(()),
@@ -475,7 +490,8 @@ pub struct Attempt<'a> {
 pub fn attempt(cache: Option<&Path>) -> Result<Attempt<'_>, String> {
     let began = begin();
     match Record::of(cache).skips() {
-        Some((refused, left)) => {
+        Some(backoff) => {
+            let (refused, left) = backoff.words();
             Err(format!("its last {refused} attempts were refused: {left} more links before the next"))
         }
         None => Ok(Attempt { cache, began }),
@@ -584,7 +600,7 @@ mod tests {
         let bytes = std::fs::read(&side).unwrap();
         assert_eq!(bytes.len(), 24);
         std::fs::write(&side, &bytes[..20]).unwrap();
-        assert!(!of().template_waits() && of().refused == 1);
+        assert!(!of().template_waits() && of().backoff.words().0 == 1);
         // A patch that lays the template out again after all forgets it.
         of().template_tried();
         of().placed(COSTLY);
@@ -643,7 +659,7 @@ mod tests {
         of().refused(COSTLY);
         assert_eq!((0..17).filter_map(|_| link()).collect::<Vec<_>>(), (1..16).rev().collect::<Vec<_>>());
         // One that rests and is patched in place is not counted.
-        assert_eq!(of().skips(), Some((5, 0)));
+        assert_eq!(of().skips().map(|b| b.words()), Some((5, 0)));
         assert!(of().rests().is_none() && of().skips().is_none());
     }
 
@@ -747,7 +763,7 @@ mod tests {
             assert!(of().skips().is_none());
             of().refused(Duration::from_millis(1));
         }
-        assert_eq!(of().skips(), Some((3, 3)));
+        assert_eq!(of().skips().map(|b| b.words()), Some((3, 3)));
         // After a 120 ms link, what it keeps is cost enough: a refusal
         // however quick counts.
         let cache = dir.path().join("long.bald-cache");
@@ -757,7 +773,7 @@ mod tests {
             assert!(of().skips().is_none());
             of().refused(Duration::from_micros(1));
         }
-        assert_eq!(of().skips(), Some((3, 3)));
+        assert_eq!(of().skips().map(|b| b.words()), Some((3, 3)));
     }
 
     #[test]
@@ -773,7 +789,7 @@ mod tests {
             of().refused(COSTLY);
         }
         assert_eq!(
-            (0..5).map(|_| of().skips()).collect::<Vec<_>>(),
+            (0..5).map(|_| of().skips().map(|b| b.words())).collect::<Vec<_>>(),
             [Some((3, 3)), Some((3, 2)), Some((3, 1)), Some((3, 0)), None]
         );
         // Refused again: twice as many each time, and no more than 64.
@@ -793,15 +809,15 @@ mod tests {
             assert!(of().skips().is_none());
             of().placed(COSTLY * 4 - COSTLY / 2);
         }
-        assert_eq!(of().skips(), Some((3, 3)));
+        assert_eq!(of().skips().map(|b| b.words()), Some((3, 3)));
         of().placed(COSTLY);
         assert!(of().skips().is_none());
         // One attempt at more than twice the link's time is enough.
         of().refused(COSTLY * 5);
-        assert_eq!(of().skips(), Some((3, 3)));
+        assert_eq!(of().skips().map(|b| b.words()), Some((3, 3)));
         of().placed(COSTLY);
         of().placed(COSTLY * 5);
-        assert_eq!(of().skips(), Some((3, 3)));
+        assert_eq!(of().skips().map(|b| b.words()), Some((3, 3)));
         of().placed(COSTLY);
         // An edit as large as one whose patch lost is not tried, but for
         // every 32nd; a smaller one is, and a large one that wins forgets.
@@ -821,5 +837,22 @@ mod tests {
         assert!(of().large(8 << 20) && !of().large(7 << 20));
         assert_eq!((0..31).filter_map(|_| of().learned()).count(), 30);
         assert!(!of().large(8 << 20));
+    }
+
+    #[test]
+    fn invalid_cached_counters_cannot_delay_retries() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let side = bald_input_cache_io::side_file(&cache, ".elf-refused");
+        for bad in [33, u32::MAX] {
+            let words = [3, bad, 100, 1, bad, bad, 1, 0, bad];
+            std::fs::write(&side, words.map(u32::to_le_bytes).concat()).unwrap();
+            let mut record = Record::at(Some(&cache));
+            assert!(record.skips().is_none());
+            assert!(!record.outgrown[0].1.tick());
+            assert!(!record.stopped.tick());
+            assert_eq!(record.stopped.word(), 1);
+            assert!(!record.template_waits());
+        }
     }
 }
