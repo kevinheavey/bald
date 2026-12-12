@@ -167,11 +167,19 @@ jobs:
           transfer: ${{ steps.prepare.outputs.restored != 'true' }}
       - name: Production release build
         if: matrix.job == 'windows-release'
+        shell: pwsh
         env:
           # As in windows-native-tests.toml, keep intermediates under D:/b.
           # Cargo still checks all inputs and stages bald.exe in target/release.
           CARGO_BUILD_BUILD_DIR: D:/b
-        run: cargo build --release --locked -p bald
+        run: |
+          python scripts/ci/windows-release.py prepare
+          if ($LASTEXITCODE) {
+            Write-Warning 'Cannot verify the LLVM inputs, starting a clean release build'
+            if (Test-Path D:/b/release) { Remove-Item -Recurse -Force D:/b/release }
+          }
+          cargo build --release --locked -p bald --message-format=json-render-diagnostics > "$env:RUNNER_TEMP/release-artifacts.jsonl"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC
@@ -250,18 +258,23 @@ jobs:
             echo "refresh=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - &workspace_exclusions
-        name: Identify obsolete Windows workspace tests
+      - &build_exclusions
+        name: Identify obsolete Windows Cargo builds
         id: obsolete
-        if: steps.prepare.outputs.restored && (matrix.job == 'windows-workspace' || matrix.job == 'windows-arm64')
+        if: steps.prepare.outputs.restored && (matrix.job == 'windows-workspace' || matrix.job == 'windows-arm64' || matrix.job == 'windows-release')
         continue-on-error: true
         shell: pwsh
         env:
+          PROFILE: ${{ steps.snapshot.outputs.profile }}
           REFRESH: ${{ steps.stats.outputs.refresh }}
           CARGO_BUILD_BUILD_DIR: D:/b
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
         run: |
+          if ($env:PROFILE -eq 'release') {
+            python scripts/ci/windows-release.py report
+            exit $LASTEXITCODE
+          }
           # Fresh snapshots are about 2.5 GiB. Inspect larger ones even on a
           # small rebuild so version bumps don't leave two sets of harnesses.
           $temp = $env:RUNNER_TEMP
@@ -289,22 +302,14 @@ jobs:
         if: >-
           steps.snapshot.outputs.name && matrix.job != 'windows' &&
           (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true' ||
-           steps.obsolete.outputs.refresh == 'true' || matrix.job == 'windows-release')
+           steps.obsolete.outputs.refresh == 'true')
         id: pack
         continue-on-error: true
         shell: bash
         env:
           PROFILE: ${{ steps.snapshot.outputs.profile }}
-          RESTORED: ${{ steps.prepare.outputs.restored }}
           EXCLUDE: ${{ steps.obsolete.outputs.exclude }}
         run: |
-          # Release builds use rustc directly. Count new libraries since the
-          # input manifest was written, ignoring the usual LLVM SDK rebuild.
-          if [[ "$PROFILE" == release && "$RESTORED" == true ]]; then
-            rebuilt=$(find /d/b/release -name '*.rlib' -newer /d/b/inputs.json | wc -l)
-            echo "Rebuilt $rebuilt release libraries"
-            if (( rebuilt < 300 )); then exit 0; fi
-          fi
           temp=$(cygpath -u "$RUNNER_TEMP")
           options=()
           if [[ "$EXCLUDE" == true ]]; then
@@ -447,7 +452,7 @@ jobs:
           rebuilt=$(find /d/b/ci-test -newer /d/b/inputs.json \( -name '*.rlib' -o -name '*.exe' \) | wc -l)
           echo "Rebuilt $rebuilt ARM64 libraries and executables"
           if (( rebuilt >= 1000 )); then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
-      - *workspace_exclusions
+      - *build_exclusions
       - *pack_windows_build
       - *publish_windows_build
       - *remember_windows_build
