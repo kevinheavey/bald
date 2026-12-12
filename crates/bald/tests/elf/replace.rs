@@ -760,6 +760,59 @@ fn replaced_local_symbols_do_not_become_global_definitions() {
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
 
+/// Each source file's local symbols follow its `STT_FILE` entry in
+/// `.symtab`, which names the file. A re-placed object's locals stay under
+/// its own file name, as in a fresh link, so tools that attribute a local
+/// symbol to its source file find the right one.
+#[test]
+fn replaced_local_symbols_stay_under_their_own_source_file() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let a = t.obj(
+        "a.c",
+        "static int __attribute__((noinline)) helper(int x) { return x * 3; }\n\
+         const char *greet(void) { return helper(1) == 3 ? \"hi\" : \"no\"; }\n",
+        FLAGS,
+    );
+    let b = |nops: usize| {
+        format!(
+            "static int __attribute__((noinline)) helper(int x) {{\n\
+             __asm__ volatile(\".rept {nops}; nop; .endr\"); return x * 7 + 2; }}\n\
+             int value(int x) {{ return helper(x); }}\n"
+        )
+    };
+    t.obj("b.c", &b(0), FLAGS);
+    let inputs = [main, a, t.path("b.o")];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    t.obj("b.c", &b(1024), FLAGS);
+    let (image, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // The name of the nearest earlier STT_FILE entry of each local `helper`.
+    let files = |image: &std::path::Path| {
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], image);
+        let table = &symbols[symbols.find("Symbol table '.symtab'").expect(&symbols)..];
+        let mut file = String::new();
+        let mut files = Vec::new();
+        for fields in table.lines().map(|line| line.split_whitespace().collect::<Vec<_>>()) {
+            if fields.len() >= 7 && fields[3] == "FILE" {
+                file = fields.get(7).map_or_else(String::new, |name| (*name).to_owned());
+            } else if fields.len() >= 8 && fields[7] == "helper" && fields[4] == "LOCAL" {
+                files.push(file.clone());
+            }
+        }
+        files.sort();
+        (files, symbols)
+    };
+    let (fresh, fresh_table) = files(&t.path("fresh"));
+    assert_eq!(fresh.len(), 2, "{fresh_table}");
+    assert!(fresh[0].ends_with("a.c") && fresh[1].ends_with("b.c"), "{fresh:?}");
+    let (patched, patched_table) = files(&image);
+    assert_eq!(patched, fresh, "{patched_table}");
+}
+
 #[test]
 fn repeated_hidden_global_replacements_keep_one_current_definition() {
     if !elf_x86_64_host() {

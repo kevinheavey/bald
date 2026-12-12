@@ -76,6 +76,21 @@ fn arm_atom_split_preserves_layout_plan() {
 /// walks the section sees only the entries the inputs define.
 #[test]
 fn incremental_custom_data_sections_report_their_content_size() {
+    custom_section_reports_its_content_size(|i| format!(".section __DATA,__regs\n.quad _r{i}\n.quad {i}\n"));
+}
+
+/// A read-only section of the `__TEXT` segment is no different: its header
+/// size is that of the contents placed in it, in an incremental link as in
+/// a fresh one, initially and after an edit adds an entry.
+#[test]
+fn incremental_custom_text_sections_report_their_content_size() {
+    custom_section_reports_its_content_size(|i| format!(".section __TEXT,__regs\n.quad {i}\n.quad {}\n", i + 10));
+}
+
+/// Link one and then two entries of 16 bytes each, as `entry` writes entry
+/// `i` into section `__regs`, incrementally and fresh, for arm64 and x86_64:
+/// the section's size is the same in both outputs.
+fn custom_section_reports_its_content_size(entry: impl Fn(u64) -> String) {
     if !bald_test_support_macho::macho::have_tools() {
         return;
     }
@@ -110,9 +125,8 @@ fn incremental_custom_data_sections_report_their_content_size() {
         };
         for entries in [1, 2] {
             let ret = if arm { "ret" } else { "retq" };
-            let source = (0..entries)
-                .map(|i| format!(".text\n.globl _r{i}\n_r{i}: {ret}\n.section __DATA,__regs\n.quad _r{i}\n.quad {i}\n"))
-                .collect::<String>();
+            let source =
+                (0..entries).map(|i| format!(".text\n.globl _r{i}\n_r{i}: {ret}\n{}", entry(i))).collect::<String>();
             t.cc_for(
                 if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" },
                 "regs.s",

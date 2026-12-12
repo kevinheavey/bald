@@ -1360,3 +1360,95 @@ fn gnu_print_map_writes_the_map_to_standard_output() {
         assert!(map.contains(".text") && map.contains("m.o"), "{option}: {map:?}");
     }
 }
+
+/// `m.o` and `f.o` (from `f_source`) calling KERNEL32 through `libk.a`, an
+/// import library binutils dlltool writes in GNU's long format, whose
+/// members carry empty `.text`, `.data` and `.bss` sections with local
+/// symbols; `None` when the tools are missing.
+fn gnu_import_library_case(f_source: &str) -> Option<P> {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    let dlltool = mingw_tool("x86_64", "dlltool");
+    if !available(gcc) || !has(&dlltool) {
+        eprintln!("skipping: {gcc} or binutils dlltool not installed");
+        return None;
+    }
+    let t = P::new();
+    std::fs::write(t.path("k.def"), "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetTickCount\n").unwrap();
+    run(Command::new(&dlltool).current_dir(t.dir.path()).args(["-d", "k.def", "-l", "libk.a"]));
+    compile(
+        &t,
+        gcc,
+        "m.c",
+        "#include <windows.h>\nint f(int);\nvoid start(void) { ExitProcess(f(GetTickCount() > 0)); }\n",
+        &["-O1"],
+    );
+    compile(&t, gcc, "f.c", f_source, &["-O1"]);
+    Some(t)
+}
+
+/// An incremental link of the `gnu_import_library_case` objects by Bald
+/// named `linker`, writing `o.exe`.
+fn gnu_import_library_link(t: &P, linker: &str) -> std::process::Output {
+    let out = Command::new(bald_test_support_base::bald_as(t.dir.path(), linker))
+        .current_dir(t.dir.path())
+        .env_remove("BALD_CACHE")
+        .args(["--no-fork", "-m", "i386pep", "-e", "start", "--incremental", "--stats"])
+        .args(["m.o", "f.o", "libk.a", "-o", "o.exe"])
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    out
+}
+
+/// A GNU ld link whose output keeps its COFF symbol table re-places a grown
+/// function when a binutils dlltool import library is among its inputs.
+/// The local symbols of the import members' empty sections belong to those
+/// members' contributions, and the re-placed image behaves as a fresh link
+/// does.
+#[test]
+fn gnu_relinks_with_binutils_import_libraries_re_place_grown_code() {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    if !have(gcc) {
+        return;
+    }
+    let Some(t) = gnu_import_library_case("int f(int x) { return x * 2; }\n") else { return };
+    let ld = "x86_64-w64-mingw32-ld";
+    gnu_import_library_link(&t, ld);
+    assert_eq!(exit_code(&t, "o.exe"), Some(2));
+    // Too large for the old slot, so only re-placing patches it.
+    compile(
+        &t,
+        gcc,
+        "f.c",
+        "int f(int x) { volatile int y = 0; for (int i = 0; i < 8; i++) y += x; return y - 5; }\n",
+        &["-O1"],
+    );
+    let out = gnu_import_library_link(&t, ld);
+    let log = stderr(&out);
+    assert!(!log.contains("has no contribution owner"), "{log}");
+    assert!(log.contains(" pe-replace:") && log.contains("patch-link"), "{log}");
+    assert_eq!(exit_code(&t, "o.exe"), Some(3));
+    let fresh = Command::new(bald_test_support_base::bald_as(t.dir.path(), ld))
+        .current_dir(t.dir.path())
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "-m", "i386pep", "-e", "start", "m.o", "f.o", "libk.a", "-o", "fresh.exe"])
+        .output()
+        .unwrap();
+    assert_ok(&fresh);
+    assert_eq!(exit_code(&t, "fresh.exe"), Some(3));
+}
+
+/// When an ld.lld MinGW link cannot record patch state, the next relink
+/// either patches or says why it links in full; it does not blame another
+/// cache generation, since no patch state was ever written.
+#[test]
+fn lld_mingw_relinks_name_why_the_last_link_recorded_no_patch_state() {
+    let Some(t) = gnu_import_library_case("int f(int x) { return x * 2; }\n") else { return };
+    gnu_import_library_link(&t, "ld.lld");
+    compile(&t, "x86_64-w64-mingw32-gcc", "f.c", "int f(int x) { return x * 3; }\n", &["-O1"]);
+    let out = gnu_import_library_link(&t, "ld.lld");
+    let log = stderr(&out);
+    if !log.contains("patch-link") {
+        assert!(log.contains("declined") && !log.contains("another cache generation"), "{log}");
+    }
+}
