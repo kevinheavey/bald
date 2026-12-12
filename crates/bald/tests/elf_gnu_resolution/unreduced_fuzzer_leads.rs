@@ -176,19 +176,17 @@ fn gnu_lto_rescan_upgrades_a_common_that_displaced_an_ir_weak_definition() {
     case.write("c.c", "__attribute__((common)) long var1[1];\nlong gc(void) { return var1[0]; }\n");
     case.run("gcc", &["-O1", "-fPIE", "-fcommon", "-c", "m.c", "s.c", "c.c"]);
     case.run("ar", &["rcs", "libs.a", "s.o"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let ir = format!("w_{driver}.o");
         case.run(driver, &["-O1", "-fPIE", "-flto", "-c", "w.c", "-o", &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("ir_weak_{driver}"),
             &["-O1", "-pie", "-flto", "m.o", &ir, "libs.a", "c.o"],
             "ctor s\n302 302 302 302\nneeded: \n",
             "c.o's COMMON displaced the IR weak definition, so the rescan must upgrade it from libs.a",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// A shared definition cannot displace a hidden COMMON. A legacy GCC hook
@@ -196,10 +194,7 @@ fn gnu_lto_rescan_upgrades_a_common_that_displaced_an_ir_weak_definition() {
 /// Preserve exact zero-value, weak-binding and DT_NEEDED checks against GNU.
 #[test]
 fn gnu_gcc_lto_hidden_common_beside_a_shared_definition_still_probes_an_ir_member() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("plugin-dependent probe behavior") else { return };
     let Some(case) = LtoCase::with_gnu(STYLE, &reference) else { return };
     skip_unless!(case.lto("gcc"), "skipping: gcc LTO unavailable");
     case.write(

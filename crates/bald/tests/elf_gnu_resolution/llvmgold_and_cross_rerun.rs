@@ -21,19 +21,17 @@ fn gnu_lto_weak_ir_definition_in_a_group_stops_the_rescan_extracting_a_strong_me
     case.write("fw.c", "#include <stdio.h>\n__attribute__((weak)) void hook(void) { puts(\"hook weak lto\"); }\n");
     case.run("gcc", &["-O2", "-c", "fa.c", "fm.c"]);
     case.run("ar", &["rcs", "libfa.a", "fa.o"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let ir = format!("fw_{driver}.o");
         case.run(driver, &["-O2", "-flto", "-c", "fw.c", "-o", &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("group_{driver}"),
             &["-O2", "-flto", "-Wl,--start-group", "libfa.a", "fm.o", &ir, "-Wl,--end-group"],
             "hook weak lto\n",
             "the group rescan must not extract a member for a name the IR object defines weakly",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto o2.o -ld m2.o` with `o2.o` an IR object
@@ -151,19 +149,17 @@ fn gnu_lto_reference_binds_to_an_as_needed_library_sharing_the_later_librarys_ve
     case.write("mm.c", "extern void f1(void);\nint main(void) { f1(); return 0; }\n");
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d1.c", "-o", "libS1.so", "-Wl,--version-script=s.map"]);
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d3.c", "-o", "libS3.so", "-Wl,--version-script=s.map"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let ir = format!("mm_{driver}.o");
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "mm.c", "-o", &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("as_needed_first_{driver}"),
             &["-O1", "-pie", "-flto", &ir, "-Wl,--as-needed", "-lS1", "-Wl,--no-as-needed", "-lS3"],
             "f1 S1\n",
             "f1 must bind to the first library defining f1@@V1, the --as-needed libS1.so",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -shared -Wl,--version-script=lib.map e.o op.o -lD2

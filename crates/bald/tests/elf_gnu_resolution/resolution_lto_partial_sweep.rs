@@ -1,13 +1,15 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::cc;
-use crate::support::{gcc_link_and_run, have_gcc_lto, run_ok};
+use crate::support::{MAIN_CALLS_HOOK_ALIAS, cc, gcc_link_and_run, have_gcc_lto, run_ok};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const MAIN_CALLS_USE: &str =
+    "#include <stdio.h>\nint use(void);\nint main(void) { printf(\"%d\\n\", use()); return 0; }\n";
 
 fn gnu_ld() -> &'static Path {
     static GNU_LD: bald_par::Once<PathBuf> = bald_par::Once::new();
@@ -56,12 +58,7 @@ fn scratch(name: &str) -> PathBuf {
 fn expression_read_does_not_settle_on_a_dropped_as_needed_library() {
     skip_unless!(have(&["gcc", "ar"]));
     let dir = scratch("expr-asneeded");
-    cc(
-        &dir,
-        "main",
-        &[],
-        "#include <stdio.h>\nextern const char *hook_alias(void);\nint main(void) { puts(hook_alias()); return 0; }\n",
-    );
+    cc(&dir, "main", &[], MAIN_CALLS_HOOK_ALIAS);
     cc(&dir, "shared", &["-fPIC"], "const char *hook(void) { return \"shared\"; }\n");
     cc(&dir, "member", &[], "const char *hook(void) { return \"archive\"; }\n");
     run_ok(Command::new("gcc").args(["-shared", "shared.o", "-o", "libhook.so"]).current_dir(&dir), "libhook.so");
@@ -135,12 +132,7 @@ fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
 fn post_plugin_rescan_loads_a_fat_lto_member() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
     let dir = scratch("fat-rescan");
-    cc(
-        &dir,
-        "main",
-        &["-flto"],
-        "#include <stdio.h>\nint use(void);\nint main(void) { printf(\"%d\\n\", use()); return 0; }\n",
-    );
+    cc(&dir, "main", &["-flto"], MAIN_CALLS_USE);
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], "int f3(void) { return 1; }\n");
     cc(&dir, "use", &["-flto"], "int f3(void);\nint use(void) { return f3(); }\n");
     run_ok(Command::new("ar").args(["rcs", "libfat.a", "fat.o"]).current_dir(&dir), "ar");
@@ -155,12 +147,7 @@ fn post_plugin_rescan_loads_a_fat_lto_member() {
 
 fn fat_rescan_fixture(label: &str, source: &str) -> PathBuf {
     let dir = scratch(label);
-    cc(
-        &dir,
-        "main",
-        &["-flto"],
-        "#include <stdio.h>\nint use(void);\nint main(void) { printf(\"%d\\n\", use()); return 0; }\n",
-    );
+    cc(&dir, "main", &["-flto"], MAIN_CALLS_USE);
     cc(&dir, "use", &["-flto"], "int f3(void);\nint use(void) { return f3(); }\n");
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], source);
     dir

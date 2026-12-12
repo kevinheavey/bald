@@ -123,10 +123,7 @@ fn incremental_relink_drops_an_archive_member_whose_common_main_no_longer_reads(
 /// PIC, BSS, reverse-order and native cases remain exact GNU controls.
 #[test]
 fn gnu_ir_common_copy_and_pic_follow_original_weak_provider_order() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for COMMON chronology");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("COMMON chronology") else { return };
     let Some(case) = case_with_gnu(&reference) else {
         return;
     };
@@ -215,10 +212,7 @@ fn gnu_ir_common_copy_and_pic_follow_original_weak_provider_order() {
 /// their GNU runtime, dependency and COPY-relocation behavior.
 #[test]
 fn gnu_ir_weak_common_reload_matches_native_and_input_order_controls() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for COMMON reload");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("COMMON reload") else { return };
     let Some(case) = case_with_gnu(&reference) else {
         return;
     };

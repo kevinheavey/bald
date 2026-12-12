@@ -3,25 +3,15 @@
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
-use std::path::PathBuf;
 use std::process::Command;
 
-use crate::support::{linker_dir, run_ok};
+use crate::support::{Linkers, linker_dir, run_ok};
 use bald_test_support_base::bald_bfd_executable;
-
-fn reference_gnu_ld() -> Option<PathBuf> {
-    let path = std::env::var_os("BALD_REFERENCE_GNU_LD")
-        .map_or_else(|| PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld"), PathBuf::from);
-    path.exists().then_some(path)
-}
 
 #[test]
 fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_override_of_a_common() {
     skip_unless!(tools_available(&["gcc"]));
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    };
+    let Some(reference) = crate::support::configured_reference() else { return };
     let dir = &scratch_dir();
     let files = [
         ("c.c", "int var1;\n"),
@@ -80,10 +70,7 @@ fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_o
 #[test]
 fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_out() {
     skip_unless!(tools_available(&["gcc", "ar"]));
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    };
+    let Some(reference) = crate::support::configured_reference() else { return };
     let dir = &scratch_dir();
     let files = [
         (
@@ -107,21 +94,8 @@ fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_
     run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c", "hook.c"]), "gcc -c native");
     run_ok(command_in("gcc", dir).args(["-O1", "-flto", "-c", "o0.c", "helper.c"]), "gcc -flto -c");
     run_ok(command_in("ar", dir).args(["rcs", "libhook.a", "helper.o", "hook.o"]), "ar");
-    let ref_dir = linker_dir(dir, "ref", &reference);
-    let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
-    let mut outputs = Vec::new();
-    for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
-        let exe = dir.join(format!("{side}.out"));
-        run_ok(
-            command_in("gcc", dir)
-                .arg(format!("-B{}", ld_dir.display()))
-                .args(["-O1", "-flto", "main.o", "o0.o", "-Wl,defaults.ld", "libhook.a", "-o"])
-                .arg(&exe),
-            &format!("{side} link"),
-        );
-        let run = run_ok(&mut Command::new(&exe), &format!("{side} run"));
-        outputs.push(String::from_utf8_lossy(&run.stdout).into_owned());
-    }
+    let linkers = Linkers::new(dir, &reference);
+    let outputs = linkers.stdout(&["-O1", "-flto", "main.o", "o0.o", "-Wl,defaults.ld", "libhook.a"], "link");
     assert_eq!(outputs[0], "main\nt0@o0\n", "GNU ld 2.44 takes the PROVIDE and leaves hook.o out");
     assert_eq!(
         outputs[1], outputs[0],
@@ -132,10 +106,7 @@ fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_
 #[test]
 fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as_needed_library_unneeded() {
     skip_unless!(tools_available(&["gcc", "readelf"]));
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    };
+    let Some(reference) = crate::support::configured_reference() else { return };
     let dir = &scratch_dir();
     let files = [
         (
@@ -154,24 +125,17 @@ fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as
         command_in("gcc", dir).args(["-fPIC", "-shared", "s1.c", "-o", "libs1.so", "-Wl,-soname,libs1.so"]),
         "gcc libs1.so",
     );
-    let ref_dir = linker_dir(dir, "ref", &reference);
-    let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
+    let linkers = Linkers::new(dir, &reference);
     let rpath = format!("-Wl,-rpath,{}", dir.display());
-    let mut outputs = Vec::new();
-    for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
-        let exe = dir.join(format!("{side}.out"));
-        run_ok(
-            command_in("gcc", dir)
-                .arg(format!("-B{}", ld_dir.display()))
-                .args(["main.o", "defaults.ld", "-Wl,--as-needed", "-L.", "-ls1", "-Wl,--no-as-needed", &rpath, "-o"])
-                .arg(&exe),
-            &format!("{side} link"),
-        );
-        let run = run_ok(&mut Command::new(&exe), &format!("{side} run"));
-        let dynamic = run_ok(Command::new("readelf").arg("-dW").arg(&exe), "readelf -d");
-        let needed = String::from_utf8_lossy(&dynamic.stdout).contains("[libs1.so]");
-        outputs.push(format!("{}libs1.so needed: {needed}", String::from_utf8_lossy(&run.stdout)));
-    }
+    let outputs = linkers.run(
+        &["main.o", "defaults.ld", "-Wl,--as-needed", "-L.", "-ls1", "-Wl,--no-as-needed", &rpath],
+        "link",
+        |exe, run| {
+            let dynamic = run_ok(Command::new("readelf").arg("-dW").arg(exe), "readelf -d");
+            let needed = String::from_utf8_lossy(&dynamic.stdout).contains("[libs1.so]");
+            format!("{}libs1.so needed: {needed}", String::from_utf8_lossy(&run.stdout))
+        },
+    );
     assert_eq!(outputs[0], "t3@main\nlibs1.so needed: false", "GNU ld 2.44 folds the PROVIDE and drops libs1.so");
     assert_eq!(outputs[1], outputs[0], "the untaken DEFINED() branch must not keep the --as-needed libs1.so");
 }
@@ -182,10 +146,7 @@ fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as
 #[test]
 fn gnu_positional_provide_predicates_keep_script_and_dso_chronology() {
     skip_unless!(tools_available(&["gcc", "readelf"]));
-    let Some(reference) = reference_gnu_ld() else {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return;
-    };
+    let Some(reference) = crate::support::configured_reference() else { return };
     let dir = &scratch_dir();
     for (name, source) in [
         (

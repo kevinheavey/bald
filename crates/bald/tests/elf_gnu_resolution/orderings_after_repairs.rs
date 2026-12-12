@@ -3,6 +3,13 @@
 use crate::support::{LtoCase, Style, assert_clean};
 use bald_test_support_base::elf_tools::compiler_archiver;
 
+const MAIN_WEAK_G2: &str = "#include <stdio.h>\nlong va[2];\nlong g2(void) __attribute__((weak));\n\
+    __attribute__((constructor)) static void c(void) { puts(\"ctor m\"); }\n\
+    int main(void) { printf(\"%ld %ld\\n\", va[0], g2 ? g2() : -1L); return 0; }\n";
+
+const STRONG_G2_WITH_CTOR: &str = "#include <stdio.h>\nlong va[1];\nlong g2(void) { return 2; }\n\
+    __attribute__((constructor)) static void c(void) { puts(\"ctor b\"); }\n";
+
 const STYLE: Style = Style { search_here: true, run_ok: true, exit_line: false, needed: false, dlopen: None };
 
 /// A legacy GCC COMMON probe is claimed in command-line order without
@@ -10,17 +17,9 @@ const STYLE: Style = Style { search_here: true, run_ok: true, exit_line: false, 
 /// Check both constructor-order fixtures against the installed GNU/plugin pair.
 #[test]
 fn gnu_gcc_lto_common_probe_member_keeps_gnu_claim_and_insertion_order() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("plugin-dependent probe behavior") else { return };
     let Some(case) = LtoCase::with_gnu_lto(STYLE, false, &reference) else { return };
-    case.write(
-        "m.c",
-        "#include <stdio.h>\nlong va[2];\nlong g2(void) __attribute__((weak));\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor m\"); }\n\
-         int main(void) { printf(\"%ld %ld\\n\", va[0], g2 ? g2() : -1L); return 0; }\n",
-    );
+    case.write("m.c", MAIN_WEAK_G2);
     case.write(
         "mi.c",
         "#include <stdio.h>\nextern long va[];\nlong g2(void) __attribute__((weak));\n\
@@ -32,11 +31,7 @@ fn gnu_gcc_lto_common_probe_member_keeps_gnu_claim_and_insertion_order() {
         "#include <stdio.h>\nlong va[2];\nlong g0(void) { return 1; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor a\"); }\n",
     );
-    case.write(
-        "b.c",
-        "#include <stdio.h>\nlong va[1];\nlong g2(void) { return 2; }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor b\"); }\n",
-    );
+    case.write("b.c", STRONG_G2_WITH_CTOR);
     case.write("x.c", "#include <stdio.h>\n__attribute__((constructor)) static void c(void) { puts(\"ctor x\"); }\n");
     case.run("gcc", &["-O1", "-fcommon", "-c", "m.c", "a.c", "x.c"]);
     case.run("gcc", &["-O1", "-fcommon", "-flto", "-c", "mi.c", "b.c"]);
@@ -66,17 +61,8 @@ fn gnu_gcc_lto_common_probe_member_keeps_gnu_claim_and_insertion_order() {
 #[test]
 fn gnu_clang_lto_common_probe_member_contributes_nothing() {
     let Some(case) = LtoCase::new_lto(STYLE, true) else { return };
-    case.write(
-        "m.c",
-        "#include <stdio.h>\nlong va[2];\nlong g2(void) __attribute__((weak));\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor m\"); }\n\
-         int main(void) { printf(\"%ld %ld\\n\", va[0], g2 ? g2() : -1L); return 0; }\n",
-    );
-    case.write(
-        "b.c",
-        "#include <stdio.h>\nlong va[1];\nlong g2(void) { return 2; }\n\
-         __attribute__((constructor)) static void c(void) { puts(\"ctor b\"); }\n",
-    );
+    case.write("m.c", MAIN_WEAK_G2);
+    case.write("b.c", STRONG_G2_WITH_CTOR);
     case.write(
         "w.c",
         "#include <stdio.h>\n__attribute__((weak)) long va[1] = {7};\nlong g2(void) { return 2; }\n\
@@ -110,10 +96,7 @@ fn gnu_clang_lto_common_probe_member_contributes_nothing() {
 /// `gh` function; compare the full output with the installed GNU/plugin pair.
 #[test]
 fn gnu_gcc_lto_probed_hidden_common_does_not_hide_the_program_symbol() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("plugin-dependent probe behavior") else { return };
     let Some(case) = LtoCase::with_gnu_lto(STYLE, false, &reference) else { return };
     case.write("d.c", "int var1[1] = {102};\nint dfn(void) { return var1[0]; }\n");
     case.write("c.c", "int var1[1];\n");

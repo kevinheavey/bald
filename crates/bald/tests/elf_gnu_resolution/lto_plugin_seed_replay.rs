@@ -24,19 +24,17 @@ fn gnu_lto_reloaded_library_does_not_displace_a_common_a_later_native_weak_defin
     );
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.run("gcc", &["-O1", "-fPIE", "-fcommon", "-c", "a.c", "w.c", "m.c"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let ir = format!("i_{driver}.o");
         case.run(driver, &["-O1", "-fPIE", "-flto", "-c", "i.c", "-o", &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("weak_{driver}"),
             &["-O1", "-pie", "-flto", "-Wl,--no-as-needed", "a.o", &ir, "m.o", "-ld", "w.o"],
             "va 203\nneeded: libd.so\n",
             "w.o's weak definition replaced the COMMON before the reload, so libd.so must not displace it",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -Wl,--start-group libf.a m.o -Wl,--end-group x.o`
@@ -62,21 +60,19 @@ fn gnu_lto_output_of_a_member_the_group_rescan_extracts_follows_the_objects_befo
     );
     case.write("x.c", "#include <stdio.h>\n__attribute__((constructor)) static void c(void) { puts(\"ctor x\"); }\n");
     case.run("gcc", &["-O1", "-fPIE", "-c", "m.c", "x.c"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let ir = format!("f_{driver}.o");
         let archive = format!("libf_{driver}.a");
         case.run(driver, &["-O1", "-fPIE", "-flto", "-c", "f.c", "-o", &ir]);
         case.run(&compiler_archiver(driver), &["rcs", &archive, &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("group_{driver}"),
             &["-O1", "-pie", "-flto", "-Wl,--start-group", &archive, "m.o", "-Wl,--end-group", "x.o"],
             "ctor m\nctor f\nctor x\n5\nneeded: \n",
             "f.o is claimed on the group's second pass, after m.o",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// GNU ld 2.44: `gcc -flto -Wl,--start-group libw.a m.o -Wl,--end-group
@@ -167,19 +163,17 @@ fn gnu_lto_reload_needs_an_as_needed_library_defining_a_name_later_native_object
     );
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.run("gcc", &["-O1", "-fPIE", "-c", "s.c", "m.c"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let ir = format!("u_{driver}.o");
         case.run(driver, &["-O1", "-fPIE", "-flto", "-c", "u.c", "-o", &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("reload_{driver}"),
             &["-O1", "-pie", "-flto", &ir, "-Wl,--as-needed", "-ld", "-Wl,--no-as-needed", "s.o", "m.o"],
             "206 d4\nneeded: libd.so\n",
             "the post-plugin reload finds m.o's reference to va, which libd.so defines",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }
 
 /// The shared library must supply `fn`. A legacy GCC claim hook under GNU ld
@@ -187,10 +181,7 @@ fn gnu_lto_reload_needs_an_as_needed_library_defining_a_name_later_native_object
 /// as Bald always does.
 #[test]
 fn gnu_gcc_lto_common_probe_member_weak_definition_yields_to_a_shared_library() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("plugin-dependent probe behavior") else { return };
     let Some(case) = LtoCase::with_gnu(STYLE, &reference) else { return };
     bald_test_support_host_tools::skip_unless!(case.lto("gcc"), "skipping: gcc LTO unavailable");
     case.write("d.c", "#include <stdio.h>\nvoid fn(void) { puts(\"fn lib\"); }\n");
@@ -238,12 +229,11 @@ fn gnu_lto_group_rescan_member_reference_does_not_need_an_earlier_as_needed_libr
     );
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d.c", "-o", "libd2.so"]);
     case.run("gcc", &["-O1", "-fno-pie", "-c", "m.c"]);
-    let mut failures = Vec::new();
-    for driver in case.lto_drivers() {
+    case.check_drivers(|driver| {
         let (ir, archive) = (format!("a_{driver}.o"), format!("liba_{driver}.a"));
         case.run(driver, &["-O1", "-fno-pie", "-flto", "-c", "a.c", "-o", &ir]);
         case.run(&compiler_archiver(driver), &["rcs", &archive, &ir]);
-        failures.push(case.check(
+        case.check(
             driver,
             &format!("group_{driver}"),
             &[
@@ -259,7 +249,6 @@ fn gnu_lto_group_rescan_member_reference_does_not_need_an_earlier_as_needed_libr
             ],
             "fn m\n300 1 -\nneeded: \n",
             "a.o is read on the group's second pass, after m.o defined fn",
-        ));
-    }
-    assert_clean(&failures);
+        )
+    });
 }

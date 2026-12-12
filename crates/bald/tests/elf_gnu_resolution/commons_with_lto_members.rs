@@ -49,10 +49,7 @@ fn link_and_run(dir: &Path, linker: &Path, tag: &str, args: &[&str]) -> String {
 /// Ordinary strong demand retains the member.
 #[test]
 fn gnu_gcc_ir_common_or_weak_probe_contributes_no_code() {
-    let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
-        eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
-        return;
-    };
+    let Some(reference) = crate::support::system_reference("plugin-dependent probe behavior") else { return };
     let dir = &scratch_dir();
     skip_unless!(have_gcc_lto(dir));
     cc(

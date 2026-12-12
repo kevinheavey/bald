@@ -1,51 +1,20 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
-use bald_test_support_host_tools::gnu_ld;
-use std::path::PathBuf;
+use crate::support::{GnuCase as Case, HEAP_MAIN, HEAP_SCRIPT};
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
 
-/// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
-struct Case {
-    dir: ScratchDir,
-}
-
 impl Case {
-    fn new() -> Option<Self> {
+    fn native() -> Option<Self> {
         if Command::new("gcc").arg("--version").output().is_err() {
             eprintln!("skipping: gcc missing");
             return None;
         }
-        if !gnu_ld().is_file() {
-            eprintln!("skipping: GNU ld 2.44 missing");
-            return None;
-        }
-        let dir = scratch_dir();
-        for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
-            std::fs::create_dir_all(dir.join(sub)).unwrap();
-            bald_test_support_lld::stage_elf_linker(&target, dir.join(sub).join("ld")).unwrap();
-        }
-        Some(Self { dir })
-    }
-
-    fn gcc(&self, args: &[&str]) {
-        Command::new("gcc").args(args).current_dir(&self.dir).checked_output();
-    }
-
-    fn link(&self, linker: &str, args: &[&str]) -> Result<PathBuf, String> {
-        let out = self.dir.join(format!("{linker}.out"));
-        let result = uncached_in("gcc", &self.dir)
-            .arg(format!("-B{}/", self.dir.join(linker).display()))
-            .args(args)
-            .output_file(&out)
-            .output()
-            .unwrap();
-        if result.status.success() { Ok(out) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
+        Self::stage()
     }
 
     fn run(&self, linker: &str, args: &[&str]) -> Result<String, String> {
-        let exe = self.link(linker, args)?;
+        let exe = self.link(&mut uncached_in("gcc", &self.dir), linker, args)?;
         let result = Command::new(&exe).current_dir(&self.dir).output().unwrap();
         Ok(String::from_utf8_lossy(&result.stdout).into_owned())
     }
@@ -62,20 +31,13 @@ impl Case {
 /// links and prints `big`.
 #[test]
 fn gnu_defsym_over_an_object_definition_keeps_the_script_provide_inactive() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::native() else {
         return;
     };
-    case.dir.write(
-        "main.c",
-        "#include <stdio.h>\nextern char heap_base[], big_heap[], small_heap[];\n\
-         int main(void) { puts(heap_base == big_heap ? \"big\" : heap_base == small_heap ? \"small\" : \"own\"); return 0; }\n",
-    );
+    case.dir.write("main.c", HEAP_MAIN);
     case.dir.write("pool.c", "char heap_base[16];\nchar big_heap[16], small_heap[16];\n");
     case.gcc(&["-O1", "-c", "main.c", "pool.c"]);
-    case.dir.write(
-        "heap.ld",
-        "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n  PROVIDE(heap_base = small_heap);\n}\nINSERT AFTER .text;\n",
-    );
+    case.dir.write("heap.ld", HEAP_SCRIPT);
     case.dir.write("board.ld", "PROVIDE(heap_base = board_heap);\n");
     let forms: [&[&str]; 2] = [
         &["main.o", "pool.o", "-Wl,-T,heap.ld", "-Wl,--defsym=heap_base=big_heap"],
@@ -101,7 +63,7 @@ fn gnu_defsym_over_an_object_definition_keeps_the_script_provide_inactive() {
 /// script).
 #[test]
 fn gnu_provide_is_not_activated_by_a_version_pinned_reference() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::native() else {
         return;
     };
     case.dir.write(
@@ -143,7 +105,7 @@ fn gnu_provide_is_not_activated_by_a_version_pinned_reference() {
 /// ld 2.44 prints `421` (the script default).
 #[test]
 fn gnu_command_line_undefined_activates_an_earlier_script_provide() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::native() else {
         return;
     };
     case.dir.write(
@@ -176,7 +138,7 @@ fn gnu_command_line_undefined_activates_an_earlier_script_provide() {
 /// shared library's reference read after them. GNU ld 2.44 prints `default` and no `ctor extra`.
 #[test]
 fn gnu_provide_satisfying_a_later_reference_blocks_backward_extraction() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::native() else {
         return;
     };
     case.dir.write(
@@ -220,7 +182,7 @@ fn gnu_provide_satisfying_a_later_reference_blocks_backward_extraction() {
 /// `open_db@@LIBDB_2` (imported as `open_db@LIBDB_2`) and prints `main` then `lib`.
 #[test]
 fn gnu_pinned_reference_beside_an_own_definition_binds_the_library_version() {
-    let Some(case) = Case::new() else {
+    let Some(case) = Case::native() else {
         return;
     };
     case.dir.write("db.c", "const char *open_db(void) { return \"lib\"; }\n");

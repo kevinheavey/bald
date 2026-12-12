@@ -12,16 +12,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
-    std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    run_ok(
-        command_in("gcc", dir).args(["-O1", "-fPIC"]).args(flags).args([
-            "-c",
-            &format!("{stem}.c"),
-            "-o",
-            &format!("{stem}.o"),
-        ]),
-        "gcc -c",
-    );
+    crate::support::cc_with(dir, stem, &["-O1", "-fPIC"], flags, source);
 }
 
 fn gcc_link(dir: &Path, linker: &str, args: &[&str]) -> Output {

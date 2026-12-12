@@ -5,13 +5,89 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, ok, works};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
+
+pub(crate) const MAIN_CALLS_P2: &str =
+    "#include <stdio.h>\nextern void p2(void);\nint main(void) { puts(\"main\"); p2(); return 0; }\n";
+
+pub(crate) const MAIN_CALLS_P0: &str =
+    "#include <stdio.h>\nextern void p0(void);\nint main(void) { puts(\"main\"); p0(); return 0; }\n";
+
+pub(crate) const MAIN_PRINTS_ONLY: &str = "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n";
+
+pub(crate) const MAIN_CALLS_HOOK_ALIAS: &str =
+    "#include <stdio.h>\nextern const char *hook_alias(void);\nint main(void) { puts(hook_alias()); return 0; }\n";
+
+pub(crate) const HEAP_MAIN: &str = "#include <stdio.h>\nextern char heap_base[], big_heap[], small_heap[];\n\
+    int main(void) { puts(heap_base == big_heap ? \"big\" : heap_base == small_heap ? \"small\" : \"own\"); return 0; }\n";
+
+pub(crate) const HEAP_SCRIPT: &str =
+    "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n  PROVIDE(heap_base = small_heap);\n}\nINSERT AFTER .text;\n";
+
+pub(crate) const COMMON_WITH_GET: &str = "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n";
+
+/// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
+pub(crate) struct GnuCase {
+    pub(crate) dir: ScratchDir,
+}
+
+impl GnuCase {
+    pub(crate) fn with_tools(tools: &[&str]) -> Option<Self> {
+        if !bald_test_support_host_tools::have(tools) {
+            return None;
+        }
+        Self::stage()
+    }
+
+    pub(crate) fn stage() -> Option<Self> {
+        if !gnu_ld().is_file() {
+            eprintln!("skipping: GNU ld 2.44 missing");
+            return None;
+        }
+        let dir = scratch_dir();
+        for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+            bald_test_support_lld::stage_elf_linker(&target, dir.join(sub).join("ld")).unwrap();
+        }
+        Some(Self { dir })
+    }
+
+    pub(crate) fn gcc(&self, args: &[&str]) {
+        command_in("gcc", &self.dir).args(args).checked_output();
+    }
+
+    /// `driver` is gcc, possibly under a timeout. Keep the output after
+    /// the inputs, as in the original compiler-driver invocations.
+    pub(crate) fn link(&self, driver: &mut Command, linker: &str, args: &[&str]) -> Result<PathBuf, String> {
+        let exe = self.dir.join(format!("{linker}.out"));
+        let result = driver
+            .arg(format!("-B{}/", self.dir.join(linker).display()))
+            .args(args)
+            .output_file(&exe)
+            .output()
+            .unwrap();
+        if result.status.success() { Ok(exe) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
+    }
+}
+
+/// Driver invocations with a relative output before the inputs.
+pub(crate) fn run_program(dir: &Path, driver: &mut Command, exe: &str, args: &[&str]) -> Result<String, String> {
+    let out = driver.args(["-o", exe]).args(args).env("BALD_CACHE", "0").current_dir(dir).output().unwrap();
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    let run = command_in(dir.join(exe), dir).env("LD_LIBRARY_PATH", dir).output().unwrap();
+    if !run.status.success() {
+        return Err(format!("{exe} exited with {}", run.status));
+    }
+    Ok(String::from_utf8_lossy(&run.stdout).into_owned())
+}
 
 pub(crate) fn assert_clean(failures: &[String]) {
     let failures: Vec<_> = failures.iter().filter(|f| !f.is_empty()).collect();
@@ -63,6 +139,36 @@ pub(crate) fn linker_dir(root: &Path, name: &str, target: &Path) -> PathBuf {
         bald_test_support_lld::stage_elf_linker(target, dir.join("ld")).expect("symlink ld");
     }
     dir
+}
+
+/// Reference first, then bald. Stage once even when comparing several scripts.
+pub(crate) struct Linkers<'a> {
+    dir: &'a Path,
+    bins: [(&'static str, PathBuf); 2],
+}
+
+impl<'a> Linkers<'a> {
+    pub(crate) fn new(dir: &'a Path, reference: &Path) -> Self {
+        let bins =
+            [("ref", linker_dir(dir, "ref", reference)), ("bald", linker_dir(dir, "bald", &bald_bfd_executable()))];
+        Self { dir, bins }
+    }
+
+    pub(crate) fn run(&self, args: &[&str], label: &str, inspect: impl Fn(&Path, &Output) -> String) -> [String; 2] {
+        self.bins.each_ref().map(|(side, bin)| {
+            let exe = self.dir.join(format!("{side}.out"));
+            run_ok(
+                command_in("gcc", self.dir).arg(format!("-B{}", bin.display())).args(args).output_file(&exe),
+                &format!("{side} {label}"),
+            );
+            let run = run_ok(&mut Command::new(&exe), &format!("{side} run"));
+            inspect(&exe, &run)
+        })
+    }
+
+    pub(crate) fn stdout(&self, args: &[&str], label: &str) -> [String; 2] {
+        self.run(args, label, |_, run| String::from_utf8_lossy(&run.stdout).into_owned())
+    }
 }
 
 /// The `DT_NEEDED` entries of `path`, without `libc.so.6`, from `readelf -d`.
@@ -161,6 +267,23 @@ pub(crate) fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+pub(crate) fn system_reference(reason: &str) -> Option<PathBuf> {
+    let reference = bald_test_support_elf::elf_script::system_ld_path();
+    if reference.is_none() {
+        eprintln!("skipping: GNU reference unavailable for {reason}");
+    }
+    reference
+}
+
+pub(crate) fn configured_reference() -> Option<PathBuf> {
+    let path = gnu_ld();
+    if !path.exists() {
+        eprintln!("skipping: GNU ld 2.44 is not available");
+        return None;
+    }
+    Some(path)
+}
+
 pub(crate) fn reference_gnu_ld() -> Option<PathBuf> {
     let path = PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld");
     path.exists().then_some(path)
@@ -212,17 +335,9 @@ impl LtoCase {
         let case = Self::unchecked(style, reference);
         let dir = &case.dir;
         std::fs::write(dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
-        let mut ok = works("ar", &["--version"])
-            && command_in("gcc", dir)
-                .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-                .output()
-                .is_ok_and(|out| out.status.success());
+        let mut ok = works("ar", &["--version"]) && compile_lto_probe(dir, "gcc", &[], "probe.o");
         if clang {
-            ok &= command_in("clang", dir)
-                .args(["-flto", "-c", "probe.c", "-o", "probe_ir.o"])
-                .output()
-                .is_ok_and(|out| out.status.success())
-                && llvm_gold();
+            ok &= compile_lto_probe(dir, "clang", &[], "probe_ir.o") && llvm_gold();
         }
         if !ok {
             eprintln!("skipping: gcc -flto, clang LLVMgold or ar unavailable");
@@ -248,6 +363,12 @@ impl LtoCase {
         Self { _tmp: tmp, dir, style }
     }
 
+    /// Report all driver mismatches together, after checking each available plugin.
+    pub(crate) fn check_drivers(&self, check: impl FnMut(&str) -> String) {
+        let failures: Vec<_> = self.lto_drivers().map(check).collect();
+        assert_clean(&failures);
+    }
+
     pub(crate) fn lto_drivers(&self) -> impl Iterator<Item = &'static str> + '_ {
         ["gcc", "clang"].into_iter().filter(|driver| {
             let available = self.lto(driver);
@@ -262,10 +383,7 @@ impl LtoCase {
     /// clang: the LLVM gold plugin is installed).
     pub(crate) fn lto(&self, driver: &str) -> bool {
         self.write("probe.c", "int probe(void) { return 0; }\n");
-        let built = command_in(driver, &self.dir)
-            .args(["-flto", "-c", "probe.c", "-o", "probe_ir.o"])
-            .output()
-            .is_ok_and(|out| out.status.success());
+        let built = compile_lto_probe(&self.dir, driver, &[], "probe_ir.o");
         let plugin = driver != "clang" || llvm_gold();
         built && plugin
     }
@@ -357,10 +475,29 @@ impl LtoCase {
     }
 }
 
+fn compile_lto_probe(dir: &Path, driver: &str, flags: &[&str], output: &str) -> bool {
+    command_in(driver, dir)
+        .args(flags)
+        .args(["-flto", "-c", "probe.c", "-o", output])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+pub(crate) fn gcc_probe(dir: &Path, flags: &[&str]) -> bool {
+    let ok = compile_lto_probe(dir, "gcc", flags, "probe.o");
+    if !ok {
+        eprintln!("skipping: gcc -flto unavailable");
+    }
+    ok
+}
+
 fn llvm_gold() -> bool {
     bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path().is_some()
 }
 
+/// A scratch directory with `bald/` (bald as `ld`, `ld.bfd` and `ld.lld`)
+/// and `ref/` (GNU ld 2.44 as `ld`/`ld.bfd` when installed, LLD 23 as
+/// `ld.lld`).
 pub(crate) struct ProvideCase {
     _tmp: tempfile::TempDir,
     pub(crate) dir: PathBuf,
@@ -411,19 +548,16 @@ impl ProvideCase {
         } else {
             command.arg(format!("-B{}/", self.dir.join(linker).display()));
         }
-        let out = command.args(["-o", &exe]).args(args).env("BALD_CACHE", "0").current_dir(&self.dir).output().unwrap();
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
-        }
-        let run = command_in(self.dir.join(&exe), &self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
-        if !run.status.success() {
-            return Err(format!("{exe} exited with {}", run.status));
-        }
-        Ok(String::from_utf8_lossy(&run.stdout).into_owned())
+        run_program(&self.dir, &mut command, &exe, args)
     }
 
     pub(crate) fn reference_gnu(&self) -> bool {
         gnu_ld().is_file()
+    }
+
+    pub(crate) fn gcc_lto(&self, flags: &[&str]) -> bool {
+        self.write("probe.c", "int probe(void) { return 0; }\n");
+        gcc_probe(&self.dir, flags)
     }
 
     pub(crate) fn provide_default(&self, main_flags: &[&str]) {
@@ -454,9 +588,18 @@ pub(crate) fn archive(dir: &Path, archive: &str, members: &[&str]) {
 }
 
 pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
+    cc_with(dir, stem, &["-O1"], flags, source);
+}
+
+pub(crate) fn cc_with(dir: &Path, stem: &str, defaults: &[&str], flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
     run_ok(
-        command_in("gcc", dir).arg("-O1").args(flags).args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")]),
+        command_in("gcc", dir).args(defaults).args(flags).args([
+            "-c",
+            &format!("{stem}.c"),
+            "-o",
+            &format!("{stem}.o"),
+        ]),
         "gcc -c",
     );
 }

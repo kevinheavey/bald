@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::ProvideCase;
-use crate::support::full_script;
+use crate::support::{MAIN_CALLS_P0, MAIN_CALLS_P2, MAIN_PRINTS_ONLY, ProvideCase, full_script};
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
@@ -24,13 +23,7 @@ fn gnu_full_t_script_provide_is_folded_at_its_command_line_position() {
     assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok("ctor a00\nm_a13\n"), "GNU ld 2.44");
     let archive = case.link_and_run("gcc", "bald", false, &args);
 
-    case.compile(
-        "gcc",
-        &[],
-        "main2.c",
-        "main2.o",
-        "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n",
-    );
+    case.compile("gcc", &[], "main2.c", "main2.o", MAIN_PRINTS_ONLY);
     case.compile("gcc", &[], "o0.c", "o0.o", "extern void p2(void);\nvoid t1(void) {}\nvoid use_o0(void) { p2(); }\n");
     case.compile(
         "gcc",
@@ -57,17 +50,6 @@ fn gnu_full_t_script_provide_is_folded_at_its_command_line_position() {
     assert_eq!(needed("bald"), reference, "the PROVIDE defines p2 before the --as-needed libs0.so is opened");
 }
 
-fn have_gcc_lto(case: &ProvideCase) -> bool {
-    case.write("probe.c", "int probe(void) { return 0; }\n");
-    let probe =
-        Command::new("gcc").args(["-O1", "-flto", "-c", "probe.c", "-o", "probe.o"]).current_dir(&case.dir).output();
-    if probe.is_ok_and(|out| out.status.success()) {
-        return true;
-    }
-    eprintln!("skipping: gcc -flto unavailable");
-    false
-}
-
 /// GNU ld folds the PROVIDE at its script position: `p2` is referenced and
 /// undefined there, so the script defines it as `t0`, and its read of `t0`
 /// extracts `libbsp.a(bsp.o)`. The later IR member `libfast.a(fast.o)` does
@@ -82,14 +64,8 @@ fn have_gcc_lto(case: &ProvideCase) -> bool {
 fn gnu_provide_read_from_an_archive_keeps_its_value_over_a_later_ir_member() {
     let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
-    skip_unless!(have_gcc_lto(&case));
-    case.compile(
-        "gcc",
-        &[],
-        "main.c",
-        "main.o",
-        "#include <stdio.h>\nextern void p2(void);\nint main(void) { puts(\"main\"); p2(); return 0; }\n",
-    );
+    skip_unless!(case.gcc_lto(&["-O1"]));
+    case.compile("gcc", &[], "main.c", "main.o", MAIN_CALLS_P2);
     case.compile("gcc", &[], "bsp.c", "bsp.o", "#include <stdio.h>\nvoid t0(void) { puts(\"t0@bsp\"); }\n");
     case.ar("libbsp.a", &["bsp.o"]);
     case.compile("gcc", &["-flto"], "fast.c", "fast.o", "#include <stdio.h>\nvoid p2(void) { puts(\"p2@fast\"); }\n");
@@ -130,13 +106,7 @@ fn gnu_provide_read_from_an_archive_keeps_its_value_over_a_later_ir_member() {
 fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneeded() {
     let Some(case) = have(&["gcc", "readelf"]).then(ProvideCase::new) else { return };
     skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
-    case.compile(
-        "gcc",
-        &[],
-        "main.c",
-        "main.o",
-        "#include <stdio.h>\nextern void p2(void);\nint main(void) { puts(\"main\"); p2(); return 0; }\n",
-    );
+    case.compile("gcc", &[], "main.c", "main.o", MAIN_CALLS_P2);
     case.compile(
         "gcc",
         &[],
@@ -170,13 +140,7 @@ fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneede
 fn gnu_insert_script_provide_keeps_its_value_in_a_static_link() {
     let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
-    case.compile(
-        "gcc",
-        &[],
-        "main.c",
-        "main.o",
-        "#include <stdio.h>\nextern void p0(void);\nint main(void) { puts(\"main\"); p0(); return 0; }\n",
-    );
+    case.compile("gcc", &[], "main.c", "main.o", MAIN_CALLS_P0);
     case.compile("gcc", &[], "a00.c", "a00.o", "#include <stdio.h>\nvoid p0(void) { puts(\"p0@a00\"); }\n");
     case.compile("gcc", &[], "a01.c", "a01.o", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@a01\"); }\n");
     case.ar("liba0.a", &["a00.o", "a01.o"]);
@@ -208,13 +172,7 @@ fn gnu_insert_script_provide_keeps_its_value_in_a_static_link() {
 fn gnu_self_defined_provide_before_a_defining_library_takes_its_default() {
     let Some(case) = have(&["gcc"]).then(ProvideCase::new) else { return };
     skip_unless!(case.reference_gnu(), "skipping: GNU ld 2.44 missing");
-    case.compile(
-        "gcc",
-        &[],
-        "main.c",
-        "main.o",
-        "#include <stdio.h>\nextern void p0(void);\nint main(void) { puts(\"main\"); p0(); return 0; }\n",
-    );
+    case.compile("gcc", &[], "main.c", "main.o", MAIN_CALLS_P0);
     case.compile("gcc", &[], "b_t3.c", "b_t3.o", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@b_t3\"); }\n");
     case.compile("gcc", &["-fPIC"], "s1.c", "s1.o", "#include <stdio.h>\nvoid p0(void) { puts(\"p0@s1\"); }\n");
     command_in("gcc", &case.dir).args(["-shared", "s1.o", "-o", "libs1.so", "-Wl,-soname,libs1.so"]).checked_output();
