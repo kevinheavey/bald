@@ -63,7 +63,7 @@ jobs:
           FUZZ_SECONDS: ${{ inputs.seconds || '1200' }}
         run: |
           . .\scripts\windows-env.ps1 -Quiet
-          uv run --managed-python --script scripts/fuzz-unwind-semantic-pe.py $env:FUZZ_SECONDS `
+          cargo run --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-unwind-semantic-pe -- $env:FUZZ_SECONDS `
             --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Thread-local storage with a second thread
@@ -73,7 +73,7 @@ jobs:
           FUZZ_SECONDS: ${{ inputs.seconds || '1200' }}
         run: |
           . .\scripts\windows-env.ps1 -Quiet
-          uv run --managed-python --script scripts/fuzz-tls-semantic-pe.py $env:FUZZ_SECONDS `
+          cargo run --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-tls-semantic-pe -- $env:FUZZ_SECONDS `
             --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Preserve disagreeing cases

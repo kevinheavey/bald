@@ -18,7 +18,7 @@ WriteFile, the heap and TLS slot APIs, puts/printf/putchar, exit, malloc
 and the string/memory routines, and a few constant-valued queries. A call to
 any other import stops the run with an error naming it. Nothing runs static
 constructors for the program: a CRT-free program walks its own .CRT$XCA..
-.CRT$XCZ table, as the programs scripts/fuzz-pe-relink-behavior.py
+.CRT$XCZ table, as the programs the Rust fuzz-pe-relink-behavior driver
 generates do. The structure summary (--structure) lists what a link's
 behaviour depends on besides its code: imports, exports, TLS callbacks and
 sections.
