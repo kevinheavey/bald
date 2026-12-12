@@ -7,8 +7,9 @@
 #![cfg(not(windows))]
 
 mod support;
+use support::llvm_gold_plugin;
 
-use support::{Fixture, have, llvm_gold_plugin, rejected, stderr, stdout};
+use bald_test_support_gold::{Fixture, have, rejected, stderr, stdout};
 
 mod gc_icf;
 mod inputs;

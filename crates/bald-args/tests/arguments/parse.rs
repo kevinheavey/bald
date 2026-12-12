@@ -39,6 +39,20 @@ fn ok_bfd<'arg>(args: &'arg [&'arg str]) -> Args<'arg> {
 }
 
 #[test]
+fn gnu_parser_defaults_reach_the_elf_writer() {
+    let elf = ok_bfd(&["input.o"]).elf;
+    assert!(elf.layout.rosegment);
+    assert_eq!(elf.layout.dynamic_linker, "/lib64/ld-linux-x86-64.so.2");
+    assert_eq!(elf.layout.hash_style, HashStyle::Both);
+    assert!(elf.linking.dependent_libraries);
+    assert!(elf.linking.gnu_unique);
+    assert!(elf.optimization.merge_sections);
+    assert!(elf.optimization.relax && elf.optimization.relax_gp);
+    assert!(elf.optimization.arm.merge_exidx && elf.optimization.arm.fix_arm1176);
+    assert!(elf.optimization.check_sections);
+}
+
+#[test]
 fn package_metadata_validates_its_optional_joined_json() {
     for text in ["[1,]", "01", "1e+", r#""\q""#, "\u{c}null"] {
         let joined = format!("--package-metadata={text}");

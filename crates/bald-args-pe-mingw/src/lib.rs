@@ -60,7 +60,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, program_is_lld_link: bool) 
         // Keep the first of duplicate weak definitions (MinGW's default)
         // rather than report them.
         "lld-allow-duplicate-weak" => pe.allow_duplicate_weak = Some(flag()?),
-        "wrap" => state.elf_dynamic.wrap.push(required()?.to_owned()),
+        "wrap" => state.elf_dynamic.args.wrap.push(required()?.to_owned()),
         _ => return Ok(false),
     }
     Ok(true)

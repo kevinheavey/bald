@@ -22,10 +22,10 @@ fn every_active_lld_output_conflict_is_emitted_in_order_within_the_final_budget(
         }
     }
     if filter {
-        state.elf_dynamic.filter.push(String::new());
+        state.elf_dynamic.args.filter.push(String::new());
     }
     if auxiliary {
-        state.elf_dynamic.auxiliary.push(String::new());
+        state.elf_dynamic.args.auxiliary.push(String::new());
     }
     state.common.icf = match folding {
         0 => IcfRequest::Mode(IcfArg::None),
@@ -33,9 +33,9 @@ fn every_active_lld_output_conflict_is_emitted_in_order_within_the_final_budget(
         2 => IcfRequest::Mode(IcfArg::All),
         _ => IcfRequest::SafeThunks,
     };
-    state.diagnostics.error_limit = limit;
-    state.diagnostics.gdb_index = index;
-    state.elf_link.export_dynamic = exports;
+    state.diagnostics.args.error_limit = limit;
+    state.diagnostics.args.gdb_index = index;
+    state.elf_link.args.export_dynamic = exports;
 
     // Each bit names a required diagnostic in reference order. The next message
     // must discharge the lowest remaining bit, or account for the whole suffix.
@@ -103,14 +103,14 @@ fn only_a_link_without_an_input_source_replaces_output_errors_with_no_inputs() {
         state.input.push(bald_args_common::InputKind::Lib(String::new()));
     }
     if symbols {
-        state.elf_link.just_symbols.push(String::new());
+        state.elf_link.args.just_symbols.push(String::new());
     }
     if startup {
         state.script.startup_file = Some(std::path::PathBuf::new());
     }
     let has_input = file || library || symbols || startup;
     let missing = linking && !has_input;
-    state.diagnostics.error_limit = 0;
+    state.diagnostics.args.error_limit = 0;
     let mut count = 0;
     let byte: usize = kani::any();
     report(&state, linking, |actual| {

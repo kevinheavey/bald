@@ -9,7 +9,7 @@ fn profile_records_preserve_bytes_and_match_llvm_count_grammar() {
         let mut optimization = OptimizationState::default();
         let result =
             bald_args_parse_c::optimization::call_graph_file(path.to_str().unwrap(), &mut common, &mut optimization);
-        result.map(|()| optimization.call_graph_order)
+        result.map(|()| optimization.args.call_graph_order)
     };
     for (count, expected) in [
         ("0", 0),

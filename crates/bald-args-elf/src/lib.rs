@@ -231,7 +231,7 @@ pub struct ElfArgs {
     pub script: ScriptArgs,
     pub optimization: OptimizationArgs,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct LayoutArgs {
     /// Separate execute-only inputs; unsupported inputs are diagnosed after selection.
     pub xosegment: bool,
@@ -371,7 +371,7 @@ pub struct ContentOptions {
     /// later: input sections of exactly these names are left out.
     pub discard_sections: Vec<String>,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct LinkingArgs {
     pub standard_library_dirs: bool,
     pub no_standard_libraries: bool,
@@ -482,7 +482,7 @@ pub struct LinkingArgs {
     pub plugin_opts: Vec<String>,
     pub fat_lto_objects: bool,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct DynamicArgs {
     /// Link-time-only search paths for indirect shared-library dependencies.
     pub rpath_link: Vec<String>,
@@ -548,7 +548,7 @@ pub struct DynamicArgs {
     /// archive member that defines a matching symbol.
     pub undefined_glob: Vec<String>,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct DiagnosticsArgs {
     /// Executable stack and RWX-segment diagnostics. Warning is the default,
     /// as in ld; the error forms fail the link.
@@ -631,7 +631,7 @@ pub struct ScriptArgs {
     /// `SEARCH_DIR`s are not searched for DT_NEEDED entries.
     pub replaces_default_script: bool,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct OptimizationArgs {
     pub merge_sections: bool,
     /// `--use-android-relr-tags`: spell the RELR tags the way Android's

@@ -287,7 +287,7 @@ fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) 
         input.binary = false;
         state.input.inputs.push(input);
     } else {
-        state.elf_link.just_symbols.push(value);
-        state.elf_link.just_symbol_positions.push(state.input.inputs.len());
+        state.elf_link.args.just_symbols.push(value);
+        state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
     }
 }

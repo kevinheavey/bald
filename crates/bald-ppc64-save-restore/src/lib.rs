@@ -13,325 +13,103 @@ use bald_elf_types::{
 use bald_input_storage::LinkStorage;
 use bald_input_types::{MemberUnit, RawInput};
 
-/// Each routine's entry label (empty for an instruction inside one) and the
-/// instruction at that position; a routine runs to the next `blr`.
-// Integer ranges keep unused PPC helper names out of the process relocation table.
-const NAMES: &str = concat!(
-    "_savegpr0_14",
-    "_savegpr0_15",
-    "_savegpr0_16",
-    "_savegpr0_17",
-    "_savegpr0_18",
-    "_savegpr0_19",
-    "_savegpr0_20",
-    "_savegpr0_21",
-    "_savegpr0_22",
-    "_savegpr0_23",
-    "_savegpr0_24",
-    "_savegpr0_25",
-    "_savegpr0_26",
-    "_savegpr0_27",
-    "_savegpr0_28",
-    "_savegpr0_29",
-    "_savegpr0_30",
-    "_savegpr0_31",
-    "_restgpr0_14",
-    "_restgpr0_15",
-    "_restgpr0_16",
-    "_restgpr0_17",
-    "_restgpr0_18",
-    "_restgpr0_19",
-    "_restgpr0_20",
-    "_restgpr0_21",
-    "_restgpr0_22",
-    "_restgpr0_23",
-    "_restgpr0_24",
-    "_restgpr0_25",
-    "_restgpr0_26",
-    "_restgpr0_27",
-    "_restgpr0_28",
-    "_restgpr0_29",
-    "_restgpr0_30",
-    "_restgpr0_31",
-    "_savegpr1_14",
-    "_savegpr1_15",
-    "_savegpr1_16",
-    "_savegpr1_17",
-    "_savegpr1_18",
-    "_savegpr1_19",
-    "_savegpr1_20",
-    "_savegpr1_21",
-    "_savegpr1_22",
-    "_savegpr1_23",
-    "_savegpr1_24",
-    "_savegpr1_25",
-    "_savegpr1_26",
-    "_savegpr1_27",
-    "_savegpr1_28",
-    "_savegpr1_29",
-    "_savegpr1_30",
-    "_savegpr1_31",
-    "_restgpr1_14",
-    "_restgpr1_15",
-    "_restgpr1_16",
-    "_restgpr1_17",
-    "_restgpr1_18",
-    "_restgpr1_19",
-    "_restgpr1_20",
-    "_restgpr1_21",
-    "_restgpr1_22",
-    "_restgpr1_23",
-    "_restgpr1_24",
-    "_restgpr1_25",
-    "_restgpr1_26",
-    "_restgpr1_27",
-    "_restgpr1_28",
-    "_restgpr1_29",
-    "_restgpr1_30",
-    "_restgpr1_31",
-    "_savefpr_14",
-    "_savefpr_15",
-    "_savefpr_16",
-    "_savefpr_17",
-    "_savefpr_18",
-    "_savefpr_19",
-    "_savefpr_20",
-    "_savefpr_21",
-    "_savefpr_22",
-    "_savefpr_23",
-    "_savefpr_24",
-    "_savefpr_25",
-    "_savefpr_26",
-    "_savefpr_27",
-    "_savefpr_28",
-    "_savefpr_29",
-    "_savefpr_30",
-    "_savefpr_31",
-    "_restfpr_14",
-    "_restfpr_15",
-    "_restfpr_16",
-    "_restfpr_17",
-    "_restfpr_18",
-    "_restfpr_19",
-    "_restfpr_20",
-    "_restfpr_21",
-    "_restfpr_22",
-    "_restfpr_23",
-    "_restfpr_24",
-    "_restfpr_25",
-    "_restfpr_26",
-    "_restfpr_27",
-    "_restfpr_28",
-    "_restfpr_29",
-    "_restfpr_30",
-    "_restfpr_31",
-    "_savevr_20",
-    "_savevr_21",
-    "_savevr_22",
-    "_savevr_23",
-    "_savevr_24",
-    "_savevr_25",
-    "_savevr_26",
-    "_savevr_27",
-    "_savevr_28",
-    "_savevr_29",
-    "_savevr_30",
-    "_savevr_31",
-    "_restvr_20",
-    "_restvr_21",
-    "_restvr_22",
-    "_restvr_23",
-    "_restvr_24",
-    "_restvr_25",
-    "_restvr_26",
-    "_restvr_27",
-    "_restvr_28",
-    "_restvr_29",
-    "_restvr_30",
-    "_restvr_31",
-);
-const ROUTINES: [(u16, u8, u32); 180] = [
-    (0, 12, 0xf9c1_ff70),    // std r14,-144(r1)
-    (12, 12, 0xf9e1_ff78),   // std r15,-136(r1)
-    (24, 12, 0xfa01_ff80),   // std r16,-128(r1)
-    (36, 12, 0xfa21_ff88),   // std r17,-120(r1)
-    (48, 12, 0xfa41_ff90),   // std r18,-112(r1)
-    (60, 12, 0xfa61_ff98),   // std r19,-104(r1)
-    (72, 12, 0xfa81_ffa0),   // std r20,-96(r1)
-    (84, 12, 0xfaa1_ffa8),   // std r21,-88(r1)
-    (96, 12, 0xfac1_ffb0),   // std r22,-80(r1)
-    (108, 12, 0xfae1_ffb8),  // std r23,-72(r1)
-    (120, 12, 0xfb01_ffc0),  // std r24,-64(r1)
-    (132, 12, 0xfb21_ffc8),  // std r25,-56(r1)
-    (144, 12, 0xfb41_ffd0),  // std r26,-48(r1)
-    (156, 12, 0xfb61_ffd8),  // std r27,-40(r1)
-    (168, 12, 0xfb81_ffe0),  // std r28,-32(r1)
-    (180, 12, 0xfba1_ffe8),  // std r29,-24(r1)
-    (192, 12, 0xfbc1_fff0),  // std r30,-16(r1)
-    (204, 12, 0xfbe1_fff8),  // std r31,-8(r1)
-    (0, 0, 0xf801_0010),     // std r0,16(r1)
-    (0, 0, 0x4e80_0020),     // blr
-    (216, 12, 0xe9c1_ff70),  // ld r14,-144(r1)
-    (228, 12, 0xe9e1_ff78),  // ld r15,-136(r1)
-    (240, 12, 0xea01_ff80),  // ld r16,-128(r1)
-    (252, 12, 0xea21_ff88),  // ld r17,-120(r1)
-    (264, 12, 0xea41_ff90),  // ld r18,-112(r1)
-    (276, 12, 0xea61_ff98),  // ld r19,-104(r1)
-    (288, 12, 0xea81_ffa0),  // ld r20,-96(r1)
-    (300, 12, 0xeaa1_ffa8),  // ld r21,-88(r1)
-    (312, 12, 0xeac1_ffb0),  // ld r22,-80(r1)
-    (324, 12, 0xeae1_ffb8),  // ld r23,-72(r1)
-    (336, 12, 0xeb01_ffc0),  // ld r24,-64(r1)
-    (348, 12, 0xeb21_ffc8),  // ld r25,-56(r1)
-    (360, 12, 0xeb41_ffd0),  // ld r26,-48(r1)
-    (372, 12, 0xeb61_ffd8),  // ld r27,-40(r1)
-    (384, 12, 0xeb81_ffe0),  // ld r28,-32(r1)
-    (396, 12, 0xe801_0010),  // ld r0,16(r1)
-    (0, 0, 0xeba1_ffe8),     // ld r29,-24(r1)
-    (0, 0, 0x7c08_03a6),     // mtlr r0
-    (0, 0, 0xebc1_fff0),     // ld r30,-16(r1)
-    (0, 0, 0xebe1_fff8),     // ld r31,-8(r1)
-    (0, 0, 0x4e80_0020),     // blr
-    (408, 12, 0xebc1_fff0),  // ld r30,-16(r1)
-    (420, 12, 0xe801_0010),  // ld r0,16(r1)
-    (0, 0, 0xebe1_fff8),     // ld r31,-8(r1)
-    (0, 0, 0x7c08_03a6),     // mtlr r0
-    (0, 0, 0x4e80_0020),     // blr
-    (432, 12, 0xf9cc_ff70),  // std r14,-144(r12)
-    (444, 12, 0xf9ec_ff78),  // std r15,-136(r12)
-    (456, 12, 0xfa0c_ff80),  // std r16,-128(r12)
-    (468, 12, 0xfa2c_ff88),  // std r17,-120(r12)
-    (480, 12, 0xfa4c_ff90),  // std r18,-112(r12)
-    (492, 12, 0xfa6c_ff98),  // std r19,-104(r12)
-    (504, 12, 0xfa8c_ffa0),  // std r20,-96(r12)
-    (516, 12, 0xfaac_ffa8),  // std r21,-88(r12)
-    (528, 12, 0xfacc_ffb0),  // std r22,-80(r12)
-    (540, 12, 0xfaec_ffb8),  // std r23,-72(r12)
-    (552, 12, 0xfb0c_ffc0),  // std r24,-64(r12)
-    (564, 12, 0xfb2c_ffc8),  // std r25,-56(r12)
-    (576, 12, 0xfb4c_ffd0),  // std r26,-48(r12)
-    (588, 12, 0xfb6c_ffd8),  // std r27,-40(r12)
-    (600, 12, 0xfb8c_ffe0),  // std r28,-32(r12)
-    (612, 12, 0xfbac_ffe8),  // std r29,-24(r12)
-    (624, 12, 0xfbcc_fff0),  // std r30,-16(r12)
-    (636, 12, 0xfbec_fff8),  // std r31,-8(r12)
-    (0, 0, 0x4e80_0020),     // blr
-    (648, 12, 0xe9cc_ff70),  // ld r14,-144(r12)
-    (660, 12, 0xe9ec_ff78),  // ld r15,-136(r12)
-    (672, 12, 0xea0c_ff80),  // ld r16,-128(r12)
-    (684, 12, 0xea2c_ff88),  // ld r17,-120(r12)
-    (696, 12, 0xea4c_ff90),  // ld r18,-112(r12)
-    (708, 12, 0xea6c_ff98),  // ld r19,-104(r12)
-    (720, 12, 0xea8c_ffa0),  // ld r20,-96(r12)
-    (732, 12, 0xeaac_ffa8),  // ld r21,-88(r12)
-    (744, 12, 0xeacc_ffb0),  // ld r22,-80(r12)
-    (756, 12, 0xeaec_ffb8),  // ld r23,-72(r12)
-    (768, 12, 0xeb0c_ffc0),  // ld r24,-64(r12)
-    (780, 12, 0xeb2c_ffc8),  // ld r25,-56(r12)
-    (792, 12, 0xeb4c_ffd0),  // ld r26,-48(r12)
-    (804, 12, 0xeb6c_ffd8),  // ld r27,-40(r12)
-    (816, 12, 0xeb8c_ffe0),  // ld r28,-32(r12)
-    (828, 12, 0xebac_ffe8),  // ld r29,-24(r12)
-    (840, 12, 0xebcc_fff0),  // ld r30,-16(r12)
-    (852, 12, 0xebec_fff8),  // ld r31,-8(r12)
-    (0, 0, 0x4e80_0020),     // blr
-    (864, 11, 0xd9c1_ff70),  // stfd f14,-144(r1)
-    (875, 11, 0xd9e1_ff78),  // stfd f15,-136(r1)
-    (886, 11, 0xda01_ff80),  // stfd f16,-128(r1)
-    (897, 11, 0xda21_ff88),  // stfd f17,-120(r1)
-    (908, 11, 0xda41_ff90),  // stfd f18,-112(r1)
-    (919, 11, 0xda61_ff98),  // stfd f19,-104(r1)
-    (930, 11, 0xda81_ffa0),  // stfd f20,-96(r1)
-    (941, 11, 0xdaa1_ffa8),  // stfd f21,-88(r1)
-    (952, 11, 0xdac1_ffb0),  // stfd f22,-80(r1)
-    (963, 11, 0xdae1_ffb8),  // stfd f23,-72(r1)
-    (974, 11, 0xdb01_ffc0),  // stfd f24,-64(r1)
-    (985, 11, 0xdb21_ffc8),  // stfd f25,-56(r1)
-    (996, 11, 0xdb41_ffd0),  // stfd f26,-48(r1)
-    (1007, 11, 0xdb61_ffd8), // stfd f27,-40(r1)
-    (1018, 11, 0xdb81_ffe0), // stfd f28,-32(r1)
-    (1029, 11, 0xdba1_ffe8), // stfd f29,-24(r1)
-    (1040, 11, 0xdbc1_fff0), // stfd f30,-16(r1)
-    (1051, 11, 0xdbe1_fff8), // stfd f31,-8(r1)
-    (0, 0, 0xf801_0010),     // std r0,16(r1)
-    (0, 0, 0x4e80_0020),     // blr
-    (1062, 11, 0xc9c1_ff70), // lfd f14,-144(r1)
-    (1073, 11, 0xc9e1_ff78), // lfd f15,-136(r1)
-    (1084, 11, 0xca01_ff80), // lfd f16,-128(r1)
-    (1095, 11, 0xca21_ff88), // lfd f17,-120(r1)
-    (1106, 11, 0xca41_ff90), // lfd f18,-112(r1)
-    (1117, 11, 0xca61_ff98), // lfd f19,-104(r1)
-    (1128, 11, 0xca81_ffa0), // lfd f20,-96(r1)
-    (1139, 11, 0xcaa1_ffa8), // lfd f21,-88(r1)
-    (1150, 11, 0xcac1_ffb0), // lfd f22,-80(r1)
-    (1161, 11, 0xcae1_ffb8), // lfd f23,-72(r1)
-    (1172, 11, 0xcb01_ffc0), // lfd f24,-64(r1)
-    (1183, 11, 0xcb21_ffc8), // lfd f25,-56(r1)
-    (1194, 11, 0xcb41_ffd0), // lfd f26,-48(r1)
-    (1205, 11, 0xcb61_ffd8), // lfd f27,-40(r1)
-    (1216, 11, 0xcb81_ffe0), // lfd f28,-32(r1)
-    (1227, 11, 0xe801_0010), // ld r0,16(r1)
-    (0, 0, 0xcba1_ffe8),     // lfd f29,-24(r1)
-    (0, 0, 0x7c08_03a6),     // mtlr r0
-    (0, 0, 0xcbc1_fff0),     // lfd f30,-16(r1)
-    (0, 0, 0xcbe1_fff8),     // lfd f31,-8(r1)
-    (0, 0, 0x4e80_0020),     // blr
-    (1238, 11, 0xcbc1_fff0), // lfd f30,-16(r1)
-    (1249, 11, 0xe801_0010), // ld r0,16(r1)
-    (0, 0, 0xcbe1_fff8),     // lfd f31,-8(r1)
-    (0, 0, 0x7c08_03a6),     // mtlr r0
-    (0, 0, 0x4e80_0020),     // blr
-    (1260, 10, 0x3980_ff40), // li r12,-192
-    (0, 0, 0x7e8c_01ce),     // stvx v20,r12,r0
-    (1270, 10, 0x3980_ff50), // li r12,-176
-    (0, 0, 0x7eac_01ce),     // stvx v21,r12,r0
-    (1280, 10, 0x3980_ff60), // li r12,-160
-    (0, 0, 0x7ecc_01ce),     // stvx v22,r12,r0
-    (1290, 10, 0x3980_ff70), // li r12,-144
-    (0, 0, 0x7eec_01ce),     // stvx v23,r12,r0
-    (1300, 10, 0x3980_ff80), // li r12,-128
-    (0, 0, 0x7f0c_01ce),     // stvx v24,r12,r0
-    (1310, 10, 0x3980_ff90), // li r12,-112
-    (0, 0, 0x7f2c_01ce),     // stvx v25,r12,r0
-    (1320, 10, 0x3980_ffa0), // li r12,-96
-    (0, 0, 0x7f4c_01ce),     // stvx v26,r12,r0
-    (1330, 10, 0x3980_ffb0), // li r12,-80
-    (0, 0, 0x7f6c_01ce),     // stvx v27,r12,r0
-    (1340, 10, 0x3980_ffc0), // li r12,-64
-    (0, 0, 0x7f8c_01ce),     // stvx v28,r12,r0
-    (1350, 10, 0x3980_ffd0), // li r12,-48
-    (0, 0, 0x7fac_01ce),     // stvx v29,r12,r0
-    (1360, 10, 0x3980_ffe0), // li r12,-32
-    (0, 0, 0x7fcc_01ce),     // stvx v30,r12,r0
-    (1370, 10, 0x3980_fff0), // li r12,-16
-    (0, 0, 0x7fec_01ce),     // stvx v31,r12,r0
-    (0, 0, 0x4e80_0020),     // blr
-    (1380, 10, 0x3980_ff40), // li r12,-192
-    (0, 0, 0x7e8c_00ce),     // lvx v20,r12,r0
-    (1390, 10, 0x3980_ff50), // li r12,-176
-    (0, 0, 0x7eac_00ce),     // lvx v21,r12,r0
-    (1400, 10, 0x3980_ff60), // li r12,-160
-    (0, 0, 0x7ecc_00ce),     // lvx v22,r12,r0
-    (1410, 10, 0x3980_ff70), // li r12,-144
-    (0, 0, 0x7eec_00ce),     // lvx v23,r12,r0
-    (1420, 10, 0x3980_ff80), // li r12,-128
-    (0, 0, 0x7f0c_00ce),     // lvx v24,r12,r0
-    (1430, 10, 0x3980_ff90), // li r12,-112
-    (0, 0, 0x7f2c_00ce),     // lvx v25,r12,r0
-    (1440, 10, 0x3980_ffa0), // li r12,-96
-    (0, 0, 0x7f4c_00ce),     // lvx v26,r12,r0
-    (1450, 10, 0x3980_ffb0), // li r12,-80
-    (0, 0, 0x7f6c_00ce),     // lvx v27,r12,r0
-    (1460, 10, 0x3980_ffc0), // li r12,-64
-    (0, 0, 0x7f8c_00ce),     // lvx v28,r12,r0
-    (1470, 10, 0x3980_ffd0), // li r12,-48
-    (0, 0, 0x7fac_00ce),     // lvx v29,r12,r0
-    (1480, 10, 0x3980_ffe0), // li r12,-32
-    (0, 0, 0x7fcc_00ce),     // lvx v30,r12,r0
-    (1490, 10, 0x3980_fff0), // li r12,-16
-    (0, 0, 0x7fec_00ce),     // lvx v31,r12,r0
-    (0, 0, 0x4e80_0020),     // blr
-];
+// Pack the labels at compile time. The executable only needs integer offsets
+// into one string, without a dynamic relocation per entry point.
+const BLR: u32 = 0x4e80_0020;
+const LOAD_LR: u32 = 0xe801_0010; // ld r0,16(r1)
+const MTLR: u32 = 0x7c08_03a6; // mtlr r0
+
+struct Routines {
+    names: [u8; 1500],
+    words: [(u16, u8, u32); 180],
+    bytes: usize,
+    count: usize,
+}
+
+impl Routines {
+    const fn emit(&mut self, word: u32) {
+        self.words[self.count].2 = word;
+        self.count += 1;
+    }
+
+    // Label the next instruction. All entry points have two-digit registers.
+    const fn label(&mut self, prefix: &[u8], reg: u8) {
+        let start = self.bytes;
+        let mut i = 0;
+        while i < prefix.len() {
+            self.names[start + i] = prefix[i];
+            i += 1;
+        }
+        self.names[start + i] = b'0' + reg / 10;
+        self.names[start + i + 1] = b'0' + reg % 10;
+        self.bytes += i + 2;
+        self.words[self.count] = (start as u16, (i + 2) as u8, 0);
+    }
+
+    // The stack-pointer variants also save or restore the link register.
+    // For restores, entry 29 starts a separate return sequence so the load
+    // of LR can overlap the remaining register loads.
+    const fn scalar(&mut self, prefix: &[u8], opcode: u32, base: u32, restore: bool) {
+        let mut reg = 14;
+        while reg < 32 {
+            self.label(prefix, reg);
+            if restore && base == 1 && (reg == 29 || reg == 31) {
+                self.emit(LOAD_LR);
+            }
+            self.emit(scalar_word(opcode, base, reg));
+            if restore && base == 1 && reg == 29 {
+                self.emit(MTLR);
+                self.emit(scalar_word(opcode, base, 30));
+                self.emit(scalar_word(opcode, base, 31));
+                self.emit(BLR);
+            }
+            reg += 1;
+        }
+        if base == 1 {
+            self.emit(if restore { MTLR } else { 0xf801_0010 }); // mtlr r0 or std r0,16(r1)
+        }
+        self.emit(BLR);
+    }
+
+    const fn vector(&mut self, prefix: &[u8], opcode: u32) {
+        let mut reg = 20;
+        while reg < 32 {
+            self.label(prefix, reg);
+            self.emit(0x3980_0000 | displacement(reg, 16)); // li r12,offset
+            self.emit(opcode | (reg as u32) << 21); // stvx/lvx vN,r12,r0
+            reg += 1;
+        }
+        self.emit(BLR);
+    }
+}
+
+// Register 31 occupies the last slot below the base.
+const fn displacement(reg: u8, size: u32) -> u32 {
+    0x1_0000 - (32 - reg as u32) * size
+}
+
+const fn scalar_word(opcode: u32, base: u32, reg: u8) -> u32 {
+    opcode | (reg as u32) << 21 | base << 16 | displacement(reg, 8)
+}
+
+const TABLE: Routines = {
+    let mut table = Routines { names: [0; 1500], words: [(0, 0, 0); 180], bytes: 0, count: 0 };
+    table.scalar(b"_savegpr0_", 0xf800_0000, 1, false);
+    table.scalar(b"_restgpr0_", 0xe800_0000, 1, true);
+    table.scalar(b"_savegpr1_", 0xf800_0000, 12, false);
+    table.scalar(b"_restgpr1_", 0xe800_0000, 12, true);
+    table.scalar(b"_savefpr_", 0xd800_0000, 1, false);
+    table.scalar(b"_restfpr_", 0xc800_0000, 1, true);
+    table.vector(b"_savevr_", 0x7c0c_01ce);
+    table.vector(b"_restvr_", 0x7c0c_00ce);
+    assert!(table.bytes == table.names.len() && table.count == table.words.len());
+    table
+};
+const NAMES: &str = match str::from_utf8(&TABLE.names) {
+    Ok(names) => names,
+    Err(_) => panic!("invalid routine label"),
+};
+const ROUTINES: &[(u16, u8, u32)] = &TABLE.words;
 
 /// The member's name in diagnostics and maps.
 const MEMBER_NAME: &str = "<bald: ppc64 register save/restore routines>";
@@ -368,7 +146,7 @@ pub fn routine(target: u64, base: Option<u64>) -> Option<Routine> {
     }
     let start = usize::try_from(offset / 4).ok()?;
     let tail = ROUTINES.get(start..)?;
-    let len = tail.iter().position(|word| word.2 == 0x4e80_0020)? + 1;
+    let len = tail.iter().position(|word| word.2 == BLR)? + 1;
     Some(Routine { words: &tail[..len] })
 }
 

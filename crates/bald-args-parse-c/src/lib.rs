@@ -36,7 +36,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
 ) -> Result<bool> {
     match arg {
         "--toc-sort" | "--no-toc-sort" => {
-            state.elf_layout.control.no_toc_sort = arg == "--no-toc-sort";
+            state.elf_layout.args.control.no_toc_sort = arg == "--no-toc-sort";
             return Ok(true);
         }
         "--split-stack-adjust-size" => {
@@ -84,12 +84,12 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(true);
     }
     if let Some(mode) = bald_args_values::power10_stubs(arg, state.common.mode.lld())? {
-        state.optimization.power10_stubs = mode;
+        state.optimization.args.power10_stubs = mode;
         return Ok(true);
     }
     if matches!(arg, "--xosegment" | "--no-xosegment") {
-        state.elf_layout.xosegment = arg == "--xosegment";
-        state.elf_layout.control.xosegment = state.elf_layout.xosegment;
+        state.elf_layout.args.xosegment = arg == "--xosegment";
+        state.elf_layout.args.control.xosegment = state.elf_layout.args.xosegment;
         return Ok(true);
     }
     if compat::handle(arg)? {
