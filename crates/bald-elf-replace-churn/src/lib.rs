@@ -241,7 +241,7 @@ pub fn churned_paths(
     };
     let came: Vec<ChangedInput> = if added.len() > 1 && rayon::current_thread_index().is_some() {
         use rayon::prelude::*;
-        added.par_iter().map(read).collect::<Result<_, _>>()?
+        par.iter(&added).map(read).collect::<Result<_, _>>()?
     } else {
         added.iter().map(read).collect::<Result<_, _>>()?
     };

@@ -163,7 +163,7 @@ pub fn forget(working: &Path) {
 /// move, called after all WorkingFileGuards finish. The callback must use
 /// only async-signal-safe operations.
 #[cfg(unix)]
-pub static ROLLBACK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+pub static ROLLBACK: bald_par::Once<fn()> = bald_par::Once::new();
 
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int) {

@@ -24,7 +24,7 @@ fn ranges<'r>(state: &State, rows: impl Iterator<Item = &'r Row>) -> Vec<(u64, u
 
 /// The names the image defines in `ranges` (sorted, disjoint RVA ranges),
 /// with their bindings: the full link's and those patches added.
-fn names_in(state: &State, ranges: &[(u64, u64)]) -> Vec<(u128, u64, u32)> {
+fn names_in(par: &bald_par::Par, state: &State, ranges: &[(u64, u64)]) -> Vec<(u128, u64, u32)> {
     use rayon::prelude::*;
     let inside = |rva: u64| {
         let at = ranges.partition_point(|range| range.0 <= rva);
@@ -34,8 +34,7 @@ fn names_in(state: &State, ranges: &[(u64, u64)]) -> Vec<(u128, u64, u32)> {
         Some(Resolved::Defined { rva, out }) if inside(rva) => Some((key, rva, out)),
         _ => None,
     };
-    let mut names: Vec<_> =
-        (0..state.names.len()).into_par_iter().filter_map(|at| found(state.names.at(at).0)).collect();
+    let mut names: Vec<_> = par.into_iter(0..state.names.len()).filter_map(|at| found(state.names.at(at).0)).collect();
     names.extend(
         state.added.to_vec().iter().filter(|b| state.names.search(b.key).is_err()).filter_map(|b| found(b.key)),
     );
@@ -46,11 +45,11 @@ fn names_in(state: &State, ranges: &[(u64, u64)]) -> Vec<(u128, u64, u32)> {
 /// (a CRT's end marker), and its owner, whose own uses of it no record
 /// lists: replayed first, as a moved definition's users are. None when a
 /// user cannot be told.
-pub(crate) fn users(state: &State, previous: &[Row], moved: &[u32]) -> Option<Vec<u32>> {
+pub(crate) fn users(par: &bald_par::Par, state: &State, previous: &[Row], moved: &[u32]) -> Option<Vec<u32>> {
     let rows: Vec<&Row> = previous.iter().filter(|row| moved.binary_search(&row.owner).is_ok()).collect();
     let ranges = ranges(state, rows.iter().copied());
     let mut users = Vec::new();
-    for (key, rva, _) in names_in(state, &ranges) {
+    for (key, rva, _) in names_in(par, state, &ranges) {
         let start = |row: &&Row| state.outputs[row.output as usize].rva + row.offset;
         users.extend(rows.iter().filter(|row| (start(row)..start(row) + row.len).contains(&rva)).map(|row| row.owner));
         let found = bald_pe_incr_live_users::users(state, key)?;
@@ -68,7 +67,7 @@ pub(crate) fn users(state: &State, previous: &[Row], moved: &[u32]) -> Option<Ve
 /// so. Names in a row move with it; its owner's slot (a placed object's) or
 /// runs (a cold object's, which in a table's extent are its rows alone)
 /// follow, and the ordered proof keeps its rows for the next patch.
-pub(crate) fn commit(state: &mut State) -> Result<(), String> {
+pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), String> {
     let Some(groups) = state.ordered.as_ref().filter(|g| !g.moved.is_empty()) else {
         return Ok(());
     };
@@ -105,7 +104,7 @@ pub(crate) fn commit(state: &mut State) -> Result<(), String> {
     let mut extents = extent(&mut groups.previous.iter());
     extents.extend(extent(&mut groups.projected.iter()));
     let ranges_old = ranges(state, groups.previous.iter().filter(is_moved));
-    let names = names_in(state, &ranges_old);
+    let names = names_in(par, state, &ranges_old);
     let shifted = |rva: u64| {
         moves.iter().find_map(|m| {
             let base = state.outputs[m.output as usize].rva;

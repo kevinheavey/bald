@@ -13,6 +13,7 @@ fn append(side: &mut Vec<Vec<u8>>, file: &[u8]) {
 
 /// Preserve input-symbol tracing and return cref bytes for the chosen sink.
 #[cold]
+#[expect(clippy::too_many_arguments, reason = "the report's inputs and the Par it runs on")]
 pub fn render(
     par: &bald_par::Par,
     files: &[FileRef],
