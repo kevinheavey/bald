@@ -1272,6 +1272,15 @@ declined by the policy (over 4 GiB of changed inputs).
   (`Replacing::moved`, one list per section). Every kept-out row is
   written back, moved or not: the reflow clears the whole extent (the
   first version zeroed unmoved entries; the fuzzer found it).
+  On O3DE (main at 62b57e6568, after 31a905b68e, which made `.text$mn` a
+  registry and every code edit a 647,268-row reflow, was reverted):
+  OpenParticleSystem's commit `2bffdd5081` patches in 1.27 s (it took
+  40.9 s before the cold fix and fell back after). `bea48c72a7` grows the
+  8 MiB `.data$r` RTTI table past its extent, which a reflow moves whole:
+  the `.data` reserve is too small. `53c2867a48` now gets past the table
+  and refuses a COMDAT stand-in whose copy differs from its provider's.
+  Matching kept-out rows by scanning took 401 s with 647,268 rows: they
+  are found by hash.
 
 Regression check of Godot (38 commits) and Blender (60) on this: Blender
 57 patched (was 56). Godot's version bump `07e41850ef` linked in full:
@@ -1651,7 +1660,8 @@ Still open:
   full link.
 - Check that a patched image runs, not just that `patch-link` appears:
   31a905b68e's suffix-group reflow made every ruff patch crash at start
-  (reverted in 62b57e6568; `D:ald-logs91uff-patch-check.ps1` on
+  (reverted in 62b57e6568; `D:ald-logs91
+uff-patch-check.ps1` on
   CHERRY-WIN reproduces it).
 - That worker keeps the compiler PDBs mapped
   (`bald-pe-driver-finish` maps them for the input cache's note), so a
