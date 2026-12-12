@@ -145,7 +145,7 @@ pub fn assign_addresses<'link>(
                 common: symbols.common_sec,
                 tls_common: symbols.tls_common_sec,
                 lld: options.sections.lld,
-                dynamic: layout.synthetic.dyn_info.as_ref(),
+                dynamic: layout.dyn_info.as_ref(),
             },
         )?;
     }
@@ -211,7 +211,7 @@ pub fn assign_addresses<'link>(
         strip_all: options.strip_all,
         emit_relocs: options.emit_relocs,
         resolution,
-        dyn_info: &mut layout.synthetic.dyn_info,
+        dyn_info: &mut layout.dyn_info,
         common_sec: symbols.common_sec,
         tls_common_sec: symbols.tls_common_sec,
         common_sec_base: symbols.block_bases.commons,
@@ -263,7 +263,7 @@ pub fn assign_addresses<'link>(
             1
         },
     });
-    let bulk_copies = layout.synthetic.dyn_info.as_mut().and_then(|dynamic| {
+    let bulk_copies = layout.dyn_info.as_mut().and_then(|dynamic| {
         bald_performance_policy::symbols::PRODUCTION
             .bulk_copy_assignment(dynamic.metadata.copies.len())
             .then(|| std::mem::take(&mut dynamic.metadata.copies))
@@ -333,11 +333,7 @@ pub fn assign_addresses<'link>(
             .any(|id| resolution.globals[id.index()].lost_copy != bald_resolve_types::LostCopy::None);
     let relocation_needed = if gc_undefined || all_relocation_needed {
         let candidates = (!all_relocation_needed && resolution.undefined_assigned.is_empty()).then(|| {
-            gc_relocation_candidates(
-                par,
-                resolution,
-                layout.synthetic.dyn_info.as_ref().map(|info| &info.metadata.dynsym_map),
-            )
+            gc_relocation_candidates(par, resolution, layout.dyn_info.as_ref().map(|info| &info.metadata.dynsym_map))
         });
         relocation_globals(par, files, &layout.sections.placements, resolution, &layout.synthetic.eh, candidates)?
     } else {
@@ -376,7 +372,7 @@ pub fn assign_addresses<'link>(
         && !image.pie
         && options.sections.script.is_none()
         && options.version_script.is_none()
-        && layout.synthetic.dyn_info.is_none();
+        && layout.dyn_info.is_none();
     let fast_regular_globals = prep.emit_symtab
         && !prep.record_origins
         && (relaxing
@@ -479,7 +475,7 @@ pub fn assign_addresses<'link>(
         Vec::new()
     };
     drop(resolve_context);
-    let save_owners = layout.synthetic.dyn_info.is_some() || target.arch.is_riscv();
+    let save_owners = layout.dyn_info.is_some() || target.arch.is_riscv();
     if save_owners && !symbols.script_sym_sections.is_empty() {
         use bald_script_env::SectionRef;
         use bald_script_expr::eval::SymbolSection;
@@ -518,7 +514,7 @@ pub fn assign_addresses<'link>(
         }
     }
     // Empty default descriptions still move with the image in .dynsym.
-    if layout.synthetic.dyn_info.is_some() && prep.empty_bound_owners.iter().any(Option::is_some) {
+    if layout.dyn_info.is_some() && prep.empty_bound_owners.iter().any(Option::is_some) {
         for name in [
             b"_end".as_slice(),
             b"end",
@@ -586,7 +582,6 @@ pub fn assign_addresses<'link>(
                     .find(|s| layout.sections.outsecs[**s].flags & bald_elf_types::SHF_TLS != 0)
                     .copied(),
                 b"_GLOBAL_OFFSET_TABLE_" => layout
-                    .synthetic
                     .dyn_info
                     .as_ref()
                     .and_then(|d| d.layout.plt.entries().map(|p| p.got).or(d.layout.plt.reserved()))
@@ -628,18 +623,18 @@ pub fn assign_addresses<'link>(
             (options.version_script, options.dynamic_list),
             (
                 options.sections.lld,
-                layout.synthetic.dyn_info.is_some(),
-                layout.synthetic.dyn_info.as_ref().is_some_and(|info| info.metadata.gnu_hidden_calls.is_some()),
+                layout.dyn_info.is_some(),
+                layout.dyn_info.as_ref().is_some_and(|info| info.metadata.gnu_hidden_calls.is_some()),
             ),
             storage.name_classes_current(),
         );
         bald_layout_assign_records::localize_call_records(
             &mut global_records,
-            layout.synthetic.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
+            layout.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
             options.localize_hidden,
         );
     }
-    if let Some(dynamic) = layout.synthetic.dyn_info.as_ref() {
+    if let Some(dynamic) = layout.dyn_info.as_ref() {
         bald_layout_assign_records::imported_version_names(&mut global_records, dynamic, storage);
     }
     let file_symbol_context = FileSymbolContext {
@@ -658,7 +653,7 @@ pub fn assign_addresses<'link>(
         removed: Default::default(),
         stripped_debug: options.stripped_debug,
     };
-    let localize_hidden = image.shared || options.localize_hidden && layout.synthetic.dyn_info.is_some();
+    let localize_hidden = image.shared || options.localize_hidden && layout.dyn_info.is_some();
     // GNU exports synthesized bounds even with hidden/internal visibility.
     // Script-localized records still stay local; ordinary definitions do too.
     let gnu_bounds: FxHashSet<&[u8]> = resolution
@@ -841,7 +836,7 @@ pub fn assign_addresses<'link>(
             merge: &layout.sections.merge,
             values: &values,
             symbol_flags: &symbol_flags,
-            global_flags: &layout.synthetic.global_flags,
+            global_flags: &layout.global_flags,
             iplt: (&layout.synthetic.iplt, layout.synthetic.ifunc_sections.map(|sections| sections.iplt)),
             x86_relax: target.relax,
             lld: options.sections.lld,
@@ -880,7 +875,7 @@ pub fn assign_addresses<'link>(
 }
 #[inline(never)]
 fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {
-    let dynamic = layout.synthetic.dyn_info.as_mut().unwrap();
+    let dynamic = layout.dyn_info.as_mut().unwrap();
     for copy in copies.iter().rev() {
         if let Some(global) = resolution.globals.get(copy.global.index())
             && matches!(global.def, Definition::Dynamic { .. })
@@ -893,7 +888,7 @@ fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resoluti
 }
 fn moved_from_removed_sections(
     symbols: &mut bald_layout_assign_state::PreparedSymbols,
-    sections: &bald_layout_assign_state::PreparedSections<'_>,
+    sections: &bald_layout_types::SectionLayout<'_>,
     script: &bald_script_sections::Sections,
 ) {
     use bald_script_env::SectionRef;

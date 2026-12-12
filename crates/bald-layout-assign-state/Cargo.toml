@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-script-type-choices.workspace = true
-bald-got-types.workspace = true
 bald-script-expr.workspace = true
 bald-layout-placement.workspace = true
 rustc-hash.workspace = true

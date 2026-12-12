@@ -155,22 +155,21 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             };
             let (mut copy, mut copy_value) = (*global, resolution.values.get(index));
             self.resolve_general(index.index(), (&mut copy, &mut copy_value))?;
-            let dynamic = self.layout.synthetic.dyn_info.as_ref();
+            let dynamic = self.layout.dyn_info.as_ref();
             if !self.lld
                 && matches!(global.def, Definition::Dynamic { .. })
                 && let Some(address) = dynamic.and_then(|d| d.plt_addr(&self.layout.sections.outsecs, index))
             {
                 copy_value = SymbolValue::resolved(address);
             }
-            if let (Definition::Dynamic { .. }, Some(bulk), Some(d)) =
-                (global.def, bulk, self.layout.synthetic.dyn_info.as_ref())
+            if let (Definition::Dynamic { .. }, Some(bulk), Some(d)) = (global.def, bulk, self.layout.dyn_info.as_ref())
                 && d.plt_addr(&self.layout.sections.outsecs, index).is_none()
                 && let Some(slot) = bulk.iter().find(|c| c.global == index)
             {
                 copy_value = SymbolValue::resolved(slot.address);
             }
             if let Definition::Dynamic { weak, source, .. } = global.def
-                && !self.layout.synthetic.dyn_info.as_ref().is_some_and(|d| {
+                && !self.layout.dyn_info.as_ref().is_some_and(|d| {
                     (bulk.unwrap_or(&d.metadata.copies).iter()).any(|c| c.global == index)
                         || d.link_storage(index, weak && (self.lld || source.dso().is_none()), |_| None).is_some()
                 })
@@ -617,10 +616,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);
                 }
-                if global.name() == b"_DYNAMIC"
-                    && self.prep.arch.is_aarch64()
-                    && self.layout.synthetic.dyn_info.is_some()
-                {
+                if global.name() == b"_DYNAMIC" && self.prep.arch.is_aarch64() && self.layout.dyn_info.is_some() {
                     global.def = Definition::LinkerDefined;
                     return self.resolve_general(global_index, (global, assigned));
                 }
@@ -632,7 +628,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     && global.strong_ref().is_none()
                     // GNU ld lists one in a static executable never, and in
                     // a non-PIE dynamic one only when .dynsym imports it.
-                    && self.layout.synthetic.dyn_info.as_ref().is_none_or(|info| {
+                    && self.layout.dyn_info.as_ref().is_none_or(|info| {
                         info.layout.dt_flags_1 & bald_elf_types::DF_1_PIE == 0
                             && info.metadata.dynsym_map.get(GlobalId::from_usize_unchecked(global_index)).is_none()
                     })
@@ -640,7 +636,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     || (!self.lld
                         && global.strong_ref().is_some()
                         && (global.strong_ref() != Some(StrongReference::Forced)
-                            || self.layout.synthetic.dyn_info.is_none()
+                            || self.layout.dyn_info.is_none()
                                 && (global.tls != 0 || global.lost_copy != LostCopy::None))
                         && !self.prep.emit_relocs
                         && self.relocation_needed.get(global_index) != Some(&true))
@@ -701,7 +697,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 let (mut copied, mut canonical, mut sym_type, mut size) = (false, false, sym_type, size);
                 let mut st_other = 0;
                 let mut listed = true;
-                if let Some(dynamic) = &self.layout.synthetic.dyn_info {
+                if let Some(dynamic) = &self.layout.dyn_info {
                     let global_id = GlobalId::from_usize_unchecked(global_index);
                     listed = (!self.lld && global.strong_ref() == Some(StrongReference::Forced))
                         || dynamic.metadata.dynsym_map.get(global_id).is_some()
@@ -773,7 +769,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             Definition::LinkerDefined => {
                 if global.name() == b"_GLOBAL_OFFSET_TABLE_"
                     && self.layout.synthetic.got_sec.is_none()
-                    && self.layout.synthetic.dyn_info.is_none()
+                    && self.layout.dyn_info.is_none()
                     && !self.symbols.by_name.contains_key(b".got.plt".as_slice())
                 {
                     *assigned = SymbolValue::ZERO;

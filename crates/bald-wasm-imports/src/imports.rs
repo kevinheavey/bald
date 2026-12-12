@@ -1,4 +1,3 @@
-use crate::definitions::Definitions;
 use crate::{
     Options,
     object::{Import, Stub, Symbol},
@@ -16,99 +15,73 @@ use bald_wasm_wrap::wrap::{import_spelling, output_name};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
 pub struct ImportsInputs<'ctx, 'a> {
+    pub selection: &'ctx mut bald_wasm_gc_types::SelectionState<'a>,
     pub lazy_data: HashSet<&'a str>,
-    pub active: Vec<bool>,
-    pub defs: Definitions<'a>,
     pub diagnostics: &'ctx bald_args_diagnostics::Diagnostics,
-    pub exports: BTreeMap<String, (usize, usize)>,
-    pub libraries: Vec<bald_wasm_dso::dso::Library>,
-    pub live_code: bald_wasm_values::reachable::Reachable,
-    pub live_data: bald_wasm_values::reachable::Reachable,
+    pub live_code: &'ctx bald_wasm_values::reachable::Reachable,
+    pub live_data: &'ctx bald_wasm_values::reachable::Reachable,
     pub live_globals: &'ctx BTreeSet<(usize, usize)>,
     pub live_symbols: bald_wasm_values::reachable::Reachable,
-    pub memory64: bool,
-    pub objects: Vec<bald_wasm_object::object::Object<'a>>,
     pub opts: &'ctx Options,
-
-    pub resolution_cache: bald_wasm_values::values::ResolutionCache,
     pub shared_definitions: hashbrown::HashMap<String, usize>,
-    pub table64: bool,
     pub timer: &'ctx mut bald_timing::Timer,
     /// The types of `__wasm_set_tls_base` and, with cooperative threading,
     /// `__wasm_get_tls_base`.
     pub tls_type: u32,
     pub get_tls_base_type: Option<u32>,
-    pub type_maps: Vec<Vec<u32>>,
-    pub want_ctors: bool,
+    pub type_maps: &'ctx [Vec<u32>],
     pub stubs: hashbrown::HashMap<String, Vec<String>>,
-    pub linker_names: BTreeSet<String>,
 }
 pub struct Imports<'a> {
-    pub active: Vec<bool>,
     /// Collected TLS synthetics, named as in wasm-ld's --print-gc-sections.
     pub collected_tls: bald_wasm_options::CollectedTls,
-    pub defs: Definitions<'a>,
     pub dynamic_got: BTreeMap<(usize, usize), u32>,
-    pub exports: BTreeMap<String, (usize, usize)>,
     pub global_imports: Vec<bald_wasm_object::object::Import<'a>>,
     pub imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
     pub init_tls: bool,
-    pub libraries: Vec<bald_wasm_dso::dso::Library>,
-    pub live_code: bald_wasm_values::reachable::Reachable,
-    pub live_data: bald_wasm_values::reachable::Reachable,
-    pub memory64: bool,
-    pub objects: Vec<bald_wasm_object::object::Object<'a>>,
-    pub pointer_type: u8,
-    pub resolution_cache: bald_wasm_values::values::ResolutionCache,
     pub symbols: Vec<(usize, usize)>,
     pub synthetic_global_ids: hashbrown::HashMap<SyntheticGlobal, u32>,
     pub synthetic_globals: Vec<(SyntheticGlobal, bool)>,
-    pub table64: bool,
     pub tag_imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
-    pub type_maps: Vec<Vec<u32>>,
     pub values: bald_wasm_values::values::SymbolValues,
-    pub want_ctors: bool,
     pub weak_functions: Vec<Stub>,
 }
 pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let ImportsInputs {
+        selection,
         lazy_data,
-        active,
-        defs,
         diagnostics,
-        mut exports,
-        libraries,
         live_code,
         live_data,
         live_globals,
         live_symbols,
-        memory64,
-        objects,
         opts,
-
-        resolution_cache,
         shared_definitions,
-        table64,
         timer,
         tls_type,
         get_tls_base_type,
         type_maps,
-        mut want_ctors,
         stubs,
-        linker_names,
     } = input;
-    let pointer_type = if memory64 { 0x7eu8 } else { 0x7fu8 };
-    let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(&objects, &defs, r));
+    let objects = &selection.objects;
+    let active = &selection.active;
+    let defs = &selection.defs;
+    let libraries = &selection.libraries;
+    let resolution_cache = &selection.resolution_cache;
+    let exports = &mut selection.exports;
+    let memory64 = selection.memory64;
+    let pointer_type = selection.pointer_type;
+    let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
     let mut imports = Vec::<(Import, u32)>::new();
     let mut import_ids = HashMap::new();
     let mut symbols = live_symbols.into_sorted_positions();
     let mut import_symbols = bald_wasm_import_identities::FunctionImports::new(&symbols);
-    let import_names = import_names(&objects, &active, &defs)?;
+    let import_names = import_names(objects, active, defs)?;
     let mut tls_base_functions = HashSet::new();
     if let Some(get_type) = get_tls_base_type.filter(|_| !opts.relocatable()) {
         for (name, ty) in [("__wasm_set_tls_base", tls_type), ("__wasm_get_tls_base", get_type)] {
             if let Some(&r) = defs.get(name).filter(|&&(o, s)| !objects[o].symbols[s].undefined()) {
-                check_tls_signature(&objects, r, memory64, name)?;
+                check_tls_signature(objects, r, memory64, name)?;
                 continue;
             }
             let index = imports.len() as u32;
@@ -117,7 +90,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             imports.push((Import { module: "env", name, ty: 0 }, ty));
             tls_base_functions.insert(name);
         }
-        for o in (objects.iter().zip(&active)).filter(|(_, a)| **a).map(|(o, _)| o) {
+        for o in (objects.iter().zip(active)).filter(|(_, a)| **a).map(|(o, _)| o) {
             let uses_global = o.symbols.iter().any(|s| {
                 s.kind == 2
                     && s.undefined()
@@ -138,8 +111,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let called_directly = || {
         called_directly.get_or_init(|| {
             bald_wasm_import_names::direct_calls(
-                &objects,
-                &active,
+                objects,
+                active,
                 live_code.iter(),
                 live_data.iter(),
                 live_globals,
@@ -158,7 +131,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         .filter(|s| s.undefined() && s.weak())
                         .map(|s| s.name)
                         .collect();
-                    (objects.iter().zip(&active))
+                    (objects.iter().zip(active))
                         .filter(|(_, active)| **active)
                         .flat_map(|(o, _)| &o.symbols)
                         .filter(|s| s.undefined() && !s.weak() && !s.local())
@@ -205,7 +178,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             ("__table_base", false),
             ("__table_base32", false),
         ] {
-            if name == "__table_base32" && !(memory64 && !table64) {
+            if name == "__table_base32" && !(memory64 && !selection.table64) {
                 continue;
             }
             if name == opts.stack_pointer_name() && !stack_pointer() {
@@ -301,7 +274,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             let compatible = match (s.kind, export.kind) {
                 (0, ExportType::Function(index)) => {
                     !opts.diagnostics.check_shared_signatures
-                        || library.types.equivalent(index, &o.type_info, function_type_index(&objects, *r)?)
+                        || library.types.equivalent(index, &o.type_info, function_type_index(objects, *r)?)
                 }
                 (1, ExportType::Global(ty)) => ty == u32::from(pointer_type),
                 (2, ExportType::Global(ty)) => {
@@ -316,14 +289,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
         match (s.kind, s.name) {
             (0, "__wasm_call_ctors") => {
-                ensure!(function_signature_is(&objects, *r, &[])?, "invalid __wasm_call_ctors signature");
-                want_ctors = true;
+                ensure!(function_signature_is(objects, *r, &[])?, "invalid __wasm_call_ctors signature");
+                selection.want_ctors = true;
             }
             (0, name) if tls_base_functions.contains(name) => {
                 let (index, _) = import_symbols.get(name, position).unwrap();
                 // Clang 23's wasm64-wasip3 objects declare these with i32
                 // values; wasm-ld then writes an invalid module.
-                check_tls_signature(&objects, *r, memory64, name)?;
+                check_tls_signature(objects, *r, memory64, name)?;
                 values.insert(*r, u64::from(index));
             }
             (2, name @ ("__memory_base" | "__table_base" | "__stack_pointer" | "__init_stack_pointer"))
@@ -345,7 +318,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
             (0, "__wasm_init_tls") if opts.multithreaded() => {
                 ensure!(
-                    function_signature_is(&objects, *r, &[u32::from(pointer_type)])?,
+                    function_signature_is(objects, *r, &[u32::from(pointer_type)])?,
                     "invalid __wasm_init_tls signature"
                 );
                 init_tls = true;
@@ -399,7 +372,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             // tool conventions allow (LLD #198509): unlike a function or data
             // reference, no compiler leaves one undefined by mistake.
             (5, _) => {}
-            (1, name) if linker_names.contains(name) => {}
+            (1, name) if selection.linker_names.contains(name) => {}
             // Dynamic weak data stays loader-supplied unless hidden.
             (1, _)
                 if (weak(s)
@@ -557,7 +530,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
     }
     let aliases = import_symbols.finish();
-    signature_conflicts(&objects, &active, resolve)?;
+    signature_conflicts(objects, active, resolve)?;
     if let Some(name) = import_mismatches.first() {
         anyhow::bail!("import signature mismatch for {name}");
     }
@@ -639,7 +612,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             );
         }
     }
-    aliases.publish(&resolution_cache);
+    aliases.publish(resolution_cache);
     if opts.pic() {
         let mut imported_addresses = Vec::new();
         let mut seen_addresses = HashSet::new();
@@ -688,7 +661,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             let s = &objects[r.0].symbols[r.1];
             if !s.undefined() && !(s.kind == 0 && renamed.contains(&(r.0, s.index))) {
                 // Explicit export names also govern definitions reached by GOT lookup.
-                add_export(&mut exports, output_name(opts, s.name).into(), r)?;
+                add_export(exports, output_name(opts, s.name).into(), r)?;
             }
             let module = if s.kind == 0 { GotModule::Func } else { GotModule::Mem }.name();
             let index = *global_import_ids.entry((module, output_name(opts, s.name))).or_insert_with(|| {
@@ -901,11 +874,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         Vec::new()
     } else {
         let initializers =
-            !live_globals.is_empty() || objects.iter().zip(&active).any(|(o, a)| *a && o.runtime_element_segments);
+            !live_globals.is_empty() || objects.iter().zip(active).any(|(o, a)| *a && o.runtime_element_segments);
         bald_wasm_stubs::order_stubs(
-            &objects,
-            &live_code,
-            &live_data,
+            objects,
+            live_code,
+            live_data,
             |r| {
                 (initializers && called_directly().contains(&r))
                     || exported_functions.get_or_init(|| exports.values().copied().collect()).contains(&r)
@@ -915,12 +888,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     };
     let imports_before_weak = imports.len();
     if opts.shared() {
-        bald_wasm_import_names::weak_calls(opts, &objects, &symbols, called_directly(), &type_maps, &mut imports)?;
+        bald_wasm_import_names::weak_calls(opts, objects, &symbols, called_directly(), type_maps, &mut imports)?;
     }
     if imports.len() > 1
         && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
         && let Some(map) =
-            bald_wasm_import_names::function_order::reorder(opts, &objects, &active, &import_names, &mut imports)
+            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports)
     {
         for &r in &symbols {
             if objects[r.0].symbols[r.1].kind == 0
@@ -932,7 +905,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
     }
     if let Some(map) =
-        bald_wasm_import_names::type_import_order::reorder_tags(&objects, &active, &symbols, &mut tag_imports, |r| {
+        bald_wasm_import_names::type_import_order::reorder_tags(objects, active, &symbols, &mut tag_imports, |r| {
             values.get(&r).copied()
         })
     {
@@ -947,29 +920,16 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     }
     timer.phase("wasm-imports");
     Ok(Imports {
-        active,
         collected_tls,
-        defs,
         dynamic_got,
-        exports,
         global_imports,
         imports,
         init_tls,
-        libraries,
-        live_code,
-        live_data,
-        memory64,
-        objects,
-        pointer_type,
-        resolution_cache,
         symbols,
         synthetic_global_ids,
         synthetic_globals,
-        table64,
         tag_imports,
-        type_maps,
         values,
-        want_ctors,
         weak_functions,
     })
 }

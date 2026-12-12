@@ -132,7 +132,7 @@ pub fn bulk_copy_records(
     context: &GlobalResolveContext<'_, '_>,
     copies: &[CopyRelocation],
 ) {
-    let Some(dynamic) = &context.layout().synthetic.dyn_info else {
+    let Some(dynamic) = &context.layout().dyn_info else {
         return;
     };
     let outsecs = &context.layout().sections.outsecs;
@@ -250,7 +250,7 @@ fn canonical_ifunc_records(
     resolution: &Resolution<'_>,
     context: &GlobalResolveContext<'_, '_>,
 ) {
-    let dynamic = context.layout().synthetic.dyn_info.as_ref().filter(|info| {
+    let dynamic = context.layout().dyn_info.as_ref().filter(|info| {
         !info.metadata.lld && !info.metadata.shared && info.layout.dt_flags_1 & bald_elf_types::DF_1_PIE == 0
     });
     let canonical = dynamic.into_iter().flat_map(|info| info.metadata.dynsyms.iter().copied().map(GotTarget::global));
@@ -441,7 +441,7 @@ pub fn finish_records<'link>(
         script_symbol_records(records, resolution, context);
     }
     if !context.lld()
-        && let Some(dynamic) = &context.layout().synthetic.dyn_info
+        && let Some(dynamic) = &context.layout().dyn_info
     {
         for (&id, &(kind, size)) in &dynamic.metadata.dynsym_undef_overrides {
             if matches!(resolution.globals[id.index()].def, Definition::Section(_))
@@ -467,15 +467,11 @@ pub fn metadata_locals(
     want_got: bool,
 ) -> Vec<(Sym, &'static [u8])> {
     let layout = context.layout();
-    let dynamic = layout.synthetic.dyn_info.as_ref().map(|d| d.layout.dynamic_sec);
+    let dynamic = layout.dyn_info.as_ref().map(|d| d.layout.dynamic_sec);
     let got = want_got
         .then(|| {
             layout.synthetic.got_sec.or_else(|| {
-                layout
-                    .synthetic
-                    .dyn_info
-                    .as_ref()
-                    .and_then(|d| d.layout.plt.entries().map(|p| p.got).or(d.layout.plt.reserved()))
+                layout.dyn_info.as_ref().and_then(|d| d.layout.plt.entries().map(|p| p.got).or(d.layout.plt.reserved()))
             })
         })
         .flatten();
@@ -490,12 +486,10 @@ pub fn metadata_locals(
         ),
         (
             b"_PROCEDURE_LINKAGE_TABLE_".as_slice(),
-            (!context.lld()
-                && layout.synthetic.dyn_info.as_ref().is_some_and(|info| info.metadata.arch.gnu_plt_symbol()))
-            .then(|| layout.synthetic.dyn_info.as_ref().and_then(|info| info.layout.plt.entries().map(|p| p.code)))
-            .flatten(),
+            (!context.lld() && layout.dyn_info.as_ref().is_some_and(|info| info.metadata.arch.gnu_plt_symbol()))
+                .then(|| layout.dyn_info.as_ref().and_then(|info| info.layout.plt.entries().map(|p| p.code)))
+                .flatten(),
             layout
-                .synthetic
                 .dyn_info
                 .as_ref()
                 .and_then(|info| info.layout.plt.entries())

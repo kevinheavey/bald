@@ -668,7 +668,6 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         // even in the otherwise disposable thunk-planning layout.
         && context
             .layout
-            .synthetic
             .dyn_info
             .as_ref()
             .and_then(|dynamic| dynamic.layout.memtag_globals.as_ref())
@@ -897,7 +896,7 @@ pub fn global_slot<const WIDE: bool>(
                 bald_resolve_types::Definition::WeakUndef => UNBOUND_IMPORT,
                 bald_resolve_types::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
                 bald_resolve_types::Definition::Dynamic { .. } => {
-                    u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
+                    u8::from(context.layout.dyn_info.as_ref().is_none_or(|dynamic| {
                         dynamic.metadata.shared
                             || (value.resolved_value() == 0
                                 && !dynamic.metadata.canonical_plts.contains(&global_index)

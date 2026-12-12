@@ -82,7 +82,7 @@ impl<'a, 'link> Planner<'a, 'link> {
         if let Some(session) = reuse {
             session.save();
         }
-        let dynamic = layout.synthetic.dyn_info.as_ref().filter(|info| info.layout.memtag_globals.is_none());
+        let dynamic = layout.dyn_info.as_ref().filter(|info| info.layout.memtag_globals.is_none());
         let Some(dynamic) = dynamic else {
             return Ok(None);
         };
@@ -92,8 +92,8 @@ impl<'a, 'link> Planner<'a, 'link> {
             got: &layout.synthetic.got,
             got_addr: layout.synthetic.got_addr,
             iplt: &layout.synthetic.iplt,
-            abs64_sites: &layout.synthetic.abs64_sites,
-            global_flags: &layout.synthetic.global_flags,
+            abs64_sites: &layout.abs64_sites,
+            global_flags: &layout.global_flags,
             glob_dat: &dynamic.metadata.glob_dat,
             pie: sections.image.pie || sections.image.shared,
             unaligned_words: bald_reloc::unaligned_dynamic_word(sections.target.arch, sections.lld, 1),

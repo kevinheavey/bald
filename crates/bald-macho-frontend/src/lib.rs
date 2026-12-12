@@ -31,33 +31,37 @@ impl NativeBackend for Backend {
             }
         }
         let request = bald_macho_driver::LinkRequest {
-            inputs: &args.common.inputs,
-            lib_dirs: &args.common.lib_dirs,
-            output: &args.common.output,
+            load: bald_macho_load_types::LoadRequest {
+                inputs: &args.common.inputs,
+                lib_dirs: &args.common.lib_dirs,
+                output: &args.common.output,
+                // Static startup bypasses dyld; dynamic images enter `_main`.
+                entry: if args.common.entry.explicit() { args.common.entry.text() } else { "" },
+                shared: args.common.shared,
+                relocatable: args.common.relocatable,
+                init: args.common.init.as_deref(),
+                trace: args.common.trace != 0,
+                why_load: args.macho.why_load,
+                llvm_options: &args.common.llvm_options,
+                options: &args.macho,
+                undefined: &undefined,
+                incremental: args.elf.linking.incremental,
+                // Both dylib passes share the stubs either one locates.
+                reexports: &Default::default(),
+            },
             output_name: &args.common.output_name,
             output_transaction,
-            // Static startup bypasses dyld; dynamic images enter `_main`.
-            entry: if args.common.entry.explicit() { args.common.entry.text() } else { "" },
             strip_all: args.common.strip_all,
             strip_debug: args.common.strip_debug,
             discard_locals: args.common.discard_locals,
             icf: args.common.icf,
-            shared: args.common.shared,
             soname: args.common.soname.as_deref(),
-            relocatable: args.common.relocatable,
             force_common: args.elf.linking.force_common,
             rpaths: &args.common.rpath,
-            init: args.common.init.as_deref(),
             map_file: args.common.map_file.as_deref(),
-            trace: args.common.trace != 0,
-            why_load: args.macho.why_load,
-            llvm_options: &args.common.llvm_options,
-            options: &args.macho,
-            undefined: &undefined,
             static_executable: args.macho.static_executable,
             widen_pool: pool::allows_automatic_route(execution.runtime.workers, args.common.threads),
             stats: args.common.stats,
-            incremental: args.elf.linking.incremental,
         };
         let run = |par: &bald_par::Par| {
             bald_macho_driver::link(par, input_context, cache_commit, diagnostics, request, timer)
