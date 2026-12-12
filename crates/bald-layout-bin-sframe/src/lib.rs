@@ -26,8 +26,11 @@ pub fn merge(
     let inputs: Vec<InputSectionId> = {
         (par.iter(&*placements).enumerate())
             .flat_map_iter(|(file, placements)| {
+                // An empty input (GNU as 2.45's, for an object with nothing
+                // to unwind, such as glibc's Scrt1.o) holds no table.
                 (placements.iter().enumerate())
                     .filter(move |(_, placement)| placement.out_sec.output_section() == Some(output))
+                    .filter(move |&(shndx, _)| files[file].sections[shndx].sh_size != 0)
                     .map(move |(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
             })
             .collect()
