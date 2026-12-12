@@ -66,18 +66,18 @@ fn definition_output(state: &ParseState<'_>) -> Option<std::path::PathBuf> {
 pub fn optimization(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf: bool) {
     if state.pe.profile {
         if !explicit_ref {
-            state.elf_layout.gc_sections = true;
+            state.elf_layout.args.gc_sections = true;
         }
         if !explicit_icf {
             state.common.icf = IcfRequest::Mode(IcfArg::None);
         }
-    } else if state.pe.lld_link && !state.elf_link.incremental {
+    } else if state.pe.lld_link && !state.elf_link.args.incremental {
         // lld-link and link.exe: /OPT:REF unless /DEBUG, and /OPT:ICF with
         // REF. Bald's /INCREMENTAL keeps everything for later edits.
         if !explicit_ref {
-            state.elf_layout.gc_sections = !state.pe.debug_keep_sections;
+            state.elf_layout.args.gc_sections = !state.pe.debug_keep_sections;
         }
-        if !explicit_icf && state.elf_layout.gc_sections {
+        if !explicit_icf && state.elf_layout.args.gc_sections {
             state.common.icf = IcfRequest::Mode(IcfArg::All);
         }
     }

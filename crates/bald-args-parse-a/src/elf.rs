@@ -32,11 +32,15 @@ fn image_base(text: &str, state: &State<'_>) -> Result<u64> {
     }
 }
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, state: State<'_>) -> Result<bool> {
+    let layout = &mut state.elf_layout.args;
+    let dynamic = &mut state.elf_dynamic.args;
+    let linking = &mut state.elf_link.args;
+    let reports = &mut state.diagnostics.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         "-soname" | "-h" | "--soname" => state.common.soname = Some(next(arg)?.to_string()),
-        "-E" | "--export-dynamic" | "-export-dynamic" => state.elf_link.export_dynamic = true,
-        "--no-export-dynamic" => state.elf_link.export_dynamic = false,
+        "-E" | "--export-dynamic" | "-export-dynamic" => linking.export_dynamic = true,
+        "--no-export-dynamic" => linking.export_dynamic = false,
         "-rpath" | "--rpath" => state.common.rpath.push(next(arg)?.to_string()),
         "--image-base" => state.common.image_base = Some(image_base(next(arg)?, &state)?),
         s if s.starts_with("--image-base=") => {
@@ -56,35 +60,31 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 &mut state.common.aux_files,
                 (state.common.chroot.as_deref(), state.lib_dirs),
                 next(arg)?,
-                &mut state.elf_dynamic.dynamic_list,
+                &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
                 state.common.mode.lld(),
             )?;
-            state.elf_dynamic.dynamic_list_symbolic = true;
+            dynamic.dynamic_list_symbolic = true;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
         "--dynamic-list-data" => {
-            state.elf_dynamic.dynamic_list.get_or_insert_with(Default::default).add_all_data();
-            state.elf_dynamic.dynamic_list_symbolic = true;
-            state.elf_dynamic.dynamic_data = true;
+            dynamic.dynamic_list.get_or_insert_with(Default::default).add_all_data();
+            dynamic.dynamic_list_symbolic = true;
+            dynamic.dynamic_data = true;
         }
         "--dynamic-list-cpp-new" => {
-            state.elf_dynamic.dynamic_list.get_or_insert_with(Default::default).add_cpp_new();
-            state.elf_dynamic.dynamic_list_symbolic = true;
+            dynamic.dynamic_list.get_or_insert_with(Default::default).add_cpp_new();
+            dynamic.dynamic_list_symbolic = true;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
         "--dynamic-list-cpp-typeinfo" => {
-            state.elf_dynamic.dynamic_list.get_or_insert_with(Default::default).add_cpp_typeinfo();
-            state.elf_dynamic.dynamic_list_symbolic = true;
+            dynamic.dynamic_list.get_or_insert_with(Default::default).add_cpp_typeinfo();
+            dynamic.dynamic_list_symbolic = true;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
         "--export-dynamic-symbol" => {
             let pattern = next(arg)?;
-            state
-                .elf_dynamic
-                .dynamic_list
-                .get_or_insert_with(Default::default)
-                .add_str_for(pattern, state.common.mode.lld())?;
+            dynamic.dynamic_list.get_or_insert_with(Default::default).add_str_for(pattern, state.common.mode.lld())?;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
         "--export-dynamic-symbol-list" => {
@@ -92,7 +92,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 &mut state.common.aux_files,
                 (state.common.chroot.as_deref(), state.lib_dirs),
                 next(arg)?,
-                &mut state.elf_dynamic.dynamic_list,
+                &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
                 state.common.mode.lld(),
             )?;
@@ -101,21 +101,21 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         s if s.starts_with("--unresolved-symbols=") => {
             state.elf_link.z.unresolved.set_mode(parse_unresolved(&s["--unresolved-symbols=".len()..])?)
         }
-        "--no-undefined-version" => state.elf_dynamic.no_undefined_version = true,
-        "--undefined-version" => state.elf_dynamic.no_undefined_version = false,
-        "--wrap" => state.elf_dynamic.wrap.push(next(arg)?.to_string()),
-        "-rpath-link" | "--rpath-link" => state.elf_dynamic.rpath_link.push(next(arg)?.to_string()),
-        "--enable-new-dtags" => state.elf_dynamic.legacy_rpath = false,
-        "--disable-new-dtags" => state.elf_dynamic.legacy_rpath = true,
-        "--no-dynamic-linker" => state.elf_layout.dynamic_linker.clear(),
+        "--no-undefined-version" => dynamic.no_undefined_version = true,
+        "--undefined-version" => dynamic.no_undefined_version = false,
+        "--wrap" => dynamic.wrap.push(next(arg)?.to_string()),
+        "-rpath-link" | "--rpath-link" => dynamic.rpath_link.push(next(arg)?.to_string()),
+        "--enable-new-dtags" => dynamic.legacy_rpath = false,
+        "--disable-new-dtags" => dynamic.legacy_rpath = true,
+        "--no-dynamic-linker" => layout.dynamic_linker.clear(),
         // The last of these wins, as in lld: -Bno-symbolic cancels an
         // earlier one.
-        "-Bno-symbolic" => state.elf_dynamic.bsymbolic = Bsymbolic::Off,
-        "-Bsymbolic" => state.elf_dynamic.bsymbolic = Bsymbolic::All,
-        "-Bsymbolic-functions" => state.elf_dynamic.bsymbolic = Bsymbolic::Functions,
-        "--Bsymbolic-non-weak" | "-Bsymbolic-non-weak" => state.elf_dynamic.bsymbolic = Bsymbolic::NonWeak,
+        "-Bno-symbolic" => dynamic.bsymbolic = Bsymbolic::Off,
+        "-Bsymbolic" => dynamic.bsymbolic = Bsymbolic::All,
+        "-Bsymbolic-functions" => dynamic.bsymbolic = Bsymbolic::Functions,
+        "--Bsymbolic-non-weak" | "-Bsymbolic-non-weak" => dynamic.bsymbolic = Bsymbolic::NonWeak,
         "--Bsymbolic-non-weak-functions" | "-Bsymbolic-non-weak-functions" => {
-            state.elf_dynamic.bsymbolic = Bsymbolic::NonWeakFunctions
+            dynamic.bsymbolic = Bsymbolic::NonWeakFunctions
         }
         "--no-undefined" | "-no-undefined" => state.elf_link.z.unresolved.set_defs(),
         s if s.starts_with("--section-start=") => {
@@ -131,7 +131,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         }
         s if s.starts_with("--spare-dynamic-tags=") => {
             let value = &s["--spare-dynamic-tags=".len()..];
-            state.elf_link.spare_dynamic_tags = Some(spare_tags(value));
+            linking.spare_dynamic_tags = Some(spare_tags(value));
         }
         // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
         "--build-id" => {
@@ -140,25 +140,22 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         "--allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(true),
         "--no-allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(false),
         s if s.starts_with("--orphan-handling=") => {
-            state.elf_link.orphan_handling =
-                parse_orphan_handling(&s["--orphan-handling=".len()..], state.common.mode.lld())?
+            linking.orphan_handling = parse_orphan_handling(&s["--orphan-handling=".len()..], state.common.mode.lld())?
         }
-        "--orphan-handling" => {
-            state.elf_link.orphan_handling = parse_orphan_handling(next(arg)?, state.common.mode.lld())?
-        }
+        "--orphan-handling" => linking.orphan_handling = parse_orphan_handling(next(arg)?, state.common.mode.lld())?,
         s if s.starts_with("--dependency-file=") => {
             state.common.dependency_file = bald_driver_options::report_path(&s["--dependency-file=".len()..])
         }
         "--dependency-file" => state.common.dependency_file = bald_driver_options::report_path(next(arg)?),
         // Audit and filter libraries: names the loader acts on, carried
         // into .dynamic and nothing more.
-        "--audit" => state.elf_dynamic.audit.push(next(arg)?.to_string()),
-        s if s.starts_with("--audit=") => state.elf_dynamic.audit.push(s["--audit=".len()..].to_string()),
+        "--audit" => dynamic.audit.push(next(arg)?.to_string()),
+        s if s.starts_with("--audit=") => dynamic.audit.push(s["--audit=".len()..].to_string()),
         // GNU ld's `-P` is `--depaudit`'s short form, not `--audit`'s.
-        "--depaudit" | "-P" => state.elf_dynamic.depaudit.push(next(arg)?.to_string()),
-        s if s.starts_with("--depaudit=") => state.elf_dynamic.depaudit.push(s["--depaudit=".len()..].to_string()),
+        "--depaudit" | "-P" => dynamic.depaudit.push(next(arg)?.to_string()),
+        s if s.starts_with("--depaudit=") => dynamic.depaudit.push(s["--depaudit=".len()..].to_string()),
         // As a short option it also takes its argument joined: `-Paudit.so`.
-        s if s.len() > 2 && s.starts_with("-P") => state.elf_dynamic.depaudit.push(s[2..].to_string()),
+        s if s.len() > 2 && s.starts_with("-P") => dynamic.depaudit.push(s[2..].to_string()),
         // `--filter` only: `-F` is ld's short form for it, but it is also
         // ld64's framework search path, which the Mach-O side of this
         // linker takes and drivers pass far more often.
@@ -166,59 +163,57 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         s if s.starts_with("--filter=") => {
             state.elf_dynamic.push_filter(&s["--filter=".len()..], state.common.mode.lld())
         }
-        "--auxiliary" | "-f" => state.elf_dynamic.auxiliary.push(next(arg)?.to_string()),
-        s if s.starts_with("--auxiliary=") => state.elf_dynamic.auxiliary.push(s["--auxiliary=".len()..].to_string()),
+        "--auxiliary" | "-f" => dynamic.auxiliary.push(next(arg)?.to_string()),
+        s if s.starts_with("--auxiliary=") => dynamic.auxiliary.push(s["--auxiliary=".len()..].to_string()),
         // Executable stacks and RWX segments: ld warns about both by
         // default, and so does bald. The error forms make them fatal.
         // LLD accepts `--warn-execstack` and `--warn-shared-textrel` and ignores them.
         "--warn-execstack" | "--warn-shared-textrel" if state.common.mode.lld() => {}
         "--warn-execstack" | "--warn-execstack-objects" => {
-            state.diagnostics.warn_execstack = true;
-            state.diagnostics.warn_execstack_explicit = arg == "--warn-execstack";
+            reports.warn_execstack = true;
+            reports.warn_execstack_explicit = arg == "--warn-execstack";
         }
-        "--no-warn-execstack" => state.diagnostics.warn_execstack = false,
+        "--no-warn-execstack" => reports.warn_execstack = false,
         "--error-execstack" => {
-            state.diagnostics.error_execstack = true;
+            reports.error_execstack = true;
         }
-        "--no-error-execstack" => state.diagnostics.error_execstack = false,
-        "--warn-textrel" | "--warn-shared-textrel" => state.diagnostics.warn_textrel = Some(true),
-        "--warn-common" => state.diagnostics.warn_common = true,
-        "--no-warn-common" => state.diagnostics.warn_common = false,
+        "--no-error-execstack" => reports.error_execstack = false,
+        "--warn-textrel" | "--warn-shared-textrel" => reports.warn_textrel = Some(true),
+        "--warn-common" => reports.warn_common = true,
+        "--no-warn-common" => reports.warn_common = false,
         "--sort-common" | "--sort-common=descending" => {
-            state.elf_link.sort_common = bald_args_elf::SortCommon::Descending;
+            linking.sort_common = bald_args_elf::SortCommon::Descending;
         }
         // GNU ld's lexsup.c alias, which takes no value.
         "--sort_common" if !state.common.mode.lld() => {
-            state.elf_link.sort_common = bald_args_elf::SortCommon::Descending;
+            linking.sort_common = bald_args_elf::SortCommon::Descending;
         }
-        "--sort-common=ascending" => state.elf_link.sort_common = bald_args_elf::SortCommon::Ascending,
+        "--sort-common=ascending" => linking.sort_common = bald_args_elf::SortCommon::Ascending,
         // bald reports each undefined symbol once already, and ld itself
         // ignores constructor warnings for ELF.
         "--warn-once" | "--warn-constructors" | "--no-warn-constructors" => {}
         // A compiler-driver option mold also accepts when it leaks through.
         "-nodefaultlibs" => {}
         "--no-build-id" => state.elf_layout.build_id.apply(Request::Disable, state.common.mode.lld()),
-        "--no-warn-textrel" | "--no-warn-shared-textrel" => state.diagnostics.warn_textrel = Some(false),
+        "--no-warn-textrel" | "--no-warn-shared-textrel" => reports.warn_textrel = Some(false),
         "--warn-rwx-segments" => {
-            state.diagnostics.warn_rwx_segments = true;
-            state.diagnostics.warn_rwx_explicit = true;
+            reports.warn_rwx_segments = true;
+            reports.warn_rwx_explicit = true;
         }
-        "--no-warn-rwx-segments" => state.diagnostics.warn_rwx_segments = false,
+        "--no-warn-rwx-segments" => reports.warn_rwx_segments = false,
         "--error-rwx-segments" => {
-            state.diagnostics.error_rwx_segments = true;
+            reports.error_rwx_segments = true;
         }
-        "--no-error-rwx-segments" => state.diagnostics.error_rwx_segments = false,
+        "--no-error-rwx-segments" => reports.error_rwx_segments = false,
         // lld/mold spellings a build may reach for. Implemented:
-        "--print-icf-sections" => state.elf_layout.print_icf_sections = true,
-        "--no-print-icf-sections" => state.elf_layout.print_icf_sections = false,
-        "--keep-unique" => state.elf_layout.keep_unique.push(next(arg)?.to_string()),
-        s if s.starts_with("--keep-unique=") => {
-            state.elf_layout.keep_unique.push(s["--keep-unique=".len()..].to_string())
-        }
+        "--print-icf-sections" => layout.print_icf_sections = true,
+        "--no-print-icf-sections" => layout.print_icf_sections = false,
+        "--keep-unique" => layout.keep_unique.push(next(arg)?.to_string()),
+        s if s.starts_with("--keep-unique=") => layout.keep_unique.push(s["--keep-unique=".len()..].to_string()),
         s if s.starts_with("--spare-program-headers=") => {
-            state.elf_layout.spare_program_headers =
+            layout.spare_program_headers =
                 Some(parse_u64(&s["--spare-program-headers=".len()..]).map_err(|_| anyhow::anyhow!("{s}: bad count"))?);
-            state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::SpareProgramHeaders);
+            layout.content.explicit_elf_option = Some(ElfOnlyOption::SpareProgramHeaders);
         }
         _ => return Ok(false),
     }

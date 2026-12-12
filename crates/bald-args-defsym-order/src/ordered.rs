@@ -42,8 +42,8 @@ pub fn ordered_defsym_assignments(
         *sections = Some(Sections::from_parsed(Vec::new(), Vec::new(), Vec::new(), vec![], vec![], vec![]));
     }
     let synthetic = append_assignments(sections, assigns);
-    state.defsyms.clear();
-    state.defsym_aliases.clear();
+    state.args.defsyms.clear();
+    state.args.defsym_aliases.clear();
     state.defsym_exprs.clear();
     state.defsym_order.clear();
     Ok(synthetic)

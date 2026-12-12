@@ -30,8 +30,8 @@ fn first_script_format_and_final_cli_format_select_the_elf_writer() {
     let (lld, first, second): (bool, bool, bool) = kani::any();
     let cli = kani::any::<u8>() % 3; // no override, native ELF, binary
     state.set_lld(lld, Vec::new());
-    state.optimization.oformat_explicit = cli != 0;
-    state.optimization.oformat = (cli == 2).then_some(RawFormat::Binary);
+    state.optimization.args.oformat_explicit = cli != 0;
+    state.optimization.args.oformat = (cli == 2).then_some(RawFormat::Binary);
     state.script.format_events = vec![directive(first, 0), directive(second, 1)];
     assert!(ManuallyDrop::new(state.finish_output_format()).is_ok());
     let expected = match cli {
@@ -39,7 +39,7 @@ fn first_script_format_and_final_cli_format_select_the_elf_writer() {
         1 => lld && first,
         _ => true,
     };
-    assert!(state.optimization.oformat == expected.then_some(RawFormat::Binary));
+    assert!(state.optimization.args.oformat == expected.then_some(RawFormat::Binary));
     assert_eq!(state.script.script_targets.len(), usize::from(!first));
     if !first {
         assert!(state.script.script_targets[0].as_bytes() == b"elf");

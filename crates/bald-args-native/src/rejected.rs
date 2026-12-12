@@ -103,15 +103,15 @@ pub fn normalize_input_paths(state: &mut ParseState<'_>) {
         return;
     }
     if !state.common.mode.lld() {
-        bald_args_script::expand_sysroot_inputs(&mut state.input.inputs, state.elf_link.sysroot.as_deref());
+        bald_args_script::expand_sysroot_inputs(&mut state.input.inputs, state.elf_link.args.sysroot.as_deref());
     }
     for directory in &mut state.input.lib_dirs {
         if state.common.mode.lld() {
             if let Some(tail) = directory.to_str().and_then(|path| path.strip_prefix('=')) {
-                *directory = lld_directory(tail, state.elf_link.sysroot.as_deref());
+                *directory = lld_directory(tail, state.elf_link.args.sysroot.as_deref());
             }
         } else {
-            *directory = expand_sysroot_path(directory, state.elf_link.sysroot.as_deref());
+            *directory = expand_sysroot_path(directory, state.elf_link.args.sysroot.as_deref());
         }
     }
 }
