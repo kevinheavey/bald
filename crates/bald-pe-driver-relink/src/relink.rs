@@ -950,7 +950,11 @@ fn replace(
                 .sum();
             source.budget = bald_pe_incr_files::Costs::read(c.context.cache_read()).changed_budget(inputs);
         }
-        bald_pe_incr::replay::patch(&state, changed, removed, source, input, &resolve, &mut |name| timer.phase(name))
+        bald_par::temp_root(|par| {
+            bald_pe_incr::replay::patch(par, &state, changed, removed, source, input, &resolve, &mut |name| {
+                timer.phase(name)
+            })
+        })
     }
     .map_err(|miss| bald_pe_incremental::incremental::Miss {
         kind: miss.kind,

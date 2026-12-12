@@ -23,10 +23,12 @@ fn record(extra: &str, i386: bool) -> bool {
         ..PeOptions::default()
     };
     let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    bald_pe_write_link::link_with_pdb_timed(&objects, (&[], None), &options, &mut timer, None)
-        .unwrap()
-        .incremental_state
-        .is_some()
+    bald_test_support_par::par(|par| {
+        bald_pe_write_link::link_with_pdb_timed(par, &objects, (&[], None), &options, &mut timer, None)
+    })
+    .unwrap()
+    .incremental_state
+    .is_some()
 }
 
 #[test]

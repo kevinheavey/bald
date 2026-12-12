@@ -98,7 +98,9 @@ pub(crate) fn bindings(state: &bald_pe_incr_state::state::State, keys: &[u128]) 
     Err(miss)
 }
 
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's inputs")]
 pub fn patch<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     removed: &[String],
@@ -108,7 +110,7 @@ pub fn patch<D: AsRef<[u8]>>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Patched, Miss> {
     let mut forced = std::collections::BTreeSet::new();
-    let mut miss = match crate::once(encoded, changed, &forced, removed, &source, pdb, phase) {
+    let mut miss = match crate::once(par, encoded, changed, &forced, removed, &source, pdb, phase) {
         Ok(patch) => return Ok(patch),
         Err(miss) => miss,
     };
@@ -135,7 +137,7 @@ pub fn patch<D: AsRef<[u8]>>(
             expanded.insert(input.name, Cow::Owned(bytes));
         }
         phase("pe-replay-users");
-        match crate::once(encoded, &expanded, &forced, removed, &source, pdb, phase) {
+        match crate::once(par, encoded, &expanded, &forced, removed, &source, pdb, phase) {
             Ok(patch) => return Ok(patch),
             Err(next) => miss = next,
         }

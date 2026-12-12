@@ -67,7 +67,9 @@ pub struct Patched {
     pub state: (usize, Vec<u8>),
 }
 
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's inputs")]
 fn once<'d, D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     encoded: &[u8],
     changed: &'d BTreeMap<String, D>,
     forced: &std::collections::BTreeSet<String>,
@@ -88,13 +90,11 @@ fn once<'d, D: AsRef<[u8]>>(
     // Hashed in parallel: outside the cell's initializer, which must not wait on parallel work.
     if source.chunks.get().is_none() {
         let read = source.file.map(bald_parallel_reads::ParallelReads::new);
-        let hashes = bald_par::temp_root(|par| {
-            (read.as_ref())
-                .and_then(|reads| {
-                    image::chunk_hashes_reading(par, output.len(), |buffer, at| reads.read_exact_at(buffer, at).is_ok())
-                })
-                .unwrap_or_else(|| image::chunk_hashes(par, output))
-        });
+        let hashes = (read.as_ref())
+            .and_then(|reads| {
+                image::chunk_hashes_reading(par, output.len(), |buffer, at| reads.read_exact_at(buffer, at).is_ok())
+            })
+            .unwrap_or_else(|| image::chunk_hashes(par, output));
         let _ = source.chunks.set(hashes);
     }
     let chunks = source.chunks.wait();
@@ -129,9 +129,8 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
     bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
-    let (mut found, archives, gone, selection_proven, moved) = bald_par::temp_root(|par| {
-        expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))
-    })?;
+    let (mut found, archives, gone, selection_proven, moved) =
+        expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
     if selection_proven {
@@ -205,16 +204,14 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
-    if bald_par::temp_root(|par| {
-        bald_pe_incr_selection_order::stale(par, &state, &objects, source.cache, selection_proven, needs_guid_order)
-    }) {
+    if bald_pe_incr_selection_order::stale(par, &state, &objects, source.cache, selection_proven, needs_guid_order) {
         return Err(bald_relink_reason::Decline::because(
             bald_relink_reason::Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed",
         )
         .into());
     }
-    let ordered_users = bald_par::temp_root(|par| bald_pe_incr_ordered::affected(par, &mut state, &objects))?;
+    let ordered_users = bald_pe_incr_ordered::affected(par, &mut state, &objects)?;
     if !ordered_users.is_empty() {
         let mut miss = Miss::from("ordered contributors need their current sources");
         miss.replay = Some(
@@ -234,16 +231,16 @@ fn once<'d, D: AsRef<[u8]>>(
         .map(|(index, _)| state.objects[*index].name.clone())
         .collect();
     weak::seed_cold(&mut state, &objects, source.cache)?;
-    bald_par::temp_root(|par| bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects))?;
+    bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut cold_given_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
-    let names = (!cold.is_empty()).then(|| bald_par::temp_root(|par| cold::NameIndex::new(par, &state)));
+    let names = (!cold.is_empty()).then(|| cold::NameIndex::new(par, &state));
     for (index, object) in &objects {
         if state.objects[*index].detail.is_none()
             && let Some(names) = &names
         {
-            let rebuilt = bald_par::temp_root(|par| cold::detail(par, &state, *index, object, names))
-                .map_err(|reason| Miss::proof(reason, cold.clone()))?;
+            let rebuilt =
+                cold::detail(par, &state, *index, object, names).map_err(|reason| Miss::proof(reason, cold.clone()))?;
             retired.extend(rebuilt.gone.iter().copied());
             state.add_all(rebuilt.gone.into_iter().map(|key| (key, Resolved::Gone)).collect());
             cold_given_up.extend(rebuilt.given_up.into_iter().map(|pin| (*index, pin)));
@@ -256,24 +253,20 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
-    let (mut given_up, mut comdats) = bald_par::temp_root(|par| pull::given_up(par, &state, &objects));
+    let (mut given_up, mut comdats) = pull::given_up(par, &state, &objects);
     let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
     comdats.extend(cold_comdats);
-    if let Err(reason) =
-        bald_par::temp_root(|par| pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()))
-    {
+    if let Err(reason) = pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()) {
         return Err(Miss::proof(reason, cold));
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
-    let new_references = bald_par::temp_root(|par| pull::new_references(par, &state, &objects));
+    let new_references = pull::new_references(par, &state, &objects);
     // A selection the frontend proved (`selection_proven`) is the full
     // link's, member for member: it pulls nothing new, and no library's
     // first definer of a new reference is a member the image lacks, or it
     // would have selected that member. Parsing every archive again to find
     // so read gigabytes of Debug libraries' member headers.
-    if !selection_proven
-        && (bald_par::temp_root(|par| pull::needed(par, &state, &objects, &given_up)) || !new_references.is_empty())
-    {
+    if !selection_proven && (pull::needed(par, &state, &objects, &given_up) || !new_references.is_empty()) {
         maps.extend(state.archives.iter().map(|(path, _)| {
             if changed.contains_key(path) {
                 return None;
@@ -298,25 +291,24 @@ fn once<'d, D: AsRef<[u8]>>(
         // parallel, keeping their order.
         use bald_par::ParIteratorExt as _;
         use rayon::prelude::*;
-        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = bald_par::temp_root(|par| {
-            par.into_iter(reads)
-                .filter_map_par(|par, (path, data)| Some((path, bald_coff_archive::Archive::parse(par, data).ok()?)))
-                .collect()
-        });
+        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = par
+            .into_iter(reads)
+            .filter_map_par(|par, (path, data)| Some((path, bald_coff_archive::Archive::parse(par, data).ok()?)))
+            .collect();
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));
         }
         let linked = state.objects.len();
-        bald_par::temp_root(|par| pull::pull_all(par, &mut state, &archives, &mut objects, &given_up, &inputs))?;
+        pull::pull_all(par, &mut state, &archives, &mut objects, &given_up, &inputs)?;
         // A pulled member's reference to a moved name may fetch its new definer.
         if !moved.is_empty() && state.objects.len() > linked {
             return Err(Miss::proof("a member a patch pulls in may select by a moved index entry".into(), cold));
         }
         phase("pe-replace-pull");
     }
-    if let Some(reason) = bald_par::temp_root(|par| {
+    if let Some(reason) =
         pull::drop::dropped(par, &state, &objects, |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key))
-    }) {
+    {
         return Err(Miss::proof(reason, cold));
     }
     state.vacated = pull::vacated(&state, &objects, &given_up);
@@ -354,39 +346,32 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     let mut binding_plan =
         bald_pe_incr_absolute::plan::build(&mut state, &objects, source.cache, &mut image, &headers)?;
-    bald_par::temp_root(|par| {
-        bald_pe_incr_selection_order::prepare(
-            par,
-            &mut state,
-            &objects,
-            source.cache,
-            selection_proven,
-            needs_guid_order,
-            &mut binding_plan.bindings.pending,
-        )
-    })?;
-    let weak = bald_par::temp_root(|par| {
-        weak::prepare(
-            par,
-            &mut state,
-            &objects,
-            source.cache,
-            &mut binding_plan.bindings.pending,
-            source.weak_duplicate_diagnostics,
-        )
-    })?;
+    bald_pe_incr_selection_order::prepare(
+        par,
+        &mut state,
+        &objects,
+        source.cache,
+        selection_proven,
+        needs_guid_order,
+        &mut binding_plan.bindings.pending,
+    )?;
+    let weak = weak::prepare(
+        par,
+        &mut state,
+        &objects,
+        source.cache,
+        &mut binding_plan.bindings.pending,
+        source.weak_duplicate_diagnostics,
+    )?;
     let headers = binding_plan.headers.as_ref().unwrap_or(&headers);
     let new_headers = bald_pe_incr_sections::prepare(&mut state, &objects, &mut image, headers)?;
     let headers = new_headers.as_ref().unwrap_or(headers);
-    let ordered_headers =
-        bald_par::temp_root(|par| bald_pe_incr_ordered::project(par, &mut state, &objects, headers, &mut image))?;
+    let ordered_headers = bald_pe_incr_ordered::project(par, &mut state, &objects, headers, &mut image)?;
     let headers = ordered_headers.as_ref().unwrap_or(headers);
     let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active & 1 != 0) {
         None
     } else {
-        bald_par::temp_root(|par| {
-            bald_pe_incr_metadata::template::prepare(par, &mut state, headers, &objects, &mut image)
-        })?
+        bald_pe_incr_metadata::template::prepare(par, &mut state, headers, &objects, &mut image)?
     };
     let headers = tls_headers.as_ref().unwrap_or(headers);
     bald_pe_incr_symtab::refresh_bounds(&mut state);
@@ -400,7 +385,7 @@ fn once<'d, D: AsRef<[u8]>>(
         chunks,
         retired,
     };
-    finish(state, objects, tables, image, source.append_import_dlls, pdb, phase)
+    finish(par, state, objects, tables, image, source.append_import_dlls, pdb, phase)
         .map(|mut patched| {
             patched.extra_inputs = inputs.take_notes();
             patched
@@ -427,7 +412,9 @@ struct Tables<'a, 'cache> {
 }
 /// Lay the changed objects out, emit them, and rebuild the image's tables
 /// and the PDB.
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's tables")]
 fn finish(
+    par: &bald_par::Par,
     mut state: State,
     objects: Vec<(usize, bald_coff::CoffObject<'_>)>,
     mut tables: Tables<'_, '_>,
@@ -438,8 +425,7 @@ fn finish(
 ) -> Result<Patched, Miss> {
     // What the changed objects refer to is used from now on, by them. A
     // definition only objects of this patch refer to may move freely.
-    let auto_scope_changes =
-        bald_par::temp_root(|par| bald_pe_incr_pseudo_live::scope::refer(par, &mut state, &objects))?;
+    let auto_scope_changes = bald_pe_incr_pseudo_live::scope::refer(par, &mut state, &objects)?;
     let auto_definitions = bald_pe_incr_pseudo_live::definitions::prepare(
         &mut state,
         &objects,
@@ -461,7 +447,7 @@ fn finish(
     replay::bindings(&state, &prior_auto_bindings)?;
     // Lay every changed object out first, so each may refer to the others'
     // new definitions.
-    let mut private = bald_par::temp_root(|par| bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects))?;
+    let mut private = bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
@@ -469,9 +455,7 @@ fn finish(
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
         let invariants = tables.invariants.get(position).copied();
-        let placed = bald_par::temp_root(|par| {
-            place::place(par, &mut state, *index, object, invariants, &unwinds, &image_bytes)
-        });
+        let placed = place::place(par, &mut state, *index, object, invariants, &unwinds, &image_bytes);
         let layout = placed.map_err(|refusal| {
             let mut miss = Miss::from(refusal.reason);
             // Every moving binding's users, or none if any is unprovable.
@@ -622,7 +606,7 @@ fn finish(
         changed.extend(bindings.filter(|key| guard.pending.contains_key(key)));
     }
     aliases.extend(bald_pe_incr_root_patch::aliases::update(&mut state, changed.iter().copied())?);
-    let pseudo = bald_par::temp_root(|par| bald_pe_incr_pseudo_live::prepare(par, &mut state, &objects, &layouts))?;
+    let pseudo = bald_pe_incr_pseudo_live::prepare(par, &mut state, &objects, &layouts)?;
     if let Some(plan) = &pseudo {
         for ((key, old), (_, new)) in plan.bindings::<true>().into_iter().zip(plan.bindings::<false>()) {
             if old != new {
@@ -644,9 +628,8 @@ fn finish(
         )?;
     }
     phase("pe-replace-roots");
-    let overlay = bald_par::temp_root(|par| {
-        bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), state.guard.is_some())
-    })?;
+    let overlay =
+        bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), state.guard.is_some())?;
     let numbers = bald_pe_incr_pdb::section_numbers(&state, headers);
     phase("pe-replace-place");
     let mut code = bald_pe_incr_refs::CodeReferences::default();
@@ -686,7 +669,7 @@ fn finish(
     bald_pe_incr_metadata::rewrite(&mut state, headers, &objects, &layouts, &mut image)?;
     bald_pe_incr_metadata::guard::rewrite(&state, headers, &mut image)?;
     bald_pe_incr_directories::pdata::rewrite(&mut state, headers, &mut image, &removed, &pdata)?;
-    bald_par::temp_root(|par| bald_pe_incr_directories::relocs::rewrite(par, headers, &mut image, &removed, &bases))?;
+    bald_pe_incr_directories::relocs::rewrite(par, headers, &mut image, &removed, &bases)?;
     let mut debug_bindings = tables.absolute.debug_bindings(&imported);
     if pdb.is_some() && state.pseudo.is_some() {
         let publics = bald_pe_incr_pseudo_live::definitions::publics(&state, &objects);
@@ -718,21 +701,19 @@ fn finish(
     let sections = bald_pe_incr_directories::relocs::changed_sections(headers, &image);
     let pdb = pdb
         .map(|pdb| {
-            bald_par::temp_root(|par| {
-                bald_pe_incr_pdb::update(
-                    par,
-                    &state,
-                    headers,
-                    &objects,
-                    &layouts,
-                    &mut image,
-                    &pdb,
-                    sections.as_deref(),
-                    &tables.retired,
-                    bald_pe_incr_pdb::Bindings { publics: &debug_bindings, common: &tables.absolute.common_changes },
-                    phase,
-                )
-            })
+            bald_pe_incr_pdb::update(
+                par,
+                &state,
+                headers,
+                &objects,
+                &layouts,
+                &mut image,
+                &pdb,
+                sections.as_deref(),
+                &tables.retired,
+                bald_pe_incr_pdb::Bindings { publics: &debug_bindings, common: &tables.absolute.common_changes },
+                phase,
+            )
         })
         .transpose()?;
     let mut next_states: rustc_hash::FxHashMap<usize, Vec<u8>> =
@@ -753,7 +734,7 @@ fn finish(
     }
     image.discard_unchanged_pages();
     let _ = image.refresh_pe_checksum()?;
-    state.image_hash = bald_par::temp_root(|par| image.digest(par, tables.chunks));
+    state.image_hash = image.digest(par, tables.chunks);
     let (writes, len) = image.into_writes();
     state.revision = bald_cache_generation::fresh();
     Ok(Patched {
