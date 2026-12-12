@@ -128,38 +128,128 @@ pub fn set_subsystem(
     }
     Ok(())
 }
-/// MinGW LLD forwards OS/subsystem versions but ignores image versions.
+/// The recognized option owns its spelling, destination and forwarding rules.
+#[derive(Clone, Copy)]
+pub enum VersionComponent {
+    OsMajor,
+    OsMinor,
+    ImageMajor,
+    ImageMinor,
+    SubsystemMajor,
+    SubsystemMinor,
+}
+impl VersionComponent {
+    #[inline]
+    pub fn parse(option: &str) -> Option<Self> {
+        Some(match option {
+            "--major-os-version" => Self::OsMajor,
+            "--minor-os-version" => Self::OsMinor,
+            "--major-image-version" => Self::ImageMajor,
+            "--minor-image-version" => Self::ImageMinor,
+            "--major-subsystem-version" => Self::SubsystemMajor,
+            "--minor-subsystem-version" => Self::SubsystemMinor,
+            _ => return None,
+        })
+    }
+
+    #[inline]
+    pub fn explicit(self) -> u8 {
+        use bald_args_pe::explicit;
+        match self {
+            Self::OsMajor => explicit::OS_MAJOR,
+            Self::OsMinor => explicit::OS_MINOR,
+            Self::ImageMajor => explicit::IMAGE_MAJOR,
+            Self::ImageMinor => explicit::IMAGE_MINOR,
+            Self::SubsystemMajor => explicit::SUBSYSTEM_MAJOR,
+            Self::SubsystemMinor => explicit::SUBSYSTEM_MINOR,
+        }
+    }
+
+    fn option(self) -> &'static str {
+        match self {
+            Self::OsMajor => "--major-os-version",
+            Self::OsMinor => "--minor-os-version",
+            Self::ImageMajor => "--major-image-version",
+            Self::ImageMinor => "--minor-image-version",
+            Self::SubsystemMajor => "--major-subsystem-version",
+            Self::SubsystemMinor => "--minor-subsystem-version",
+        }
+    }
+
+    /// MinGW LLD forwards OS/subsystem versions but ignores image versions.
+    pub fn apply(self, pe: &mut bald_args_pe::PeArgs, value: &str, lld: bool) -> Result<()> {
+        if lld && matches!(self, Self::ImageMajor | Self::ImageMinor) {
+            return Ok(());
+        }
+        let minor = matches!(self, Self::OsMinor | Self::ImageMinor | Self::SubsystemMinor);
+        let value = if lld && value.is_empty() && minor {
+            0
+        } else if lld {
+            super::version_component(value)?
+        } else {
+            version_component(value, self.option(), false)?
+        };
+        if lld && !pe.header.mingw_version_components {
+            // A later forwarded COFF option can still replace this.
+            pe.header.subsystem_version = pe.header.mingw_subsystem_version;
+            pe.header.mingw_version_components = true;
+        }
+        match self {
+            Self::OsMajor => pe.header.os_version.0 = value,
+            Self::OsMinor => pe.header.os_version.1 = value,
+            Self::ImageMajor => pe.header.image_version.0 = value,
+            Self::ImageMinor => pe.header.image_version.1 = value,
+            Self::SubsystemMajor => {
+                pe.header.subsystem_version.0 = value;
+                pe.header.mingw_subsystem_version.0 = value;
+            }
+            Self::SubsystemMinor => {
+                pe.header.subsystem_version.1 = value;
+                pe.header.mingw_subsystem_version.1 = value;
+            }
+        }
+        Ok(())
+    }
+}
+/// Compatibility entry point for callers with a raw option name.
 pub fn set_version(pe: &mut bald_args_pe::PeArgs, option: &str, value: &str, lld: bool) -> Result<()> {
-    if lld && matches!(option, "--major-image-version" | "--minor-image-version") {
-        return Ok(());
-    }
-    // lld composes `major.minor` for lld-link, whose parseVersion reads an
-    // empty minor as 0.
-    let value = if lld && value.is_empty() && option.starts_with("--minor-") {
-        0
-    } else {
-        version_component(value, option, lld)?
-    };
-    if lld && !pe.header.mingw_version_components {
-        // The first numeric switch activates the component history, even if
-        // it sets an OS field. Later forwarded COFF options can replace it.
-        pe.header.subsystem_version = pe.header.mingw_subsystem_version;
-        pe.header.mingw_version_components = true;
-    }
-    match option {
-        "--major-os-version" => pe.header.os_version.0 = value,
-        "--minor-os-version" => pe.header.os_version.1 = value,
-        "--major-image-version" => pe.header.image_version.0 = value,
-        "--minor-image-version" => pe.header.image_version.1 = value,
-        "--major-subsystem-version" => {
-            pe.header.subsystem_version.0 = value;
-            pe.header.mingw_subsystem_version.0 = value;
+    VersionComponent::parse(option)
+        .ok_or_else(|| anyhow::anyhow!("unknown version option: {option}"))?
+        .apply(pe, value, lld)
+}
+
+#[test]
+fn component_selection_and_forwarding() {
+    for lld in [false, true] {
+        let mut pe = bald_args_pe::PeArgs::default();
+        let image = pe.header.image_version;
+        for (i, option) in [
+            "--major-os-version",
+            "--minor-os-version",
+            "--major-image-version",
+            "--minor-image-version",
+            "--major-subsystem-version",
+            "--minor-subsystem-version",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let component = VersionComponent::parse(option).unwrap();
+            assert_eq!(component.option(), option);
+            assert_eq!(component.explicit(), 1 << i);
+            component.apply(&mut pe, &(i + 10).to_string(), lld).unwrap();
         }
-        "--minor-subsystem-version" => {
-            pe.header.subsystem_version.1 = value;
-            pe.header.mingw_subsystem_version.1 = value;
+        assert_eq!(pe.header.os_version, (10, 11));
+        assert_eq!(pe.header.image_version, if lld { image } else { (12, 13) });
+        assert_eq!(pe.header.subsystem_version, (14, 15));
+        if lld {
+            pe.header.subsystem_version = (7, 1);
+            VersionComponent::OsMinor.apply(&mut pe, "", true).unwrap();
+            assert_eq!(pe.header.os_version, (10, 0));
+            assert_eq!(pe.header.subsystem_version, (7, 1));
+            VersionComponent::SubsystemMinor.apply(&mut pe, "", true).unwrap();
+            assert_eq!(pe.header.subsystem_version, (7, 0));
         }
-        _ => unreachable!("version option checked by parser"),
+        assert!(set_version(&mut pe, "--minor-other-version", "1", lld).is_err());
     }
-    Ok(())
 }

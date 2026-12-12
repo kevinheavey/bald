@@ -131,8 +131,23 @@ pub struct EmitOutput {
 /// already in the output file, at the same offsets, and these are their
 /// code-signature page hashes.
 pub struct EarlyWrite {
-    pub start: usize,
+    start: usize,
     hashes: Vec<[u8; 32]>,
+}
+impl EarlyWrite {
+    /// Bytes still needing both a write and a hash after the early writer joined.
+    #[inline]
+    pub fn remaining<'a>(&self, image: &'a [u8]) -> &'a [u8] {
+        &image[..self.start]
+    }
+}
+#[test]
+fn unwritten_prefix_shares_the_hash_boundary() {
+    let image = [7; 32];
+    for start in [0, 15, 16, 17, 32] {
+        let early = EarlyWrite { start, hashes: Vec::new() };
+        assert_eq!(early.remaining(&image), &image[..start]);
+    }
 }
 /// What signing an emitted image needs besides its page hashes.
 pub struct PendingSignature {
@@ -211,7 +226,7 @@ pub fn signed_page_hashes(
 ) -> Vec<[u8; 32]> {
     let signed_linkedit = &linkedit[..signature.code_signature - linkedit_start];
     let (head, early_hashes) = match early {
-        Some(early) => (&image[..early.start], early.hashes),
+        Some(early) => (early.remaining(image), early.hashes),
         None => (image, Vec::new()),
     };
     let (mut hashes, tail) = par

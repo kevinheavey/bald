@@ -3,9 +3,34 @@ use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use rustc_hash::FxHashMap;
 
+/// Declaration presence includes users dropped by dead stripping.
+#[derive(Clone, Copy)]
+pub struct Presence {
+    before: bool,
+    after: bool,
+}
+impl Presence {
+    pub fn after(self) -> bool {
+        self.after
+    }
+    pub fn lost(self) -> bool {
+        self.before && !self.after
+    }
+}
+#[test]
+fn fallback_only_on_last_declaration_loss() {
+    assert_eq!(size_of::<Presence>(), size_of::<(bool, bool)>());
+    for (before, after, lost) in [(false, false, false), (true, false, true), (false, true, false), (true, true, false)]
+    {
+        let presence = Presence { before, after };
+        assert_eq!(presence.after(), after);
+        assert_eq!(presence.lost(), lost);
+    }
+}
+
 /// Presence before and after replacing the changed objects. Consult this only
 /// for dead-only imports; live reference counters answer the ordinary case.
-pub fn library(state: &StateView<'_>, mini: &Mini, ordinal: i64) -> (bool, bool) {
+pub fn library(state: &StateView<'_>, mini: &Mini, ordinal: i64) -> Presence {
     let (mut before, mut after) = (false, false);
     for object in 0..state.object_count() {
         let retained = !mini.old.contains(&object) && !mini.removed.contains(&object);
@@ -22,7 +47,7 @@ pub fn library(state: &StateView<'_>, mini: &Mini, ordinal: i64) -> (bool, bool)
     // Provider assignments survive dead stripping even when import slots and
     // mini.weak_imports have been restricted to retained relocations.
     after |= mini.import_ordinal.values().any(|provider| provider.raw() == ordinal);
-    (before, after)
+    Presence { before, after }
 }
 
 /// Flat binds carry no provider ordinal. Preserve declaration presence and

@@ -1,5 +1,5 @@
 //! Candidate lookup/iteration, with index construction and fingerprinting untimed.
-use bald_script_spec_index::{SpecAt, SpecIndex};
+use bald_script_spec_index::{SpecAt, SpecIndexBuilder};
 use bald_symbol_pattern::Pattern;
 use std::{hint::black_box, time::Instant};
 
@@ -12,7 +12,7 @@ fn main() {
     let walk = fields[3] == "walk";
     let iterations: usize = args[2].parse().unwrap();
     let prefix = format!(".debug_{}symbol", if fields[2] == "long" { "x".repeat(240) } else { String::new() });
-    let mut index = SpecIndex::default();
+    let mut index = SpecIndexBuilder::default();
     for i in 0..count {
         let name = format!(
             "{prefix}{}",
@@ -33,7 +33,7 @@ fn main() {
         };
         index.add(SpecAt { ordinary: i % 2 == 0, priority: i, cmd_index: i as u32, item_index: i % 3 }, &[pattern]);
     }
-    index.finish();
+    let index = index.finish();
     let queries: Vec<_> = (0..64usize)
         .map(|i| {
             if shape == "miss" || count == 0 {

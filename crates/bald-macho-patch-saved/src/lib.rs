@@ -1,27 +1,83 @@
 //! What a Mach-O patch proof changes of a snapshot's records, saved so
 //! that a refused proof can hand the general placer the snapshot as it was
 //! decoded instead of its decoding it again.
-use bald_macho_patch_snapshot::{FileRecord, MemberKind, MemberRecord, Snapshot};
+use bald_macho_patch_snapshot::{FileRecord, MemberKind, MemberRecord, ObjectRecord, SectionRecord, Snapshot};
 
 type SavedMember = (String, u64, Vec<(u64, u64)>);
 
-/// What the proof changes of the changed files' records: each file's index,
-/// and its members' names and contents and sections' contents and windows
-/// before; and whether the proof went on to change more.
-#[derive(Default)]
-pub struct Saved {
+/// Recoverable edits belong to one snapshot. Consuming the trial to
+/// sign or rename the snapshot relinquishes the right to restore it.
+///
+/// ```compile_fail,E0382
+/// fn sign(trial: bald_macho_patch_saved::Saved<'_>) {
+///     let snapshot = trial.pass();
+///     trial.restore();
+/// }
+/// ```
+pub struct Saved<'a> {
+    snapshot: &'a mut Snapshot,
     files: Vec<(usize, Vec<SavedMember>)>,
-    past: bool,
 }
 
-impl Saved {
-    /// Mark the proof past the changed files: what it changes from here on
-    /// is not saved.
-    pub fn pass(&mut self) {
-        self.past = true;
+/// Only fields captured by the log are writable. Neither the file order
+/// nor either nested vector can change while a trial is recoverable.
+///
+/// ```compile_fail,E0596
+/// fn reorder(mut trial: bald_macho_patch_saved::Saved<'_>) {
+///     trial.edit(0).members.swap(0, 1);
+/// }
+/// ```
+pub struct Edit<'a, T>(&'a mut T);
+impl<T> std::ops::Deref for Edit<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        self.0
+    }
+}
+impl Edit<'_, FileRecord> {
+    pub fn members_mut(&mut self) -> impl ExactSizeIterator<Item = Edit<'_, MemberRecord>> {
+        self.0.members.iter_mut().map(Edit)
+    }
+}
+impl Edit<'_, MemberRecord> {
+    pub fn rename(&mut self, name: String) {
+        self.0.name = name;
+    }
+    pub fn set_content(&mut self, content: u64) {
+        self.0.content = content;
+    }
+    pub fn object(&mut self) -> Result<Edit<'_, ObjectRecord>, u64> {
+        match &mut self.0.kind {
+            MemberKind::Unlinked { symbols } => Err(*symbols),
+            MemberKind::Linked(object) => Ok(Edit(object)),
+        }
+    }
+}
+impl Edit<'_, ObjectRecord> {
+    pub fn sections_mut(&mut self) -> impl ExactSizeIterator<Item = Edit<'_, SectionRecord>> {
+        self.0.sections.iter_mut().map(Edit)
+    }
+}
+impl Edit<'_, SectionRecord> {
+    pub fn update(&mut self, content: u64, windows: u64) {
+        (self.0.content, self.0.windows) = (content, windows);
+    }
+}
+impl<'a> Saved<'a> {
+    pub fn new(snapshot: &'a mut Snapshot) -> Self {
+        Self { snapshot, files: Vec::new() }
     }
 
-    pub fn save(&mut self, index: usize, file: &FileRecord) {
+    pub fn snapshot(&self) -> &Snapshot {
+        self.snapshot
+    }
+
+    pub fn pass(self) -> &'a mut Snapshot {
+        self.snapshot
+    }
+
+    pub fn edit(&mut self, index: usize) -> Edit<'_, FileRecord> {
+        let file = &mut self.snapshot.files[index];
         let sections = |member: &MemberRecord| match &member.kind {
             MemberKind::Linked(object) => {
                 object.sections.iter().map(|section| (section.content, section.windows)).collect()
@@ -31,11 +87,12 @@ impl Saved {
         let members =
             file.members.iter().map(|member| (member.name.clone(), member.content, sections(member))).collect();
         self.files.push((index, members));
+        Edit(file)
     }
 
-    /// Put the saved fields back, latest first: whether the snapshot is
-    /// now as decoded.
-    pub fn restore(self, snapshot: &mut Snapshot) -> bool {
+    /// Restore in reverse order, including repeated edits of one file.
+    pub fn restore(self) {
+        let snapshot = self.snapshot;
         for (index, members) in self.files.into_iter().rev() {
             for (member, (name, content, sections)) in snapshot.files[index].members.iter_mut().zip(members) {
                 (member.name, member.content) = (name, content);
@@ -46,7 +103,6 @@ impl Saved {
                 }
             }
         }
-        !self.past
     }
 }
 
@@ -77,24 +133,21 @@ mod tests {
         };
         let mut snapshot = Snapshot { files: vec![file("x.a"), file("y.a")], ..Default::default() };
         let before = snapshot.encode();
-        let change = |snapshot: &mut Snapshot, index: usize| {
-            let member = &mut snapshot.files[index].members[0];
-            (member.name, member.content) = ("c.o".into(), 5);
-            if let MemberKind::Linked(object) = &mut member.kind {
-                (object.sections[0].content, object.sections[0].windows) = (6, 8);
-            }
-        };
-        // The same file twice, as a refusal on its second change leaves it.
-        let mut saved = Saved::default();
+        // A refusal on the third edit must undo both changes to file 1.
+        let mut saved = Saved::new(&mut snapshot);
         for index in [1, 0, 1] {
-            saved.save(index, &snapshot.files[index]);
-            change(&mut snapshot, index);
+            let mut file = saved.edit(index);
+            let mut member = file.members_mut().next().unwrap();
+            member.rename("c.o".into());
+            member.set_content(5);
+            if let Ok(mut object) = member.object() {
+                object.sections_mut().next().unwrap().update(6, 8);
+            }
         }
-        assert!(saved.restore(&mut snapshot));
+        saved.restore();
         assert_eq!(snapshot.encode(), before);
-        let mut saved = Saved::default();
-        saved.save(0, &snapshot.files[0]);
-        saved.pass();
-        assert!(!saved.restore(&mut snapshot), "a proof past the changed files cannot be undone");
+        let mut saved = Saved::new(&mut snapshot);
+        saved.edit(0).members_mut().next().unwrap().set_content(10);
+        assert_eq!(saved.pass().files[0].members[0].content, 10);
     }
 }

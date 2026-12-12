@@ -7,7 +7,7 @@ use hashbrown::HashTable;
 pub struct InternedNames {
     // The caller already computed the name hash; use it directly for routing
     // and retain it beside the packed offset/length for table growth.
-    primary: HashTable<(u64, u64)>,
+    primary: HashTable<(u64, Location)>,
     collisions: Vec<NameCollision>,
 }
 
@@ -20,9 +20,8 @@ impl InternedNames {
     /// candidate string.
     #[inline]
     fn find<'a>(&self, hash: u64, name: &[u8], bytes: impl Fn(usize, usize) -> &'a [u8]) -> Option<u32> {
-        let &(_, packed) = self.primary.find(hash, |&(stored, _)| stored == hash)?;
-        let offset = (packed & u64::from(u32::MAX)) as u32;
-        if bytes(offset as usize, (packed >> 32) as usize) == name {
+        let &(_, Location { offset, len }) = self.primary.find(hash, |&(stored, _)| stored == hash)?;
+        if bytes(offset as usize, len as usize) == name {
             return Some(offset);
         }
         (self.collisions.iter())
@@ -37,8 +36,15 @@ impl InternedNames {
         self.primary
             .entry(hash, |&(stored, _)| stored == hash, |&(hash, _)| hash)
             .and_modify(|_| self.collisions.push(NameCollision { hash, offset, len }))
-            .or_insert((hash, (u64::from(len) << 32) | u64::from(offset)));
+            .or_insert((hash, Location { offset, len }));
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Location {
+    offset: u32,
+    len: u32,
 }
 
 #[repr(C)]
@@ -132,6 +138,29 @@ mod proofs;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_keeps_both_fields_in_one_word() {
+        assert_eq!(std::mem::size_of::<(u64, Location)>(), 16);
+        let mut names = InternedNames::default();
+        names.insert(42, 0x8000_0001, 3);
+        assert_eq!(
+            names.find(42, b"abc", |offset, len| {
+                assert_eq!((offset, len), (0x8000_0001, 3));
+                b"abc"
+            }),
+            Some(0x8000_0001)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "pending strings must follow the committed prefix")]
+    fn pending_rejects_a_changed_prefix_length() {
+        let mut bytes = vec![0];
+        let pending = Pending::new(bytes.len());
+        bytes.push(0);
+        bald_test_support_par::par(|par| commit_pending(par, &mut bytes, pending));
+    }
 
     #[test]
     fn hits_do_not_grow_a_full_primary_table() {

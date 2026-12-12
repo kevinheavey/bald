@@ -4,11 +4,12 @@ use crate::image::{OutputImage, Pages};
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_load::InputContext;
 use bald_macho_input::MachoObject;
+use bald_macho_patch_saved::{Edit, Saved};
 use bald_macho_patch_snapshot::fingerprint::{
     can_omit_member_hash, content, raw_bytes, structure, supported, window_bytes, windows,
 };
 use bald_macho_patch_snapshot::record::{member_name, selection_symbols};
-use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberKind, MemberRecord, ObjectRecord, Snapshot, path_beside};
+use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberRecord, ObjectRecord, Snapshot, path_beside};
 use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
@@ -61,9 +62,16 @@ pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
         .ok()
         .and_then(|bytes| Snapshot::decode(&bytes))
         .ok_or_else(|| (String::from("no patch snapshot"), None))?;
-    let mut saved = bald_macho_patch_saved::Saved::default();
-    let proved = prove_with(par, context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut snapshot, &mut saved);
-    proved.map_err(|reason| (reason, saved.restore(&mut snapshot).then(|| Box::new(snapshot))))
+    let mut trial = Some(Saved::new(&mut snapshot));
+    let proved = prove_with(par, context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut trial);
+    match (proved, trial) {
+        (Ok(plan), _) => Ok(plan),
+        (Err(reason), None) => Err((reason, None)),
+        (Err(reason), Some(saved)) => {
+            saved.restore();
+            Err((reason, Some(Box::new(snapshot))))
+        }
+    }
 }
 
 fn prove_with<'link>(
@@ -72,9 +80,10 @@ fn prove_with<'link>(
     output: &Path,
     changes: &ForeignChanges,
     (retain_member_hashes, early): (bool, Option<&EarlyBody<'_>>),
-    snapshot: &mut Snapshot,
-    saved: &mut bald_macho_patch_saved::Saved,
+    trial: &mut Option<Saved<'_>>,
 ) -> Result<Plan<'link>, String> {
+    let saved = trial.as_mut().expect("proof starts recoverable");
+    let snapshot = saved.snapshot();
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(!cfg!(target_os = "macos"))
@@ -110,14 +119,13 @@ fn prove_with<'link>(
     let mut member_renames = Vec::new();
     for changed in &changes.files {
         let original = previous.get(changed.path.as_str()).copied().unwrap_or(&changed.path);
-        let index = (snapshot.files.iter())
+        let index = (saved.snapshot().files.iter())
             .position(|file| file.path == original)
             .ok_or_else(|| String::from("a changed input is not an object or archive the snapshot recorded"))?;
-        let record = &mut snapshot.files[index];
-        saved.save(index, record);
+        let record = saved.edit(index);
         patch_file(par, context, record, changed, &mut pages, &mut member_renames, retain_member_hashes)?;
     }
-    saved.pass();
+    let snapshot = trial.take().expect("proof still recoverable").pass();
     if !renamed.is_empty() || !member_renames.is_empty() {
         rename_debug_map(&file, &image, &renamed, &member_renames, &mut snapshot.debug_map, &mut pages)?;
         for file in &mut snapshot.files {
@@ -150,16 +158,18 @@ fn prove_with<'link>(
 fn patch_file<'link>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
-    record: &mut FileRecord,
+    mut record: Edit<'_, FileRecord>,
     changed: &ChangedInput,
     pages: &mut Pages<'_, 'link>,
     member_renames: &mut Vec<(String, String)>,
     retain_member_hashes: bool,
 ) -> Result<(), String> {
     if !record.archive {
-        let [member] = record.members.as_mut_slice() else {
+        let mut members = record.members_mut();
+        if members.len() != 1 {
             return Err("a changed object has no record".into());
-        };
+        }
+        let member = members.next().expect("one member");
         return patch_member(member, &changed.path, changed.data, changed.content_hash, pages);
     }
     if !changed.data.starts_with(bald_ar::ARCHIVE_MAGIC) {
@@ -184,7 +194,7 @@ fn patch_file<'link>(
     if (pairs.iter().enumerate()).any(|(index, &pair)| pair != Some(index)) {
         return Err("a changed archive's members were replaced or reordered".into());
     }
-    for ((member, recorded), now) in members.iter().zip(&mut record.members).zip(now_names) {
+    for ((member, mut recorded), now) in members.iter().zip(record.members_mut()).zip(now_names) {
         if now != recorded.name {
             if now.len() != recorded.name.len() {
                 return Err("a changed archive's member was renamed to another length".into());
@@ -193,7 +203,7 @@ fn patch_file<'link>(
                 format!("{}({})", changed.cache_path, recorded.name),
                 format!("{}({})", changed.cache_path, now),
             ));
-            recorded.name = now;
+            recorded.rename(now);
         }
         // Ordinary snapshots can prove selected plain bytes against the
         // output instead of hashing a large member a second time. Keep the
@@ -210,7 +220,7 @@ fn patch_file<'link>(
 }
 
 fn patch_member<'input>(
-    record: &mut MemberRecord,
+    mut record: Edit<'_, MemberRecord>,
     name: &str,
     data: &'input [u8],
     content: u64,
@@ -224,26 +234,26 @@ fn patch_member<'input>(
     if bald_macho_patch_snapshot::loading::Loading::of(data) != Some(record.loading) {
         return Err("a changed input's architecture, Objective-C roots or autolink commands changed".into());
     }
-    match &mut record.kind {
-        MemberKind::Unlinked { symbols } => {
+    match record.object() {
+        Err(symbols) => {
             // Selection reads only external names: the member stays out.
             let now = selection_symbols(name, data, None);
-            if now == u64::MAX || now != *symbols {
+            if now == u64::MAX || now != symbols {
                 return Err("an archive member the link left out now defines or needs other symbols".into());
             }
         }
-        MemberKind::Linked(object) => {
+        Ok(object) => {
             let parsed = bald_macho_input::parse_bytes(name.to_owned(), data)
                 .map_err(|_| String::from("a changed object does not parse"))?;
             patch_object(object, &parsed, pages)?;
         }
     }
-    record.content = content;
+    record.set_content(content);
     Ok(())
 }
 
 fn patch_object<'input>(
-    record: &mut ObjectRecord,
+    mut record: Edit<'_, ObjectRecord>,
     object: &MachoObject<'input>,
     pages: &mut Pages<'_, 'input>,
 ) -> Result<(), String> {
@@ -253,7 +263,7 @@ fn patch_object<'input>(
     if structure(object) != recorded.get() || object.sections.len() != record.sections.len() {
         return Err("a changed object's symbols, relocations or section shapes changed".into());
     }
-    for (section, recorded) in object.sections.iter().zip(&mut record.sections) {
+    for (section, mut recorded) in object.sections.iter().zip(record.sections_mut()) {
         // Placed plain bytes are compared with the validated output pages.
         // Zero never proves equality: retain hashes for derived/unplaced data.
         let now = if recorded.patchable && !recorded.atoms.is_empty() { 0 } else { content(object, section) };
@@ -287,8 +297,7 @@ fn patch_object<'input>(
                 copy_atom(bytes, &windows, atom, pages)?;
             }
         }
-        recorded.content = now;
-        recorded.windows = windows_now;
+        recorded.update(now, windows_now);
     }
     Ok(())
 }

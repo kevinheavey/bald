@@ -16,8 +16,6 @@ pub struct Prepared<'link> {
     pub warnings: Vec<String>,
     pub init_offsets: bald_macho_init_offsets::Plan,
     pub arch: Arch,
-    pub page: u64,
-    pub stub_size: usize,
     pub mode: OutputMode,
     pub dylib_uses: Vec<bald_macho_core::DylibUse>,
     pub previous_dylibs: Vec<bald_macho_types::PreviousDylib>,
@@ -141,6 +139,7 @@ pub fn prepare<'link>(
         },
         |par| atoms::split(par, atom_options, &mut objects),
     );
+    let split = split?;
     drop(symbol_names);
     for (real, alias) in opts.aliases {
         names.intern_unchecked(real.as_bytes());
@@ -365,8 +364,6 @@ pub fn prepare<'link>(
         warnings,
         init_offsets,
         arch,
-        page: arch.page(),
-        stub_size: arch.stub_size(),
         mode,
         dylib_uses: dylib_plan.uses,
         previous_dylibs: dylib_plan.previous,
@@ -402,5 +399,12 @@ mod tests {
         assert!(validate_id_capacities(overflow, 0, 0, 0, 0, 0).is_err());
         assert!(validate_id_capacities(0, overflow, 0, 0, 0, 0).is_err());
         assert!(validate_id_capacities(0, 0, overflow, 0, 0, 0).is_err());
+    }
+}
+
+#[test]
+fn ordinary_geometry_follows_the_architecture() {
+    for (arch, page, stub) in [(Arch::Arm64, 0x4000, 12), (Arch::X86_64, 0x1000, 6)] {
+        assert_eq!((arch.page(), arch.stub_size()), (page, stub));
     }
 }

@@ -59,3 +59,42 @@ fn gnu_alignment_reverse_preserves_reverse_when_default_adds_name() {
         }
     }
 }
+
+#[test]
+fn omitted_sort_entries_inherit_until_the_first_edit() {
+    for lld in [false, true] {
+        let mut sections = bald_script_parse::parse("SECTIONS { .out : { *(SORT_NONE(.a) .init .fini .b) } }")
+            .unwrap()
+            .sections
+            .unwrap();
+        sections.lld = lld;
+        sections.edit_commands(|commands| {
+            let Command::Output(out) = &mut commands[0] else { panic!() };
+            let SecCommand::Input(spec) = &mut out.body[0] else { panic!() };
+            spec.pattern_sorts.truncate(1);
+            spec.sort = SortKind::ByName;
+        });
+        bald_script_sort_section::apply(&mut sections, true);
+        let Command::Output(out) = &sections.commands()[0] else { panic!() };
+        let SecCommand::Input(spec) = &out.body[0] else { panic!() };
+        assert_eq!(
+            spec.pattern_sorts,
+            [
+                (SortKind::None, true),
+                (SortKind::ByName, false),
+                (SortKind::ByName, false),
+                (SortKind::ByNameThenAlignment, false)
+            ]
+        );
+        sections.edit_commands(|commands| {
+            let Command::Output(out) = &mut commands[0] else { panic!() };
+            let SecCommand::Input(spec) = &mut out.body[0] else { panic!() };
+            spec.pattern_sorts.clear();
+            spec.sort = SortKind::ByName;
+            spec.add_section(".new", Vec::new());
+            assert_eq!(spec.pattern_sorts.len(), 5);
+            assert_eq!(spec.pattern_sorts[0], (SortKind::ByName, false));
+            assert_eq!(spec.pattern_sorts[4], (SortKind::None, false));
+        });
+    }
+}

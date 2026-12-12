@@ -23,7 +23,7 @@ pub fn write_signed(
     use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
     let macho_layout::LinkedImage { mut image, holes, mut linkedit, linkedit_start: base, early, signature, .. } =
         linked;
-    let head = early.as_ref().map_or(image.len(), |early| early.start);
+    let head = early.as_ref().map_or(image.len(), |early| early.remaining(&image).len());
     let [uuid, blob] = signature.deferred(&image);
     // Everything but the UUID's pages and the signature is final; write it
     // while the page hashes are taken.

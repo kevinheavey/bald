@@ -140,7 +140,9 @@ pub fn prepare(
     } else {
         bald_macho_atoms::split_weak_functions::<true>(par, &mut objects, false);
     }
-    bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects);
+    if let Err(error) = bald_macho_eh_prune::implicit::try_explicit_frame_pointers(par, &mut objects) {
+        return fail(error.to_string());
+    }
     let old = bald_macho_incr_live::ObjectMap::new(changed.iter().map(|object| object.index).collect(), state);
     // The recorded objects this patch replaces: the changed ones, then the
     // ones an archive lost, whose slots and names it takes over too.
@@ -464,19 +466,17 @@ pub fn prepare(
     for atoms in &old_atoms {
         old_ranges.extend(atoms.iter().map(|atom| (atom.addr, atom.addr + atom.slot)));
     }
-    let mut taken: Vec<Vec<bool>> = (old_atoms.iter()).map(|atoms| vec![false; atoms.len()]).collect();
+    let mut gone = Gone::new(&old_atoms, objects.len());
     let anchors = anchor_atoms(
         &objects,
         &symbols_by_atom,
         &|object, symbol| global_index(name_of(object, symbol)),
         &live,
         &old_all,
-        &old_atoms,
-        &mut taken,
+        &mut gone,
         state,
         &out_secs,
     );
-    let mut gone = Gone::new(&old_atoms, objects.len());
     for (object_index, object) in objects.iter().enumerate() {
         let by_atom = &symbols_by_atom[object_index];
         // Atoms keyed by contents may share a key: each has a list.
@@ -493,17 +493,16 @@ pub fn prepare(
                 keys: &keys[object_index],
                 anchors: &anchors,
                 by_key: &by_key,
-                old_atoms: &old_atoms,
                 old_bytes,
             },
-            &mut taken,
+            &mut gone,
         );
         // The object's other old slots, by section and size: freed, they
         // take its atoms that found no old self, but for those a name
         // others reach or a shared literal pinned.
         let mut free: FxHashMap<u32, Vec<(u64, usize)>> = FxHashMap::default();
         for (index, old_atom) in old_atoms[object_index].iter().enumerate() {
-            if !taken[object_index][index] && !old_atom.pinned {
+            if !gone.taken()[object_index][index] && !old_atom.pinned {
                 free.entry(old_atom.out_sec).or_default().push((old_atom.slot, index));
             }
         }
@@ -550,20 +549,20 @@ pub fn prepare(
                     return None;
                 }
                 let fits = |addr: u64| atom.alignment_padding(addr) == 0;
-                let moved = gone.same((out as u32, key, size), &old_atoms, &mut taken, fits);
+                let moved = gone.same((out as u32, key, size), fits);
                 moved
                     .or_else(|| {
                         let slots = free.get_mut(&(out as u32))?;
                         let first = slots.partition_point(|&(slot, _)| slot < size);
                         let found = (first..slots.len()).find(|&at| {
                             let index = slots[at].1;
-                            !taken[object_index][index] && fits(old_atoms[object_index][index].addr)
+                            !gone.taken()[object_index][index] && fits(old_atoms[object_index][index].addr)
                         })?;
                         let (_, index) = slots.remove(found);
-                        taken[object_index][index] = true;
+                        gone.mark_taken(object_index, index);
                         Some((object_index, index))
                     })
-                    .or_else(|| gone.smallest((out as u32, size), &old_atoms, &mut taken, fits))
+                    .or_else(|| gone.smallest((out as u32, size), fits))
             });
             // A new literal shares an identical one the image holds, as the
             // full link merges them.
@@ -579,7 +578,7 @@ pub fn prepare(
             };
             let addr = match reuse {
                 Some((changed, index)) => {
-                    taken[changed][index] = true;
+                    gone.mark_taken(changed, index);
                     old_atoms[changed][index].addr
                 }
                 None if shared.is_some() => shared.unwrap_or_default(),
@@ -649,7 +648,7 @@ pub fn prepare(
         }
         section.parts.sort_unstable_by_key(|(_, offset)| *offset);
     }
-    if bald_macho_incr_live::placement::frees_fixed_entry(&old_atoms, &taken, &out_secs) {
+    if bald_macho_incr_live::placement::frees_fixed_entry(&old_atoms, gone.taken(), &out_secs) {
         return fail("a changed object drops an entry of a section that keeps no room");
     }
     // Retained source users and synthetic tables keep public addresses.

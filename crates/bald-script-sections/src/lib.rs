@@ -79,6 +79,9 @@ impl InputSpec {
         if !exclusions.is_empty() {
             self.file.scopes_mut().add_section(self.sections.len(), exclusions);
         }
+        if self.pattern_sorts.len() < self.sections.len() {
+            self.pattern_sorts.resize(self.sections.len(), (self.sort, false));
+        }
         self.sections.push(pattern);
         self.pattern_sorts.push((SortKind::None, false));
     }
@@ -99,7 +102,7 @@ const _: () = core::assert!(
 );
 fn spec_index(commands: &[Command], source_order: bool) -> (SpecIndex, bool, bool) {
     let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
-    let mut idx = SpecIndex::default();
+    let mut idx = bald_script_spec_index::SpecIndexBuilder::default();
     let mut unconditional = rustc_hash::FxHashSet::default();
     let mut sensitive = false;
     let mut common = false;
@@ -143,8 +146,7 @@ fn spec_index(commands: &[Command], source_order: bool) -> (SpecIndex, bool, boo
             Command::Assign(_) | Command::Assert(..) => {}
         }
     }
-    idx.finish();
-    (idx, sensitive, common)
+    (idx.finish(), sensitive, common)
 }
 fn relro_command_range(commands: &[Command]) -> std::ops::Range<usize> {
     let mut start = None;

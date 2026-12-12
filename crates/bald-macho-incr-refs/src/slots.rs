@@ -37,14 +37,11 @@ pub fn record(link: &IncrementalSource<'_>) -> Option<LocalSlots> {
 
 /// Full writer selector cells and strings follow input contributions; stub
 /// addresses preserve its first-reference order without another source scan.
-pub fn objc(
+fn objc(
     link: &IncrementalSource<'_>,
     cursors: &[u64],
-    arch: Option<bald_macho_core::Arch>,
+    arch: bald_macho_core::Arch,
 ) -> bald_macho_incr_slots_state::objc_slots::Slots {
-    if link.imports.objc_stub.is_empty() {
-        return Default::default();
-    }
     let start = |seg: &str, name: &str| {
         link.sections
             .iter()
@@ -55,7 +52,7 @@ pub fn objc(
     };
     let refs = start("__DATA", "__objc_selrefs");
     let mut string = start("__TEXT", "__objc_methname");
-    let width = match arch.expect("Objective-C stubs have a source architecture") {
+    let width = match arch {
         bald_macho_core::Arch::Arm64 => 32,
         bald_macho_core::Arch::X86_64 => 13,
     };
@@ -122,11 +119,26 @@ pub fn selectors(
     bald_macho_incr_slots_state::selector_refs::SelectorRefs::from_values(values.into_iter())
 }
 
+/// Count and serialize selectors against the very same link. A source
+/// with no objects needs no architecture unless it requests selector stubs.
 pub fn imports(
-    link: &IncrementalSource<'_>,
-    objc: &bald_macho_incr_slots_state::objc_slots::Slots,
-) -> Vec<ImportState> {
+    source: &bald_macho_patch_snapshot::record::PatchSource<'_>,
+    cursors: &[u64],
+    mut references: impl Iterator<Item = u64>,
+) -> Option<Vec<ImportState>> {
+    let link = source.incremental.as_ref()?;
     let slots = &link.imports;
+    let objc = if slots.objc_stub.is_empty() {
+        if references.next().is_some() {
+            return None;
+        }
+        Default::default()
+    } else {
+        let arch = bald_macho_core::Arch::from_cputype(source.objects.first()?.cputype)?;
+        let mut table = objc(link, cursors, arch);
+        table.count(references);
+        table
+    };
     // Every name a linked dylib exports, used or not: a patch that needs a
     // new import finds its dylib here.
     let names: FxHashSet<NameId> = (slots.names.iter().copied())
@@ -141,35 +153,87 @@ pub fn imports(
     let mut names: Vec<_> =
         names.into_iter().map(|name| (name, String::from_utf8_lossy(link.names.get(name)).into_owned())).collect();
     names.sort_unstable_by(|left, right| left.1.cmp(&right.1));
-    names
-        .into_iter()
-        .map(|(name, spelling)| ImportState {
-            name: spelling,
-            kind: if let Some(slot) = slots.objc_stub.get(&name) {
-                bald_macho_incr_state::ImportKind::Selector(objc.get(*slot).expect("ordered selector slot"))
-            } else {
-                bald_macho_incr_state::ImportKind::Ordinary {
-                    ordinal: if link.globals.contains_key(&name) {
-                        0
-                    } else {
-                        link.import_ordinal.get(&name).map_or_else(
-                            || {
-                                if slots.names.contains(&name) {
-                                    i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)
-                                } else {
-                                    0
-                                }
-                            },
-                            |ordinal| ordinal.raw(),
-                        )
-                    },
-                    weak: link.weak_imports.contains(&name),
-                    weak_definition: !link.globals.contains_key(&name) && link.weak_dylib_imports.contains(&name),
-                    stub: slots.stub.get(&name).copied(),
-                }
-            },
-            got: slots.got.get(&name).copied(),
-            tlv: slots.tlv.get(&name).copied(),
-        })
-        .collect()
+    Some(
+        names
+            .into_iter()
+            .map(|(name, spelling)| ImportState {
+                name: spelling,
+                kind: if let Some(slot) = slots.objc_stub.get(&name) {
+                    bald_macho_incr_state::ImportKind::Selector(objc.get(*slot).expect("ordered selector slot"))
+                } else {
+                    bald_macho_incr_state::ImportKind::Ordinary {
+                        ordinal: if link.globals.contains_key(&name) {
+                            0
+                        } else {
+                            link.import_ordinal.get(&name).map_or_else(
+                                || {
+                                    if slots.names.contains(&name) {
+                                        i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)
+                                    } else {
+                                        0
+                                    }
+                                },
+                                |ordinal| ordinal.raw(),
+                            )
+                        },
+                        weak: link.weak_imports.contains(&name),
+                        weak_definition: !link.globals.contains_key(&name) && link.weak_dylib_imports.contains(&name),
+                        stub: slots.stub.get(&name).copied(),
+                    }
+                },
+                got: slots.got.get(&name).copied(),
+                tlv: slots.tlv.get(&name).copied(),
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn selectors_follow_their_source_and_only_require_architecture_when_present() {
+    use bald_macho_patch_snapshot::record::PatchSource;
+    let mut source = PatchSource {
+        objects: vec![],
+        placements: bald_macho_core::MachoPlacements::new([]),
+        folds: Default::default(),
+        section_offsets: vec![],
+        unsigned_hashes: vec![],
+        incremental: Some(IncrementalSource {
+            lto_facts: Default::default(),
+            weak_dylib_imports: Default::default(),
+            has_weak_exports: false,
+            dead_strip: false,
+            optional_dylibs: vec![],
+            has_weak_dylib_exports: false,
+            names: Default::default(),
+            object_names: bald_macho_names::ObjectNamesBuilder::default().finish(),
+            globals: Default::default(),
+            sections: vec![],
+            imports: Default::default(),
+            import_ordinal: Default::default(),
+            weak_imports: Default::default(),
+        }),
+    };
+    assert!(imports(&source, &[], std::iter::empty()).unwrap().is_empty());
+    assert!(imports(&source, &[], std::iter::once(32)).is_none());
+    let link = source.incremental.as_mut().unwrap();
+    let a = link.names.intern_unchecked(b"_objc_msgSend$a");
+    let b = link.names.intern_unchecked(b"_objc_msgSend$b");
+    link.imports.objc_stub.insert(a, 32);
+    assert!(imports(&source, &[], std::iter::empty()).is_none());
+    for (cpu, width) in [(bald_macho_types::CPU_TYPE_ARM64, 32), (bald_macho_types::CPU_TYPE_X86_64, 13)] {
+        source.objects = vec![bald_macho_input::MachoObject::empty(cpu)];
+        for (first, second) in [(a, b), (b, a)] {
+            let slots = &mut source.incremental.as_mut().unwrap().imports.objc_stub;
+            slots.insert(first, 32);
+            slots.insert(second, 32 + width);
+            let rows = imports(&source, &[], [32, 32].into_iter()).unwrap();
+            assert_eq!(rows.len(), 2);
+            for (i, row) in rows.iter().enumerate() {
+                let bald_macho_incr_state::ImportKind::Selector(slot) = &row.kind else { panic!() };
+                let head = (i == 0) == (first == a);
+                assert_eq!(slot.stub, if head { 32 } else { 32 + width });
+                assert_eq!(slot.users.live, if head { 2 } else { 0 });
+            }
+        }
+    }
 }

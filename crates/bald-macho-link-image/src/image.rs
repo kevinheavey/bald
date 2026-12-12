@@ -12,7 +12,7 @@ use crate::addresses::ResolvedAddresses;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_macho_core::MachoPlacements;
 use bald_macho_ids::{DylibOrdinal, InputSymbolId, OutputSectionId, TlvpSlotId};
-use bald_macho_link_synthetics::{OBJC_STUB_SIZE_X86_64, SyntheticSections};
+use bald_macho_link_synthetics::{OBJC_STUB_SIZE_X86_64, ObjcEncoding, SyntheticSections};
 use bald_macho_names::{NameId, NameTable, diagnostic_symbol};
 
 pub struct ImageRequest<'a> {
@@ -309,16 +309,15 @@ fn write_objc(
         .or_else(|| imports.local_got.get(&objc_msg_send))
         .copied()
         .context("Objective-C stubs are missing the _objc_msgSend GOT slot")?;
-    let stride = synthetic.objc_stub_size;
-    let target = if stride == 12 {
-        imports
+    let encoding = synthetic.objc_encoding;
+    let target = match encoding {
+        ObjcEncoding::Arm64Small => imports
             .stub
             .get(&objc_msg_send)
             .copied()
             .or_else(|| linked.globals.get(&objc_msg_send).map(|&def| linked.address(def)))
-            .context("compact Objective-C stub has no dispatcher")?
-    } else {
-        msg_send_got
+            .context("compact Objective-C stub has no dispatcher")?,
+        ObjcEncoding::Arm64Full | ObjcEncoding::X86 => msg_send_got,
     };
     let plan = ObjcStubs {
         names,
@@ -329,7 +328,7 @@ fn write_objc(
         method_base: synthetic.objc_methname_base,
         selector_base: synthetic.objc_selrefs_base,
         stub_base: synthetic.objc_stubs_base,
-        stride,
+        encoding,
         target,
     };
     emit_objc(plan, output, name_table, out_secs)
@@ -343,7 +342,7 @@ struct ObjcStubs<'a> {
     method_base: u64,
     selector_base: u64,
     stub_base: u64,
-    stride: usize,
+    encoding: ObjcEncoding,
     target: u64,
 }
 fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out_secs: &[OutSec]) -> Result<Vec<u64>> {
@@ -356,9 +355,10 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
         method_base,
         selector_base,
         stub_base,
-        stride,
+        encoding,
         target,
     } = plan;
+    let stride = encoding.stride();
     let mut rebases = Vec::with_capacity(names.len());
     let mut meth_offset = 0usize;
     for (index, &name) in names.iter().enumerate() {
@@ -372,17 +372,19 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
         rebases.push(selref_address);
         let stub_address = stubs_address + (index * stride) as u64;
         let stub_field = out_secs[stubs.index()].offset as usize + stub_base as usize + index * stride;
-        if stride == OBJC_STUB_SIZE_X86_64 {
-            write_objc_stub_x86_64(
-                &mut output[stub_field..stub_field + OBJC_STUB_SIZE_X86_64],
-                stub_address,
-                selref_address,
-                target,
-            );
-        } else if stride == 12 {
-            bald_macho_core::write_objc_stub_small(output, stub_field, stub_address, selref_address, target)?;
-        } else {
-            write_objc_stub(output, stub_field, stub_address, selref_address, target);
+        match encoding {
+            ObjcEncoding::X86 => {
+                write_objc_stub_x86_64(
+                    &mut output[stub_field..stub_field + OBJC_STUB_SIZE_X86_64],
+                    stub_address,
+                    selref_address,
+                    target,
+                );
+            }
+            ObjcEncoding::Arm64Small => {
+                bald_macho_core::write_objc_stub_small(output, stub_field, stub_address, selref_address, target)?;
+            }
+            ObjcEncoding::Arm64Full => write_objc_stub(output, stub_field, stub_address, selref_address, target),
         }
         meth_offset += selector.len() + 1;
     }

@@ -42,7 +42,7 @@ pub struct Split {
     pub unwind_edges: Option<bald_macho_live::UnwindEdges>,
 }
 /// Split atoms when ICF or dead stripping wants them.
-pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> Split {
+pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObject]) -> anyhow::Result<Split> {
     // A thunk island follows its calling atom. Split oversized ARM64 code
     // at symbols so early branches can reach that island, even without GC
     // or ICF. Match the planner's 1/8 branch-range safety margin.
@@ -69,8 +69,8 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
         } else {
             bald_macho_atoms::split_weak_functions_and_shared_strings(par, objects, opts.icf == IcfMode::Deduplicate)
         };
-        bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects);
-        return Split {
+        bald_macho_eh_prune::implicit::try_explicit_frame_pointers(par, objects)?;
+        return Ok(Split {
             literal_folds: if opts.deduplicate_strings == Some(false) {
                 Folds::default()
             } else {
@@ -84,7 +84,7 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
                 )
             },
             unwind_edges: None,
-        };
+        });
     }
     if matches!(opts.icf, IcfMode::All | IcfMode::Safe)
         && !opts.dead_strip
@@ -96,7 +96,7 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
     } else {
         bald_macho_atoms::split_atoms(par, objects);
     }
-    bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects);
+    bald_macho_eh_prune::implicit::try_explicit_frame_pointers(par, objects)?;
     let objects: &[MachoObject] = objects;
     let (literal_folds, unwind_edges) = par.join(
         |par| {
@@ -114,7 +114,7 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
         },
         |par| opts.dead_strip.then(|| bald_macho_live::unwind_edges(par, objects)),
     );
-    Split { literal_folds, unwind_edges }
+    Ok(Split { literal_folds, unwind_edges })
 }
 pub fn plan(
     par: &bald_par::Par,

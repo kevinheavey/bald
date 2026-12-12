@@ -70,6 +70,23 @@ pub(crate) fn commit(
     commit_prepared(par, request, changes, plan, None)
 }
 
+// The remainder of a prewritten body has meaning only alongside the
+// staged artifact. Reject either unpaired half before touching the output.
+struct Prepared<T> {
+    artifact: T,
+    remaining: (usize, usize),
+}
+
+impl<T> Prepared<T> {
+    fn pair(artifact: Option<T>, remaining: Option<(usize, usize)>) -> Result<Option<Self>, String> {
+        match (artifact, remaining) {
+            (Some(artifact), Some(remaining)) => Ok(Some(Self { artifact, remaining })),
+            (None, None) => Ok(None),
+            _ => Err("the private body does not match its signed plan".into()),
+        }
+    }
+}
+
 fn commit_prepared(
     par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
@@ -81,22 +98,23 @@ fn commit_prepared(
     let bald_macho_patch_proof::Plan {
         source: file, mut snapshot, writes, uuid, code_limit, zeros, prewritten, ..
     } = plan;
-    #[cfg(not(target_os = "macos"))]
-    let _ = (zeros, prewritten);
+    let prepared = Prepared::pair(prepared, prewritten)?;
     let dense = cfg!(target_os = "macos")
         && code_limit >= 64 << 10
         && writes.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > code_limit / 4;
-    if prepared.is_some() != prewritten.is_some() {
-        return Err("the private body does not match its signed plan".into());
-    }
-    let replacement = if let Some(ready) = prepared {
-        bald_output_io::adopt_prepared_artifact(request.output, ready, request.transaction).map(Some)
-    } else if dense {
-        bald_output_io::fresh_signed_patch(request.output, request.transaction).map(Some)
-    } else {
-        bald_output_io::stage_signed_patch(request.output, &file, request.transaction)
+    let (replacement, remaining) = match prepared {
+        Some(Prepared { artifact, remaining }) => {
+            bald_output_io::adopt_prepared_artifact(request.output, artifact, request.transaction)
+                .map(|file| (Some(file), Some(remaining)))
+        }
+        None if dense => {
+            bald_output_io::fresh_signed_patch(request.output, request.transaction).map(|file| (Some(file), None))
+        }
+        None => bald_output_io::stage_signed_patch(request.output, &file, request.transaction).map(|file| (file, None)),
     }
     .map_err(|error| format!("the output cannot be staged: {error}"))?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (zeros, remaining);
     let source = &file;
     let file = replacement.as_ref().unwrap_or(source);
     #[cfg(target_os = "macos")]
@@ -104,12 +122,12 @@ fn commit_prepared(
         let ranges: Vec<_> = writes
             .iter()
             .filter(|(at, bytes)| {
-                prewritten.is_none_or(|(start, end)| *at >= code_limit || (*at < end && at + bytes.len() > start))
+                remaining.is_none_or(|(start, end)| *at >= code_limit || (*at < end && at + bytes.len() > start))
             })
             .map(|(at, bytes)| (*at as u64, bytes.as_ref()))
             .collect();
         let len = file.metadata().map_err(|error| error.to_string())?.len();
-        let written = if prewritten.is_some() {
+        let written = if remaining.is_some() {
             ranges.iter().try_for_each(|&(at, bytes)| file.write_all_at(bytes, at))
         } else if dense {
             bald_output_clone::rewrite_with_zeros(
@@ -176,6 +194,17 @@ fn input_unchanged(path: &Path, size: usize, time: Option<bald_input_name::NoteT
 mod tests {
     use super::input_unchanged;
     use std::io::Write as _;
+
+    #[test]
+    fn prepared_artifact_and_signed_range_are_taken_together() {
+        use super::Prepared;
+        let range = Some((17, 53));
+        assert!(Prepared::<u8>::pair(None, None).unwrap().is_none());
+        assert!(Prepared::pair(Some(4), None).is_err());
+        assert!(Prepared::<u8>::pair(None, range).is_err());
+        let paired = Prepared::pair(Some(4), range).unwrap().unwrap();
+        assert_eq!((paired.artifact, paired.remaining), (4, (17, 53)));
+    }
 
     #[test]
     fn borrowed_input_publication_requires_the_inspected_identity() {

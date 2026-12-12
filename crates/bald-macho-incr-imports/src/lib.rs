@@ -26,6 +26,20 @@ struct Exports {
 /// New bytes by file offset, and fixups by address.
 type Contents = (Vec<(u64, Vec<u8>)>, Vec<(u64, Fixup)>);
 
+struct RecordedPaths {
+    target: (bald_macho_core::Arch, i32, u32),
+    paths: FxHashMap<String, Option<PathBuf>>,
+}
+
+impl RecordedPaths {
+    fn lookup(&self, target: (bald_macho_core::Arch, i32, u32), install: &str) -> Option<PathBuf> {
+        if self.target != target {
+            return None;
+        }
+        self.paths.get(install)?.clone()
+    }
+}
+
 /// Where the link found dylibs: the SDK, and `-dylib_file` overrides.
 pub struct DylibSearch<'a> {
     syslibroot: &'a [PathBuf],
@@ -34,7 +48,7 @@ pub struct DylibSearch<'a> {
     overrides: &'a [(String, PathBuf)],
     min_os: Option<u32>,
     loader: Option<&'a std::path::Path>,
-    recorded: std::cell::OnceCell<FxHashMap<String, Option<PathBuf>>>,
+    recorded: std::cell::OnceCell<RecordedPaths>,
 }
 
 impl<'a> DylibSearch<'a> {
@@ -74,14 +88,15 @@ impl<'a> DylibSearch<'a> {
         (arch, subtype): (bald_macho_core::Arch, i32),
         install: &str,
     ) -> Option<PathBuf> {
-        let paths = self.recorded.get_or_init(|| {
+        let target = (arch, subtype, self.platform);
+        let recorded = self.recorded.get_or_init(|| {
             let mut paths: FxHashMap<String, Option<PathBuf>> = FxHashMap::default();
             let Some(loaded) = context.cache_read().loaded() else {
-                return paths;
+                return RecordedPaths { target, paths };
             };
             let Some(mut notes) = bald_input_cache_notes::DecodedCacheNotes::decode(loaded.notes, loaded.notes_off)
             else {
-                return paths;
+                return RecordedPaths { target, paths };
             };
             for _ in 0..notes.counts.notes {
                 let Some(note) = notes.cursor.next_note() else {
@@ -117,9 +132,9 @@ impl<'a> DylibSearch<'a> {
                         .or_insert(Some(path));
                 }
             }
-            paths
+            RecordedPaths { target, paths }
         });
-        paths.get(install)?.clone()
+        recorded.lookup(target, install)
     }
 }
 
@@ -644,6 +659,18 @@ fn target(image: &OutputImage) -> (bald_macho_core::Arch, i32) {
 mod tests {
     use super::{Exports, select_provider};
     use rustc_hash::FxHashSet;
+
+    #[test]
+    fn recorded_sources_are_specific_to_one_target() {
+        use bald_macho_core::Arch::{Arm64, X86_64};
+        let target = (Arm64, 2, 1);
+        let mut recorded = super::RecordedPaths { target, paths: Default::default() };
+        recorded.paths.insert("d".into(), Some("d.tbd".into()));
+        assert_eq!(recorded.lookup(target, "d"), Some("d.tbd".into()));
+        for other in [(Arm64, 0, 1), (Arm64, 2, 2), (X86_64, 2, 1)] {
+            assert_eq!(recorded.lookup(other, "d"), None);
+        }
+    }
 
     fn exports(own: bool, reexported: bool, public: bool, weak: bool) -> Exports {
         let names = |present| {

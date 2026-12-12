@@ -18,7 +18,6 @@ const _: [(); 24] = [(); std::mem::size_of::<SpecAt>()];
 #[derive(Clone, Debug, Default)]
 pub struct SpecIndex {
     exact: Vec<(u64, SpecAt)>,
-    pending_exact: Vec<(u64, Option<u16>, SpecAt)>,
     buckets: FxHashMap<u16, Vec<SpecAt>>,
     always: Vec<SpecAt>,
 }
@@ -55,7 +54,24 @@ fn literal_prefix(pattern: &Pattern) -> &[u8] {
     &text[..literal]
 }
 
-impl SpecIndex {
+/// Exact patterns may still be pending until the builder is consumed.
+///
+/// ```compile_fail,E0599
+/// use bald_script_spec_index::SpecIndexBuilder;
+/// SpecIndexBuilder::default().candidates(b".text");
+/// ```
+/// ```compile_fail,E0382
+/// use bald_script_spec_index::SpecIndexBuilder;
+/// let b = SpecIndexBuilder::default();
+/// let ready = b.finish();
+/// let again = b.finish();
+/// ```
+#[derive(Default)]
+pub struct SpecIndexBuilder {
+    pending_exact: Vec<(u64, Option<u16>, SpecAt)>,
+    index: SpecIndex,
+}
+impl SpecIndexBuilder {
     pub fn add(&mut self, at: SpecAt, patterns: &[Pattern]) {
         for pattern in patterns {
             if let Pattern::Exact(name) = pattern {
@@ -66,37 +82,39 @@ impl SpecIndex {
             }
             let prefix = literal_prefix(pattern);
             match bucket_key(prefix) {
-                Some(key) if prefix.len() >= 3 => self.buckets.entry(key).or_default().push(at),
-                _ => self.always.push(at),
+                Some(key) if prefix.len() >= 3 => self.index.buckets.entry(key).or_default().push(at),
+                _ => self.index.always.push(at),
             }
         }
     }
 
-    pub fn finish(&mut self) {
+    pub fn finish(mut self) -> SpecIndex {
         // A short prefix bucket is cheaper to scan than a hash lookup and binary search.
         let mut counts = FxHashMap::<Option<u16>, usize>::default();
         for &(_, key, _) in &self.pending_exact {
             *counts.entry(key).or_default() += 1;
         }
-        for (hash, key, at) in self.pending_exact.drain(..) {
+        for (hash, key, at) in self.pending_exact {
             if counts[&key] >= 32 {
-                self.exact.push((hash, at));
+                self.index.exact.push((hash, at));
             } else if let Some(key) = key {
-                self.buckets.entry(key).or_default().push(at);
+                self.index.buckets.entry(key).or_default().push(at);
             } else {
-                self.always.push(at);
+                self.index.always.push(at);
             }
         }
-        self.exact.sort_unstable();
-        self.exact.dedup();
-        for values in self.buckets.values_mut() {
+        self.index.exact.sort_unstable();
+        self.index.exact.dedup();
+        for values in self.index.buckets.values_mut() {
             values.sort_unstable();
             values.dedup();
         }
-        self.always.sort_unstable();
-        self.always.dedup();
+        self.index.always.sort_unstable();
+        self.index.always.dedup();
+        self.index
     }
-
+}
+impl SpecIndex {
     #[inline(never)]
     fn exact_candidates(&self, name: &[u8]) -> &[(u64, SpecAt)] {
         let key = hash(name);
@@ -198,7 +216,7 @@ pub fn pattern_bits(p: &Pattern) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpecAt, SpecIndex, bucket_key, hash};
+    use super::{SpecAt, SpecIndex, SpecIndexBuilder, bucket_key, hash};
     use bald_symbol_pattern::Pattern;
 
     #[test]
@@ -255,14 +273,14 @@ mod tests {
         .map(|names| names.into_iter().map(Pattern::parse).collect())
         .collect();
         patterns.extend((0..64).map(|i| vec![Pattern::parse(&format!(".debug_case{i}"))]));
-        let mut index = SpecIndex::default();
+        let mut index = SpecIndexBuilder::default();
         for (cmd_index, patterns) in patterns.iter().enumerate() {
             index.add(
                 SpecAt { ordinary: true, priority: cmd_index, cmd_index: cmd_index as u32, item_index: 0 },
                 patterns,
             );
         }
-        index.finish();
+        let index = index.finish();
         for name in [".debug_case17", ".debug_case7", ".text", ".text.hot", "x", "δ", ".literal", "unclaimed"] {
             let matches =
                 |at: &SpecAt| patterns[at.cmd_index as usize].iter().any(|pattern| pattern.matches(name.as_bytes()));

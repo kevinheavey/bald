@@ -1,5 +1,6 @@
 use super::{PathBuf, PeArgs, Result, bail};
-use bald_args_pe_values::mingw::{alignment, size_pair};
+use bald_args_pe::explicit::{HEAP_RESERVE, STACK_RESERVE};
+use bald_args_pe_values::mingw::{VersionComponent, alignment, size_pair};
 use bald_args_state::pe_sizes::{SizeErrors, SizeField};
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     (arg, spelling): (&str, &str),
@@ -64,21 +65,9 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     }
     let (option, joined) = arg.split_once('=').map_or((arg, None), |(name, value)| (name, Some(value)));
     let mut operand = || joined.map_or_else(|| bald_args_values::required_value(argv, option), Ok);
-    use bald_args_pe::explicit::{
-        HEAP_RESERVE, IMAGE_MAJOR, IMAGE_MINOR, OS_MAJOR, OS_MINOR, STACK_RESERVE, SUBSYSTEM_MAJOR, SUBSYSTEM_MINOR,
-    };
-    let version = match option {
-        "--major-os-version" => Some(OS_MAJOR),
-        "--minor-os-version" => Some(OS_MINOR),
-        "--major-image-version" => Some(IMAGE_MAJOR),
-        "--minor-image-version" => Some(IMAGE_MINOR),
-        "--major-subsystem-version" => Some(SUBSYSTEM_MAJOR),
-        "--minor-subsystem-version" => Some(SUBSYSTEM_MINOR),
-        _ => None,
-    };
-    if let Some(bit) = version {
-        pe.header.gnu_explicit |= bit;
-        bald_args_pe_values::mingw::set_version(pe, option, operand()?, lld)?;
+    if let Some(component) = VersionComponent::parse(option) {
+        pe.header.gnu_explicit |= component.explicit();
+        component.apply(pe, operand()?, lld)?;
         return Ok(true);
     }
     match option {
