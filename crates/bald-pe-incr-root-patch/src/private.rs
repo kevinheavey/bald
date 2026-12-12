@@ -1,5 +1,6 @@
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_pe_incr_boundary_proof::{self as boundary, OutputId};
 use bald_pe_incr_model::{Resolved, keys};
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_roots::Action;
@@ -69,7 +70,9 @@ fn prepare_present(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Re
         for rule in roots.sources_for_owner(*oi as u32) {
             if let Action::Topology { output, alignment, shape, .. } = rule.action {
                 let output = u32::from(output);
-                if bald_pe_incr_boundary_proof::shape(object, &roles, output, alignment, lookup) != shape {
+                if boundary::shape(object, &roles, OutputId(output), alignment, lookup)
+                    != boundary::BoundaryShape(shape)
+                {
                     return Err(format!(
                         "private boundary ordering or alignment residues changed in {} ({})",
                         String::from_utf8_lossy(&state.outputs[output as usize].name),
@@ -85,14 +88,14 @@ fn prepare_present(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Re
             let Some(output) = lookup(object.section_name_at(si)) else {
                 continue;
             };
-            if roots.for_key(bald_pe_incr_boundary_proof::output_key(output)).any(|r| r.action == Action::Unknown) {
+            if roots.for_key(boundary::output_key(OutputId(output)).0).any(|r| r.action == Action::Unknown) {
                 return Err("a private boundary needs its current padding or adjacency proof".into());
             }
             if !checked.insert(output) {
                 continue;
             }
             if roots
-                .for_key(bald_pe_incr_boundary_proof::output_key(output))
+                .for_key(boundary::output_key(OutputId(output)).0)
                 .any(|r| matches!(r.action, Action::TopologyOutput { .. }))
             {
                 return Err("a new owner changes a private boundary's namespace".into());

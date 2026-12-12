@@ -1,4 +1,5 @@
 use crate::Inputs;
+use bald_pe_incr_boundary_proof::{self as boundary, OutputId};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_roots::{Action, Root};
 use bald_pe_write_plan::Def;
@@ -255,17 +256,17 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
     // Stable names alone do not prove that relation after alignment/order drift.
     for output in boundary_outputs {
         if unknown_outputs.contains(&output) {
-            roots.push(Root { key: bald_pe_incr_boundary_proof::output_key(output), action: Action::Unknown });
+            roots.push(Root { key: boundary::output_key(OutputId(output)).0, action: Action::Unknown });
         }
         let alignment = u32::try_from(inputs.prepared.outsecs[output as usize].align).unwrap();
         roots.push(Root {
-            key: bald_pe_incr_boundary_proof::output_key(output),
+            key: boundary::output_key(OutputId(output)).0,
             action: Action::TopologyOutput { output, alignment },
         });
         // Each object's shape in parallel: a Debug link has hundreds of
         // objects of tens of thousands of sections each.
         use rayon::prelude::*;
-        let shapes: Vec<u128> = (inputs.objects.par_iter().enumerate())
+        let shapes: Vec<boundary::BoundaryShape> = (inputs.objects.par_iter().enumerate())
             .map(|(owner, object)| {
                 let lookup = |name: &[u8]| {
                     let base = bald_pe_write_plan::canonical(name);
@@ -282,10 +283,10 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
                                 .map(|&out| inputs.prepared.canonical(out).index() as u32)
                         })
                 };
-                bald_pe_incr_boundary_proof::shape_selected(
+                boundary::shape_selected(
                     object,
                     &inputs.prepared.comdats[owner],
-                    output,
+                    OutputId(output),
                     alignment,
                     lookup,
                     |si| {
@@ -299,8 +300,13 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
             .collect();
         for (owner, shape) in shapes.into_iter().enumerate() {
             roots.push(Root {
-                key: bald_pe_incr_boundary_proof::owner_key(owner as u32, output),
-                action: Action::Topology { owner: owner as u32, output: output.try_into().unwrap(), alignment, shape },
+                key: boundary::owner_key(boundary::OwnerId(owner as u32), OutputId(output)).0,
+                action: Action::Topology {
+                    owner: owner as u32,
+                    output: output.try_into().unwrap(),
+                    alignment,
+                    shape: shape.0,
+                },
             });
         }
     }
