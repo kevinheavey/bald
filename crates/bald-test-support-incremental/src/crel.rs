@@ -6,7 +6,7 @@ use std::path::Path;
 const SHT_RELA: u32 = 4;
 const SHT_CREL: u32 = 0x4000_0014;
 
-fn uleb(mut value: u64, out: &mut Vec<u8>) {
+pub fn uleb(mut value: u64, out: &mut Vec<u8>) {
     loop {
         let byte = (value & 0x7f) as u8;
         value >>= 7;
@@ -17,7 +17,7 @@ fn uleb(mut value: u64, out: &mut Vec<u8>) {
     }
 }
 
-fn sleb(mut value: i64, out: &mut Vec<u8>) {
+pub fn sleb(mut value: i64, out: &mut Vec<u8>) {
     loop {
         let byte = (value & 0x7f) as u8;
         value >>= 7;
@@ -33,6 +33,22 @@ fn sleb(mut value: i64, out: &mut Vec<u8>) {
 /// `path` as an `SHT_CREL` table with explicit addends, as
 /// `clang -Wa,--crel` writes them, in place.
 pub fn rela_to_crel(path: &Path) {
+    rewrite_rela(path, Encoding::InPlace);
+}
+
+/// Append new CREL sections, leaving the old RELA bytes untouched. Explicitly
+/// encode every field, including zero deltas, for debug and runtime fixtures
+/// on hosts whose assemblers cannot produce CREL.
+pub fn append_crel(path: &Path) {
+    rewrite_rela(path, Encoding::AllFields);
+}
+
+enum Encoding {
+    InPlace,
+    AllFields,
+}
+
+fn rewrite_rela(path: &Path, encoding: Encoding) {
     let mut data = std::fs::read(path).unwrap();
     let u16_at = |d: &[u8], at: usize| Le::get_at::<u16>(d, at);
     let u32_at = |d: &[u8], at: usize| Le::get_at::<u32>(d, at);
@@ -53,9 +69,14 @@ pub fn rela_to_crel(path: &Path) {
             let (r_offset, info) = (u64_at(&data, base), u64_at(&data, base + 8));
             let r_addend = u64_at(&data, base + 16) as i64;
             let (sym, ty) = (info >> 32, info & 0xffff_ffff);
-            let delta = r_offset - at;
+            let (delta, flags) = match encoding {
+                Encoding::InPlace => {
+                    let flags = u8::from(sym != symbol) | u8::from(ty != kind) << 1 | u8::from(r_addend != addend) << 2;
+                    (r_offset - at, flags)
+                }
+                Encoding::AllFields => (r_offset.wrapping_sub(at), 7),
+            };
             at = r_offset;
-            let flags = u8::from(sym != symbol) | u8::from(ty != kind) << 1 | u8::from(r_addend != addend) << 2;
             let first = (delta << 3) as u8 & 0x78 | flags;
             if delta < 0x10 {
                 encoded.push(first);
@@ -76,8 +97,17 @@ pub fn rela_to_crel(path: &Path) {
                 addend = r_addend;
             }
         }
-        assert!(encoded.len() <= size);
-        data[offset..offset + encoded.len()].copy_from_slice(&encoded);
+        match encoding {
+            Encoding::InPlace => {
+                assert!(encoded.len() <= size);
+                data[offset..offset + encoded.len()].copy_from_slice(&encoded);
+            }
+            Encoding::AllFields => {
+                let start = data.len() as u64;
+                data.extend_from_slice(&encoded);
+                Le::put_at(&mut data, header + 24, start);
+            }
+        }
         Le::put_at::<u32>(&mut data, header + 4, SHT_CREL);
         Le::put_at(&mut data, header + 32, encoded.len() as u64);
         Le::put_at(&mut data, header + 48, 1u64);
