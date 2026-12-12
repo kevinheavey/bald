@@ -82,7 +82,8 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
         let delta = rva.wrapping_add_signed(i64::from(addend)).wrapping_sub(sites[i]) as i64;
         assert!(i16::try_from(delta).is_ok() && delta % 4 == 0);
         branches[i] = sites[i].wrapping_add_signed(i64::from(delta as i16));
-        assert!(branches[i] == section.rva);
+        // Through the shared thunk, or straight to a target in reach.
+        assert!(branches[i] == section.rva || branches[i] == effective);
     }
     let probe = kani::any_where(|k: &usize| *k < 12);
     assert!(effects[1 - writer][probe] == initial[1 - writer][probe]);

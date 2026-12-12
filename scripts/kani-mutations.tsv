@@ -46,7 +46,7 @@ PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - re
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
-PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branches[i] == section.rva
+PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branches[i] == section.rva || branches[i] == effective
 PE2.writer	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	&& thunk.writes()	&& thunk.writes() && !fits_signed(effective.wrapping_sub(site_rva) as i64, bits)	destination(&effects[writer], section.rva) == effective
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)

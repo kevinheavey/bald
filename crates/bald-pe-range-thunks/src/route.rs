@@ -20,7 +20,11 @@ pub fn route(
     }
     let delta = i64::try_from(i128::from(effective) - i128::from(site_rva))
         .map_err(|e| int_context(e, "PE ARM64 branch delta exceeds i64"))?;
-    if delta & 3 != 0 || thunk.is_none() && fits_signed(delta, bits) {
+    // A thunk is reserved wherever planning could not prove the branch
+    // reaches (a target in another output section, or whose address was
+    // not known yet), and its island may lie beyond a short TBZ or B.cond's
+    // range: branch directly whenever the target is in reach.
+    if delta & 3 != 0 || fits_signed(delta, bits) {
         return Ok(target_rva);
     }
     let &RangeThunk { out, off, .. } = thunk.context("ARM64 branch relocation is out of range and has no thunk")?;
