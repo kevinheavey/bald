@@ -1,34 +1,8 @@
 //! `SIZEOF` of the output section being described, queried from inside and
 //! after its body, compared with GNU ld 2.44 and LLD.
 
-use bald_test_support_host_tools::asm_links::AsmLinks;
+use crate::support::script::{link, linker, setup};
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::gnu_ld;
-use bald_test_support_lld::{Flavor, reference_lld_path};
-use std::path::{Path, PathBuf};
-
-const START: &str = ".text\n.global _start\n_start: mov $60,%eax; mov $23,%edi; syscall\n";
-
-fn setup() -> Option<AsmLinks> {
-    let t = AsmLinks::ready(&[], true)?;
-    t.obj("start", START);
-    Some(t)
-}
-
-/// The reference linker or bald, under the GNU or LLD personality.
-fn linker(t: &AsmLinks, lld: bool, reference: bool) -> PathBuf {
-    match (reference, lld) {
-        (true, true) => reference_lld_path(Flavor::LdLld),
-        (true, false) => gnu_ld(),
-        (false, true) => t.bald("ld.lld"),
-        (false, false) => t.bald("ld.bfd"),
-    }
-}
-
-fn link(t: &AsmLinks, linker: &Path, script: &str, flags: &[&str], objects: &[&str]) {
-    t.write("script.ld", script);
-    t.link_ok(linker, &[&["-T", "script.ld"], flags, objects].concat());
-}
 
 /// Section-relative values are compared, so INSERT's ordinary image base
 /// does not affect this contract.

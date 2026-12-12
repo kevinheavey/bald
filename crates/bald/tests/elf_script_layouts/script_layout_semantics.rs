@@ -1,33 +1,17 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
 
-use bald_test_support_base::bald_bfd_executable;
-
-struct Case {
-    dir: ScratchDir,
-}
+use crate::support::{AssemblyCase as Case, load_fields};
 
 impl Case {
-    fn new(source: &str, script: &str) -> Self {
-        let dir = scratch_dir();
-        std::fs::write(dir.join("a.s"), source).unwrap();
-        std::fs::write(dir.join("t.ld"), script).unwrap();
-        Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
-        for name in ["ld", "ld.lld"] {
-            bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
-        }
-        Self { dir }
+    fn scripted(source: &str, script: &str) -> Self {
+        Self::assembled(source, Some(script))
     }
 
     /// Link `a.o` with `-T t.ld` and `args`, run as `linker`.
     fn link(&self, linker: &str, args: &[&str]) {
-        uncached_in(self.dir.join(linker), &self.dir)
-            .arg("--no-fork")
-            .args(["a.o", "-T", "t.ld"])
-            .args(args)
-            .args(["-o", "out"])
-            .checked_output();
+        self.link_object(linker, &["-T", "t.ld"], args);
     }
 
     fn readelf(&self, flag: &str) -> String {
@@ -40,37 +24,28 @@ impl Case {
         self.readelf("-lW")
             .lines()
             .filter(|line| line.trim_start().starts_with("LOAD"))
-            .map(|line| {
-                let fields: Vec<u64> = line
-                    .split_whitespace()
-                    .skip(1)
-                    .take(5)
-                    .map(|f| u64::from_str_radix(f.trim_start_matches("0x"), 16).unwrap())
-                    .collect();
-                fields.try_into().unwrap()
-            })
+            .map(|line| load_fields(line).try_into().unwrap())
             .collect()
     }
 
     /// The file offset of output section `name`.
     fn section_offset(&self, name: &str) -> u64 {
-        let text = self.readelf("-SW");
-        let line = text
-            .lines()
-            .find(|line| line.split_whitespace().any(|f| f == name))
-            .unwrap_or_else(|| panic!("no {name}:\n{text}"));
-        let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
-        u64::from_str_radix(fields[3], 16).unwrap()
+        self.section_field(name, 3)
     }
+
     /// The address of output section `name`.
     fn section_address(&self, name: &str) -> u64 {
+        self.section_field(name, 2)
+    }
+
+    fn section_field(&self, name: &str, index: usize) -> u64 {
         let text = self.readelf("-SW");
         let line = text
             .lines()
             .find(|line| line.split_whitespace().any(|f| f == name))
             .unwrap_or_else(|| panic!("no {name}:\n{text}"));
         let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
-        u64::from_str_radix(fields[2], 16).unwrap()
+        u64::from_str_radix(fields[index], 16).unwrap()
     }
 }
 
@@ -81,7 +56,7 @@ impl Case {
 /// non-code bytes. GNU mode (one RWE LOAD here, as GNU ld) is unaffected.
 #[test]
 fn lld_separate_code_pads_the_file_after_the_code_under_a_script() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: nop\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .rodata : { *(.rodata) } .data : { *(.data) } }\n",
     );
@@ -105,7 +80,7 @@ fn lld_separate_code_pads_the_file_after_the_code_under_a_script() {
 /// `.got`, agrees.
 #[test]
 fn static_tls_le_references_create_no_got() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: movq x@gottpoff(%rip), %rax\n\
          .section .tdata,\"awT\",@progbits\nx: .long 5\n.data\n.quad 3\n",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .tdata : { *(.tdata) } .data : { *(.data) } }\n",
@@ -121,7 +96,7 @@ fn static_tls_le_references_create_no_got() {
 /// differs from TLS accesses that never need an address GOT entry.
 #[test]
 fn lld_relaxed_address_load_retains_empty_got_alignment() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: movq x@GOTPCREL(%rip), %rax\n\
          .section .tdata,\"awT\",@progbits\n.long 5\n.data\nx: .quad 3\n",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .tdata : { *(.tdata) } .data : { *(.data) } }\n",
@@ -133,7 +108,7 @@ fn lld_relaxed_address_load_retains_empty_got_alignment() {
 /// i386's GOTOFF relocation uses the GOT base even without any GOT slots.
 #[test]
 fn i386_gotoff_retains_its_got_base() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: ret\n",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } }\n",
     );
@@ -156,7 +131,7 @@ fn i386_gotoff_retains_its_got_base() {
 /// equal rank keep that creation (input) order.
 #[test]
 fn lld_overwrite_descriptions_keep_input_order_among_equal_rank_orphans() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: nop\n.section .a,\"ax\"\n.byte 0xaa\n\
          .data\n.quad 0\n.section .b,\"aw\"\n.quad 0xbb\n",
         "OVERWRITE_SECTIONS { .a : { *(.a) } .b : ALIGN(32) { *(.b) } }\n",
@@ -199,20 +174,20 @@ fn symbol(case: &Case, name: &str) -> u64 {
 /// ld.lld mode matches LLD 23 for all three.
 #[test]
 fn gnu_dot_assignments_reading_later_symbols_settle_like_gnu() {
-    let case = Case::new(
+    let case = Case::scripted(
         BASE,
         "SECTIONS { . = 0x1000; .text : { *(.text) } . = end_sym - 0x20; .a : { *(.a) } .b : { *(.b) } end_sym = 0x3000; }\n",
     );
     case.link("ld", &[]);
     assert_eq!(case.section_address(".a"), 0x2fe0);
 
-    let case = Case::new(
+    let case = Case::scripted(
         BASE,
         "SECTIONS { . = 0x1000; .text : { *(.text) } .a : { *(.a) . = end_sym - 0x30; } .b : { *(.b) } end_sym = 0x3000; }\n",
     );
     case.link("ld", &[]);
 
-    let case = Case::new(
+    let case = Case::scripted(
         BASE,
         "SECTIONS { . = 0x1000; .text : { *(.text) } .a : { *(.a) . += end_sym > 0x1000 ? (end_sym - 0x1000) / 2 : 0; } \
          .b : { *(.b) } end_sym = .; }\n",
@@ -227,7 +202,7 @@ fn gnu_dot_assignments_reading_later_symbols_settle_like_gnu() {
 /// input without raising the output section's alignment back to eight.
 #[test]
 fn subalign_overrides_input_and_output_section_alignment() {
-    let case = Case::new(
+    let case = Case::scripted(
         BASE,
         "SECTIONS { . = 0x1001; .text : { *(.text) } .a : SUBALIGN(1) { *(.a) *(.b) } .c : { *(.c) } }\n",
     );
@@ -255,7 +230,7 @@ fn subalign_overrides_input_and_output_section_alignment() {
 /// does `.c` "aw" (orphans then follow `.o2`).
 #[test]
 fn lld_empty_orphans_reset_the_inherited_load_offset() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: nop\n.section .b,\"aw\"\n.quad 0xbb\n.section .c,\"awx\"\n.byte 0xcc\n",
         "MEMORY { rom (rx) : ORIGIN = 0x10000, LENGTH = 0x10000  ram (rw) : ORIGIN = 0x80000, LENGTH = 0x10000 }\n\
          SECTIONS { .text : { *(.text) } > rom .o1 : { *(.b) } > ram AT> rom .o2 : { *(.c) } > ram l2 = LOADADDR(.o2); }\n",
@@ -276,7 +251,7 @@ fn lld_dropped_only_if_descriptions_ignore_their_dot_assignments() {
         "SECTIONS { . = 0x1000; .text : { *(.text) } .x : ONLY_IF_RO { *(.b) . = ALIGN(0x20); } .c : { *(.c) } }\n",
         "SECTIONS { . = 0x1000; .text : { *(.text) } .x : ONLY_IF_RW { *(.c) . += 0x10; } .c : { *(.c) } }\n",
     ] {
-        let case = Case::new(BASE, script);
+        let case = Case::scripted(BASE, script);
         case.link("ld.lld", &[]);
         assert_eq!(case.section_address(".c"), 0x1002, "{script}");
     }
@@ -285,7 +260,7 @@ fn lld_dropped_only_if_descriptions_ignore_their_dot_assignments() {
 #[test]
 fn gnu_dropped_only_if_sections_are_undefined_in_expressions() {
     for function in ["SIZEOF", "ADDR", "LOADADDR", "ALIGNOF"] {
-        let case = Case::new(
+        let case = Case::scripted(
             BASE,
             &format!(
                 "SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} .o1 : ONLY_IF_RW {{ *(.c) }} v = {function}(.o1); }}\n"
@@ -312,7 +287,7 @@ fn gnu_dropped_only_if_sections_are_undefined_in_expressions() {
 /// bald gives 0x80000. ld.lld mode matches LLD (0x80000).
 #[test]
 fn gnu_lma_region_is_inherited_from_a_dropped_only_if_description() {
-    let case = Case::new(
+    let case = Case::scripted(
         BASE,
         "MEMORY { rom (rx) : ORIGIN = 0x10000, LENGTH = 0x10000  ram (rw) : ORIGIN = 0x80000, LENGTH = 0x10000 }\n\
          SECTIONS { .text : { *(.text) *(.a) } > rom .o2 : ONLY_IF_RW { *(.c) } > ram AT> rom \
@@ -331,7 +306,7 @@ fn gnu_lma_region_is_inherited_from_a_dropped_only_if_description() {
 /// writable inputs a read-only-data anchor there.
 #[test]
 fn gnu_readonly_type_does_not_anchor_read_only_orphans() {
-    let case = Case::new(
+    let case = Case::scripted(
         ".text\n.globl _start\n_start: nop\n.section .w,\"aw\"\n.quad 1\n.section .x,\"ax\"\n.byte 0x90\n\
          .section .r,\"a\"\n.byte 0x11\n.section .r2,\"a\"\n.byte 0x12\n",
         "SECTIONS { . = 0x1000; .text : { *(.text) } .o1 (READONLY) : { *(.w) } .o2 : { *(.x) } }\n",

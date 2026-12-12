@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::target_harness::{Personality, TARGETS, X86_64, each_target, run};
+use crate::target_harness::{Personality, TARGETS, X86_64, check_output, each_target, run};
 use bald_test_support_base::elf_tools;
 use std::path::Path;
 use std::process::Command;
@@ -101,28 +101,13 @@ fn gnu_labels_of_an_empty_insert_after_an_absent_anchor_stay_at_the_anchor() {
         int main(void) {\n  printf(\"below_data=%d empty=%d\\n\", (uintptr_t)__tbl_start < (uintptr_t)&counter, \
         __tbl_start == __tbl_end);\n  return 0;\n}\n";
     let script = "SECTIONS { .tbl : { __tbl_start = .; KEEP(*(.tbl)) __tbl_end = .; } } INSERT AFTER .data.rel.ro;\n";
-    let mut failures = Vec::new();
-    each_target(
+    check_output(
         &TARGETS,
         Personality::Gnu,
         &[("m.c", main), ("tbl.ld", script)],
         &["-pie", "m.c", "-Wl,-T,tbl.ld"],
-        |target, reference, bald| {
-            if let Some(reference) = reference {
-                assert_eq!(
-                    run(target, &reference.expect("GNU ld 2.44 links")),
-                    "rc=Some(0) below_data=1 empty=1",
-                    "{}: GNU ld 2.44",
-                    target.cc
-                );
-            }
-            let bald = bald.map(|image| run(target, &image));
-            if bald.as_deref() != Ok("rc=Some(0) below_data=1 empty=1") {
-                failures.push(format!("{}: GNU ld 2.44 prints below_data=1 empty=1; bald: {bald:?}", target.cc));
-            }
-        },
+        "below_data=1 empty=1",
     );
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// LLD 23 keeps an output section that holds only symbol assignments
@@ -134,28 +119,13 @@ fn lld_insert_after_bss_of_an_assignment_only_section_ends_the_image_at_the_mark
     let main = "#include <stdio.h>\nextern char image_end[], _end[];\nchar buffer[300];\n\
         int main(void) { buffer[1] = 1; printf(\"end_minus_marker=%ld\\n\", (long)(_end - image_end)); return 0; }\n";
     let script = "SECTIONS { .image_end : { image_end = .; } } INSERT AFTER .bss;\n";
-    let mut failures = Vec::new();
-    each_target(
+    check_output(
         &TARGETS,
         Personality::Lld,
         &[("m.c", main), ("end.ld", script)],
         &["-pie", "m.c", "-Wl,-T,end.ld"],
-        |target, reference, bald| {
-            if let Some(reference) = reference {
-                assert_eq!(
-                    run(target, &reference.expect("LLD 23 links")),
-                    "rc=Some(0) end_minus_marker=0",
-                    "{}: LLD 23",
-                    target.cc
-                );
-            }
-            let bald = bald.map(|image| run(target, &image));
-            if bald.as_deref() != Ok("rc=Some(0) end_minus_marker=0") {
-                failures.push(format!("{}: LLD 23 prints end_minus_marker=0; bald: {bald:?}", target.cc));
-            }
-        },
+        "end_minus_marker=0",
     );
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// GNU ld 2.44 evaluates the address expression of an output section it then
@@ -168,28 +138,13 @@ fn gnu_removed_empty_section_with_an_aligned_address_still_advances_the_location
     let main = "#include <stdio.h>\nextern char image_end[], _end[];\nchar buffer[300];\n\
         int main(void) { buffer[1] = 1; printf(\"end_minus_marker=%ld\\n\", (long)(_end - image_end)); return 0; }\n";
     let script = "SECTIONS { .image_end ALIGN(0x1000) : { image_end = .; } } INSERT AFTER .bss;\n";
-    let mut failures = Vec::new();
-    each_target(
+    check_output(
         &TARGETS,
         Personality::Gnu,
         &[("m.c", main), ("end.ld", script)],
         &["-pie", "m.c", "-Wl,-T,end.ld"],
-        |target, reference, bald| {
-            if let Some(reference) = reference {
-                assert_eq!(
-                    run(target, &reference.expect("GNU ld 2.44 links")),
-                    "rc=Some(0) end_minus_marker=0",
-                    "{}: GNU ld 2.44",
-                    target.cc
-                );
-            }
-            let bald = bald.map(|image| run(target, &image));
-            if bald.as_deref() != Ok("rc=Some(0) end_minus_marker=0") {
-                failures.push(format!("{}: GNU ld 2.44 prints end_minus_marker=0; bald: {bald:?}", target.cc));
-            }
-        },
+        "end_minus_marker=0",
     );
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// GNU ld 2.44 keeps `.tbl ALIGN(0x1000) : { KEEP(*(.tbl)) }` (one `const`
@@ -325,21 +280,11 @@ fn lld_aarch64_aligned_insert_between_tdata_and_tbss_keeps_tls_working() {
         int main(void) { tb = 4; printf(\"%d %d\\n\", tv, tb); return 0; }\n";
     let script =
         "SECTIONS { .tbl : { . = ALIGN(64); __tbl_start = .; KEEP(*(.tbl)) __tbl_end = .; } } INSERT AFTER .tdata;\n";
-    let mut failures = Vec::new();
-    each_target(
+    check_output(
         &TARGETS[1..2],
         Personality::Lld,
         &[("m.c", main), ("tbl.ld", script)],
         &["-pie", "m.c", "-Wl,-T,tbl.ld"],
-        |target, reference, bald| {
-            if let Some(reference) = reference {
-                assert_eq!(run(target, &reference.expect("LLD 23 links")), "rc=Some(0) 3 4", "{}: LLD 23", target.cc);
-            }
-            let bald = bald.map(|image| run(target, &image));
-            if bald.as_deref() != Ok("rc=Some(0) 3 4") {
-                failures.push(format!("{}: LLD 23 prints 3 4; bald: {bald:?}", target.cc));
-            }
-        },
+        "3 4",
     );
-    assert!(failures.is_empty(), "{failures:#?}");
 }

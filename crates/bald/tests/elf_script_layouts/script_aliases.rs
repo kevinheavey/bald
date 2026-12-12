@@ -1,11 +1,10 @@
 // These fixtures use the Linux x86-64 dynamic loader.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use crate::support::host;
+use crate::support::{host_assembly, linkers};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -51,19 +50,17 @@ fn symbol_section(table: &str, name: &str) -> String {
 
 #[test]
 fn marker_shaped_aliases_keep_the_target_section_in_dynsym() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "markers.s",
         ".text\n.globl get\n.type get,@function\n\
          get: lea __start_items(%rip),%rax\n ret\n\
          .section items,\"aw\",@progbits\n.long 37\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     let loader = loader(&t);
-    let lld = t.path("ld.lld");
-    make_file_link(bald_bfd_executable(), &lld).unwrap();
-    for linker in [bald_bfd_executable(), lld] {
+    for linker in linkers(&t) {
         for threads in ["--threads=1", "--threads=8"] {
             for alias in ["__start_other", "__stop_other"] {
                 let library = t.path("markers.so");
@@ -95,22 +92,20 @@ fn marker_shaped_aliases_keep_the_target_section_in_dynsym() {
 
 #[test]
 fn aliases_of_absolute_script_symbols_stay_absolute() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "absolute.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
          .data\npointer: .quad alias+3\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     // The loader compares both the export and its stored address, including
     // the relocation's addend.
     let script = t.path("fixed.ld");
     let script_flag = script.to_str().unwrap();
     let loader = loader(&t);
-    let lld = t.path("ld.lld");
-    make_file_link(bald_bfd_executable(), &lld).unwrap();
-    for linker in [bald_bfd_executable(), lld] {
+    for linker in linkers(&t) {
         for threads in ["--threads=1", "--threads=8"] {
             // One address lies inside .text; its numerical coincidence must
             // not turn the absolute alias into a section-relative symbol.
@@ -143,19 +138,17 @@ fn aliases_of_absolute_script_symbols_stay_absolute() {
 
 #[test]
 fn implicit_script_expressions_can_read_defsym_alias_chains() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "read.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
          .data\n.globl data\n.type data,@object\ndata: .long 7\n\
          pointer: .quad through\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     let script = t.path("read.ld");
     let loader = loader(&t);
-    let lld = t.path("ld.lld");
-    make_file_link(bald_bfd_executable(), &lld).unwrap();
-    for linker in [bald_bfd_executable(), lld] {
+    for linker in linkers(&t) {
         for threads in ["--threads=1", "--threads=8"] {
             for target in ["0x12345", "data", "data - data + 0x12345"] {
                 // The read precedes the assignment. Neither an alias nor a
@@ -191,13 +184,13 @@ fn implicit_script_expressions_can_read_defsym_alias_chains() {
 
 #[test]
 fn implicit_script_alias_dependencies_settle_before_the_layout_pass_limit() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "chain.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
          .data\npointer: .quad through\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     let script = write_fixture(t.path("chain.ld"), "through = alias_0; fixed = 0x12345;\n");
     let loader = loader(&t);
     let library = t.path("chain.so");
@@ -225,19 +218,17 @@ fn implicit_script_alias_dependencies_settle_before_the_layout_pass_limit() {
 
 #[test]
 fn an_implicit_script_can_override_an_alias_with_a_relative_assignment() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "override.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
          .data\n.globl data\n.type data,@object\ndata: .long 7\n\
          pointer: .quad alias\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     let script = write_fixture(t.path("override.ld"), "alias = data; fixed = 0x12345;\n");
     let loader = loader(&t);
-    let lld = t.path("ld.lld");
-    make_file_link(bald_bfd_executable(), &lld).unwrap();
-    for linker in [bald_bfd_executable(), lld] {
+    for linker in linkers(&t) {
         let library = t.path("override.so");
         link(&t, &linker, &library, &["-Bsymbolic", "--defsym=alias=fixed", script.to_str().unwrap()]);
         Command::new(&loader).arg(&library).args(["data", "alias"]).checked_as("load script override of alias");

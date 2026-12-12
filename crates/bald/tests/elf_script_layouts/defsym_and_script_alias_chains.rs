@@ -1,11 +1,10 @@
 // These fixtures execute Linux x86-64 syscalls and use its ELF loader.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use crate::support::host;
+use crate::support::{host, host_assembly, linkers};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,19 +15,17 @@ fn link(linker: &Path, output: &Path, inputs: &[PathBuf], flags: &[&str]) {
 
 #[test]
 fn forward_aliases_follow_replaced_input_definitions() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "chain.s",
         ".text\n.globl _start,middle,target\n\
          _start: call alias\n mov %eax,%edi\n mov $60,%eax\n syscall\n\
          .type middle,@function\nmiddle: mov $11,%eax\n ret\n\
          .type target,@function\ntarget: mov $23,%eax\n ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
-    let lld = t.path("ld.lld");
-    make_file_link(bald_bfd_executable(), &lld).unwrap();
-    for linker in [bald_bfd_executable(), lld] {
+    ) else {
+        return;
+    };
+    for linker in linkers(&t) {
         for threads in ["--threads=1", "--threads=8"] {
             for partial in [false, true] {
                 let flags = [
@@ -52,8 +49,7 @@ fn forward_aliases_follow_replaced_input_definitions() {
 
 #[test]
 fn size_relocations_use_the_alias_size_instead_of_its_body_size() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "size.s",
         ".text\n.globl _start\n\
          _start: mov $alias@SIZE+1,%edi\n add size32(%rip),%edi\n\
@@ -62,8 +58,9 @@ fn size_relocations_use_the_alias_size_instead_of_its_body_size() {
          size32: .long alias@SIZE+2\nsize64: .quad alias@SIZE+3\n\
          .data\n.globl target\n.type target,@object\n.size target,37\n\
          target: .zero 37\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     for threads in ["--threads=1", "--threads=8"] {
         for mode in ["-static", "-pie"] {
             let output = t.path("out");
@@ -142,15 +139,15 @@ fn aliases_of_unique_objects_are_global_and_stay_local_to_dlopen_groups() {
 
 #[test]
 fn seeded_alias_cycles_keep_gnu_assignment_order_and_unseeded_cycles_fail() {
-    let Some(mut t) = host().then(TestDir::new) else { return };
-    t.compile(
+    let Some(t) = host_assembly(
         "cycle.s",
         ".text\n.globl _start,middle,target\n\
          _start: call alias\n mov %eax,%edi\n mov $60,%eax\n syscall\n\
          middle: mov $11,%eax\n ret\ntarget: mov $23,%eax\n ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+    ) else {
+        return;
+    };
     for threads in ["--threads=1", "--threads=8"] {
         let output = t.path("out");
         link(

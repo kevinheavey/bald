@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::target_harness::{Personality, TARGETS, X86_64, each_target, run};
+use crate::target_harness::{Personality, TARGETS, X86_64, check_output, each_target, run};
 use std::path::Path;
 use std::process::Command;
 
@@ -92,28 +92,13 @@ fn lld_insert_section_with_an_align_keeps_relro_page_padded() {
         if (sigsetjmp(jb, 1)) { printf(\"relro=protected\\n\"); return 0; }\n  *(int *volatile *)&pc = 0;\n\
         printf(\"relro=writable\\n\");\n  return 0;\n}\n";
     let script = "SECTIONS { .tbl : { . = ALIGN(64); KEEP(*(.tbl)) } } INSERT AFTER .data;\n";
-    let mut failures = Vec::new();
-    each_target(
+    check_output(
         &TARGETS,
         Personality::Lld,
         &[("m.c", main), ("tbl.ld", script)],
         &["-O1", "-pie", "m.c", "-Wl,-T,tbl.ld"],
-        |target, reference, bald| {
-            if let Some(reference) = reference {
-                assert_eq!(
-                    run(target, &reference.expect("LLD 23 links")),
-                    "rc=Some(0) relro=protected",
-                    "{}: LLD 23",
-                    target.cc
-                );
-            }
-            let bald = bald.map(|image| run(target, &image));
-            if bald.as_deref() != Ok("rc=Some(0) relro=protected") {
-                failures.push(format!("{}: LLD 23 prints relro=protected; bald: {bald:?}", target.cc));
-            }
-        },
+        "relro=protected",
     );
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// GNU ld 2.44 places the orphan `hooks` input into the script's output section

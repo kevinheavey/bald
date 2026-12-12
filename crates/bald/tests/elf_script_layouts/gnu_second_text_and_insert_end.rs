@@ -1,17 +1,10 @@
 #![cfg(target_os = "linux")]
+use crate::support::{gas, readelf};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn gas(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let src =
-        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("as").input_output(&src, &obj).checked_output();
-    obj
-}
 
 fn link(dir: &Path, script: &str, args: &[&str], object: &Path) -> PathBuf {
     std::fs::write(dir.join("t.ld"), script).unwrap();
@@ -27,11 +20,6 @@ fn link(dir: &Path, script: &str, args: &[&str], object: &Path) -> PathBuf {
         .unwrap();
     assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
     image
-}
-
-fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("readelf").args(args).arg(image).checked_output();
-    String::from_utf8(out.stdout).unwrap()
 }
 
 /// GNU ld makes only the first `.text` statement its read-only special

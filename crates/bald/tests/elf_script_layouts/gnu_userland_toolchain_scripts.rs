@@ -29,7 +29,7 @@ fn sections(image: &Path) -> Vec<(String, u64, u64)> {
 /// GNU ld 2.44's `ld --verbose -z nocombreloc` script for x86-64, reduced
 /// to the statements a C program uses (the per-section `.rela.*` run is
 /// verbatim). The same layout ships as `ldscripts/elf_x86_64.x`.
-const NOCOMBRELOC_SCRIPT: &str = r#"SECTIONS
+pub(crate) const NOCOMBRELOC_SCRIPT: &str = r#"SECTIONS
 {
   PROVIDE (__executable_start = SEGMENT_START("text-segment", 0x400000));
   . = SEGMENT_START("text-segment", 0x400000) + SIZEOF_HEADERS;

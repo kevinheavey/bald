@@ -1,23 +1,13 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
-use bald_test_support_base::bald_bfd_executable;
-
-struct Case {
-    dir: ScratchDir,
-}
+use crate::support::{AssemblyCase as Case, load_fields};
 
 impl Case {
     fn new() -> Self {
-        let dir = scratch_dir();
-        std::fs::write(dir.join("a.s"), ".text\n.globl _start\n_start: ret\n").unwrap();
-        Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
-        for name in ["ld", "ld.lld"] {
-            bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
-        }
-        Self { dir }
+        Self::assembled(".text\n.globl _start\n_start: ret\n", None)
     }
 
     /// Assemble `source` into `a.o`, replacing the default object.
@@ -26,26 +16,21 @@ impl Case {
         Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&self.dir).checked_output();
     }
 
-    /// The first PT_LOAD's offset, vaddr, paddr, filesz and memsz.
-    fn first_load(&self) -> Vec<u64> {
+    fn program_headers(&self) -> String {
         let out = Command::new("readelf").args(["-lW", "out"]).current_dir(&self.dir).output().unwrap();
-        let text = String::from_utf8(out.stdout).unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// The first PT_LOAD's offset, vaddr, paddr, filesz and memsz.
+    fn first_load(&self) -> (Vec<u64>, String) {
+        let text = self.program_headers();
         let load = text.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap_or_else(|| panic!("{text}"));
-        load.split_whitespace()
-            .skip(1)
-            .take(5)
-            .map(|field| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap())
-            .collect()
+        (load_fields(load), text)
     }
 
     /// Link `a.o` with bald run as `ld` or `ld.lld`, then return `nm` lines.
-    fn link(&self, linker: &str, args: &[&str]) -> String {
-        uncached_in(self.dir.join(linker), &self.dir)
-            .arg("--no-fork")
-            .arg("a.o")
-            .args(args)
-            .args(["-o", "out"])
-            .checked_output();
+    fn link_symbols(&self, linker: &str, args: &[&str]) -> String {
+        self.link_object(linker, &[], args);
         nm(&self.dir.join("out"))
     }
 }
@@ -71,7 +56,7 @@ fn value(symbols: &str, name: &str) -> Option<u64> {
 fn defsym_dot_without_a_script_defines_no_symbol() {
     let case = Case::new();
     for linker in ["ld", "ld.lld"] {
-        let symbols = case.link(linker, &["--defsym", ".=0x500000"]);
+        let symbols = case.link_symbols(linker, &["--defsym", ".=0x500000"]);
         assert_eq!(value(&symbols, "."), None, "{linker}: symbol `.` must not exist:\n{symbols}");
     }
 }
@@ -85,9 +70,9 @@ fn defsym_dot_without_a_script_defines_no_symbol() {
 fn implicit_script_precedes_a_later_defsym_for_defined() {
     let case = Case::new();
     case.dir.write("implicit.ld", "x = DEFINED(a) ? 5 : 6;\n");
-    let symbols = case.link("ld", &["-T", "implicit.ld", "--defsym", "a=1"]);
+    let symbols = case.link_symbols("ld", &["-T", "implicit.ld", "--defsym", "a=1"]);
     assert_eq!(value(&symbols, "x"), Some(6), "-T control:\n{symbols}");
-    let symbols = case.link("ld", &["implicit.ld", "--defsym", "a=1"]);
+    let symbols = case.link_symbols("ld", &["implicit.ld", "--defsym", "a=1"]);
     assert_eq!(value(&symbols, "x"), Some(6), "implicit script:\n{symbols}");
 }
 
@@ -110,7 +95,7 @@ fn defined_sees_native_absolute_symbols_after_an_implicit_script() {
 #[test]
 fn lld_defsym_sees_its_own_name_as_defined() {
     let case = Case::new();
-    let symbols = case.link("ld.lld", &["--defsym", "a=DEFINED(a)+1"]);
+    let symbols = case.link_symbols("ld.lld", &["--defsym", "a=DEFINED(a)+1"]);
     assert_eq!(value(&symbols, "a"), Some(2), "{symbols}");
 }
 
@@ -136,7 +121,7 @@ fn defined_is_false_for_unassigned_reserved_symbols() {
     case.dir.write("implicit.ld", &implicit);
     for linker in ["ld", "ld.lld"] {
         for args in [&["-T", "script.ld"][..], &["implicit.ld"][..]] {
-            let symbols = case.link(linker, args);
+            let symbols = case.link_symbols(linker, args);
             for (index, name) in names.iter().enumerate() {
                 assert_eq!(value(&symbols, &format!("d{index}")), Some(0), "{linker} {args:?}: DEFINED({name})");
             }
@@ -157,9 +142,8 @@ fn lld_phdrs_flags_ignore_empty_sections() {
         "PHDRS { t PT_LOAD FILEHDR PHDRS; d PT_LOAD; }\n\
          SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :t .d : { BYTE(1) } :d }\n",
     );
-    case.link("ld.lld", &["-T", "phdrs.ld"]);
-    let out = Command::new("readelf").args(["-lW", "out"]).current_dir(&case.dir).output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
+    case.link_symbols("ld.lld", &["-T", "phdrs.ld"]);
+    let text = case.program_headers();
     let loads: Vec<&str> = text.lines().filter(|line| line.trim_start().starts_with("LOAD")).collect();
     assert_eq!(loads.len(), 2, "{text}");
     assert!(loads[1].contains(" R   "), "empty writable sections must not make the LOAD RW:\n{text}");
@@ -184,13 +168,13 @@ fn memory_expressions_see_headers_and_symbols_as_the_reference_does() {
         )
     };
     case.dir.write("headers.ld", script("ORIGIN = 0x8000 + SIZEOF_HEADERS, LENGTH = 0x1000 - SIZEOF_HEADERS"));
-    let symbols = case.link("ld", &["-T", "headers.ld"]);
+    let symbols = case.link_symbols("ld", &["-T", "headers.ld"]);
     assert_eq!((value(&symbols, "a"), value(&symbols, "b")), (Some(0), Some(u64::MAX)), "GNU defaults:\n{symbols}");
-    let symbols = case.link("ld.lld", &["-T", "headers.ld"]);
+    let symbols = case.link_symbols("ld.lld", &["-T", "headers.ld"]);
     let headers = value(&symbols, "h").unwrap();
     assert_eq!(value(&symbols, "a"), Some(0x8000 + headers), "LLD header size:\n{symbols}");
     case.dir.write("symbol.ld", script("ORIGIN = _start, LENGTH = 1K"));
-    let symbols = case.link("ld.lld", &["-T", "symbol.ld"]);
+    let symbols = case.link_symbols("ld.lld", &["-T", "symbol.ld"]);
     assert_eq!(value(&symbols, "a"), Some(0x1000), "LLD object symbol:\n{symbols}");
 }
 
@@ -208,16 +192,8 @@ fn gnu_phdrs_at_keeps_header_extension_in_vaddr() {
         "PHDRS { t PT_LOAD FILEHDR PHDRS AT(0x10000); }\n\
          SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :t }\n",
     );
-    case.link("ld", &["-T", "at.ld"]);
-    let out = Command::new("readelf").args(["-lW", "out"]).current_dir(&case.dir).output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    let load = text.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap_or_else(|| panic!("{text}"));
-    let fields: Vec<u64> = load
-        .split_whitespace()
-        .skip(1)
-        .take(5)
-        .map(|field| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap())
-        .collect();
+    case.link_symbols("ld", &["-T", "at.ld"]);
+    let (fields, text) = case.first_load();
     assert_eq!(fields, [0, 0, 0x10000, 0x79, 0x79], "offset, vaddr, paddr, filesz, memsz:\n{text}");
 }
 
@@ -234,16 +210,8 @@ fn gnu_filehdr_only_load_spans_the_program_headers() {
         "filehdr.ld",
         "PHDRS { p0 PT_LOAD FILEHDR; p1 PT_LOAD; }\nSECTIONS { . = 0x1000; .text : { *(.text) } :p1 }\n",
     );
-    case.link("ld", &["-T", "filehdr.ld"]);
-    let out = Command::new("readelf").args(["-lW", "out"]).current_dir(&case.dir).output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    let load = text.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap_or_else(|| panic!("{text}"));
-    let fields: Vec<u64> = load
-        .split_whitespace()
-        .skip(1)
-        .take(5)
-        .map(|field| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap())
-        .collect();
+    case.link_symbols("ld", &["-T", "filehdr.ld"]);
+    let (fields, text) = case.first_load();
     assert_eq!(fields, [0, 0, 0, 0xb0, 0xb0], "offset, vaddr, paddr, filesz, memsz:\n{text}");
 }
 
@@ -262,6 +230,6 @@ fn lld_phdrs_filesz_runs_to_the_last_member_offset() {
         "PHDRS { a PT_LOAD; }\nSECTIONS { . = 0x1000; .text : { *(.text) } :a .rodata : { *(.rodata) } :a \
          .data : { *(.data) } :NONE .bss : { *(.bss) } :a }\n",
     );
-    case.link("ld.lld", &["-T", "nobits.ld"]);
-    assert_eq!(case.first_load(), [0x1000, 0x1000, 0x1000, 0x11, 0x21], "offset, vaddr, paddr, filesz, memsz");
+    case.link_symbols("ld.lld", &["-T", "nobits.ld"]);
+    assert_eq!(case.first_load().0, [0x1000, 0x1000, 0x1000, 0x11, 0x21], "offset, vaddr, paddr, filesz, memsz");
 }

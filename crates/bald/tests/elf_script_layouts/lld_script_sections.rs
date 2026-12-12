@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::lld_script_relro::{link, link_both};
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
 use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::Path;
@@ -37,9 +36,7 @@ fn symbol_section(image: &Path, name: &str) -> String {
 /// the read-write PT_LOAD.
 #[test]
 fn lld_insert_inputless_section_inherits_write_flag() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let lib = clang_object(
         &t.path("arena.c"),
         "extern char __heap_start[], __heap_end[];\nint counter = 1;\n\
@@ -99,9 +96,7 @@ fn lld_insert_inputless_section_inherits_write_flag() {
 /// in the same place is handled like LLD.
 #[test]
 fn lld_symbol_after_dropped_synthetic_section_stays_in_previous_section() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("head.s"),
         ".section .head.text,\"ax\"\n.globl _text_entry\n_text_entry:\n  b start_kernel\n\
@@ -143,9 +138,7 @@ fn lld_symbol_after_dropped_synthetic_section_stays_in_previous_section() {
 /// at `SIZEOF_HEADERS`.
 #[test]
 fn lld_sizeof_headers_counts_load_after_nobits() {
-    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
-        return;
-    };
+    let Some(t) = crate::support::clang_dir() else { return };
     let object = clang_object(
         &t.path("t.s"),
         ".text\n.globl _start\n_start:\n  movabs $big_table, %rax\n  movzbl (%rax), %edi\n  movabs $big_bss, %rax\n\

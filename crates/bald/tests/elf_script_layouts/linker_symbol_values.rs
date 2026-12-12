@@ -1,24 +1,12 @@
 #![cfg(target_os = "linux")]
+use crate::support::{gas, readelf};
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
-use std::path::{Path, PathBuf};
+use bald_test_support_drivers::{CheckedCommand, scratch_dir};
+use std::path::Path;
 use std::process::Command;
-
-fn gas(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let src =
-        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
-    obj
-}
 
 fn linked(dir: &Path, personality: &str, args: &[&str]) {
     Command::new(bald_as(dir, personality)).current_dir(dir).env("BALD_CACHE", "0").args(args).checked_output();
-}
-
-fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("readelf").args(args).arg(image).checked_output();
-    String::from_utf8(out.stdout).unwrap()
 }
 
 /// One symbol table entry, with its section spelled by name.

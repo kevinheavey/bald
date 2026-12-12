@@ -2,39 +2,16 @@
 //! orphans beside NOLOAD/INFO descriptions, PHDRS inheritance, address
 //! alignment and load addresses of empty backend sections.
 
+use crate::support::script::{link, linker, setup};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, SHF_ALLOC, Section};
 use bald_test_support_host_tools::gnu_ld;
-use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const START: &str = ".text\n.global _start\n_start: mov $60,%eax; mov $23,%edi; syscall\n";
 const PT_LOAD: u32 = 1;
-
-fn setup() -> Option<AsmLinks> {
-    let t = AsmLinks::ready(&[], true)?;
-    t.obj("start", START);
-    Some(t)
-}
-
-/// The reference linker or bald, under the GNU or LLD personality.
-fn linker(t: &AsmLinks, lld: bool, reference: bool) -> PathBuf {
-    match (reference, lld) {
-        (true, true) => reference_lld_path(Flavor::LdLld),
-        (true, false) => gnu_ld(),
-        (false, true) => t.bald("ld.lld"),
-        (false, false) => t.bald("ld.bfd"),
-    }
-}
-
-fn link(t: &AsmLinks, linker: &Path, script: &str, flags: &[&str], objects: &[&str]) {
-    t.write("script.ld", script);
-    t.link_ok(linker, &[&["-T", "script.ld"], flags, objects].concat());
-}
 
 fn image(t: &AsmLinks) -> Image {
     Image::read(&t.path("out"))
