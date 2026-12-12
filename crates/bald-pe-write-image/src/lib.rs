@@ -14,6 +14,7 @@ use bald_pe_image_layout::layout::ImageLayout;
 use bald_pe_image_layout::symbols::ImportAddresses;
 
 pub fn build(
+    par: &bald_par::Par,
     prepared: &Prepared<'_>,
     layout: &ImageLayout,
     extra_room: usize,
@@ -26,7 +27,7 @@ pub fn build(
     // image reallocates and copies the whole image. Untouched spare pages
     // are never faulted in; a larger table still grows the image, correctly.
     let room = file_size + file_size / 32 + (64 << 10) + extra_room;
-    let mut file = match target.and_then(|target| target(file_size, room)) {
+    let mut file = match target.and_then(|target| target(par, file_size, room)) {
         Some(file) => file,
         None => {
             let mut bytes = vec![0; room];

@@ -82,22 +82,22 @@ fn link_inner<'link>(
         route.finish_workers(bytes)
     });
     let finish = move || {
-        // A declined patch: the full link needs replayed members' symbols.
-        // Parsed in the full link's pool, not the selection replay's.
-        if request.retry_archive_selection && loaded.objects.iter().any(bald_coff::CoffObject::is_light) {
-            timer.phase("pe-selection-declined");
-            use rayon::prelude::*;
-            bald_par::temp_root(|par| {
+        bald_par::temp_root(|par| {
+            // A declined patch: the full link needs replayed members' symbols.
+            // Parsed in the full link's pool, not the selection replay's.
+            if request.retry_archive_selection && loaded.objects.iter().any(bald_coff::CoffObject::is_light) {
+                timer.phase("pe-selection-declined");
+                use rayon::prelude::*;
                 par.iter_mut(&mut loaded.objects).filter(|object| object.is_light()).try_for_each(|object| {
                     let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
                     full.origin = object.origin;
                     *object = full;
                     Ok::<_, bald_error_core::Error>(())
-                })
-            })?;
-            timer.phase("pe-selection-reparse");
-        }
-        bald_pe_driver_finish::finish(input_context, request, loaded, timer)
+                })?;
+                timer.phase("pe-selection-reparse");
+            }
+            bald_pe_driver_finish::finish(par, input_context, request, loaded, timer)
+        })
     };
     if let Some(workers) = post_workers.filter(|&workers| workers != rayon::current_num_threads()) {
         let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers))

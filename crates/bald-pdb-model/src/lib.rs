@@ -192,7 +192,7 @@ pub type OutputWriter<'a> = dyn FnMut(usize, &mut dyn FnMut(&mut [u8]) -> Result
 
 /// Told, as the PDB is built, that its file will be at least so many bytes:
 /// an output can prepare that much before the writer runs.
-pub type SizeHint<'a> = dyn Fn(usize) + Sync + 'a;
+pub type SizeHint<'a> = dyn Fn(&bald_par::Par, usize) + Sync + 'a;
 
 pub struct OutputWriters<'a, 'writer> {
     pub size_hint: &'a SizeHint<'writer>,
