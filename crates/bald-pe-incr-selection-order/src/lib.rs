@@ -35,7 +35,9 @@ fn decode(bytes: &[u8], state: &State<'_>) -> Option<Vec<u32>> {
     if !c.is_done() {
         return None;
     }
-    let actual = indices(state)?;
+    // Objects a patch adds (unrecorded codegen units) were not selected then.
+    let actual: Vec<u32> =
+        indices(state)?.into_iter().filter(|&at| !state.objects[at as usize].is_unrecorded()).collect();
     if owners.len() != actual.len() || owners.iter().copied().collect::<BTreeSet<_>>() != actual.into_iter().collect() {
         return None;
     }
@@ -271,15 +273,17 @@ fn admit_owner(
     Ok(())
 }
 /// Load only when fresh selection or a deterministic GUID consumes order.
+/// The codegen units the selection dropped come back: the patch must
+/// remove each, as having left its rebuilt archive.
 #[inline(always)]
 pub fn begin(
     state: &mut State<'_>,
     cache: CacheRead<'_>,
     selected: Option<&Selected>,
     needs_guid_order: bool,
-) -> Result<(), String> {
+) -> Result<Vec<usize>, String> {
     if active(state).is_none() || (selected.is_none() && !needs_guid_order) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     begin_present(state, cache, selected, needs_guid_order)
 }
@@ -289,13 +293,14 @@ fn begin_present(
     cache: CacheRead<'_>,
     selected: Option<&Selected>,
     needs_guid_order: bool,
-) -> Result<(), String> {
+) -> Result<Vec<usize>, String> {
     let Some(active) = active(state) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     if selected.is_none() && !needs_guid_order {
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let mut dropped = Vec::new();
     let (prior, commutative) = match active {
         Active::Inline => small::prior(state).ok_or("inline selected order membership changed")?,
         Active::Tree(root) => {
@@ -327,17 +332,43 @@ fn begin_present(
                 current.insert(at.min(current.len()), owner);
             }
         }
-        if current.len() != prior.len() || current.iter().copied().collect::<BTreeSet<_>>().len() != prior.len() {
+        let (prior_set, current_set): (BTreeSet<u32>, BTreeSet<u32>) =
+            (prior.iter().copied().collect(), current.iter().copied().collect());
+        if current_set.len() != current.len() {
             return Err("selected member membership changed".into());
         }
-        if current != prior {
+        if current_set != prior_set {
+            // rustc repartitioned a rebuilt archive's codegen units after an
+            // edit: the patch adds the new units (unrecorded objects) and
+            // removes those that left their archive (checked once expansion
+            // knows which did). Their order is the current selection's.
+            let name = |owner: u32| state.objects[owner as usize].name.as_str();
+            let added = current_set.difference(&prior_set).copied().collect::<Vec<_>>();
+            let removed: Vec<u32> = prior_set.difference(&current_set).copied().collect();
+            if !commutative {
+                return Err("selected member membership changed in a namespace that is not commutative".into());
+            }
+            if let Some(&owner) = added.iter().find(|&&owner| !state.objects[owner as usize].is_unrecorded()) {
+                return Err(format!("selected member membership changed: {} was linked out", name(owner)));
+            }
+            if let Some(&owner) = added.iter().chain(&removed).find(|&&owner| !name(owner).ends_with(".rcgu.o)")) {
+                return Err(format!("selected member membership changed: {} is no archive codegen unit", name(owner)));
+            }
+            dropped.extend(removed.into_iter().map(|owner| owner as usize));
+        }
+        // Retained members keep their relative order, or permute within one
+        // archive of a commutative namespace.
+        let retained_prior: Vec<u32> = prior.iter().copied().filter(|owner| current_set.contains(owner)).collect();
+        let retained: Vec<u32> = current.iter().copied().filter(|owner| prior_set.contains(owner)).collect();
+        let (prior, current_retained) = (&retained_prior, &retained);
+        if current_retained != prior {
             if !commutative {
                 return Err("selected namespace does not permit reordered members".into());
             }
             // Expansion still proves archive order and immutable opaque import/
             // bitcode records. With unique real definitions and coalesced
             // COMMONs, this real-member permutation cannot choose another DLL.
-            for (&old, &new) in prior.iter().zip(&current).filter(|(a, b)| a != b) {
+            for (&old, &new) in prior.iter().zip(current_retained).filter(|(a, b)| a != b) {
                 let a = archive(&state.objects[old as usize].name, state);
                 let b = archive(&state.objects[new as usize].name, state);
                 if a.is_none() || a != b {
@@ -350,7 +381,7 @@ fn begin_present(
         prior
     };
     state.roots.as_mut().unwrap().selection_order.as_mut().unwrap().owners = Some(owners.into_boxed_slice());
-    Ok(())
+    Ok(dropped)
 }
 /// Whether the changed objects alone show that [`prepare`] will ask for a
 /// current selection, before the patch pulls members it would not use: a
