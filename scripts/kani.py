@@ -2,10 +2,10 @@
 """Run every Kani harness in the workspace.
 
 A crate is checked when a Rust file under its src/ or tests/ contains a
-`#[kani::proof]`, so new harnesses are picked up without editing CI. Each
-crate runs separately as `cargo kani --tests -Z stubbing -p CRATE`. Stubbing
-is enabled for every crate because some harnesses replace production lookups.
-With --parallel, Kani runs harnesses on its worker pool and uses terse output.
+`#[kani::proof]`, so new harnesses are picked up without editing CI.
+Stubbing is enabled because some harnesses replace production lookups.
+With --parallel, Kani runs harnesses on its worker pool with terse output
+and shares an invocation across selected small suites in the same shard.
 --shard INDEX COUNT distributes crates across CI jobs by estimated verification time.
 
 Install the pinned verifier first:
@@ -59,6 +59,31 @@ def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
         shards[lightest].append(crate)
         loads[lightest] += seconds(crate)
     return shards[index - 1]
+
+
+# These short suites leave most of Kani's workers idle on their own.
+# Keep heavy suites and crates with custom verifier flags isolated.
+SHARED_RUN = {
+    "bald-bucket-sort",
+    "bald-macho-chain-encoding",
+    "bald-parallel-write",
+    "bald-pe-image-relocations",
+    "bald-riscv-encoding",
+    "bald-wasm-replace-check",
+}
+
+
+def verification_groups(selected: list[str], parallel: bool) -> list[list[str]]:
+    shared = [crate for crate in selected if crate in SHARED_RUN]
+    if not parallel or len(shared) < 2 or len(shared) != len(set(shared)):
+        return [[crate] for crate in selected]
+    groups = []
+    for crate in selected:
+        if crate == shared[0]:
+            groups.append(shared)
+        elif crate not in SHARED_RUN:
+            groups.append([crate])
+    return groups
 
 
 def crates_with_proofs() -> list[str]:
@@ -124,7 +149,7 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--list", action="store_true", help="print the crates with harnesses and exit")
-    parser.add_argument("--parallel", action="store_true", help="verify harnesses in parallel within each crate")
+    parser.add_argument("--parallel", action="store_true", help="verify harnesses in parallel and group small suites")
     parser.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"), default=(1, 1),
                         help="select one of COUNT shards, numbered from 1")
     parser.add_argument("crates", nargs="*", help="check only these crates")
@@ -167,11 +192,15 @@ def main() -> int:
     }
     flags = ["--jobs", "--output-format=terse"] if args.parallel else []
     results = []
-    for crate in selected:
-        print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
+    for group in verification_groups(selected, args.parallel):
+        label = ", ".join(group)
+        print(f"::group::kani {label}" if github else f"== kani {label}", flush=True)
         start = time.monotonic()
         # The loop-bound runs choose their own output format, which --jobs cannot share.
-        command = ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate]
+        command = ["cargo", "kani", "--tests", "-Z", "stubbing"]
+        for package in group:
+            command.extend(["-p", package])
+        crate = group[0] if len(group) == 1 else None
         if crate == "bald-args-pe-options":
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                          dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
@@ -186,18 +215,18 @@ def main() -> int:
                 rc = 1
         else:
             rc = subprocess.run([*command, *flags], cwd=ROOT, env=env).returncode
-        results.append((crate, rc, time.monotonic() - start))
+        results.append((label, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)
 
     print()
-    for crate, rc, seconds in results:
-        print(f"{'ok  ' if rc == 0 else 'FAIL'} {crate} ({seconds:.0f} s)")
-    failed = [crate for crate, rc, _ in results if rc != 0]
+    for label, rc, seconds in results:
+        print(f"{'ok  ' if rc == 0 else 'FAIL'} {label} ({seconds:.0f} s)")
+    failed = [label for label, rc, _ in results if rc != 0]
     if failed:
-        print(f"kani: {len(failed)} of {len(results)} crates failed", file=sys.stderr)
+        print(f"kani: {len(failed)} of {len(results)} verification runs failed", file=sys.stderr)
         return 1
-    print(f"kani: all {len(results)} crates verified")
+    print(f"kani: all {len(selected)} crates verified")
     return 0
 
 
