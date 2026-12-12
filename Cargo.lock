@@ -21225,6 +21225,7 @@ name = "bald-wasm-replace-image"
 version = "1.0.0"
 dependencies = [
  "bald-wasm-incr-fingerprint",
+ "bald-wasm-replace-check",
  "bald-wasm-room",
  "bald-wasm-types",
  "hashbrown 0.15.5",

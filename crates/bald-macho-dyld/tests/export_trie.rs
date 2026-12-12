@@ -65,7 +65,7 @@ fn shared_prefixes_and_uleb_boundaries_round_trip() {
             name.clone(),
             (if weak { EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION } else { EXPORT_SYMBOL_FLAGS_KIND_REGULAR }, addr, None),
         );
-        exports.push(Export { name, addr, weak, thread_local: false, absolute: false, reexport: None });
+        exports.push(Export { name, addr, weak, kind: bald_macho_dyld::ExportKind::Regular, reexport: None });
     }
     exports.reverse();
     let blob = encode_exports(exports);
@@ -82,8 +82,11 @@ fn kinds_weakness_and_reexports_are_encoded_in_terminals() {
         name,
         addr,
         weak,
-        thread_local,
-        absolute,
+        kind: if thread_local {
+            bald_macho_dyld::ExportKind::ThreadLocal
+        } else {
+            if absolute { bald_macho_dyld::ExportKind::Absolute } else { bald_macho_dyld::ExportKind::Regular }
+        },
         reexport,
     };
     let exports = vec![

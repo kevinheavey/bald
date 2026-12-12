@@ -4,7 +4,7 @@
 pub struct BodyIndex(pub u32);
 
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct FunctionIndex(pub u32);
 
 #[repr(transparent)]
@@ -93,4 +93,77 @@ fn unplaced_chunks_keep_separate_code_and_data_namespaces() {
     assert!(!ChunkRef::Data(0, 1).unplaced(&record));
     assert!(ChunkRef::Data(0, 2).unplaced(&record));
     assert!(!ChunkRef::Code(0, 2).unplaced(&record));
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClaimedRange(u64);
+
+#[derive(Clone, Copy)]
+pub enum SegmentPlacement {
+    Retained(ClaimedRange),
+    Constant(ClaimedRange),
+    Existing(u64),
+    New(u64),
+}
+const _: () = assert!(size_of::<Option<SegmentPlacement>>() == size_of::<Option<u64>>());
+
+impl SegmentPlacement {
+    pub fn base(self) -> u64 {
+        match self {
+            Self::Retained(r) | Self::Constant(r) => r.0,
+            Self::Existing(at) | Self::New(at) => at,
+        }
+    }
+}
+/// Data addresses claimed, as (start, end) by start.
+#[derive(Default)]
+pub struct Claimed(std::collections::BTreeMap<u64, u64>);
+
+impl Claimed {
+    /// Claim `len` bytes at `base` unless another claim overlaps them.
+    pub fn claim(&mut self, base: u64, len: u64) -> Option<ClaimedRange> {
+        let end = base.checked_add(len.max(1))?;
+        let before = self.0.range(..end).next_back();
+        if before.is_some_and(|(_, &claimed_end)| claimed_end > base) {
+            return None;
+        }
+        self.0.insert(base, end);
+        Some(ClaimedRange(base))
+    }
+}
+
+#[test]
+fn distinct_claims_must_not_overlap() {
+    let mut c = Claimed::default();
+    assert!(c.claim(64, 8).is_some());
+    assert!(c.claim(68, 4).is_none());
+    assert!(c.claim(60, 8).is_none());
+    assert!(c.claim(72, 4).is_some());
+}
+
+impl Claimed {
+    /// Aliases within one segment must agree on its original base.
+    pub fn retain(&mut self, slot: &mut Option<SegmentPlacement>, base: u64, len: u64) -> Result<(), &'static str> {
+        match *slot {
+            Some(SegmentPlacement::Retained(range)) if range.0 == base => Ok(()),
+            Some(_) => Err("aliases disagree on the retained segment address"),
+            None => {
+                let range = self.claim(base, len).ok_or("retained data segments overlap")?;
+                *slot = Some(SegmentPlacement::Retained(range));
+                Ok(())
+            }
+        }
+    }
+}
+#[test]
+fn only_aliases_of_the_same_segment_can_share_a_claim() {
+    let mut claims = Claimed::default();
+    let mut first = None;
+    let mut second = None;
+    claims.retain(&mut first, 64, 8).unwrap();
+    claims.retain(&mut first, 64, 8).unwrap();
+    assert!(claims.retain(&mut first, 80, 8).is_err());
+    assert!(claims.retain(&mut second, 68, 4).is_err());
+    assert!(second.is_none());
 }

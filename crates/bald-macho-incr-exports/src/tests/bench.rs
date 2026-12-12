@@ -55,29 +55,20 @@ fn decode_bench() {
                 name,
                 addr: 0x4000 + i as u64 * 16,
                 weak: i % 3 == 0,
-                thread_local: i % 5 == 0,
-                absolute: i % 7 == 0,
+                kind: if i % 5 == 0 {
+                    bald_macho_dyld::ExportKind::ThreadLocal
+                } else {
+                    if i % 7 == 0 {
+                        bald_macho_dyld::ExportKind::Absolute
+                    } else {
+                        bald_macho_dyld::ExportKind::Regular
+                    }
+                },
                 reexport: None,
             })
             .collect();
-        let mut expected: Vec<_> = exports
-            .iter()
-            .map(|e| {
-                (
-                    e.name.to_vec(),
-                    (
-                        (if e.thread_local {
-                            1
-                        } else if e.absolute {
-                            2
-                        } else {
-                            0
-                        }) | if e.weak { 4 } else { 0 },
-                        e.addr,
-                    ),
-                )
-            })
-            .collect();
+        let mut expected: Vec<_> =
+            exports.iter().map(|e| (e.name.to_vec(), ((e.kind as u64) | if e.weak { 4 } else { 0 }, e.addr))).collect();
         let trie = encode_exports(exports);
         let mut output = decode(&trie).unwrap();
         let mut fingerprint = 0u64;
