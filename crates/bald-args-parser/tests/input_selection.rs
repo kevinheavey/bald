@@ -41,7 +41,7 @@ fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
                     None,
                     None,
                     None,
-                    (&argv, bald_args_parse_macho::dylib_versions::Target::Options),
+                    (&argv, bald_args_parse_macho::dylib_versions::Target::Options, None),
                 )
                 .unwrap_or_else(|error| panic!("{argv:?}: {error}"));
                 let ControlFlow::Continue(state) = parsed else { panic!("{argv:?}") };
@@ -115,7 +115,7 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
                 None,
                 None,
                 None,
-                (&words, bald_args_parse_macho::dylib_versions::Target::Options),
+                (&words, bald_args_parse_macho::dylib_versions::Target::Options, None),
             );
             let Ok(ControlFlow::Continue(state)) = parsed else { continue };
             let follows = Options::new(&words, selected.grammar()).find(|(word, _)| *word == spelling).unwrap().1;

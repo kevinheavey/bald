@@ -1,6 +1,4 @@
-//! Command lines from a third audit against GNU ld 2.44 and LLD 23 that
-//! Bald reads differently. These are regression tests for open bugs: each
-//! fails until its bug is fixed.
+//! Regression tests from a third audit against GNU ld 2.44 and LLD 23.
 
 use bald_args::parse_with_diagnostics_and_program;
 use bald_args_common::InputKind;
@@ -33,9 +31,8 @@ fn files<'a>(args: &'a Args<'_>) -> Vec<&'a str> {
 #[test]
 fn lld_lto_default_mode_is_accepted() {
     for argv in [&["a.o", "--lto=default"][..], &["a.o", "--lto=thin", "--lto=default"]] {
-        if let Err(error) = parsed("ld.lld", argv) {
-            panic!("{argv:?}: {error:#}");
-        }
+        let args = parsed("ld.lld", argv).unwrap_or_else(|error| panic!("{argv:?}: {error:#}"));
+        assert!(args.elf.linking.plugin_opts.is_empty(), "{argv:?}");
     }
 }
 
@@ -61,9 +58,8 @@ fn lld_default_lto_negations_are_accepted() {
         &["a.o", "--lto-basic-block-address-map", "--no-lto-basic-block-address-map"],
         &["a.o", "--no-lto-validate-all-vtables-have-type-infos"],
     ] {
-        if let Err(error) = parsed("ld.lld", argv) {
-            panic!("{argv:?}: {error:#}");
-        }
+        let args = parsed("ld.lld", argv).unwrap_or_else(|error| panic!("{argv:?}: {error:#}"));
+        assert!(args.elf.linking.plugin_opts.is_empty(), "{argv:?}");
     }
 }
 
@@ -153,7 +149,11 @@ fn gnu_unique_prefixes_include_names_of_other_linkers() {
     for argv in [&["-export", "a.o"][..], &["a.o", "-export"], &["--export", "a.o"]] {
         let args = parsed("ld.bfd", argv).unwrap_or_else(|error| panic!("{argv:?}: {error:#}"));
         assert!(args.elf.linking.export_dynamic, "{argv:?}");
-        assert!(args.common.entry.text().is_empty(), "{argv:?}: entry {}", args.common.entry.text());
+        assert!(
+            matches!(args.common.entry, bald_args_common::EntryPoint::DriverDefault),
+            "{argv:?}: entry {}",
+            args.common.entry.text()
+        );
     }
     let args = parsed("ld.bfd", &["a.o", "-U"]).unwrap_or_else(|error| panic!("-U: {error:#}"));
     assert!(args.common.relocatable);

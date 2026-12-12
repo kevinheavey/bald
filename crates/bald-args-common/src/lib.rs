@@ -341,3 +341,10 @@ impl GcReport {
         }
     }
 }
+
+pub fn lld_directory(tail: &str, root: Option<&std::path::Path>) -> PathBuf {
+    match root.filter(|root| !root.as_os_str().is_empty()) {
+        Some(root) => root.join(tail.trim_start_matches('/')),
+        None => PathBuf::from(tail),
+    }
+}

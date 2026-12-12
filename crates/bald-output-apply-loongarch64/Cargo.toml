@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-placement.workspace = true
 bald-output-debug-relocs.workspace = true
 bald-reloc.workspace = true
 bald-got-types.workspace = true

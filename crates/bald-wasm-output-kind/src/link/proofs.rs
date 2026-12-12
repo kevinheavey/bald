@@ -18,10 +18,8 @@ fn stripping_another_debug_flag_preserves_strip_all() {
 #[kani::proof]
 #[kani::unwind(15)]
 fn link_policy_and_all_conflicts() {
-    let reloc = kani::any();
-    let shared = kani::any();
-    let pie = kani::any();
-    let output = Requests { relocatable: reloc, shared, pie };
+    let output: Requests = kani::any();
+    let Requests { relocatable: reloc, shared, pie } = output;
     let strip_all = kani::any();
     let strip_debug = kani::any();
     let named_entry = kani::any();

@@ -65,6 +65,7 @@ impl Extent {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Requests {
     pub import: bool,
     pub export: bool,

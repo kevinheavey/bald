@@ -258,6 +258,7 @@
 0 -no-keep-files-mapped
 0 -no-long-plt
 0 -no-lto-
+0 -no-lto-basic-block-address-map
 0 -no-lto-pgo-warn-mismatch
 0 -no-lto-unique-basic-block-section-names
 0 -no-lto-validate-all-vtables-have-type-infos

@@ -874,6 +874,7 @@ pub struct CetOptions {
     pub zicfiss: Option<bool>,
     pub zicfiss_report: CetReport,
     pub zicfilp_report: CetReport,
+    pub zicfilp_func_sig_report: CetReport,
     /// `-z ibt`: mark the output IBT-compatible whatever the inputs say.
     pub ibt: bool,
     /// `-z force-ibt`: `-z ibt`, warning about inputs that lack IBT unless

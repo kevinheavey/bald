@@ -16,7 +16,7 @@ use bald_elf_types::{
 };
 use bald_input_types::{FileRef, InputSectionId, SectionFold, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, SectionDels};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches, tp_reachable};
 use bald_layout_types::Layout;
 use bald_ragged_table::dense::DenseRange;
@@ -164,7 +164,7 @@ fn collect_pcrel_rebases(
     shndx: usize,
     offset: u64,
     cache: &mut Option<PcRelPairs>,
-    rebase: &mut Vec<(u32, u8)>,
+    rebase: &mut Vec<(u32, RebaseKind)>,
 ) -> bool {
     let start = rebase.len();
     if relas.len() <= 8 {
@@ -184,8 +184,8 @@ fn collect_pcrel_rebases(
 }
 /// `gp` and `tp` as register numbers: the two bases a relaxed low part can
 /// end up reading from.
-const GP_REG: u8 = 3;
-const TP_REG: u8 = 4;
+const GP_REG: RebaseKind = RebaseKind::RiscvGp;
+const TP_REG: RebaseKind = RebaseKind::RiscvTp;
 /// Where a gp-relative access may point: the sections near `gp`, each with
 /// the margin its distance to gp can drift by.
 struct GpWindow {
@@ -668,7 +668,7 @@ impl Section<'_, '_, '_> {
         let mut dels: Vec<(u32, u32)> = Vec::new();
         // Low parts whose base register relaxation changed, with the
         // register: gp (x3) or tp (x4).
-        let mut rebase: Vec<(u32, u8)> = Vec::new();
+        let mut rebase: Vec<(u32, RebaseKind)> = Vec::new();
         let mut deleted = 0u64;
         let mut padding_end = 0u64;
         let section_size = obj.section_geometry(self.shndx).0;
@@ -692,6 +692,11 @@ impl Section<'_, '_, '_> {
         let gp_ok = |sym: u32| agree.gp_syms.get(&sym) == Some(&(true, true));
         for (i, rela) in relas.iter().enumerate() {
             let off = rela.r_offset;
+            let site = || u32::try_from(off).map_err(|_| anyhow!("{}: relaxation offset exceeds 32 bits", obj.name));
+            // A following high part can consult the pair index before the low part is visited.
+            if layout.pcrel_gp && matches!(rela.rtype(), R_RISCV_PCREL_LO12_I | R_RISCV_PCREL_LO12_S) {
+                site()?;
+            }
             match rela.rtype() {
                 R_RISCV_CALL | R_RISCV_CALL_PLT if layout.relax && relaxable(relas, i) => {
                     let sym = SymbolId::from_u32(rela.sym()).index();
@@ -743,28 +748,28 @@ impl Section<'_, '_, '_> {
                             .is_some_and(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0xfff == 0x67)
                         && self.compressible_at(off);
                     if compressed_tail {
-                        dels.push((off as u32 + 2, 6));
+                        dels.push((site()?.saturating_add(2), 6));
                         deleted += 6;
                     } else if d & 1 == 0 && reaches(d, margin, -(1 << 20), 1 << 20) {
-                        dels.push((off as u32 + 4, 4)); // delete the jalr
+                        dels.push((site()?.saturating_add(4), 4)); // delete the jalr
                         deleted += 4;
                     }
                 }
                 R_RISCV_TPREL_HI20 | R_RISCV_TPREL_ADD if tls_ok(rela.sym()) => {
-                    dels.push((off as u32, 4));
+                    dels.push((site()?, 4));
                     deleted += 4;
                 }
                 R_RISCV_TPREL_LO12_I | R_RISCV_TPREL_LO12_S if tls_ok(rela.sym()) => {
-                    rebase.push((off as u32, TP_REG));
+                    rebase.push((site()?, TP_REG));
                 }
                 // An absolute `lui`/`%lo` pair whose symbol sits in the
                 // small-data window: the high part goes.
                 R_RISCV_HI20 if gp_ok(rela.sym()) => {
-                    dels.push((off as u32, 4));
+                    dels.push((site()?, 4));
                     deleted += 4;
                 }
                 R_RISCV_LO12_I | R_RISCV_LO12_S if gp_ok(rela.sym()) => {
-                    rebase.push((off as u32, GP_REG));
+                    rebase.push((site()?, GP_REG));
                 }
                 R_RISCV_PCREL_HI20
                     if gp.gp.is_some()
@@ -780,7 +785,7 @@ impl Section<'_, '_, '_> {
                         &mut pairs,
                         &mut rebase,
                     ) {
-                        dels.push((off as u32, 4));
+                        dels.push((site()?, 4));
                         deleted += 4;
                     }
                 }
@@ -806,6 +811,9 @@ impl Section<'_, '_, '_> {
                         return Err(padding_error(obj.name, off, "insufficient"));
                     }
                     if keep < available {
+                        if padding_end > u64::from(u32::MAX) {
+                            return Err(padding_error(obj.name, off, "overflowing"));
+                        }
                         dels.push(((start + keep) as u32, (available - keep) as u32));
                         deleted += available - keep;
                     }
@@ -817,8 +825,7 @@ impl Section<'_, '_, '_> {
             return Ok(None);
         }
         dels.sort_unstable();
-        rebase.sort_unstable();
-        rebase.dedup();
+
         if dels.iter().any(|&(off, size)| u64::from(off) + u64::from(size) > section_size) {
             return Err(anyhow!("{}: relaxation deletion exceeds section size", obj.name));
         }
@@ -973,7 +980,7 @@ mod tests {
                         ),
                         collision.is_none()
                     );
-                    rebases.sort_unstable();
+                    rebases.sort_unstable_by_key(|e| e.0);
                     assert_eq!(rebases, if collision.is_some() { vec![] } else { vec![(16, GP_REG), (20, GP_REG)] });
                 }
             }

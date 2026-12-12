@@ -243,6 +243,17 @@ jobs:
             while IFS= read -r arg; do args+=("$arg"); done <<< "$selection"
           fi
           bash scripts/ci/run-workspace-tests.sh "${args[@]}"
+      - name: ELF relinks with production defaults
+        if: runner.os == 'Linux' && matrix.suite == 'linker' && matrix.shard == '1'
+        env:
+          RUSTC_WRAPPER: sccache
+        # Reuse the linker shard's build. Each test clears Cargo's policy
+        # overrides on the compiler driver that launches bald.
+        run: |
+          cargo test --profile ci-test --locked -p bald --test incremental_elf \
+            --config 'profile.ci-test.package.bald.opt-level=0' \
+            --config 'profile.ci-test.package.bald.debug=0' \
+            -- --ignored production_defaults:: --nocapture
       - name: Save test build
         if: >-
           ${{ !cancelled() && (steps.workspace-tests.outputs.snapshot == 'true' || steps.linker-tests.outputs.snapshot == 'true' ||

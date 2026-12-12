@@ -399,16 +399,13 @@ fn thunk_layout<'link>(
 ) -> Result<Layout<'link>> {
     let files = plan.build_inputs.files;
     let storage = plan.build_inputs.storage;
-    let range = if planning.target.arch.is_arm() && !bald_elf_arm::branch::has_j1j2(planning.target.arm_cpu_arch) {
-        plan.retry.aarch64_branch_range.min((1 << 22) - 32)
-    } else {
-        plan.retry.aarch64_branch_range
-    };
+    let legacy_thumb = planning.target.arch.is_arm() && !bald_elf_arm::branch::has_j1j2(planning.target.arm_cpu_arch);
+    let ranges = veneer::branch_reach(plan.retry.aarch64_branch_range, legacy_thumb);
+    let range = ranges.ordinary();
     let mut attempt = ThunkAttempt::SkipNear;
     let (veneer_plan, mut islands, mut layout, mut route) = loop {
         let skip_near = attempt == ThunkAttempt::SkipNear;
         let stub_ends = patches.stub_ends(files, &planning.sections.placements);
-        let ranges = (range, plan.retry.aarch64_branch_range);
         let view = bald_layout_veneer_view::of(&planning, resolution);
         let Some(veneer_plan) = veneer::plan(files, view, ranges, skip_near, &stub_ends)? else {
             if !stripped {

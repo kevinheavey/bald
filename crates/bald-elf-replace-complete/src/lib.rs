@@ -14,7 +14,7 @@ use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub mod gc;
-mod sooner;
+pub mod sooner;
 pub mod template;
 mod weak;
 use bald_elf_replace_moves::MOST_OBJECTS;
@@ -224,7 +224,7 @@ pub fn complete<'a>(
     gc: &mut gc::Collection<'a>,
 ) -> Result<Completed<'a>, String> {
     let (loaded, state) = (shelf.loaded, shelf.state);
-    sooner::check(image, &changed, shelf)?;
+    sooner::check_arrays(image, &changed)?;
     if let gc::Collection::Archive(selection) = gc {
         let unused = selection.apply(image, shelf, &mut changed)?;
         return Ok(Completed { changed, unused, wanted: FxHashSet::default() });

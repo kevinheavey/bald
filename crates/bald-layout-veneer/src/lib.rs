@@ -4,7 +4,7 @@ use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
 use bald_reloc_scan_ppc64::calls::{thunk_slots, thunk_slots_bound};
-use bald_veneer_bins::{Call, FileWalk, Origin, call_chunks};
+use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
 use bald_veneer_boundaries::BoundarySearch;
 use bald_veneer_calls::{VeneerLayout, aarch64_target, file_calls, group_bytes, in_range, shares_addresses};
 use bald_veneer_moves::Moves;
@@ -12,6 +12,9 @@ use bald_veneer_pads::{PAD_SIZE, PAD_TAG, Pads};
 use bald_veneer_routes::{calls::CallRoutes, first_use_targets, merge_keys};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+pub fn branch_reach(limit: i64, legacy_thumb: bool) -> BranchReach {
+    BranchReach::for_target(limit, legacy_thumb)
+}
 const VENEER_SIZE: u64 = 16;
 const REAL_THUNK_MARGIN: u64 = 1024 * 1024;
 const NEAR_SLACK_SHIFT: u32 = 3;
@@ -252,7 +255,7 @@ struct IslandRef {
 }
 pub struct Plan {
     islands: Islands,
-    wide_range: i64,
+    wide_range: WideBranchReach,
     bases: Vec<usize>,
     /// The far branches in relocation order, by file, when each one's origin
     /// is known: routing then need not walk every relocation again.
@@ -285,21 +288,24 @@ fn preceding_shift(groups: &IslandSection, offset: u64, stride: u64) -> u64 {
 pub fn plan(
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
-    (range, wide_range): (i64, i64),
+    reach: BranchReach,
     skip_near: bool,
     stub_ends: &[(OutputSectionId, u64, u64)],
 ) -> anyhow::Result<Option<Plan>> {
-    plan_spaced(files, layout, range, wide_range, range, skip_near, stub_ends)
+    plan_spaced(files, layout, reach, IslandSpacing(reach.ordinary()), skip_near, stub_ends)
 }
+#[repr(transparent)]
+struct IslandSpacing(i64);
+
 fn plan_spaced(
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
-    range: i64,
-    wide_range: i64,
-    spacing: i64,
+    reach: BranchReach,
+    spacing: IslandSpacing,
     skip_near: bool,
     stub_ends: &[(OutputSectionId, u64, u64)],
 ) -> anyhow::Result<Option<Plan>> {
+    let range = reach.ordinary();
     if range <= 0 {
         return Err(bald_error::internal("aarch64 branch range must be positive"));
     }
@@ -316,7 +322,7 @@ fn plan_spaced(
                 outputs: Vec::new(),
             };
             file_calls(files, layout, file_idx, |call| {
-                walk.observe_with_wide(call, range, wide_range, near_limit, skip_near);
+                walk.observe(call, reach, near_limit, skip_near);
             })?;
             Ok(walk)
         })
@@ -325,9 +331,16 @@ fn plan_spaced(
         return Ok(None);
     }
     let short_range = layout.conditional_range();
-    if spacing > short_range && walked.iter().any(|walk| walk.short) {
+    if spacing.0 > short_range && walked.iter().any(|walk| walk.short) {
         let branches = if layout.ppc64.is_some() { range } else { short_range };
-        return plan_spaced(files, layout, branches, wide_range, short_range, skip_near, stub_ends);
+        return plan_spaced(
+            files,
+            layout,
+            reach.wide().with_ordinary(branches),
+            IslandSpacing(short_range),
+            skip_near,
+            stub_ends,
+        );
     }
     let mut bases = Vec::with_capacity(files.len() + 1);
     let mut total = 0usize;
@@ -351,8 +364,7 @@ fn plan_spaced(
         .into_par_iter()
         .map(|mut walk| {
             if layout.arm.is_some() {
-                walk.far
-                    .retain(|call| !call.in_reach_with_wide(spacing - (spacing >> 3), wide_range - (wide_range >> 3)));
+                walk.far.retain(|call| !call.in_reach(reach.with_margin()));
             }
             walk.far
         })
@@ -374,7 +386,7 @@ fn plan_spaced(
     let allocated = bald_veneer_ranges::AllocatedRanges::new(layout.outsecs);
     outputs.sort_unstable_by_key(|output| output.get());
     let arch = layout.arch_name();
-    let range = spacing as u64;
+    let range = spacing.0 as u64;
     let margin = REAL_THUNK_MARGIN.min(range / 2);
     let leading_reach = range - margin;
     // Zeroed in parallel to spread page faults.
@@ -568,7 +580,7 @@ fn plan_spaced(
         }
     }
     Ok(Some(Plan {
-        wide_range,
+        wide_range: reach.wide(),
         islands: Islands { range: range as i64, sections, stride, ppc64: layout.ppc64.is_some(), pads, unwind },
         bases,
         far: exact.then_some(by_file),
@@ -626,7 +638,7 @@ fn walk_parts(
                 file_calls(files, layout, file_idx, |call| {
                     let index = next;
                     next += 1;
-                    if failure.is_some() || call.in_reach_with_wide(range, plan.wide_range) {
+                    if failure.is_some() || call.in_reach(plan.wide_range.with_ordinary(range)) {
                         return;
                     }
                     let Some(&planned) = plan.routes[..end].get(index) else {
@@ -753,7 +765,7 @@ fn far_parts(
                         || moved.1.is_none()
                         || found().ok() == Some((site, target))));
                     let call = Call { site, target, ..*planned_call };
-                    if call.in_reach(range) {
+                    if call.in_reach(plan.wide_range.with_ordinary(range)) {
                         continue;
                     }
                     // Planned calls keep file-relative indices.

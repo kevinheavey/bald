@@ -467,12 +467,13 @@ pub fn replace_placed_records(snapshot: &mut Snapshot, mini: &Mini) {
             ObjectRecord { structure: None, sections: Vec::new() }
         } else {
             bald_macho_patch_snapshot::record::placed_object_record(object, |atom| {
-                let placement = mini.placements.get(bald_macho_ids::AtomId::from_indices_unchecked(index, atom))?;
+                use bald_macho_patch_snapshot::record::AtomPlacement;
+                let id = bald_macho_ids::AtomId::from_indices_unchecked(index, atom);
+                let Some(placement) = mini.placements.get(id) else { return AtomPlacement::Unplaced };
                 let section = mini.out_secs.get(placement.out_sec.index());
-                Some(
-                    section
-                        .map(|section| (u64::from(section.offset) + placement.offset, shared.contains(&(index, atom)))),
-                )
+                AtomPlacement::at(section.map(|s| u64::from(s.offset) + placement.offset), || {
+                    shared.contains(&(index, atom))
+                })
             })
         };
     }

@@ -215,11 +215,11 @@ fn link_inner(
         && !why_load
         && macho_args.why_live.is_empty()
     {
-        // A patch of an incremental image reads the previous output's
-        // link-edit data and unwind tables: have the system fetch them
-        // while the inputs are checked.
+        // An attempt counts from here (`Record::refused_as`), and its patch reads the
+        // old link-edit and unwind tables: have the system fetch them meanwhile.
         #[cfg(unix)]
         if incremental {
+            let _ = bald_elf_replace_spaced::begin();
             bald_macho_incr::patch::read_tables_ahead(output);
         }
         // Read before this link's record of its arguments replaces it.
