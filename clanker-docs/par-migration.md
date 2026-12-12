@@ -297,6 +297,11 @@ parallel work, or calls one that does, takes `par: &Par`.
 - A root that only moved work into the global pool from outside it
   (`Par::enter(|par| par.scope(|_, _| run()))`) needs no root once a caller
   passes `par`: `par.scope(|par, _| run(par))`.
+- The script that adds `par` to every function holding a `temp_root` gives a
+  `cfg(not(unix))` twin its parameter but not that twin's caller, which Linux
+  does not compile. `cargo clippy --no-deps --no-default-features --target
+  aarch64-apple-darwin` (and `x86_64-pc-windows-gnu`) runs here: without
+  `--no-default-features` the LTO helper's build script refuses to cross-compile.
 
 ## Rules (Phase A)
 
