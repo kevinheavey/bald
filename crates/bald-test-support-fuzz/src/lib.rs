@@ -85,6 +85,9 @@ pub fn checked(cmd: &mut Command, seconds: u64, candidate: bool) -> Result<Outpu
 }
 
 pub const RUNTIME_C: &str = include_str!("start.c");
+/// The single target of WebAssembly campaigns: they compile with clang and
+/// compare with the reference wasm-ld in the `lld` mode.
+pub const WASM32: Target = Target { name: "wasm32", triple: None, cflags: &[], qemu: None };
 pub const FREESTANDING: &[&str] =
     &["-ffreestanding", "-nostdlib", "-fno-stack-protector", "-fno-asynchronous-unwind-tables"];
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -136,6 +139,8 @@ enum Selection {
     Random,
     NativeRandom,
     Native,
+    /// [`WASM32`] alone, with sequential case seeds.
+    Wasm,
 }
 struct Options {
     targets: Vec<Target>,
@@ -191,6 +196,19 @@ fn options(selection: Selection, tools: &[&str]) -> Result<Options> {
     ensure!(positional.len() <= 2, "expected [seconds] [seed]");
     let seconds = positional.first().map(|s| s.parse::<f64>()).transpose()?.unwrap_or(60.);
     let seed = positional.get(1).map(|s| s.parse::<u64>()).transpose()?.unwrap_or(0);
+    if selection == Selection::Wasm {
+        ensure!(targets.is_empty(), "WebAssembly campaigns take no --arch");
+        ensure!(modes.iter().all(|m| *m == "lld"), "WebAssembly campaigns compare with wasm-ld only");
+        let ready = tools.iter().all(|t| which(t).is_some())
+            && bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::WasmLd).is_file();
+        return Ok(Options {
+            targets: if ready { vec![WASM32] } else { vec![] },
+            modes: vec!["lld"],
+            budget: Duration::try_from_secs_f64(seconds)?,
+            seed,
+            bald,
+        });
+    }
     if targets.is_empty() {
         targets.extend(target::TARGETS.into_iter().filter(|t| t.available(tools)));
     }
@@ -297,11 +315,14 @@ fn execute(
     let start = Instant::now();
     let mut index = 0;
     while index == 0 || start.elapsed() < budget {
-        let case_seed =
-            if selection == Selection::Sequential { seed.wrapping_add(index as u64) } else { seeds.bits(64) };
+        let case_seed = if matches!(selection, Selection::Sequential | Selection::Wasm) {
+            seed.wrapping_add(index as u64)
+        } else {
+            seeds.bits(64)
+        };
         let mut rng = Rng::new(case_seed);
         let (target, mode) = match selection {
-            Selection::Rounds | Selection::Sequential => round_pair(&mut pairs, &mut schedule, index),
+            Selection::Rounds | Selection::Sequential | Selection::Wasm => round_pair(&mut pairs, &mut schedule, index),
             Selection::Random => (rng.choice(&targets), rng.choice(&modes)),
             Selection::NativeRandom => (targets[0], rng.choice(&modes)),
             Selection::Native => pairs[0],
@@ -366,6 +387,11 @@ pub fn semantic_random(
     action: impl FnMut(&Case, &mut Rng) -> Result<()>,
 ) {
     launch(campaign(label, tools, if native_only { Selection::NativeRandom } else { Selection::Random }, action))
+}
+/// A WebAssembly campaign: case `index` uses seed `seed + index`, so a
+/// reported seed reproduces with `[seconds] SEED`.
+pub fn semantic_wasm(label: &str, tools: &[&str], action: impl FnMut(&Case, &mut Rng) -> Result<()>) {
+    launch(campaign(label, tools, Selection::Wasm, action))
 }
 pub fn semantic_sequential(label: &str, tools: &[&str], action: impl FnMut(&Case, &mut Rng) -> Result<()>) {
     launch(campaign(label, tools, Selection::Sequential, action))

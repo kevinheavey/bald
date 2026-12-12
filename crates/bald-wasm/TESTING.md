@@ -198,6 +198,24 @@ Set `BALD_WASM_RESOLUTION_SEEDS` to change the corpus size. The default is
 eight seeds. Linker paths in `BALD_TEST_WASM_LINKERS` use the host's PATH
 separator.
 
+The `fuzz-resolution-wasm` campaign generates C++ units with weak, strong
+and weak undefined functions and data, COMDAT inline functions and
+signature variants. It places them as objects, archive members (some under
+`--whole-archive`) and `--start-lib` groups. Then it compares what each
+unit's exported function returns under Node with the reference wasm-ld,
+so it reaches COMDAT and variant choices made inside nested archive
+extractions. It needs `clang++`, `llvm-ar` and `node`. Case `N` uses seed
+`SEED + N`, so a reported seed reproduces on its own:
+
+```sh
+cargo build --release -p bald -p bald-test-support-fuzz --example fuzz-resolution-wasm
+target/release/examples/fuzz-resolution-wasm 60 SEED    # seconds, first seed
+```
+
+The fuzz sweep in `scripts/test-all.sh` and the nightly run include it. A
+failing case is kept with its sources, `manifest.json` (the link line) and
+both modules.
+
 ## WASI Rust application
 
 ```sh

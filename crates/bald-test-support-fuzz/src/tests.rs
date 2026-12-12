@@ -1,5 +1,5 @@
 use crate::{
-    Case, Counts, Options, Outcome, Rng, Selection, execute, finding, is_finding, round_pair, target::TARGETS,
+    Case, Counts, Options, Outcome, Rng, Selection, WASM32, execute, finding, is_finding, round_pair, target::TARGETS,
 };
 use std::{cell::Cell, collections::BTreeSet, fs, path::PathBuf, time::Duration};
 
@@ -85,4 +85,27 @@ fn zero_budget_runs_once_and_preserves_only_unsuccessful_cases() {
             fs::remove_dir_all(dir.parent().unwrap()).unwrap();
         }
     }
+}
+
+#[test]
+fn wasm_campaigns_use_sequential_seeds_on_their_one_target() {
+    let mut seen = Vec::new();
+    for seed in [7, 8] {
+        let opts = Options {
+            targets: vec![WASM32],
+            modes: vec!["lld"],
+            budget: Duration::ZERO,
+            seed,
+            bald: std::env::current_exe().unwrap(),
+        };
+        execute("test", &[], Selection::Wasm, opts, |c, rng| {
+            seen.push((c.target.name, c.mode, c.seed, rng.bits(64)));
+            Ok(())
+        })
+        .unwrap();
+    }
+    // Starting at the next seed replays the second case of a run.
+    assert_eq!(seen[0].2 + 1, seen[1].2);
+    assert_eq!(seen[1].3, Rng::new(8).bits(64));
+    assert!(seen.iter().all(|&(target, mode, ..)| target == "wasm32" && mode == "lld"));
 }
