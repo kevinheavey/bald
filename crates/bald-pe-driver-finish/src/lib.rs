@@ -2,7 +2,9 @@ use anyhow::{Context, Result, ensure};
 use bald_coff as coff;
 use bald_input_file_name::of_path as native_name;
 use bald_input_load::{InputContext, mmap_input};
+use bald_pe_definition_types::override_sizes;
 use bald_pe_driver_directives as directives;
+use bald_pe_driver_lld_options as lld_options;
 use bald_pe_driver_types::LoadedInputs;
 use bald_pe_driver_types::{GnuBuildId, LinkRequest};
 use bald_pe_implib::{driver_definition_file, lld_link_import_library};
@@ -14,8 +16,6 @@ use bald_pe_write_link::{
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::ParallelIterator as _;
-mod lld_options;
-use bald_pe_definition_types::override_sizes;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
 pub fn finish<'link>(
     par: &bald_par::Par,

@@ -1,11 +1,11 @@
 mod asan;
 pub mod binary;
-pub mod inputs;
 pub mod overlay;
 pub mod scripts;
 use anyhow::{Result, bail};
 use bald_input_storage::par_collect_ok;
 use bald_par::{Par, ParIteratorExt};
+use bald_pe_driver_inputs as inputs;
 use bald_pe_extract_types::ParsedCoff;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};

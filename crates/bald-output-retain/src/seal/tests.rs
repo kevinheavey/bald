@@ -1,4 +1,5 @@
-use super::{capture_at, verifies};
+use super::capture_at;
+use bald_output_retain_sparse::verifies;
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 

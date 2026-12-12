@@ -1,0 +1,18 @@
+[package]
+name = "bald-macho-driver-selection"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-archive-extract.workspace = true
+bald-archive-providers.workspace = true
+anyhow.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

@@ -122,14 +122,7 @@ pub fn extract<'a>(
     // GNU ld treats a weak external as no definition and pulls a member that
     // defines the name; only lld-link lets the alias keep the member out.
     let weak_defined = if !exports.gnu {
-        bald_pe_extract_types::aliases::weak_definitions(
-            &objects,
-            &summaries,
-            &definition_slots,
-            &slots,
-            ar_index,
-            names,
-        )
+        bald_pe_extract_weak::weak_definitions(&objects, &summaries, &definition_slots, &slots, ar_index, names)
     } else {
         Vec::new()
     };

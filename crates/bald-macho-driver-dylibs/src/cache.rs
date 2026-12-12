@@ -1,7 +1,7 @@
 //! Reuse fully resolved, self-contained stubs for the same symbol demand.
-use super::cache_source::Stamp;
 use super::{DylibRequest, ParsedDylibs};
 use bald_cache_codec::{write_blob, write_u64, write_usize};
+use bald_macho_dylib_stamp::Stamp;
 use bald_macho_load_types::DylibKind;
 use bald_macho_tbd_cache::resolved::{Rows, Ticket};
 use std::borrow::Cow;
