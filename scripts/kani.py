@@ -37,6 +37,11 @@ ROOT = Path(__file__).resolve().parent.parent
 # and CFI suites use rounded local estimates pending hosted timings.
 LONG_CRATE_SECONDS = {
     "bald-layout-dyn-strings": 1100,
+    # Local estimates for the repair, installation and page-boundary suites.
+    "bald-output-patch-validate": 350,
+    "bald-input-relocations": 245,
+    "bald-elf-incr-endbr-scalar": 165,
+    "bald-pdb-msf-write": 90,
     "bald-args-parse-a": 275,
     "bald-args-parse-macho": 262,
     "bald-args-parse-b": 257,
@@ -59,7 +64,6 @@ LONG_CRATE_SECONDS = {
     "bald-args-pe-defaults": 110,
     "bald-elf-replace-spans": 110,
     "bald-wasm-compress": 106,
-    "bald-output-patch-validate": 104,
     "bald-elf-incr-loader": 100,
     "bald-macho-incr-slots-state": 100,
     "bald-elf-replace-unwind": 100,
@@ -81,7 +85,6 @@ LONG_CRATE_SECONDS = {
 SHORT_CRATES = {
     "bald-aarch64-encoding",
     "bald-args-brackets",
-    "bald-binary-read",
     "bald-elf-error-policy",
     "bald-elf-incr-endbr",
     "bald-elf-incr-route",
@@ -145,7 +148,6 @@ def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
 SHARED_RUN = {
     "bald-bucket-sort",
     "bald-macho-chain-encoding",
-    "bald-parallel-write",
     "bald-pe-image-relocations",
     "bald-riscv-encoding",
     "bald-wasm-replace-check",

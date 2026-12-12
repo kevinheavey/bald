@@ -152,28 +152,18 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
     let groups = (nbucket.saturating_sub(1) >> shift) as usize + 1;
     // Each run's count per group, turned into where its first entry goes:
     // group-major, then run order, so the scatter below is stable.
-    let mut cursors: Vec<Vec<u32>> = (par.chunks(buckets, RUN))
-        .map(|run| {
-            let mut counts = vec![0u32; groups];
-            for &bucket in run {
-                counts[(bucket >> shift) as usize] += 1;
-            }
-            counts
-        })
-        .collect();
+    let mut cursors: Vec<Vec<u32>> = (par.chunks(buckets, RUN)).map(|run| group_counts(run, shift, groups)).collect();
     let mut group_ends = Vec::with_capacity(groups);
     prefix_groups(&mut cursors, groups, &mut group_ends);
     let mut grouped = vec![0u32; buckets.len()];
     let out = SharedMut::new(&mut grouped);
     (par.chunks(buckets, RUN).zip(&mut cursors).enumerate()).for_each(|(index, (run, cursor))| {
-        for (offset, &bucket) in run.iter().enumerate() {
-            let slot = &mut cursor[(bucket >> shift) as usize];
-            assert!((*slot as usize) < out.len());
+        scatter_run(run, cursor, shift, index * RUN, |slot, position| {
+            assert!(slot < out.len());
             // SAFETY: in bounds (checked above); the prefix sums give each
             // run its own slots in every group.
-            unsafe { out.write(*slot as usize, (index * RUN + offset) as u32) };
-            *slot += 1;
-        }
+            unsafe { out.write(slot, position) };
+        });
     });
     // With no low bucket bits left, the stable coarse scatter is final.
     if shift == 0 {
@@ -193,6 +183,24 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
         fine_order(positions, buckets, group, shift);
     });
     grouped
+}
+
+#[inline(always)]
+fn group_counts(run: &[u32], shift: u32, groups: usize) -> Vec<u32> {
+    let mut counts = vec![0u32; groups];
+    for &bucket in run {
+        counts[(bucket >> shift) as usize] += 1;
+    }
+    counts
+}
+
+#[inline(always)]
+fn scatter_run(run: &[u32], cursor: &mut [u32], shift: u32, start: usize, mut write: impl FnMut(usize, u32)) {
+    for (offset, &bucket) in run.iter().enumerate() {
+        let slot = &mut cursor[(bucket >> shift) as usize];
+        write(*slot as usize, (start + offset) as u32);
+        *slot += 1;
+    }
 }
 
 #[inline(always)]

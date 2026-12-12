@@ -293,22 +293,33 @@ pub fn par_flatten<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>) -> Vec<T> {
         return Vec::new();
     }
     let mut out: Vec<T> = Vec::with_capacity(total);
-    let mut rest = &mut out.spare_capacity_mut()[..total];
-    let mut slots = Vec::with_capacity(parts.len());
-    for part in &parts {
-        let (head, tail) = rest.split_at_mut(part.len());
-        slots.push(head);
-        rest = tail;
-    }
-    par.into_iter(slots).zip(parts).for_each(|(slot, part)| {
-        for (slot, value) in slot.iter_mut().zip(part) {
-            slot.write(value);
-        }
-    });
+    let slots = split_parts(&mut out.spare_capacity_mut()[..total], parts.iter().map(Vec::len));
+    par.into_iter(slots).zip(parts).for_each(|(slot, part)| move_part(slot, part));
     // SAFETY: the disjoint slots cover exactly `total` elements, and each
     // slot received one value from the part of the same length.
     unsafe { out.set_len(total) };
     out
+}
+
+#[inline(always)]
+fn split_parts<T>(
+    mut rest: &mut [MaybeUninit<T>],
+    lengths: impl ExactSizeIterator<Item = usize>,
+) -> Vec<&mut [MaybeUninit<T>]> {
+    let mut slots = Vec::with_capacity(lengths.len());
+    for len in lengths {
+        let (head, tail) = rest.split_at_mut(len);
+        slots.push(head);
+        rest = tail;
+    }
+    slots
+}
+
+#[inline(always)]
+fn move_part<T>(slots: &mut [MaybeUninit<T>], part: impl IntoIterator<Item = T>) {
+    for (slot, value) in slots.iter_mut().zip(part) {
+        slot.write(value);
+    }
 }
 
 #[inline(always)]
@@ -378,6 +389,38 @@ fn three_ranks() {
     assert!(ordinal_rank(&words, &starts, c as usize) == 2);
 }
 
+#[inline(always)]
+fn mark_ordinals<T>(words: &[std::sync::atomic::AtomicU64], part: &[(usize, T)]) {
+    for &(ordinal, _) in part {
+        words[ordinal / 64].fetch_or(1 << (ordinal % 64), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+// Every item marks one bit. A smaller population means two items
+// share an ordinal. Only the last word can contain padding bits.
+#[inline(always)]
+fn validate_ordinals(words: &[u64], count: usize, items: usize, total: usize) -> Result<(), &'static str> {
+    if count != items {
+        return Err("duplicate ordinal");
+    }
+    if !total.is_multiple_of(64) && words[words.len() - 1] >> (total % 64) != 0 {
+        return Err("ordinal outside range");
+    }
+    Ok(())
+}
+
+#[inline(always)]
+fn emit_ordinals<T>(
+    words: &[u64],
+    starts: &[usize],
+    part: impl IntoIterator<Item = (usize, T)>,
+    mut write: impl FnMut(usize, T),
+) {
+    for (ordinal, item) in part {
+        write(ordinal_rank(words, starts, ordinal), item);
+    }
+}
+
 /// Merge per-shard items into ordinal order without sorting: a bit per
 /// possible ordinal (below `total`) marks each item's, and word popcount
 /// prefixes give every item its rank.
@@ -388,34 +431,24 @@ fn three_ranks() {
 /// values so the marking and writing passes cannot disagree.
 pub fn in_ordinal_order<T: Send + Sync>(par: &bald_par::Par, parts: Vec<Vec<(usize, T)>>, total: usize) -> Vec<T> {
     use rayon::prelude::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
     let words: Vec<AtomicU64> = par.into_iter(0..total.div_ceil(64)).map(|_| AtomicU64::new(0)).collect();
-    par.iter(&parts).for_each(|part| {
-        for &(ordinal, _) in part {
-            words[ordinal / 64].fetch_or(1 << (ordinal % 64), Ordering::Relaxed);
-        }
-    });
+    par.iter(&parts).for_each(|part| mark_ordinals(&words, part));
     let words: Vec<u64> = par.into_iter(words).map(AtomicU64::into_inner).collect();
     const BLOCK: usize = 4096;
     let block_counts: Vec<usize> =
         par.chunks(&words, BLOCK).map(|block| block.iter().map(|word| word.count_ones() as usize).sum()).collect();
     let (starts, count) = ordinal_starts::<BLOCK>(&words, &block_counts);
-    // Every ordinal marks one bit, so the only way the population can
-    // be smaller than the number of items is a duplicate. Check before
-    // any parallel writes. Only the last word can hold padding bits.
-    assert_eq!(count, parts.iter().map(Vec::len).sum::<usize>(), "duplicate ordinal");
-    if !total.is_multiple_of(64) {
-        assert_eq!(words[words.len() - 1] >> (total % 64), 0, "ordinal outside range");
-    }
+    validate_ordinals(&words, count, parts.iter().map(Vec::len).sum(), total)
+        .unwrap_or_else(|message| panic!("{message}"));
     let mut out: Vec<T> = Vec::with_capacity(count);
     let slots = SharedInit::new(&mut out.spare_capacity_mut()[..count]);
     par.into_iter(parts).for_each(|part| {
-        for (ordinal, item) in part {
-            let rank = ordinal_rank(&words, &starts, ordinal);
+        emit_ordinals(&words, &starts, part, |rank, item| {
             // SAFETY: the population check proves distinct ranks and
             // each stored ordinal is the same one we marked above.
             unsafe { slots.write(rank, item) };
-        }
+        });
     });
     // SAFETY: every one of the `count` marked ordinals wrote its slot.
     unsafe { out.set_len(count) };
@@ -543,6 +576,24 @@ mod tests {
     }
 
     #[test]
+    fn flatten_drops_each_owned_item_once_after_publication() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Token<'a>(&'a AtomicUsize);
+        impl Drop for Token<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let counts = [const { AtomicUsize::new(0) }; 3];
+        let parts = vec![vec![Token(&counts[0])], vec![], vec![Token(&counts[1]), Token(&counts[2])]];
+        let out = bald_test_support_par::par(|par| par_flatten(par, parts));
+        assert_eq!(out.len(), 3);
+        assert!(counts.iter().all(|n| n.load(Ordering::Relaxed) == 0));
+        drop(out);
+        assert!(counts.iter().all(|n| n.load(Ordering::Relaxed) == 1));
+    }
+
+    #[test]
     fn seeded_once_builds_and_publishes_one_value() {
         let cell = SeededOnce::new(21u64);
         std::thread::scope(|scope| {
@@ -627,3 +678,6 @@ mod spare_tests {
         let _ = UninitVec::<()>::with_spare::<1>(usize::MAX);
     }
 }
+
+#[cfg(all(test, kani))]
+mod proofs;
