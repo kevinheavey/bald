@@ -1,0 +1,3 @@
+MEMORY { RAM : ORIGIN = 0x1000, LENGTH = 0x10000 }
+        SECTIONS { .text : { *(.text) } > RAM
+        OVERLAY : AT (0x1100) SUBALIGN(32) { .a { *(.a) } .b { *(.b) } } > RAM }

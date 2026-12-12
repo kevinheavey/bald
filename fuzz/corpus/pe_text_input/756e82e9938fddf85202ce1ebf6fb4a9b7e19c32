@@ -1,0 +1,3 @@
+EXPORTS
+    CoTaskMemAlloc=OLE32.CoTaskMemAlloc
+    CoTaskMemFree=OLE32.CoTaskMemFree

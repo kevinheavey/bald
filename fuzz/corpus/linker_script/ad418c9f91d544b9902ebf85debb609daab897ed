@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .rdata : { *(.rdata) *(.edata) } .xdata : { *(.xdata) } .pdata : { *(.pdata) } }

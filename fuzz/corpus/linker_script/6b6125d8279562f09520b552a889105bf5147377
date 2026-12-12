@@ -1,0 +1,1 @@
+SECTIONS { OVERLAY : NOCROSSREFS AT(0xffffffffffffffff) { .a { *(.text*) } } }

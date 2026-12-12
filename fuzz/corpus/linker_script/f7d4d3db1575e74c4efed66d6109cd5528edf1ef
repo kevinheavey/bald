@@ -1,0 +1,1 @@
+SECTIONS { .text 0x400000 : { *(.text) } .a : { *live-common-a.o(.payload COMMON) } .b : { *live-common-b.o(COMMON) } }

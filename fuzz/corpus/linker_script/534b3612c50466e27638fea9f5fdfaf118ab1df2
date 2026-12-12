@@ -1,0 +1,10 @@
+MEMORY {
+           flash (rx) : ORIGIN = 0x08000000, LENGTH = 512K
+           ram  (rwx) : org = 0x20000000, len = 128K
+         }
+         SECTIONS {
+           .text : { *(.text*) } > flash
+           .data : { *(.data*) } > ram AT> flash
+           .fixed : AT(0x1000) { *(.fixed) }
+           .bss (NOLOAD) : { *(.bss*) } > ram
+         }

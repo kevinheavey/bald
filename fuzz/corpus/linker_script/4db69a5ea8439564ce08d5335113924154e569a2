@@ -1,0 +1,21 @@
+PHDRS
+{
+  headers PT_PHDR FILEHDR PHDRS;
+  data    PT_LOAD AT (0xfff50000);
+  \
+         text    PT_LOAD AT (0xfff40000);
+}
+
+SECTIONS
+{
+  .data 0 :
+  {
+    *(.data)
+  } : data
+
+  \
+         .text :
+  {
+    *(.text)
+  } : text
+}

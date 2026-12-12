@@ -1,0 +1,1 @@
+SECTIONS { .o : { *(.ro&x .ro@x .ro<x .ro>x .ro|x) } }

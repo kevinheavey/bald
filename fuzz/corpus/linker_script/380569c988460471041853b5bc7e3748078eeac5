@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } PROVIDE(a = 7); PROVIDE(b = a + 8); .check : { LONG(b) } }

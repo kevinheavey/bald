@@ -1,0 +1,5 @@
+my {
+  global:
+    *_exported;
+  local: *;
+};

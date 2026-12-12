@@ -1,0 +1,1 @@
+MEMORY { R : ORIGIN = 7, LENGTH = 19 } REGION_ALIAS("alias", R) SECTIONS { .probe (TYPE = ORIGIN(alias) + CONSTANT(MAXPAGESIZE)) : { BYTE(1) } }

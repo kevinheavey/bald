@@ -1,0 +1,2 @@
+SECTIONS { .text 0x400000 : { *(.text) } .b : { b.o(.text.*) } \
+         .c : { c.o(.text.*) } }

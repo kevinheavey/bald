@@ -1,0 +1,16 @@
+[package]
+name = "bald-test-support-fuzz-jobs"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

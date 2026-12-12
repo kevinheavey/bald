@@ -1,0 +1,9 @@
+V1 { global: extern "C++" {
+\
+        "vtable for ns::A"; "typeinfo for ns::A"; "typeinfo name for ns::A";
+\
+        "VTT for ns::B"; "virtual thunk to ns::B::f()";
+\
+        "non-virtual thunk to ns::D::f()"; ns::A::*;
+\
+        }; local: *; };

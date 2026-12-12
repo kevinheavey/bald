@@ -1,0 +1,7 @@
+SECTIONS {
+  . = 0x300000 + SIZEOF_HEADERS;
+  .text : { *(.text) }
+\
+         . = ALIGN(256);
+  INCLUDE part.ld
+}

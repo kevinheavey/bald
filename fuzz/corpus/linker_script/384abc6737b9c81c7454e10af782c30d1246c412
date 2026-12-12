@@ -1,0 +1,9 @@
+MEMORY { mem (r): org = 0x10000000, len = 0x00100000 }
+SECTIONS {
+\
+         \x20 second_section (0x10000000 +64) : { KEEP (*(.second_in_section)); } > mem
+\
+         \x20 first_section 0x10000000 : { KEEP (*(.first_in_section)); } > mem
+\
+         \x20 /DISCARD/ : { KEEP (*(.text, data .comment, .symtab, .strtab)); }
+}

@@ -1,0 +1,18 @@
+.arch armv7-a
+.syntax unified
+.thumb
+.text
+\
+    .globl _start
+.type _start, %function
+.thumb_func
+_start:
+\
+    bl label
+	bl other
+	blx alabel
+	bl local
+	bx lr
+\
+    local:
+	bx lr

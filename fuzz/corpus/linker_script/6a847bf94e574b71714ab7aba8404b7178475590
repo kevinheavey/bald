@@ -1,0 +1,15 @@
+ENTRY(_start)
+SECTIONS
+{
+  . = 0x8000;
+  .text : { *(.text*) }
+  .rodata :
+  {
+    \
+         PROVIDE_HIDDEN (__exidx_start = .);
+    *(.ARM.exidx* .gnu.linkonce.armexidx.*)
+    \
+         PROVIDE_HIDDEN (__exidx_end = .);
+    *(.rodata .rodata.* .gnu.linkonce.r.*)
+  }
+}

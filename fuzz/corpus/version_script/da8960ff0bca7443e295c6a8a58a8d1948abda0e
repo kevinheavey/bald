@@ -1,0 +1,16 @@
+ALSA_0.9 {
+  global:
+    snd_*;
+    alsa_*;
+  local:
+    *;
+};
+ALSA_0.9.3 {
+  global:
+    snd_b;
+\
+         } ALSA_0.9;
+ALSA_0.9.5 {
+  global:
+    alsa_lisp;
+} ALSA_0.9.3;

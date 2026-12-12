@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .foobar . (TYPE = SHT_PROGBITS) : { BYTE(1); *(.foobar); } }

@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .rdata : { *(.rdata) ps = .; KEEP(*(.rdata_runtime_pseudo_reloc)) pe = .; *(.tail) LONG(pe - ps) } }

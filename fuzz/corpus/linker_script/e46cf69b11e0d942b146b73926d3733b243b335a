@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } } _START = DEFINED(_START) ? _START : 0x900;

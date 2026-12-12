@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .got.plt : { *(.got.plt) } .got : { *(.got) } .plt : { *(.plt) *(.plt.*) } .rela.dyn : { *(.rela.*) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.dynamic) *(.dynsym) *(.dynstr) *(.dynbss) *(.hash) *(.gnu.hash) *(.gnu.version*) *(.note.*) *(.eh_frame) *(.sframe) *(.data.rel.ro) *(.interp) *(.comment) } }

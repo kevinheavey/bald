@@ -1,0 +1,5 @@
+EXPORTS
+ f1 == zz
+ f1
+ f2 == b
+ f2 == a

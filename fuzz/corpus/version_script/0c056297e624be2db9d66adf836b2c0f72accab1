@@ -1,0 +1,4 @@
+V {
+            global: extern "C++" { ns::api*; "ns::exact(int)"; };
+            local: *;
+        };

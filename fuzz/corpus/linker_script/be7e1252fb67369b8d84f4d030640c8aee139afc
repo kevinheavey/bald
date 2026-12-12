@@ -1,0 +1,1 @@
+SECTIONS { . = SIZEOF_HEADERS; .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .rela.dyn : { *(.rela.data .rela.data.*) *(.rela.got) } .text : { *(.text) } . = ALIGN(4096); .init_array : { *(.init_array) } .dynamic : { *(.dynamic) } .got : { *(.got) } .data : { *(.data*) } }

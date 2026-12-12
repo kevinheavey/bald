@@ -1,0 +1,8 @@
+SECTIONS {
+  . = 0x10000;
+  .text : { *(.text) }
+  . = ALIGN(0x1000);
+  RESERVE_START = .;
+\
+         .reserve : { . = 0x1500000000 - RESERVE_START; }
+}

@@ -1,0 +1,1 @@
+SECTIONS { .text 0x400000 : { *(.text.start) *(.text.fill) *(.text.far) _etext = .; } }

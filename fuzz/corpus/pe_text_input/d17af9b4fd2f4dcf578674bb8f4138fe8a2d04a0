@@ -1,0 +1,3 @@
+EXPORTS
+public_answer=chosen @9
+process_id=KERNEL32.GetCurrentProcessId

@@ -23,7 +23,7 @@ Usage:  uv run --script scripts/fuzz-coff.py [seconds] [random-seed]
 
 import os, sys, random, struct, subprocess, tempfile, time, shutil
 
-from fuzz_support import finish_mutations, mutation_settings, run_mutation, mutate_bytes
+from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else ""))
@@ -52,19 +52,26 @@ int mainCRTStartup(void){ int h = GetStdHandle(-11); ExitProcess(h); return 0; }
 
 
 def build_corpus():
-    """Returns (seeds, good_obj, good_lib). `seeds` maps name -> (bytes, kind)."""
+    """Returns (seeds, companions, good_lib). `seeds` maps name -> (bytes, kind),
+    `companions` an object seed's name to the object that completes its link."""
     src = os.path.join(WORK, "a.c")
     open(src, "w").write(SRC)
-    seeds, good = {}, None
+    # Each seed links against a companion of its own machine that defines
+    # what it imports, so mutants get past symbol resolution.
+    companion_src = os.path.join(WORK, "companion.c")
+    open(companion_src, "w").write("int ext_fn(int x){ return x + 1; }\n")
+    seeds, good = {}, {}
     for tag, target in [("x64", "x86_64-pc-windows-msvc"),
                         ("a64", "aarch64-pc-windows-msvc")]:
         o = os.path.join(WORK, f"obj_{tag}.obj")
+        companion = os.path.join(WORK, f"companion_{tag}.obj")
         r = subprocess.run(["clang", f"--target={target}", "-O1", "-c", src, "-o", o],
                            capture_output=True)
-        if r.returncode == 0 and os.path.exists(o):
+        c = subprocess.run(["clang", f"--target={target}", "-O1", "-c", companion_src, "-o", companion],
+                           capture_output=True)
+        if r.returncode == 0 and c.returncode == 0 and os.path.exists(o):
             seeds[f"obj_{tag}.obj"] = (open(o, "rb").read(), "obj")
-            if tag == "x64":
-                good = o
+            good[f"obj_{tag}.obj"] = companion
 
     # Import-library arm: a .def -> .lib via llvm-dlltool, plus an object that
     # imports from it. Without BOTH, a mutated .lib is never actually read.
@@ -201,27 +208,35 @@ def main():
         print("skipping: clang cannot emit COFF for *-pc-windows-msvc here")
         print("skipping: this is a loud skip, not a pass: the COFF reader was NOT fuzzed")
         sys.exit(0)
-    obj_modes = [["@IN@"], ["-shared", "@IN@"], ["--subsystem", "console", "@IN@"]]
-    if good:
-        obj_modes += [["@IN@", good], ["--subsystem", "windows", "@IN@", good]]
+    def obj_modes(companion):
+        return [["@IN@", companion], ["-shared", "@IN@", companion],
+                ["--subsystem", "console", "@IN@", companion],
+                ["--subsystem", "windows", "@IN@", companion]]
     # A mutated .lib is only meaningful next to an object that imports from it.
     lib_modes = []
     if good_lib:
         _, imp_obj = good_lib
         lib_modes = [[imp_obj, "@IN@"], ["--subsystem", "console", imp_obj, "@IN@"]]
+    entry = ["-e", "mainCRTStartup"]
+    per_seed = {name: [entry + mode for mode in (lib_modes if kind == "lib" else obj_modes(good[name]))]
+                for name, (_, kind) in seeds.items()}
+    if check_seeds({name: data for name, (data, _) in seeds.items()}, BALD, per_seed, WORK,
+                   suffix_of=lambda name: ".lib" if seeds[name][1] == "lib" else ".obj"):
+        print("harness error: fix the seeds or modes above")
+        sys.exit(2)
     names = list(seeds)
-    t0 = time.time(); n = 0; seen = {}
+    t0 = time.time(); n = linked = 0; seen = {}
     while time.time() - t0 < budget:
         name = random.choice(names)
         data, kind = seeds[name]
         if kind == "lib":
-            m, modes, suffix = mutate_lib(data), lib_modes, ".lib"
+            m, suffix = mutate_lib(data), ".lib"
         else:
-            m, modes, suffix = mutate(data), obj_modes, ".obj"
-        command = [BALD, "--no-fork", "-e", "mainCRTStartup", "-o", "@OUT@", *random.choice(modes)]
-        run_mutation(WORK, seen, command, m, suffix=suffix)
+            m, suffix = mutate(data), ".obj"
+        command = [BALD, "--no-fork", "-o", "@OUT@", *random.choice(per_seed[name])]
+        linked += bool(run_mutation(WORK, seen, command, m, suffix=suffix))
         n += 1
-    sys.exit(finish_mutations(n, seen, WORK))
+    sys.exit(finish_mutations(n, seen, WORK, linked=linked))
 
 
 if __name__ == "__main__":

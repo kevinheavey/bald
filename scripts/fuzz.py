@@ -54,7 +54,19 @@ def build_corpus():
     subprocess.run([cc, "-shared", "-fpic", "-o", so, src], check=False)
     if os.path.exists(so):
         seeds["lib.so"] = open(so, "rb").read()
-    return seeds, os.path.join(WORK, "obj_np.o")
+    # The companion defines what the seeds import and an entry point, so an
+    # unmutated seed links and mutants reach layout, ICF and relocation.
+    support = os.path.join(WORK, "support.c")
+    open(support, "w").write(
+        "int helper(int); int refs_a(void); int twin_a(int); int twin_b(int);\n"
+        "int ext_fn(int x){ return x + 1; }\n"
+        "int use_str(const char *s){ return s[0]; }\n"
+        "void _start(void){ helper(1); refs_a(); twin_a(2); twin_b(3); for (;;); }\n"
+    )
+    good = os.path.join(WORK, "support.o")
+    subprocess.run([cc, "-c", "-O1", "-fpic", "-ffreestanding", "-fno-stack-protector",
+                    "-o", good, support], check=True)
+    return seeds, good
 
 
 INTERESTING = [0, 1, 2, 0x7f, 0x80, 0xff, 0xffff, 0x7fffffff, 0x80000000,
@@ -96,9 +108,18 @@ def main():
     # --icf=all/safe route mutants through the ICF parsers (fde_index,
     # merge_fragment, addrsig ULEB decoder — hand-rolled walkers over
     # attacker-controlled .eh_frame / merge / SHT_LLVM_ADDRSIG bytes).
-    modes = [["@IN@"], ["@IN@", good], ["-shared", "@IN@"],
-             ["--icf=all", "@IN@", good], ["--icf=safe", "@IN@", good],
-             ["--icf=all", "-shared", "@IN@"]]
+    # Every unmutated seed links in each of its modes (checked at startup):
+    # non-PIC code cannot go into -shared, an archive needs a referencing
+    # object, and a shared object needs an executable to link against it.
+    executable = [["@IN@", "@GOOD@"], ["--icf=all", "@IN@", "@GOOD@"],
+                  ["--icf=safe", "@IN@", "@GOOD@"], ["--gc-sections", "@IN@", "@GOOD@"]]
+    modes = {
+        "obj_pic.o": executable + [["-pie", "@IN@", "@GOOD@"], ["-shared", "@IN@"],
+                                   ["--icf=all", "-shared", "@IN@"]],
+        "obj_np.o": executable,
+        "lib.a": [["@GOOD@", "@IN@"], ["--icf=all", "--gc-sections", "@GOOD@", "@IN@"]],
+        "lib.so": [["@GOOD@", "@IN@"], ["-pie", "@GOOD@", "@IN@"]],
+    }
     sys.exit(run_mutations(seeds, mutate, BALD, modes, WORK, budget, good=good))
 
 

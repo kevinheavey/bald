@@ -1,0 +1,24 @@
+SECTIONS {
+ . = 0x1000;
+ .interp : { *(.interp) }
+ \
+    .hash : { *(.hash) }
+ .gnu.hash : { *(.gnu.hash) }
+ .dynsym : { *(.dynsym) }
+ \
+    .dynstr : { *(.dynstr) }
+ .rela.dyn : { *(.rela.dyn) }
+ .rela.plt : { *(.rela.plt) }
+ \
+    .rel.dyn : { *(.rel.dyn) }
+ .rel.plt : { *(.rel.plt) }
+ . = 0x10000;
+ \
+    .plt : { *(.plt) }
+ .text : { *(.text) }
+ . = 0x30000;
+ .got.plt : { *(.got.plt) }
+ \
+    .dynamic : { *(.dynamic) }
+ .got : { *(.got) }
+}

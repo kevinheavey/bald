@@ -1,0 +1,4 @@
+
+__stack_size = 0x4000;
+SECTIONS
+{

@@ -55,6 +55,9 @@ esac
 # Per-fuzzer budget in the --full sweep. Short by default so the gate stays
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
 FUZZ_SECS=${FUZZ_SECS:-20}
+# Each fuzzer's default seed unless FUZZ_SEED is set (to explore other cases).
+# FUZZ_JOBS (default: the core count) fuzzers run at once.
+fuzz_seed=(${FUZZ_SEED:+"$FUZZ_SEED"})
 
 TEST_TMPDIR_BASE=
 release_section=
@@ -313,7 +316,20 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer) =="
     source scripts/fuzz-runners.sh
     build_fuzz_runners || exit 1
-    fuzz_fail=0
+    # Summaries print in this order once every fuzzer has finished.
+    fuzz_report() {
+        local label=$1 log=$2 status=$3
+        printf '  %-24s %s\n' "$label" "$(tail -1 "$log")"
+        case $label in
+            fuzz-symbolized-*|fuzz-script-exact|fuzz-incremental-lua)
+                grep -E "^(skipping|[0-9]+ \[)" "$log" | head -3 | cut -c1-200 | sed 's/^/      /' ;;
+            fuzz-pe-relink-behavior*)
+                grep -E "^(skipping|FINDING)" "$log" | head -3 | sed 's/^/      /' ;;
+            *)
+                grep -E "^(skipping|\[)" "$log" | head -3 | sed 's/^/      /' ;;
+        esac
+        [ "$status" = 0 ]
+    }
     for f in fuzz fuzz-semantic fuzz-relocatable fuzz-archive \
              fuzz-dso fuzz-text fuzz-text-semantic fuzz-symbol-options \
              fuzz-gc-semantic fuzz-icf-semantic fuzz-comdat-semantic \
@@ -326,38 +342,28 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
              fuzz-macho-semantic fuzz-coff fuzz-gc-semantic-pe fuzz-icf-semantic-pe \
              fuzz-init-order-pe fuzz-tls-semantic-pe fuzz-unwind-semantic-pe \
              fuzz-archive-members-pe; do
-        printf '  %-24s ' "$f"
         fuzz_command "$f"
-        out=$("${runner[@]}" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
-        echo "$out" | tail -1
-        echo "$out" | grep -E "^(skipping|\[)" | head -3 | sed 's/^/      /'
+        fuzz_start "$f" "${runner[@]}" "$FUZZ_SECS" "${fuzz_seed[@]}"
     done
     # Exact script layouts gate on crashes and hangs only.
     for f in fuzz-symbolized-elf fuzz-symbolized-pe fuzz-symbolized-macho \
              fuzz-script-exact fuzz-incremental-lua; do
-        printf '  %-24s ' "$f"
         fuzz_command "$f"
-        out=$("${runner[@]}" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
-        echo "$out" | tail -1
-        echo "$out" | grep -E "^(skipping|[0-9]+ \[)" | head -3 | cut -c1-200 | sed 's/^/      /'
+        fuzz_start "$f" "${runner[@]}" "$FUZZ_SECS" "${fuzz_seed[@]}"
     done
     for arch in aarch64 riscv64; do
-        printf '  %-24s ' "fuzz-symbolized-elf ($arch)"
         fuzz_command fuzz-symbolized-elf
-        out=$("${runner[@]}" "$FUZZ_SECS" --arch "$arch" 2>&1) || fuzz_fail=1
-        echo "$out" | tail -1
-        echo "$out" | grep -E "^(skipping|[0-9]+ \[)" | head -3 | cut -c1-200 | sed 's/^/      /'
+        fuzz_start "fuzz-symbolized-elf ($arch)" "${runner[@]}" "$FUZZ_SECS" "${fuzz_seed[@]}" --arch "$arch"
     done
     # PE /incremental patches against scratch links, compared by emulated
     # behaviour: a few seeds per architecture with a patch path.
     for arch in x64 arm64; do
-        printf '  %-24s ' "fuzz-pe-relink-behavior ($arch)"
         fuzz_command fuzz-pe-relink-behavior
-        out=$("${runner[@]}" \
-              --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS" 2>&1) || fuzz_fail=1
-        echo "$out" | tail -1
-        echo "$out" | grep -E "^(skipping|FINDING)" | head -3 | sed 's/^/      /'
+        fuzz_start "fuzz-pe-relink-behavior ($arch)" "${runner[@]}" \
+            --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS"
     done
+    fuzz_fail=0
+    fuzz_finish || fuzz_fail=1
     [ "$fuzz_fail" = 0 ] || { echo "FUZZ SWEEP FAILED"; exit 1; }
     echo
     echo "== incremental soak =="

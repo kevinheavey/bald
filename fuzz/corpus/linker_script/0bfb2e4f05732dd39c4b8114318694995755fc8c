@@ -1,0 +1,15 @@
+SIZE_A = 0x10;
+SIZE_B = 0x20;
+SECTIONS
+{
+  .text 0x1000 : { *(.text.*) }
+  LOC = .;
+  \
+         .b : { . = LOC + 0x10; R = LOC + 4; BYTE(0) }
+  B_END = .;
+  \
+         .c : { . = SIZE_A + SIZE_B; BYTE(0) }
+  C_END = .;
+  .d : { . = SIZE_A * 2; BYTE(0) }
+  D_END = .;
+}

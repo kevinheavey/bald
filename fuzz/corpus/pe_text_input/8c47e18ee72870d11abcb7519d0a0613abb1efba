@@ -1,0 +1,4 @@
+IMPORTS
+ imp = {target}
+EXPORTS
+ f = {target}

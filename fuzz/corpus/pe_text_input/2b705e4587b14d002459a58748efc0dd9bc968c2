@@ -1,0 +1,14 @@
+LIBRARY t
+EXPORTS
+  foo EXPORTAS bar
+  bar
+  baz=qux @5 EXPORTAS b5
+  \
+                      qux PRIVATE EXPORTAS q2
+  var DATA EXPORTAS v2
+  nn=baz @9 NONAME EXPORTAS zz
+  \
+                      fw=kernel32.Sleep EXPORTAS Snooze
+  corge == ignored EXPORTAS "c g"
+  \
+                      cc=corge EXPORTAS DATA

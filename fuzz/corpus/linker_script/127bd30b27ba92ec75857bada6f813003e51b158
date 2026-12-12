@@ -1,0 +1,9 @@
+SECTIONS {
+\
+         	/DISCARD/ : { *(.discard) *(.discard.*) }
+\
+         	__patchable_function_entries : { *(__patchable_function_entries) }
+\
+         	.text : { *(.text .text.[0-9a-zA-Z_]*) }
+\
+         }

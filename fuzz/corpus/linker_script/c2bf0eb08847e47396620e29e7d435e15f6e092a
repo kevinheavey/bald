@@ -1,0 +1,1 @@
+SECTIONS { .data 0x403000 : { *(.data) } .empty : AT(0x700000) ALIGN(4096) { empty_start = .; } ASSERT(value==2,"xor") ASSERT(LOADADDR(.empty)==0x700000,"empty LMA") }

@@ -1,0 +1,6 @@
+SECTIONS
+{
+  .text 0x8000 : { *(.before) *(.text) *(.after) }
+\
+         \x20 .ARM.exidx 0x9000 : { *(.ARM.exidx*) }
+}

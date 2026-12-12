@@ -9,7 +9,7 @@ Usage:  uv run --script scripts/fuzz-macho-semantic.py [seconds] [random-seed]
 
 import os, sys, random, struct, subprocess, tempfile, shutil
 
-from fuzz_support import run_mutations, mutation_settings
+from fuzz_support import MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
@@ -28,11 +28,7 @@ def build_corpus():
         o = os.path.join(WORK, name)
         if subprocess.run(["clang","-target",tgt,"-O1","-c","-o",o,c], capture_output=True).returncode == 0:
             seeds[name] = open(o, "rb").read()
-    mc = os.path.join(WORK, "m.c")
-    open(mc, "w").write("extern int a(int);int main(void){return a(1);}\n")
-    good = os.path.join(WORK, "m_arm64.o")
-    subprocess.run(["clang","-target","arm64-apple-macos11","-O1","-c","-o",good,mc], capture_output=True)
-    return seeds, good
+    return seeds
 
 LC_SEGMENT_64 = 0x19
 LC_SYMTAB = 0x2
@@ -98,16 +94,27 @@ def mutate(data):
             b[random.randrange(len(b))] = random.randrange(256)
     return bytes(b)
 
-MODES = [["-arch","arm64","-dylib","@IN@"], ["-arch","arm64","@IN@","@GOOD@"],
-         ["-arch","x86_64","-dylib","@IN@"], ["-arch","arm64","@IN@"]]
+def modes(stub, companion):
+    """Each seed's modes. Every unmutated seed links in each (checked at startup)."""
+    def thin(arch):
+        return [["-arch", arch, *MACHO_PLATFORM, "-dylib", "-undefined", "dynamic_lookup", "@IN@", stub],
+                ["-arch", arch, *MACHO_PLATFORM, "@IN@", companion[arch], stub],
+                ["-arch", arch, *MACHO_PLATFORM, "--icf=all", "@IN@", companion[arch], stub]]
+    return {"s_arm64.o": thin("arm64"), "s_x86.o": thin("x86_64")}
 
 def main():
     budget = mutation_settings(BALD, sys.argv)
-    seeds, good = build_corpus()
+    seeds = build_corpus()
     if not seeds:
         print("skipping: clang Apple cross target not available")
         shutil.rmtree(WORK, ignore_errors=True); return
-    sys.exit(run_mutations(seeds, mutate, BALD, MODES, WORK, budget, good=good, key_bytes=90))
+    stub, companion = macho_companions(
+        WORK, "int a(int);\nint ext_data = 2;\nint ext_fn(int x){ return x + ext_data; }\n"
+              "int main(void){ return a(1); }\n")
+    if len(companion) < 2:
+        print("skipping: clang Apple cross target not available")
+        shutil.rmtree(WORK, ignore_errors=True); return
+    sys.exit(run_mutations(seeds, mutate, BALD, modes(stub, companion), WORK, budget, key_bytes=90))
 
 
 if __name__ == "__main__":

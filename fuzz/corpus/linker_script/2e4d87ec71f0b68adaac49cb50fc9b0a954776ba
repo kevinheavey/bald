@@ -1,0 +1,21 @@
+
+ENTRY(_start)
+MEMORY
+{
+	flash (rx!w) : ORIGIN = 0x20000000, LENGTH = 0x00200000
+	ram (w!rx) : ORIGIN = 0x80000000, LENGTH = 0x00200000
+}
+PHDRS
+{
+	text PT_LOAD;
+	ram_init PT_LOAD;
+	ram PT_LOAD;
+}
+SECTIONS
+{
+	.text : { *(.text.init.enter) *(.text .text.*) *(.rodata .rodata.*) } >flash AT>flash :text
+	.data : { *(.data .data.*) PROVIDE( __global_pointer$ = . + 2K ); *(.sdata .sdata.*) } >ram AT>flash :ram_init
+	.bss (NOLOAD) : { *(.sbss*) *(.bss .bss.*) *(COMMON) . = ALIGN(8); __bss_end = .; } >ram AT>ram :ram
+	.comment 0 : { *(.comment) }
+	.riscv.attributes 0 : { KEEP(*(.riscv.attributes)) }
+}

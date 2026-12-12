@@ -1,0 +1,15 @@
+LIBRARY t
+EXPORTS
+  foo == bar
+  bar
+  baz=qux == quxx
+  \
+                      qux @7 == qux
+  var DATA
+  vd=var DATA == var
+  \
+                      np=bar PRIVATE == bar
+  nn=baz @9 NONAME == zz
+  quux @ 3 == bar
+  \
+                      corge == "_corge"

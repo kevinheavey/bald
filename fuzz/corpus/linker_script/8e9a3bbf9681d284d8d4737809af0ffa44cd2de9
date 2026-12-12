@@ -1,0 +1,26 @@
+OUTPUT_ARCH(arm)
+ENTRY(answer)
+PHDRS {
+  rx PT_LOAD FLAGS(5);
+  rw PT_LOAD FLAGS(6);
+\
+         dyn PT_DYNAMIC FLAGS(6);
+}
+SECTIONS
+{
+  . = 0;
+\
+         .text : { *(.text .text.*) *(.rodata .rodata.*) *(.dynsym) *(.dynstr) *(.hash) } :rx
+\
+         . = ALIGN(4);
+  .rel.dyn : { *(.rel.dyn) *(.rel.*) } :rx
+  . = ALIGN(4);
+\
+         .data : { *(.data .data.*) } :rw
+  .dynamic : { *(.dynamic) } :dyn :rw
+\
+         .got : { *(.got .got.* .got.plt) } :rw
+  .bss (NOLOAD) : { *(.bss .bss.* COMMON) } :rw
+\
+         /DISCARD/ : { *(.ARM.exidx*) *(.comment*) }
+}

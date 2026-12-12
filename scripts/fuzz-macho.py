@@ -12,7 +12,7 @@ Usage:  uv run --script scripts/fuzz-macho.py [seconds] [random-seed]
 import os, sys, random, struct, subprocess, tempfile, shutil
 
 
-from fuzz_support import run_mutations, mutation_settings, mutate_bytes
+from fuzz_support import MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
@@ -64,7 +64,7 @@ def build_corpus():
     if "m_arm64.o" in seeds and "m_x86.o" in seeds:
         seeds["m_fat.o"] = make_fat([(CPU_TYPE_X86_64, 3, seeds["m_x86.o"]),
                                      (CPU_TYPE_ARM64, 0, seeds["m_arm64.o"])])
-    return seeds, os.path.join(WORK, "m_arm64.o")
+    return seeds
 
 
 INT = [0, 1, 2, 0x7f, 0x80, 0xff, 0xffff, 0x7fffffff, 0x80000000,
@@ -108,27 +108,42 @@ def corrupt_load_commands(b):
         b[random.randrange(len(b))] = random.randrange(256)
 
 
-MODES = [["-arch", "arm64", "-dylib", "@IN@"],
-         ["-arch", "arm64", "@IN@", "@GOOD@"],
-         ["-arch", "x86_64", "-dylib", "@IN@"],
-         ["-arch", "arm64", "@IN@"],
-         # No -arch: the target is inferred from the first thin object, which
-         # is a different path through slice selection than the modes above.
-         ["@IN@", "@GOOD@"],
-         # --icf=all reaches the atom splitter, which does index arithmetic on
-         # symbol values, section numbers and relocation addresses straight out
-         # of the file — every one of them attacker-controlled here.
-         ["-arch", "arm64", "--icf=all", "@IN@", "@GOOD@"]]
+def modes(stub, companion):
+    """Each seed's modes. Every unmutated seed links in each (checked at startup)."""
+    def thin(arch):
+        return [["-arch", arch, *MACHO_PLATFORM, "-dylib", "-undefined", "dynamic_lookup", "@IN@", stub],
+                ["-arch", arch, *MACHO_PLATFORM, "@IN@", companion[arch], stub],
+                ["-arch", arch, *MACHO_PLATFORM, "-dead_strip", "@IN@", companion[arch], stub],
+                # No -arch: the target is inferred from the first thin object, which
+                # is a different path through slice selection than the modes above.
+                [*MACHO_PLATFORM, "@IN@", companion[arch], stub],
+                # --icf=all reaches the atom splitter, which does index arithmetic on
+                # symbol values, section numbers and relocation addresses straight out
+                # of the file — every one of them attacker-controlled here.
+                ["-arch", arch, *MACHO_PLATFORM, "--icf=all", "@IN@", companion[arch], stub]]
+    return {
+        "m_arm64.o": thin("arm64"),
+        "m_x86.o": thin("x86_64"),
+        "m_fat.o": [["-arch", "arm64", *MACHO_PLATFORM, "@IN@", companion["arm64"], stub],
+                    ["-arch", "x86_64", *MACHO_PLATFORM, "-dylib", "-undefined", "dynamic_lookup", "@IN@", stub],
+                    ["-arch", "arm64", *MACHO_PLATFORM, "--icf=all", "@IN@", companion["arm64"], stub]],
+    }
 
 
 def main():
     budget = mutation_settings(BALD, sys.argv)
-    seeds, good = build_corpus()
+    seeds = build_corpus()
     if not seeds:
         print("skipping: clang Apple cross target not available")
         shutil.rmtree(WORK, ignore_errors=True)
         return
-    sys.exit(run_mutations(seeds, mutate, BALD, MODES, WORK, budget, good=good))
+    stub, companion = macho_companions(WORK, "int f(int);\nint ext(int x){ return x + 1; }\n"
+                                             "int main(void){ return f(1); }\n")
+    if len(companion) < 2:
+        print("skipping: clang Apple cross target not available")
+        shutil.rmtree(WORK, ignore_errors=True)
+        return
+    sys.exit(run_mutations(seeds, mutate, BALD, modes(stub, companion), WORK, budget))
 
 
 if __name__ == "__main__":

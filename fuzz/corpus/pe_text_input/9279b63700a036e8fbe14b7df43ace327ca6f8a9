@@ -1,0 +1,3 @@
+EXPORTS
+a=foo\u{c}
+; comment

@@ -1,0 +1,9 @@
+SECTIONS {
+  .heap (NOLOAD) : {
+    . = ALIGN(16);
+    __heap_start = .;
+    . += 0x10000;
+\
+         __heap_end = .;
+  }
+} INSERT AFTER .data;

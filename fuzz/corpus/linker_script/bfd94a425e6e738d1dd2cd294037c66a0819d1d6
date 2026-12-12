@@ -1,0 +1,1 @@
+PHDRS { text PT_LOAD FLAGS(1 / 0) FLAGS(5); } SECTIONS { .text : { BYTE(1) } }

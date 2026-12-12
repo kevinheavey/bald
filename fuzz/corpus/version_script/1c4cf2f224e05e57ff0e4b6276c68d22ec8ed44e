@@ -1,0 +1,2 @@
+FUSE_2.4 { global: fuse_chan_new; other; local: *; };
+FUSE_2.6 { global: fuse_chan_new; } FUSE_2.4;

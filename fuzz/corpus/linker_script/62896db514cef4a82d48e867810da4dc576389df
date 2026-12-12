@@ -1,0 +1,4 @@
+SECTIONS
+{
+  .t : SUBALIGN(-1) { *(.text) }
+}

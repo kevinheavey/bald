@@ -1,0 +1,2 @@
+MEMORY { rom (rx) : ORIGIN = 0x1000, LENGTH = 64K \
+                  ram (rw!x) : ORIGIN = 0x80000, LENGTH = 64K }

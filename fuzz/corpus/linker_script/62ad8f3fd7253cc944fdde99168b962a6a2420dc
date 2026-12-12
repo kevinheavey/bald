@@ -1,0 +1,1 @@
+SECTIONS { .w : { LONG(7) } } INSERT AFTER .data;

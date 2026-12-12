@@ -1,0 +1,2 @@
+my_const = 42;
+INSERT AFTER .text;

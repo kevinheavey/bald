@@ -1,0 +1,2 @@
+OVERWRITE_SECTIONS { .data : { ds_ = .; *(.data) de_ = .; } }
+SECTIONS { .ins : { is_ = .; KEEP(*(.ins.*)) } } INSERT AFTER .text;

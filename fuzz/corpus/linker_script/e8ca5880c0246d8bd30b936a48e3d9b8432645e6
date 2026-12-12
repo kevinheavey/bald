@@ -1,0 +1,1 @@
+SECTIONS { .sdata : { __global_pointer$ = . + 0x700; *(.sdata .sdata.*) } } INSERT AFTER .data;

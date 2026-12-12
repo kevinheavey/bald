@@ -1,0 +1,7 @@
+PROVIDE(__stack_size = app_stack_size);
+SECTIONS
+{
+  .stack (NOLOAD) : { . = ALIGN(16); . += \
+                 __stack_size; }
+}
+INSERT AFTER .bss;

@@ -1,0 +1,1 @@
+SECTIONS { .aftertoc : { *(.wtab) } } INSERT AFTER .toc;

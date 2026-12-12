@@ -1,0 +1,1 @@
+SECTIONS { .extra : { BYTE(0x42); } inside = .; } INSERT AFTER .text; trailing = .;

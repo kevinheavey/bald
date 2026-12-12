@@ -1,0 +1,7 @@
+SECTIONS {
+.text : ALIGN(0x1000) { *(.text.a) s2 = DEFINED(nosuch) ? (s1) : MAX(ALIGN(0x1000), ALIGN(2)); }
+\
+         PROVIDE(s3 = s2);
+\
+         .bss (s4 << 1) : { PROVIDE_HIDDEN(s6 = MIN(s5, DEFINED(s3) ? s5 : (s5 - s3))); *(.bss.z) s7 = s6; }
+}

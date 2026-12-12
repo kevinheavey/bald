@@ -1,0 +1,5 @@
+LIBRARY filtered
+EXPORTS keep_explicit
+SECTIONS protect READ
+SEGMENTS
+.rdata CLASS ignored READ WRITE

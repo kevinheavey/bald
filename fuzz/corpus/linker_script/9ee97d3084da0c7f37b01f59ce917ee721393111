@@ -1,0 +1,1 @@
+SECTIONS { . = SIZEOF_HEADERS; .host : { * (.data) alias = 0x10000; } }

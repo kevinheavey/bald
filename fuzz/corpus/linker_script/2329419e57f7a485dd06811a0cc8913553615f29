@@ -1,0 +1,16 @@
+PHDRS
+{
+    ph_ro PT_LOAD FLAGS (0x4);
+    ph_ehframe PT_GNU_EH_FRAME FLAGS(0x4);
+    \
+         ph_text PT_LOAD FLAGS (0x1 | 0x4);
+}
+SECTIONS
+{
+    .rodata : { *(.rodata .rodata.*) } : ph_ro
+    \
+         .eh_frame : { *(.eh_frame) } : ph_ro
+    .eh_frame_hdr : { *(.eh_frame_hdr) } : ph_ro : ph_ehframe
+    \
+         .text : { *(.text .text.*) } : ph_text
+}

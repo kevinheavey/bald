@@ -1,0 +1,11 @@
+{
+  global:
+    extern "C" {
+      C_*;
+    };
+    extern "C++" {
+      CPLUSPLUS_*;
+    };
+  local:
+    *;
+};

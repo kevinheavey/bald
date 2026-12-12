@@ -1,0 +1,1 @@
+REGION_ALIAS("a", "ram") MEMORY { a : ORIGIN = 0x500000, LENGTH = 0x20000 }

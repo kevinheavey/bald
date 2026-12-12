@@ -1,0 +1,1 @@
+MEMORY { rom (rx) : ORIGIN = 0x1000, LENGTH = 4K  ram (rw!x) : ORIGIN = 0x8004, LENGTH = 4K }

@@ -1,0 +1,4 @@
+EXPORTS
+zeta @5
+fwd=other.dll.func @24
+fwd2=other.#7 @25

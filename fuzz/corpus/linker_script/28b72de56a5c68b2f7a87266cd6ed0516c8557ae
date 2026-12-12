@@ -1,0 +1,1 @@
+--symbol-ordering-file must still order .text when an INSERT script is given (LLD 23 does)

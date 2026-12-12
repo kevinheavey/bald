@@ -1,0 +1,5 @@
+SECTIONS {
+  .mystuff ALIGN(4096) : { start_here = .; KEEP(*(.mytable)) end_here = .; }
+}
+\
+         INSERT AFTER .data;

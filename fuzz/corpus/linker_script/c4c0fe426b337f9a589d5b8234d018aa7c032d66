@@ -1,0 +1,1 @@
+SECTIONS { .out : { *(SORT_BY_NAME(.item.02*) SORT_BY_NAME(.item.*)) } }

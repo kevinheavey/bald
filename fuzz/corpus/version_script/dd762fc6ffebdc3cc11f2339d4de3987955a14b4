@@ -1,0 +1,15 @@
+.abiversion 2
+.text
+.globl _start
+_start: blr
+.data
+.globl records
+records:
+.quad other
+\
+         .quad local+8
+.byte 0
+.quad local
+.globl other
+other: .quad 0
+local: .quad 0

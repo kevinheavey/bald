@@ -1,0 +1,10 @@
+OUTPUT_ARCH(aarch64)
+SECTIONS
+{
+  /DISCARD/ : { *(.discard) }
+  . = 0x10000;
+  .text : { *(.text) }
+\
+         . = 0x20000;
+  .got  : { *(.got) }
+}

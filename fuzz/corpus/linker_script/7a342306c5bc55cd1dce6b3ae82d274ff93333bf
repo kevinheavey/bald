@@ -1,0 +1,1 @@
+SECTIONS { .bar : { PROVIDE(p = 4); *(.bar) } }

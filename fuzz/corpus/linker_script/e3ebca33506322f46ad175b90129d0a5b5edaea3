@@ -1,0 +1,13 @@
+PHDRS {
+  A PT_LOAD;
+  B PT_LOAD;
+  C PT_LOAD;
+}
+SECTIONS {
+  .foo : { *(.text.foo) } :A
+\
+         .empty (0x12ccc) : AT(0x4000) { } :B
+  .bar : { *(.text.bar) } :C
+\
+         /DISCARD/ : { *(.riscv.attributes) }
+}

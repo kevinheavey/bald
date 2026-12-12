@@ -1,0 +1,2 @@
+PHDRS { text PT_LOAD; prop PT_GNU_PROPERTY; }
+SECTIONS { .text : { *(.text) } :text }

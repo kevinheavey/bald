@@ -1,0 +1,17 @@
+"mysql_close@libmysqlclient_16" = mysql_close;
+mysql_get_charset = get_charset;
+\
+                  VERSION {
+libmysqlclient_18 {
+  global:
+	mysql_close;
+	get_charset;
+	mysql_get_charset;
+  \
+                  local:
+	*;
+};
+libmysqlclient_16 {
+  /* empty here. aliases are added above */
+};
+}

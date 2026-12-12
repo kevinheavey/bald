@@ -1,0 +1,1 @@
+PHDRS { empty PT_LOAD; text PT_LOAD; data PT_LOAD; dyn PT_DYNAMIC; stack PT_GNU_STACK FLAGS(6); }

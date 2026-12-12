@@ -1,0 +1,9 @@
+SECTIONS
+{
+	PROVIDE (foo = 0x1234);
+
+	.bar :
+	{
+	LONG (foo);
+	}
+}

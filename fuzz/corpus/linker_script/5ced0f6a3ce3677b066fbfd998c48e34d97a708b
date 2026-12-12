@@ -1,0 +1,1 @@
+OUTPUT_FORMAT("elf64-x86-64") GROUP("a path.o" AS_NEEDED(libx.so liby.so) elf-helper.o)

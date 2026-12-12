@@ -1,0 +1,1 @@
+SECTIONS { .text 0x400000 : { *(.text) } left = -7; value = left / 3; }

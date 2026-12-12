@@ -1,0 +1,1 @@
+x = 1; a = x; INPUT(first.ld) b = x; INPUT(second.ld) c = x; OUTPUT(history.out) SECTIONS { . = 0x10000; .text : { *(.text) } }

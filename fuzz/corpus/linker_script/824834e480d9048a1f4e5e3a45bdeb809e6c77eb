@@ -1,0 +1,15 @@
+SECTIONS {
+  . = 0x300000;
+  .out : {
+    BYTE(0x11)
+    LONG(0x22334455)
+\
+         *(.a)
+    . = ALIGN(8);
+    QUAD(0x66778899aabbccdd)
+    SHORT(0x7788)
+\
+         *(.b)
+  } =0x90
+  .text : { *(.text) }
+}

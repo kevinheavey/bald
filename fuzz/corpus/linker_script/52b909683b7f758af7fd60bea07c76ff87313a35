@@ -1,0 +1,5 @@
+SECTIONS { PROVIDE (x = SEGMENT_START("text-segment", 0));
+\
+             . = SEGMENT_START("text-segment", 0) + SIZEOF_HEADERS;
+\
+             .text : { *(.text) } .data : { *(.data) } }

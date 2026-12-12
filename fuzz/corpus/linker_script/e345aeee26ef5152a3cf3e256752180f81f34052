@@ -1,0 +1,2 @@
+SECTIONS { . = 0x10000; .text : { *(.text) } \
+         .sorted : { *(SORT_BY_NAME(.piece.z*) SORT_BY_NAME(.piece.a*)) } }

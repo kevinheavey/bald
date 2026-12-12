@@ -1,0 +1,2 @@
+EXPORTS "a\xff"=foo
+"a\x80"=a

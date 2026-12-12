@@ -1,0 +1,7 @@
+SECTIONS {
+    text_test_section : {
+        *(.text)
+
+        . += -1;
+    }
+}

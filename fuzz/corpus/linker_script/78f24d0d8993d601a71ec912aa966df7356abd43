@@ -1,0 +1,1 @@
+MEMORY { *"INCLUDE" : ORIGIN = 1, LENGTH = 2 }

@@ -1,0 +1,7 @@
+SECTIONS { . = 0x1000; .text : { *(.text) . = ALIGN(12); x = .; }
+\
+         .data : ALIGN(12) { *(.data) } .rodata : SUBALIGN(12) { *(.rodata) }
+\
+         .bss ALIGN(12) : { *(.bss) } .r2 ALIGN(16) : { *(.r2) . += 1; }
+\
+         .r3 : ALIGN(5) { . += 1; } }

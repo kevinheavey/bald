@@ -1,0 +1,2 @@
+SECTIONS .rdata READ
+EXPORTS

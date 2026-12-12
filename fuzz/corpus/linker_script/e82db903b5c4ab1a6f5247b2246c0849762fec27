@@ -1,0 +1,25 @@
+PHDRS
+{
+ ph_load PT_LOAD ;
+}
+SECTIONS
+{
+ .text :
+ {
+  *(.text)
+ } :ph_load = 0
+\
+         \x20.data ALIGN(0x2000) :
+ {
+  *(.data)
+ } :ph_load
+ .bss :
+ {
+  *(.bss)
+ } :ph_load
+\
+         \x20.init_stack (NOLOAD) :
+ {
+   . = . + 0x200;
+ } :ph_load
+}

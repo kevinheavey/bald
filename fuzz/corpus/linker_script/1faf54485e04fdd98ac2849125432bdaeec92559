@@ -1,0 +1,7 @@
+PHDRS { c PT_LOAD; b PT_LOAD; a PT_LOAD; }
+SECTIONS {
+\
+         .text 0x500000 : { *(.text) } :a
+.foo 0x300000 : { *(.foo) } :b
+\
+         .data 0x400000 : { *(.data) } :c }

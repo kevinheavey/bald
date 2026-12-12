@@ -1,0 +1,9 @@
+SECTIONS { . = SIZEOF_HEADERS; .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) }
+\
+         .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .rela.dyn : { *(.rela*) } .text : { *(.text*) }
+\
+         .rodata : { *(.rodata*) } .data.rel.ro : { *(.data.rel.ro*) } .dynamic : { *(.dynamic) }
+\
+         .got : { *(.got) *(.toc) }
+\
+         /DISCARD/ : { *(.opd) *(.note.GNU-stack) *(.data .data.* .bss .bss.*) } }

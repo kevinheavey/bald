@@ -1,0 +1,10 @@
+SECTIONS {
+  .text 0x1000 : { *(.text) }
+  .foo 16K - SIZEOF(.foo) :
+  {
+\
+         PROVIDE (_foo_begin = .);
+    *(.foo)
+  }
+  PROVIDE (_foo_end = .);
+}

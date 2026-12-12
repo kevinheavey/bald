@@ -1,0 +1,2 @@
+V1 { global: used; vfoo; local: *; };
+V2 { global: vfoo; } V1;

@@ -1,0 +1,1 @@
+SECTIONS { .x : { libm.a:mm.o(.text) :nn.o(.text) oo.o(.text) } }

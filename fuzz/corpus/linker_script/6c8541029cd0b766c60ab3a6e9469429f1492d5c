@@ -1,0 +1,1 @@
+SECTIONS { .mydata : { *(.data.kept*) } } INSERT AFTER .bss;

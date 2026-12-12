@@ -1,0 +1,11 @@
+OUTPUT_FORMAT("elf64")
+OUTPUT_ARCH(x86_64)
+
+SECTIONS
+{
+  .my_eh_frame :
+  {
+\
+         \x20   *(.eh_frame_hdr) *(.eh_frame)
+  } : ro
+}

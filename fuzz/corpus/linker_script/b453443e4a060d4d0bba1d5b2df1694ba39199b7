@@ -1,0 +1,1 @@
+MEMORY { ram : ORIGIN = 1, LENGTH = 9 "ram" : ORIGIN = 2, LENGTH = 8 "INCLUDE" : ORIGIN = 3, LENGTH = 7 } SECTIONS { .text : { *(.text) } >"ram" }

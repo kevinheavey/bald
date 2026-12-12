@@ -1,0 +1,1 @@
+PHDRS { text PT_LOAD FLAGS(missing) FLAGS(5) AT(missing) AT(0x800000); } SECTIONS { .text : { *(.text) } :text }

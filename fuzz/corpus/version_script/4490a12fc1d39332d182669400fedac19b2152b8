@@ -1,0 +1,1 @@
+V1 {global:used; extern "C++" {"ns::foo(int)";}; local:*;}; V2 {global:extern "C++" {"ns::foo(int)";};} V1;

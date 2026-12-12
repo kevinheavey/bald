@@ -1,0 +1,4 @@
+LIBRARY api ; module
+VERSION 2.3 ; version
+STACKSIZE 4096,512 ; stack
+EXPORTS answer @1 ; export

@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .data : { start = .; alias = start; shifted = alias + 7; } .tail : { *(.tail) } }

@@ -1,0 +1,4 @@
+LIBRARY described
+DESCRIPTION "a library"
+EXPORTS
+ get constant

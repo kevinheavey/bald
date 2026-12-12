@@ -1,0 +1,18 @@
+FLASH_START = 0x10000;
+FLASH_END = 0x20000;
+RAM_START = 0x80000;
+RAM_END = 0x90000;
+\
+         MEMORY {
+  FLASH : ORIGIN = FLASH_START, LENGTH = FLASH_END - FLASH_START
+\
+           RAM : ORIGIN = RAM_START, LENGTH = RAM_END - RAM_START
+}
+\
+         SECTIONS {
+  .text : { *(.text) } > FLASH
+  .data : { *(.data) } > RAM
+\
+           flash_top = ORIGIN(FLASH) + LENGTH(FLASH);
+  ram_top = ORIGIN(RAM) + LENGTH(RAM);
+}

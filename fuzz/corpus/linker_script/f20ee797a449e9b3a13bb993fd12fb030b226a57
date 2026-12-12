@@ -1,0 +1,3 @@
+SECTIONS { .text (0x400000 + SIZEOF_HEADERS) : { *(.text) }
+\
+         .rodata 0x401000 : { *(.rodata) } .data 0x402000 : { *(.data) } }

@@ -1,0 +1,5 @@
+SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }
+\
+           .foo : { *(.foo) } .bar : { *(.bar) } }
+\
+         OVERWRITE_SECTIONS { .foo : { *(.bar) *(.foo) } }

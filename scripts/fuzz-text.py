@@ -7,7 +7,7 @@ Usage:  uv run --script scripts/fuzz-text.py [seconds] [random-seed]
 
 import os, sys, random, subprocess, tempfile, time
 
-from fuzz_support import finish_mutations, mutation_settings, run_mutation
+from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
@@ -22,9 +22,9 @@ VS_SEEDS = [
     b"V1 { global: a*; }; V2 { global: b_*; local: [ac]*; *; } V1;\n",
 ]
 LS_SEEDS = [b"GROUP ( lib.o )\n", b"INPUT(lib.o)\n",
-            b"GROUP ( lib.o lib.o )\n", b"/* c */ INPUT ( lib.o )\n"]
+            b"GROUP ( lib.o lib.a )\n", b"/* c */ INPUT ( lib.o )\n"]
 LS_SEEDS += [
-    b'OUTPUT_FORMAT("elf64-x86-64") GROUP(lib.o AS_NEEDED("lib.o"))\n',
+    b'OUTPUT_FORMAT("elf64-x86-64") GROUP(lib.o AS_NEEDED("lib.a"))\n',
     b"TARGET(elf64-x86-64) INPUT(GROUP(lib.o) AS_NEEDED(lib.o))\n",
 ]
 TOKENS = [b"{", b"}", b";", b":", b"global", b"local", b"*", b"[", b"]", b"-",
@@ -38,6 +38,9 @@ def build_corpus():
                            "int c123(void){return 3;}\n")
     lib = os.path.join(WORK, "lib.o")
     subprocess.run(["cc", "-c", "-fpic", "-o", lib, cpath], check=True)
+    # Seeds that name a second input name this archive: a second lib.o would
+    # stop every mutant at a duplicate definition.
+    subprocess.run(["ar", "rcs", os.path.join(WORK, "lib.a"), lib], check=True)
     return lib
 
 
@@ -65,18 +68,26 @@ def mutate(data):
 def main():
     budget = mutation_settings(BALD, sys.argv)
     lib = build_corpus()
-    t0 = time.time(); n = 0; seen = {}
+    # The linker-script seeds name lib.o themselves.
+    modes = {"vs": ["-shared", lib, "--version-script=@IN@"], "ls": ["-shared", "@IN@"]}
+    seeds = {f"{kind}{i}": data for kind, group in (("vs", VS_SEEDS), ("ls", LS_SEEDS))
+             for i, data in enumerate(group)}
+    # GROUP nested in INPUT is a syntax error, deliberately.
+    nested = {f"ls{i}" for i, data in enumerate(LS_SEEDS) if b"INPUT(GROUP" in data}
+    if check_seeds(seeds, BALD, {name: [modes[name[:2]]] for name in seeds}, WORK,
+                   suffix_of=lambda _: ".txt", rejected=nested):
+        print("harness error: fix the seeds or modes above")
+        sys.exit(2)
+    t0 = time.time(); n = linked = 0; seen = {}
     while time.time() - t0 < budget:
         if random.random() < 0.7:
             kind, data = "vs", random.choice(VS_SEEDS)
         else:
             kind, data = "ls", random.choice(LS_SEEDS)
-        args = ["-shared", "-o", "@OUT@", lib, "--version-script=@IN@"] if kind == "vs" else [
-            "-o", "@OUT@", "@IN@", lib]
-        run_mutation(WORK, seen, [BALD, "--no-fork", *args], mutate(data),
-                     suffix=".txt", cwd=WORK, encoded_signals=False)
+        linked += bool(run_mutation(WORK, seen, [BALD, "--no-fork", "-o", "@OUT@", *modes[kind]], mutate(data),
+                                    suffix=".txt", cwd=WORK, encoded_signals=False))
         n += 1
-    sys.exit(finish_mutations(n, seen, WORK))
+    sys.exit(finish_mutations(n, seen, WORK, linked=linked))
 
 
 if __name__ == "__main__":

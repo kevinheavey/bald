@@ -1,0 +1,8 @@
+SECTIONS {
+  . = 0x8000;
+  .text : { *(.text) *(.init.text) }
+  .ARM.exidx : { *(.ARM.exidx*) }
+\
+         /DISCARD/ : { *(.exit.text) *(.exit.data) *(.exitcall.exit) }
+  .data : { *(.data) }
+}

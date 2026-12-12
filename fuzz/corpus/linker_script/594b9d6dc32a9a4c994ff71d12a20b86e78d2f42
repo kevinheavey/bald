@@ -1,0 +1,5 @@
+OUTPUT_FORMAT(binary);
+SECTIONS {
+ main 0x1000 : { *(.text) }
+ addr = ABSOLUTE(42);
+}

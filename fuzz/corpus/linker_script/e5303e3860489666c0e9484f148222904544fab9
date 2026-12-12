@@ -1,0 +1,2 @@
+SECTIONS { .a : { a_start = .; *(.text) a_end = .; } \
+         .b : { *(.rodata) . = ALIGN(8); BYTE(1) } . = 0x1000; .c : { *(.data) } top = 0x55; }

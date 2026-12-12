@@ -1,0 +1,5 @@
+SECTIONS {
+ .text : { *(.text*) }
+ .rodata : { BYTE(1) }
+ ROM : { LONG(5) }
+}

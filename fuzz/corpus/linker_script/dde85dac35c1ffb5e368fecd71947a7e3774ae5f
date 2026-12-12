@@ -1,0 +1,19 @@
+SECTIONS {
+\
+           .a : { *(REVERSE(.t.*)) }
+\
+           .b : { REVERSE(*)(.u.*) }
+\
+           .c : { SORT(*)(SORT(.v.*)) }
+\
+           .d : { *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.w.*))) }
+\
+           .e : { *(SORT_BY_INIT_PRIORITY(REVERSE(.init_array.*))) }
+\
+           .f : { *(SORT_BY_INIT_PRIORITY(.fini_array*) SORT_BY_INIT_PRIORITY(.dtors.*)) }
+\
+           .g : { ASCIZ "hi\	there\101" LINKER_VERSION BYTE(7) }
+\
+           .h : { *(.x) *(.y) FILL(0x77) *(.z) SHORT(0x1234) } =0x55
+\
+         }

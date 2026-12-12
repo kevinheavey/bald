@@ -1,0 +1,17 @@
+SECTIONS
+{
+    code16_start = 0x67f0 ;
+    .text16 code16_start : {
+\
+         . = ( 0x67f0 - code16_start ) ;
+*(.text.a)
+\
+         . = ( 0x6803 - code16_start ) ;
+*(.text.b)
+\
+         . = ( 0xfff0 - code16_start ) ;
+*(.fixedaddr.0xfff0)
+    }
+\
+         /DISCARD/ : { *(.text*) *(.data*) *(.bss*) *(.note*) }
+}

@@ -1,0 +1,1 @@
+EXPORTS "a,b"="other.func" @9 EXPORTAS "x\xff=y"

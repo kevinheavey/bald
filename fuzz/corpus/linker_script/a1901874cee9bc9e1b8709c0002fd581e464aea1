@@ -1,0 +1,8 @@
+SECTIONS {
+  .text : { *(.text) }
+  foo (READONLY) :
+  {
+    *(bar)
+    . = . ;
+  }
+}

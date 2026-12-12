@@ -1,0 +1,1 @@
+SECTIONS { . = 0x400004; .text : { *(.text) } chosen = 7; exit_value = chosen; }

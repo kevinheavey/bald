@@ -1,0 +1,4 @@
+
+x = 1;
+PROVIDE(x = 2);
+SECTIONS

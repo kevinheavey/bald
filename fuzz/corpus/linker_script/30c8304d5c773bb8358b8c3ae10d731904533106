@@ -1,0 +1,1 @@
+MEMORY { ram : ORIGIN = 0x400000, LENGTH = 0x200000 } 

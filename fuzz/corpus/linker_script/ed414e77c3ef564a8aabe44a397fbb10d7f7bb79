@@ -1,0 +1,1 @@
+SECTIONS { . = SIZEOF_HEADERS; /DISCARD/ : { *(.relr.dyn) } .rela.dyn : { *(.rela.data.rel.ro .rela.data.rel.ro.*) *(.rela.got) } .text : { *(.text) } .data.rel.ro : { *(.data.rel.ro*) } .got : { *(.got) } .dynamic : { *(.dynamic) } }

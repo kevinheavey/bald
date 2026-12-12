@@ -1,0 +1,11 @@
+MEMORY
+{
+  RAM1 : ORIGIN = 0x0, LENGTH = 0x1000
+  RAM2 : ORIGIN = 0x1000, LENGTH = 0x400
+}
+\
+         SECTIONS
+{
+  .text : { *(.text) *(.text.*) } > RAM1
+  .bar.text : { *(.bar.text) } > RAM2
+}

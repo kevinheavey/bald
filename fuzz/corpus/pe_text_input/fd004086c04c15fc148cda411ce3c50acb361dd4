@@ -1,0 +1,2 @@
+LIBRARY 'my; lib.dll'
+EXPORTS 'f1' 'alias'='f2'

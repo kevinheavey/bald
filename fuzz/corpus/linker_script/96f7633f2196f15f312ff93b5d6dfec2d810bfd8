@@ -1,0 +1,1 @@
+SECTIONS { . = 0xfffffffffffffff0; .text : { *(.text) . += 0x20; } }

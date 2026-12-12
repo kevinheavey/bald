@@ -1,0 +1,17 @@
+SECTIONS
+{
+  seg_start = 0x61f8 ;
+  .seg seg_start : {
+    . = ( 0x61f8 - seg_start ) ;
+\
+         *(.text)
+    . = ( 0x6770 - seg_start ) ;
+    *(.rodata.a)
+    . = ( 0x6780 - seg_start ) ;
+\
+         *(.rodata.b)
+    . = ( 0x6790 - seg_start ) ;
+    *(.rodata.c)
+  }
+  /DISCARD/ : { *(*) }
+}

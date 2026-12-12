@@ -1,0 +1,1 @@
+V1 { global: *; }; V2 { global: helper_one; local: [ahp]*; } V1;

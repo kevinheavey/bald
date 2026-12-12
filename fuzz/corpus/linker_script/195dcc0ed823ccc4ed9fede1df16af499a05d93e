@@ -1,0 +1,14 @@
+SECTIONS {
+  .foo : {
+    FILL (0x0001020304050607)
+    . += 8;
+    FILL ($0001020304050607)
+\
+         . += 8;
+    FILL (0x08090a0b0c0d0e0f)
+    . += 4;
+    LONG(0xffffffff)
+  } =0
+\
+         /DISCARD/ : { *(*) }
+}

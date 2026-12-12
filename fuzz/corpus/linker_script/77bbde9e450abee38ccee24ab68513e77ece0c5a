@@ -1,0 +1,16 @@
+PHDRS {
+ kernel PT_LOAD FLAGS(7);
+ notes PT_NOTE FLAGS(0);
+ dummy PT_NOTE FLAGS(0);
+}
+\
+         SECTIONS {
+ . = 0x400000;
+ .text : { *(.text) } :kernel
+\
+         .notes : { *(.note.*) } :kernel :notes
+\
+         .dummy : { LONG(0) LONG(0) LONG(0) } :kernel :dummy
+\
+         .data : { *(.data) } :kernel
+}

@@ -1,0 +1,7 @@
+EXPORTS
+value DATA
+constant DATA
+add
+mul
+difference
+by_ordinal @9 NONAME

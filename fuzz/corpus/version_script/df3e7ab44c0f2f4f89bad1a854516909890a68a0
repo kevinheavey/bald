@@ -1,0 +1,1 @@
+CPP_1 { global: extern "C++" { ns::visible*; }; local: *; };

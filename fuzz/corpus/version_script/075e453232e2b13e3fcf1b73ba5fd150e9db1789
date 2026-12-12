@@ -1,0 +1,1 @@
+V { global: extern "C" { api_*; }; local: *; };

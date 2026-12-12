@@ -1,0 +1,3 @@
+EXPORTS
+    all @7 PRIVATE CONSTANT NONAME DATA
+    fwd = lib.target @2

@@ -1,0 +1,1 @@
+SECTIONS { . = 0x10001; .text : { *(.text) } . = ALIGN(ALIGNOF(NEXT_SECTION)); x = .; .d : { *(.d) } }

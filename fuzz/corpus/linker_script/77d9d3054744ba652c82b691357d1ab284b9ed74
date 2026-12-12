@@ -1,0 +1,2 @@
+ENTRY(_start)
+SECTIONS { .text 0x10000 : { *(.text*) } .data : { *(.data*) *(.bss*) } .ramfunc 0x2000000 : { *(.ramfunc*) } }

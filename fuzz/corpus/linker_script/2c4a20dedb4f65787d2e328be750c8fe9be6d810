@@ -1,0 +1,1 @@
+MEMORY { first (r) : ORIGIN = 0x500000, LENGTH = 0x10000 first (w) : ORIGIN = 0x600000, LENGTH = 0x20000 }

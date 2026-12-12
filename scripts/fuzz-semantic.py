@@ -44,10 +44,15 @@ def build_corpus():
         if subprocess.run(["cc", "-O2", *flags, "-c", "-o", o, c],
                           capture_output=True).returncode == 0:
             seeds[name] = open(o, "rb").read()
+    # The companion defines what the seeds import and an entry point, so an
+    # unmutated seed links and mutants reach relocation application.
     open(os.path.join(WORK, "m.c"), "w").write(
-        "extern int use_tls(void);int main(void){return use_tls();}\n")
-    subprocess.run(["cc", "-O2", "-fpic", "-c", "-o", os.path.join(WORK, "m.o"),
-                    os.path.join(WORK, "m.c")], check=True)
+        "int use_tls(void); int use_got(void);\n"
+        "int ext_data = 3; __thread int ext_tls = 4;\n"
+        "int ext_fn(int x){ return x + ext_data; }\n"
+        "void _start(void){ use_tls(); use_got(); for (;;); }\n")
+    subprocess.run(["cc", "-O2", "-fpic", "-ffreestanding", "-fno-stack-protector", "-c",
+                    "-o", os.path.join(WORK, "m.o"), os.path.join(WORK, "m.c")], check=True)
     return seeds, os.path.join(WORK, "m.o")
 
 
@@ -117,8 +122,14 @@ def mutate(data):
     return bytes(b)
 
 
-MODES = [["-shared", "@IN@"], ["@IN@", "@GOOD@"], ["-shared", "@IN@", "@GOOD@"],
-         ["-pie", "@IN@"], ["@IN@"]]
+# Every unmutated seed links in each of its modes (checked at startup); the
+# non-PIC seed uses local-exec TLS, which no shared library or PIE accepts.
+EXECUTABLE = [["@IN@", "@GOOD@"], ["--gc-sections", "@IN@", "@GOOD@"], ["--icf=all", "@IN@", "@GOOD@"]]
+MODES = {
+    "s_pic.o": EXECUTABLE + [["-shared", "@IN@"], ["-shared", "@IN@", "@GOOD@"],
+                             ["-pie", "@IN@", "@GOOD@"]],
+    "s_np.o": EXECUTABLE,
+}
 
 
 def main():

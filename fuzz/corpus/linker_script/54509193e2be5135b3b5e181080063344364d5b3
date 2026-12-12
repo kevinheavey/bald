@@ -1,0 +1,1 @@
+SECTIONS { .pick 0x9000 : { *(.pick) } .rest 0x8000 : { *(.rest) } }

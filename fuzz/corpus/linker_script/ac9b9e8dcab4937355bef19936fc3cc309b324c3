@@ -1,0 +1,1 @@
+SECTIONS { OVERLAY 0x500000 : AT(0x800000) { .one { BYTE(1) } } .victim : SPECIAL { BYTE(2) } .victim : SPECIAL { PROVIDE(__load_start_one = 99); BYTE(3) } }

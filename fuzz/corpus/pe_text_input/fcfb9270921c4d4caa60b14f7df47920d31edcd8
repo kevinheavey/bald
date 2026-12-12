@@ -1,0 +1,1 @@
+LIBRARY "%t.dll" BASE=0x280000000

@@ -1,0 +1,1 @@
+SECTIONS { .text : { KEEP(*(.text.root)) KEEP(*(.text)) *(.text*) } .data : { *(.data*) } }

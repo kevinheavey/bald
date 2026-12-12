@@ -1,0 +1,19 @@
+
+OUTPUT_ARCH(s390:64-bit)
+ENTRY(startup)
+SECTIONS
+{
+ . = 0x100000;
+ .text : { _text = .; *(.text.startup) *(.text .text.*) _etext = .; }
+ .rodata : { *(.rodata .rodata.*) }
+ .notes : { KEEP(*(.note.*)) }
+ .data : { _sdata = .; *(.data .data.*) _edata = .; }
+ .bss : { __bss_start = .; *(.bss .bss.*) *(COMMON) __bss_stop = .; }
+ _end = .;
+ .comment 0 : { *(.comment) }
+ .plt : { *(.plt) *(.plt.*) *(.iplt) *(.igot .igot.plt) }
+ ASSERT(SIZEOF(.plt) == 0, "Unexpected run-time procedure linkages detected!")
+ .rela.dyn : { *(.rela.*) *(.rela_*) }
+ ASSERT(SIZEOF(.rela.dyn) == 0, "Unexpected run-time relocations (.rela) detected!")
+ /DISCARD/ : { *(.eh_frame) *(.note.GNU-stack) *(.discard) *(.discard.*) }
+}

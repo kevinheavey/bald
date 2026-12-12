@@ -1,0 +1,18 @@
+LIBFOO_1.0 {
+  global:
+    foo_open;
+    foo_close;
+  local:
+    *;
+};
+\
+         LIBFOO_1.1 {
+} LIBFOO_1.0;
+\
+         LIBFOO_1.2 {
+  local:
+    *;
+} LIBFOO_1.1;
+\
+         LIBFOO_1.3 {
+} LIBFOO_1.2;

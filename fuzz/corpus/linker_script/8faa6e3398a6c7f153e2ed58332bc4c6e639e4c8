@@ -1,0 +1,12 @@
+SECTIONS {
+  PROVIDE(osec_size_outside_front = SIZEOF(.osec));
+  .osec 0 : {
+\
+         \x20   PROVIDE(osec_size_inside_front = SIZEOF(.osec));
+    *(.isec*)
+\
+         \x20   PROVIDE(osec_size_inside_back = SIZEOF(.osec));
+  }
+\
+         \x20 PROVIDE(osec_size_outside_back = SIZEOF(.osec));
+}

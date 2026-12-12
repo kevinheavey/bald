@@ -1,0 +1,13 @@
+SECTIONS {
+  . = 0x200000;
+  .text : { *(.text*) }
+  .got : { *(.got) }
+  .data : { *(.data*) }
+\
+         .bss : { *(.bss*) }
+  /DISCARD/ : { *(.eh_frame) *(.comment) *(.note*) }
+\
+         .symtab 0 : { *(.symtab) }
+  .strtab 0 : { *(.strtab) }
+  .shstrtab 0 : { *(.shstrtab) }
+}

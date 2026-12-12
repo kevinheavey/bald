@@ -1,0 +1,3 @@
+PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; note PT_NOTE; }
+\
+                SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } :text

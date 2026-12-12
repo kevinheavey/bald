@@ -1,0 +1,1 @@
+SECTIONS { .custom (TYPE = 1 / (CONSTANT(MAXPAGESIZE) - 4096)) : { BYTE(1) } }

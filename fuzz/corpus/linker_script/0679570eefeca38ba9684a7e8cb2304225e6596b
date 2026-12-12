@@ -1,0 +1,12 @@
+SECTIONS {
+ .fills : {
+  . = 0x0;
+  . = 0x10;
+  FILL(0xaaaaaaaa);
+  . = 0x20;
+  FILL(0xbbbbbbbb);
+\
+         \x20 . = 0x30;
+  empty.o(*)
+ }
+}

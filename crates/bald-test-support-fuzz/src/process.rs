@@ -39,7 +39,30 @@ fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStat
         std::thread::sleep(left.min(Duration::from_millis(1)));
     }
 }
+thread_local! {
+    /// The commands this thread ran since the last [`take_commands`], with
+    /// their status: a finding's replay instructions.
+    static COMMANDS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn take_commands() -> Vec<String> {
+    COMMANDS.with(|commands| std::mem::take(&mut *commands.borrow_mut()))
+}
+
+fn note(cmd: &Command, outcome: &str) {
+    COMMANDS.with(|commands| commands.borrow_mut().push(format!("{cmd:?}\n  # {outcome}")));
+}
+
 pub fn capture(cmd: &mut Command, timeout: Duration) -> Result<Output> {
+    let result = capture_unlogged(cmd, timeout);
+    match &result {
+        Ok(output) => note(cmd, &output.status.to_string()),
+        Err(error) => note(cmd, &format!("{error:#}")),
+    }
+    result
+}
+
+fn capture_unlogged(cmd: &mut Command, timeout: Duration) -> Result<Output> {
     let out = tempfile::tempfile()?;
     let err = tempfile::tempfile()?;
     cmd.stdout(out.try_clone()?).stderr(err.try_clone()?);

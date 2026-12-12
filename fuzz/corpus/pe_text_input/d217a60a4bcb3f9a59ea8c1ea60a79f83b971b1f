@@ -1,0 +1,4 @@
+LIBRARY foo.dll
+BASE 0x1c000000
+EXPORTS
+ g

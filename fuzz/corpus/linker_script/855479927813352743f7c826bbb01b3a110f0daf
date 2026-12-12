@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } segment = SEGMENT_START("text-segment", 0x70000); }

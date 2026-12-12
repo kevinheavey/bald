@@ -1,0 +1,1 @@
+OUTPUT_FORMAT(binary) SECTIONS { .text : { *(.text) } .tag : { *(.tag) } /DISCARD/ : { *(.data .bss .note.GNU-stack) } }

@@ -1,0 +1,10 @@
+SECTIONS {
+  .text __image_base__ + __section_alignment__ : { *(.text) }
+\
+         \x20 .data ALIGN(__section_alignment__) : { start_d = .; *(.data) end_d = .; abs_end = ABSOLUTE(.); }
+\
+         \x20 d_size = end_d - start_d;
+  list = . - d_size;
+\
+         \x20 .reloc ALIGN(__section_alignment__) : { *(.reloc) }
+}

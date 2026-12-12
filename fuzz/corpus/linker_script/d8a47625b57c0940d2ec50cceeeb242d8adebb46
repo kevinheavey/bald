@@ -1,0 +1,10 @@
+_START = DEFINED(_START) ? _START : 0x900;
+SECTIONS
+{
+  . = _START;
+  .text : {*(.text)}
+  \
+         .data : {*(.data)}
+  .bss : {*(.bss)}
+  /DISCARD/ : {*(*)}
+}

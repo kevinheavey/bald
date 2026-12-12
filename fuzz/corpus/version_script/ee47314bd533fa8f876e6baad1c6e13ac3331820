@@ -1,0 +1,1 @@
+VX { global: keep; f; }; VY { global: x; } VX;

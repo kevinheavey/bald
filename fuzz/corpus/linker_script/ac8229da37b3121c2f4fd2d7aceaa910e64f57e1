@@ -1,0 +1,4 @@
+SECTIONS {
+  foo = DEFINED(foo) ? foo : 0x1000;
+  ASSERT ( foo == 0x1000 , "should not happen" )
+}

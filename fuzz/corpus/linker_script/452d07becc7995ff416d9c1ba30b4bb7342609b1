@@ -1,0 +1,23 @@
+ENTRY(_start)
+PHDRS {
+ text PT_LOAD FILEHDR PHDRS;
+ data PT_LOAD;
+ r_debug PT_LOAD;
+ note PT_NOTE;
+}
+\
+         SECTIONS {
+ . = 0x10000 + SIZEOF_HEADERS;
+\
+         .note.gnu.build-id : { *(.note.gnu.build-id) } :text :note
+\
+         .text : { *(.text*) } :text
+ .rodata : { *(.rodata*) *(.eh_frame*) }
+\
+         . = ALIGN(CONSTANT(MAXPAGESIZE));
+ .data : { *(.data*) } :data
+ .bss : { *(.bss*) }
+\
+         . = ALIGN(CONSTANT(COMMONPAGESIZE));
+ .r_debug : { *(.r_debug) } :r_debug
+}

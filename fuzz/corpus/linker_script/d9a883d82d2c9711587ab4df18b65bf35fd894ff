@@ -1,0 +1,14 @@
+PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; dyn PT_DYNAMIC; relro PT_GNU_RELRO; }
+SECTIONS {
+  . = SIZEOF_HEADERS;
+  .dynsym : { *(.dynsym) } :text
+  .dynstr : { *(.dynstr) } .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) } .rela.dyn : { *(.rela.dyn) }
+  .text : { *(.text) }
+  . = DATA_SEGMENT_ALIGN(0x1000, 0x1000);
+  .data.rel.ro : { *(.data.rel.ro) } :data :relro
+  .dynamic : { *(.dynamic) } :data :relro :dyn
+  .got : { *(.got) } :data :relro
+  . = DATA_SEGMENT_RELRO_END(0, .);
+  .data : { *(.data) } :data
+  . = DATA_SEGMENT_END(.);
+}

@@ -1,0 +1,1 @@
+V1 { foo; }; V2 { local: foo; };

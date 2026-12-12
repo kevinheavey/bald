@@ -1,0 +1,4 @@
+SECTIONS {
+ .plt (NOLOAD) : { BYTE(0) }
+ .text.foo (NOLOAD) : { BYTE(0) }
+}

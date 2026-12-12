@@ -1,0 +1,4 @@
+SECTIONS
+{
+  .opd : { y = x ; }
+}

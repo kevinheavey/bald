@@ -1,0 +1,2 @@
+LIBRARY forward_only.dll
+EXPORTS tick=KERNEL32.GetTickCount

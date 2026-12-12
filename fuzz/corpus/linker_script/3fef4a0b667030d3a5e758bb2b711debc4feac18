@@ -1,0 +1,6 @@
+lit = 16;
+SECTIONS {
+ .a : { *(.a) }
+ loc = .;
+ .b : { *(.b) r = loc + 4; s = lit + 4; }
+}
