@@ -6,8 +6,8 @@ fn missing_executor_keeps_recording_on_the_caller_after_retention() {
         bald_output_clone::cleanup::with_retention(
             par,
             None,
-            || retained.store(true, std::sync::atomic::Ordering::SeqCst),
-            || {
+            |_| retained.store(true, std::sync::atomic::Ordering::SeqCst),
+            |_| {
                 assert_eq!(std::thread::current().id(), caller);
                 assert!(retained.load(std::sync::atomic::Ordering::SeqCst));
                 42
@@ -31,11 +31,11 @@ fn retention_and_recording_use_the_provided_executor_and_both_finish() {
         bald_output_clone::cleanup::with_retention(
             par,
             Some(&pool),
-            || {
+            |_| {
                 check();
                 retained.store(true, std::sync::atomic::Ordering::SeqCst);
             },
-            || {
+            |_| {
                 check();
                 73
             },

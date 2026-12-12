@@ -22,7 +22,8 @@ fn earlier_input_regions_and_aliases_reach_later_scripts_and_nested_siblings() {
         for paths in [vec![input(&first), input(&alias), input(&next)], vec![input(&first), input(&nested)]] {
             let storage = LinkStorage::new();
             let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
-            let expanded = expand_inputs_with_stats(&context, &paths, &[], false).unwrap();
+            let expanded =
+                bald_test_support_par::par(|par| expand_inputs_with_stats(par, &context, &paths, &[], false)).unwrap();
             let mut memory = Memory::default();
             for script in &expanded.scripts {
                 if let Some(sections) = &script.sections {
@@ -51,7 +52,9 @@ fn input_redeclarations_preserve_personality_and_alias_collisions() {
         for lld in [false, true] {
             let storage = LinkStorage::new();
             let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
-            let result = expand_inputs_with_stats(&context, &[input(&first), input(&second)], &[], false);
+            let result = bald_test_support_par::par(|par| {
+                expand_inputs_with_stats(par, &context, &[input(&first), input(&second)], &[], false)
+            });
             if !lld && body.starts_with("MEMORY") {
                 let expanded = result.unwrap();
                 let mut memory = Memory::default();

@@ -34,11 +34,14 @@ fn ignored_script_bytes_are_accepted_and_hashed_before_decoding() {
                     "--dynamic-list",
                     dynamic.to_str().unwrap(),
                 ];
-                let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-                    &Diagnostics::default(),
-                    options.into_iter(),
-                    Some(OsStr::new(program)),
-                )
+                let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                    parse_with_diagnostics_and_program(
+                        par,
+                        &Diagnostics::default(),
+                        options.into_iter(),
+                        Some(OsStr::new(program)),
+                    )
+                })
                 .unwrap() else {
                     panic!("informational option")
                 };

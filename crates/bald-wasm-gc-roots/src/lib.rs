@@ -12,7 +12,10 @@ use bald_wasm_resolution::link::resolve;
 use bald_wasm_select::select::{add_export, add_function_export, function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
 
-pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 'a>, BTreeSet<String>)> {
+pub fn prepare<'ctx, 'a>(
+    par: &bald_par::Par,
+    input: LiveInputs<'ctx, 'a>,
+) -> Result<(Prepared<'ctx, 'a>, BTreeSet<String>)> {
     let LiveInputs {
         mut active,
         archive_pool,
@@ -154,7 +157,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 
         .filter(|pool| {
             pool.current_num_threads() > 1 && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
         })
-        .map(|pool| bald_par::temp_root(|par| resolution_cache.prefill(par, pool, |r| resolve(&objects, &defs, r))));
+        .map(|pool| resolution_cache.prefill(par, pool, |r| resolve(&objects, &defs, r)));
     let mut ctors_used = false;
     for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for (si, s) in o.symbols.iter().enumerate() {

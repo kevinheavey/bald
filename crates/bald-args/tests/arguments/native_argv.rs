@@ -18,7 +18,11 @@ fn native_positional_files_preserve_modes_order_and_valid_decoys() {
         OsString::from_vec(b"-raw\xc3.o".to_vec()),
     ])
     .unwrap();
-    let ControlFlow::Continue(args) = bald_args::parse(argv.iter().map(String::as_str)).unwrap() else { panic!() };
+    let ControlFlow::Continue(args) =
+        bald_test_support_par::par(|par| bald_args::parse(par, argv.iter().map(String::as_str))).unwrap()
+    else {
+        panic!()
+    };
     assert_eq!(args.common.inputs.len(), 4);
     assert!(args.common.inputs[0].whole_archive);
     assert!(!args.common.inputs[1].whole_archive);
@@ -39,7 +43,10 @@ fn native_positional_files_preserve_modes_order_and_valid_decoys() {
 fn native_option_operands_reject_before_linking() {
     for option in ["-e", "--library"] {
         let argv = transport(vec![option.into(), OsString::from_vec(b"raw\xff".to_vec()), "entry.o".into()]).unwrap();
-        assert!(bald_args::parse(argv.iter().map(String::as_str)).is_err(), "{option}");
+        assert!(
+            bald_test_support_par::par(|par| bald_args::parse(par, argv.iter().map(String::as_str))).is_err(),
+            "{option}"
+        );
     }
 }
 
@@ -53,11 +60,14 @@ fn library_directories_preserve_native_filename_bytes() {
             let mut argv = argv.clone();
             argv.push("entry.o".into());
             let argv = transport(argv).unwrap();
-            let parsed = bald_args::parse_with_diagnostics_and_program(
-                &bald_args_diagnostics::Diagnostics::default(),
-                argv.iter().map(String::as_str),
-                Some(std::ffi::OsStr::new(program)),
-            );
+            let parsed = bald_test_support_par::par(|par| {
+                bald_args::parse_with_diagnostics_and_program(
+                    par,
+                    &bald_args_diagnostics::Diagnostics::default(),
+                    argv.iter().map(String::as_str),
+                    Some(std::ffi::OsStr::new(program)),
+                )
+            });
             let Ok(ControlFlow::Continue(args)) = parsed else { panic!("{program}") };
             let dirs: Vec<_> = args.common.lib_dirs.iter().map(|dir| dir.as_os_str().as_bytes()).collect();
             assert!(dirs.contains(&b"raw\xff".as_slice()), "{program}: {dirs:?}");
@@ -73,7 +83,11 @@ fn primary_output_preserves_native_filename_bytes() {
     ] {
         argv.push("entry.o".into());
         let argv = transport(argv).unwrap();
-        let ControlFlow::Continue(args) = bald_args::parse(argv.iter().map(String::as_str)).unwrap() else { panic!() };
+        let ControlFlow::Continue(args) =
+            bald_test_support_par::par(|par| bald_args::parse(par, argv.iter().map(String::as_str))).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(args.common.output.as_os_str().as_bytes(), b"raw\xff");
     }
 }
@@ -81,7 +95,11 @@ fn primary_output_preserves_native_filename_bytes() {
 #[test]
 fn normal_utf8_literal_transport_lookalike_is_an_ordinary_file_after_separator() {
     let decoy = "--bald-internal-native-file=ff";
-    let ControlFlow::Continue(args) = bald_args::parse(["--", decoy].into_iter()).unwrap() else { panic!() };
+    let ControlFlow::Continue(args) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["--", decoy].into_iter())).unwrap()
+    else {
+        panic!()
+    };
     assert!(matches!(&args.common.inputs[0].kind, InputKind::File(path) if path == decoy));
 }
 
@@ -90,7 +108,11 @@ fn output_names_that_spell_path_options_leave_the_next_native_input_intact() {
     for name in ["-rpath", "--rpath", "-rpath-link", "--rpath-link", "-oso_prefix", "--"] {
         let native = OsString::from_vec(b"i\xff".to_vec());
         let words = transport(vec!["-o".into(), name.into(), native.clone()]).unwrap();
-        let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else { panic!() };
+        let ControlFlow::Continue(args) =
+            bald_test_support_par::par(|par| bald_args::parse(par, words.iter().map(String::as_str))).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(args.common.output.as_os_str(), name);
         assert_eq!(args.common.inputs.len(), 1);
         assert!(matches!(&args.common.inputs[0].kind, InputKind::NativeFile(path) if path.as_os_str() == native));
@@ -105,7 +127,9 @@ fn a_genuine_rpath_still_claims_its_native_value_when_the_entry_is_named_like_an
             raw.extend(flags);
             raw.push("input.o".into());
             let words = transport(raw).unwrap();
-            let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else {
+            let ControlFlow::Continue(args) =
+                bald_test_support_par::par(|par| bald_args::parse(par, words.iter().map(String::as_str))).unwrap()
+            else {
                 panic!()
             };
             assert_eq!(args.common.inputs.len(), 1);
@@ -125,7 +149,11 @@ fn preceding_output_and_separator_claim_the_entire_native_word() {
     {
         let value = OsString::from_vec(word.to_vec());
         let words = transport(vec!["-o".into(), value.clone(), "--".into(), value]).unwrap();
-        let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else { panic!() };
+        let ControlFlow::Continue(args) =
+            bald_test_support_par::par(|par| bald_args::parse(par, words.iter().map(String::as_str))).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(args.common.output.as_os_str().as_bytes(), word);
         assert!(matches!(&args.common.inputs[..], [input] if
             matches!(&input.kind, InputKind::NativeFile(path) if path.as_os_str().as_bytes() == word)));
@@ -135,7 +163,7 @@ fn preceding_output_and_separator_claim_the_entire_native_word() {
 #[test]
 fn consumed_separator_does_not_hide_an_unknown_native_option() {
     let words = transport(vec!["-o".into(), "--".into(), OsString::from_vec(b"-n\xff".to_vec())]).unwrap();
-    assert!(bald_args::parse(words.iter().map(String::as_str)).is_err());
+    assert!(bald_test_support_par::par(|par| bald_args::parse(par, words.iter().map(String::as_str))).is_err());
 }
 
 #[test]
@@ -146,10 +174,14 @@ fn leading_equals_on_short_output_uses_the_selected_elf_grammar() {
         let word = OsString::from_vec([b"-o".as_slice(), name].concat());
         let words = transport(vec![word, "entry.o".into()]).unwrap();
         let args = || words.iter().map(String::as_str);
-        let result = bald_args::parse_with_diagnostics_and_program(&diagnostics, args(), Some(OsStr::new("ld.lld")));
+        let result = bald_test_support_par::par(|par| {
+            bald_args::parse_with_diagnostics_and_program(par, &diagnostics, args(), Some(OsStr::new("ld.lld")))
+        });
         let ControlFlow::Continue(elf) = result.unwrap() else { panic!() };
         assert_eq!(elf.common.output.as_os_str().as_bytes(), name);
-        let error = bald_args::parse(args()).err().expect("GNU abbreviation is ambiguous");
+        let error = bald_test_support_par::par(|par| bald_args::parse(par, args()))
+            .err()
+            .expect("GNU abbreviation is ambiguous");
         assert!(error.to_string().contains("ambiguous"));
     }
 }

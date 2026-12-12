@@ -478,7 +478,7 @@ pub fn write(
     }
     // Two zero blocks end a tar archive.
     tar.extend_from_slice(&[0u8; 1024]);
-    bald_output_io::write_artifact(path, &tar, output_transaction)
+    bald_output_io::write_artifact(par, path, &tar, output_transaction)
         .with_context(|| format!("cannot write --reproduce {}", path.display()))?;
     Ok(())
 }

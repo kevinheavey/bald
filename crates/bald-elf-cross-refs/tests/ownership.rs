@@ -53,23 +53,26 @@ fn script_ownership_is_typed_not_inferred_from_numeric_ranges() {
         .sections
         .unwrap();
     for lld in [false, true] {
-        record(
-            &mut resolution,
-            OwnerInputs {
-                files: &[],
-                placements: &[],
-                script: Some(&script),
-                page: 0x1000,
-                header_size: 64,
-                symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                sections: &outsecs,
-                commons: &[],
-                common: None,
-                tls_common: None,
-                lld,
-                dynamic: None,
-            },
-        )
+        bald_test_support_par::par(|par| {
+            record(
+                par,
+                &mut resolution,
+                OwnerInputs {
+                    files: &[],
+                    placements: &[],
+                    script: Some(&script),
+                    page: 0x1000,
+                    header_size: 64,
+                    symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
+                    sections: &outsecs,
+                    commons: &[],
+                    common: None,
+                    tls_common: None,
+                    lld,
+                    dynamic: None,
+                },
+            )
+        })
         .unwrap();
         assert_eq!(
             target_section(&[], &resolution, &[], &outsecs, 0, BoundPolicy::Final, ids[0]),
@@ -93,23 +96,26 @@ fn allocated_common_and_linker_bounds_have_explicit_owners() {
     resolution.globals[0].def = Definition::Common { size: 8, align: 8 };
     resolution.globals[1].def = Definition::LinkerDefined;
     let outsecs = vec![section(b"foo", 2, 8, 16, 8, 0x500000)];
-    record(
-        &mut resolution,
-        OwnerInputs {
-            files: &[],
-            placements: &[],
-            script: None,
-            page: 0x1000,
-            header_size: 64,
-            symbols: None,
-            sections: &outsecs,
-            commons: &[(GlobalId::from_u32(0), 0)],
-            common: Some(OutputSectionId::from_u32(0)),
-            tls_common: None,
-            lld: true,
-            dynamic: None,
-        },
-    )
+    bald_test_support_par::par(|par| {
+        record(
+            par,
+            &mut resolution,
+            OwnerInputs {
+                files: &[],
+                placements: &[],
+                script: None,
+                page: 0x1000,
+                header_size: 64,
+                symbols: None,
+                sections: &outsecs,
+                commons: &[(GlobalId::from_u32(0), 0)],
+                common: Some(OutputSectionId::from_u32(0)),
+                tls_common: None,
+                lld: true,
+                dynamic: None,
+            },
+        )
+    })
     .unwrap();
     assert_eq!(
         target_section(&[], &resolution, &[], &outsecs, 0, BoundPolicy::Deferred, GlobalId::from_u32(0)),
@@ -163,23 +169,26 @@ fn lld_early_conditional_aliases_and_reassignments_preserve_typed_owners() {
     // diagnostic ownership must derive independently from the AST/order.
     let sections = names.iter().map(|&name| (name.to_vec(), SymbolSection::Section(SectionRef::Output(0)))).collect();
     let outputs = [section(b"foo", 2, 1, 16, 8, 0x500000)];
-    record(
-        &mut resolution,
-        OwnerInputs {
-            files: &[],
-            placements: &[],
-            script: Some(&script),
-            page: 0x1000,
-            header_size: 64,
-            symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-            sections: &outputs,
-            commons: &[],
-            common: None,
-            tls_common: None,
-            lld: true,
-            dynamic: None,
-        },
-    )
+    bald_test_support_par::par(|par| {
+        record(
+            par,
+            &mut resolution,
+            OwnerInputs {
+                files: &[],
+                placements: &[],
+                script: Some(&script),
+                page: 0x1000,
+                header_size: 64,
+                symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
+                sections: &outputs,
+                commons: &[],
+                common: None,
+                tls_common: None,
+                lld: true,
+                dynamic: None,
+            },
+        )
+    })
     .unwrap();
     for (index, id) in ids.into_iter().enumerate() {
         let expected = matches!(index, 3 | 5 | 8 | 9).then_some(TargetSection::Output(OutputSectionId::from_u32(0)));
@@ -225,23 +234,26 @@ fn unallocated_common_uses_logical_owner_without_changing_symbol_values() {
             }
             let values = [(b"target".to_vec(), 0)].into_iter().collect();
             let sections = [(b"target".to_vec(), SymbolSection::Absolute)].into_iter().collect();
-            record(
-                &mut resolution,
-                OwnerInputs {
-                    files: &[],
-                    placements: &[],
-                    script: Some(&script),
-                    page: 0x1000,
-                    header_size: 0,
-                    symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                    sections: &outputs,
-                    commons: &[],
-                    common: None,
-                    tls_common: None,
-                    lld: true,
-                    dynamic: None,
-                },
-            )
+            bald_test_support_par::par(|par| {
+                record(
+                    par,
+                    &mut resolution,
+                    OwnerInputs {
+                        files: &[],
+                        placements: &[],
+                        script: Some(&script),
+                        page: 0x1000,
+                        header_size: 0,
+                        symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
+                        sections: &outputs,
+                        commons: &[],
+                        common: None,
+                        tls_common: None,
+                        lld: true,
+                        dynamic: None,
+                    },
+                )
+            })
             .unwrap();
             let expected = if physical {
                 TargetSection::Output(OutputSectionId::from_u32(1))
@@ -301,23 +313,26 @@ fn named_and_indexed_owners_keep_distinct_raw_identities() {
     .collect();
     let values = names.into_iter().map(|name| (name.to_vec(), 0x400000)).collect();
     for lld in [false, true] {
-        record(
-            &mut resolution,
-            OwnerInputs {
-                files: &[],
-                placements: &[],
-                script: None,
-                page: 0x1000,
-                header_size: 0,
-                symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                sections: &outputs,
-                commons: &[],
-                common: None,
-                tls_common: None,
-                lld,
-                dynamic: None,
-            },
-        )
+        bald_test_support_par::par(|par| {
+            record(
+                par,
+                &mut resolution,
+                OwnerInputs {
+                    files: &[],
+                    placements: &[],
+                    script: None,
+                    page: 0x1000,
+                    header_size: 0,
+                    symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
+                    sections: &outputs,
+                    commons: &[],
+                    common: None,
+                    tls_common: None,
+                    lld,
+                    dynamic: None,
+                },
+            )
+        })
         .unwrap();
         let owners: Vec<_> =
             ids.iter().map(|&id| target_section(&[], &resolution, &[], &outputs, 0, BoundPolicy::Final, id)).collect();

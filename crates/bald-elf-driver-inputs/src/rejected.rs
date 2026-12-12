@@ -9,7 +9,12 @@ use bald_input_load::InputContext;
 use bald_input_storage::LinkStorage;
 
 #[cold]
-pub fn diagnose(rejected: RejectedElfInputs<'_>, diagnostics: &Diagnostics, error: Error) -> Error {
+pub fn diagnose(
+    par: &bald_par::Par,
+    rejected: RejectedElfInputs<'_>,
+    diagnostics: &Diagnostics,
+    error: Error,
+) -> Error {
     let (state, option) = match rejected {
         RejectedElfInputs::AfterFormatError(state) => (state, OptionError::BeforeInputs(error)),
         RejectedElfInputs::BeforeModeError(state) => (state, OptionError::AfterInputs(error)),
@@ -42,13 +47,13 @@ pub fn diagnose(rejected: RejectedElfInputs<'_>, diagnostics: &Diagnostics, erro
             .or_else(|| state.optimization.emulation.map(bald_script_targets::canonical_format)),
         state.optimization.big_endian,
     );
-    let groups = bald_input::rejected_elf_inputs(&context, &state.input.inputs, &state.input.lib_dirs);
+    let groups = bald_input::rejected_elf_inputs(par, &context, &state.input.inputs, &state.input.lib_dirs);
     let inputs = groups
         .unwrap_or_else(|error| vec![Err(error)])
         .into_iter()
         .map(|input| input.map_err(|error| bald_error::categorize(ErrorKind::InvalidInput, error)));
     let donors = state.elf_link.just_symbol_positions.iter().zip(&state.elf_link.just_symbols).map(|(&at, path)| {
-        let donor = super::donors::object(&context, path, true, None)
+        let donor = super::donors::object(par, &context, path, true, None)
             .map(drop)
             .map_err(|error| bald_error::categorize(ErrorKind::InvalidInput, error));
         (at, donor)

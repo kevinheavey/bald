@@ -202,6 +202,7 @@ pub fn complete_signature(
 /// The page hashes `complete_signature` takes, of the file's signed prefix,
 /// reusing `early`'s where the output was written early.
 pub fn signed_page_hashes(
+    par: &bald_par::Par,
     image: &[u8],
     linkedit: &[u8],
     linkedit_start: usize,
@@ -213,12 +214,8 @@ pub fn signed_page_hashes(
         Some(early) => (&image[..early.start], early.hashes),
         None => (image, Vec::new()),
     };
-    let (mut hashes, tail) = bald_par::temp_root(|par| {
-        par.join(
-            |par| bald_macho_sign::page_hashes(par, head),
-            |par| bald_macho_sign::page_hashes(par, signed_linkedit),
-        )
-    });
+    let (mut hashes, tail) = par
+        .join(|par| bald_macho_sign::page_hashes(par, head), |par| bald_macho_sign::page_hashes(par, signed_linkedit));
     hashes.extend(early_hashes);
     hashes.extend(tail);
     hashes
@@ -228,6 +225,7 @@ pub fn signed_page_hashes(
 /// commands are built: the segments are final by now, and on a debug link
 /// they are half the file.
 pub fn emit(
+    par: &bald_par::Par,
     mut input: EmitInput<'_>,
     early_output: Option<&std::fs::File>,
     phase: &mut dyn FnMut(&str),
@@ -257,7 +255,11 @@ pub fn emit(
             scope.spawn(move || -> std::io::Result<Vec<[u8; 32]>> {
                 #[cfg(unix)]
                 {
-                    let (written, hashes) = bald_par::temp_root(|par| {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "a root: the early tail is written on a thread of its own"
+                    )]
+                    let (written, hashes) = bald_par::Par::enter(|par| {
                         par.join(
                             |_| bald_macho_linkedit::write_around_holes(file, tail, split as u64, holes),
                             |par| {
@@ -277,7 +279,7 @@ pub fn emit(
                 }
             })
         });
-        let emitted = bald_par::temp_root(|par| emit_parts(par, input, head, split + tail.len(), early_output, phase));
+        let emitted = emit_parts(par, input, head, split + tail.len(), early_output, phase);
         let early = early.map(|writer| writer.join().expect("early output writer panicked"));
         if let Some(digest) = digest {
             digest.join().expect("input digest worker panicked");
@@ -402,7 +404,11 @@ fn emit_parts(
     bald_execution::threads::scope(|scope| -> Result<Parts> {
         let first = early_file.map(|file| {
             scope.spawn(move || -> Result<Vec<[u8; 32]>> {
-                bald_par::temp_root(|par| {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a root: the early link-edit data is written on a thread of its own"
+                )]
+                let written = bald_par::Par::enter(|par| {
                     bald_macho_linkedit::write_and_hash(
                         par,
                         file,
@@ -410,43 +416,41 @@ fn emit_parts(
                         image_len..symtab_at,
                         image_len..symtab_page,
                     )
-                })
-                .context("cannot write the output's link-edit data")
+                });
+                written.context("cannot write the output's link-edit data")
             })
         });
-        let symtab = bald_par::temp_root(|par| {
-            build_symtab(
-                par,
-                &SymtabInputs {
-                    folded: options.symbols.folded,
-                    out_secs: &sections,
-                    sec_order: &section_order,
-                    placements,
-                    objects,
-                    names,
-                    object_names,
-                    common_syms: common,
-                    import_syms: &import_symbols,
-                    import_ordinal: &import_ordinals,
-                    weak_imports,
-                    weak_def_imports,
-                    objc_stubs,
-                    globals,
-                    hidden_weak,
-                    header_symbol: mode.header_symbol(),
-                    base,
-                    discard_locals: options.symbols.discard_locals,
-                    debug_map: options.symbols.debug_map,
-                    ast_paths: options.symbols.ast_paths,
-                    exported: options.symbols.exported,
-                    unexported: options.symbols.unexported,
-                    aliases: options.symbols.aliases,
-                    oso_prefix: options.symbols.oso_prefix,
-                    local_symbols: (options.commands.header.local_symbols.as_ref())
-                        .map(|(keep, patterns)| (*keep, patterns.as_slice())),
-                },
-            )
-        });
+        let symtab = build_symtab(
+            par,
+            &SymtabInputs {
+                folded: options.symbols.folded,
+                out_secs: &sections,
+                sec_order: &section_order,
+                placements,
+                objects,
+                names,
+                object_names,
+                common_syms: common,
+                import_syms: &import_symbols,
+                import_ordinal: &import_ordinals,
+                weak_imports,
+                weak_def_imports,
+                objc_stubs,
+                globals,
+                hidden_weak,
+                header_symbol: mode.header_symbol(),
+                base,
+                discard_locals: options.symbols.discard_locals,
+                debug_map: options.symbols.debug_map,
+                ast_paths: options.symbols.ast_paths,
+                exported: options.symbols.exported,
+                unexported: options.symbols.unexported,
+                aliases: options.symbols.aliases,
+                oso_prefix: options.symbols.oso_prefix,
+                local_symbols: (options.commands.header.local_symbols.as_ref())
+                    .map(|(keep, patterns)| (*keep, patterns.as_slice())),
+            },
+        );
         let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab?;
         let map = options.map.then(|| {
             render_map(&MapInputs {
@@ -575,7 +579,11 @@ fn emit_parts(
                     (indirect_at, bytemuck::cast_slice::<_, u8>(&indirect)),
                     (strtab_at, &strtab[..]),
                 ];
-                bald_par::temp_root(|par| {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a root: the link-edit data is written on a thread of its own"
+                )]
+                let written = bald_par::Par::enter(|par| {
                     bald_macho_linkedit::write_and_hash(
                         par,
                         file,
@@ -583,8 +591,8 @@ fn emit_parts(
                         symtab_at..code_signature,
                         symtab_page..code_signature,
                     )
-                })
-                .context("cannot write the output's link-edit data")
+                });
+                written.context("cannot write the output's link-edit data")
             })
         });
         let linkedit_vmaddr = data_vmaddr + data_vmsize;

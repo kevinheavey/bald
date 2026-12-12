@@ -8,6 +8,7 @@ use bald_input_load::InputContext;
 /// Errors are consumed in command-line order, after flushing preceding native
 /// inputs, just as in the streaming loader. Stop opening files on an I/O error.
 pub fn preload<'a>(
+    par: &bald_par::Par,
     context: &InputContext<'a>,
     opts: &Options,
     environment: bald_env::WorkerConfig,
@@ -23,7 +24,7 @@ pub fn preload<'a>(
     }
     let mut inputs = Vec::with_capacity(opts.inputs.len());
     for (path, _) in &opts.inputs {
-        let input = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path));
+        let input = bald_input_load::mmap_input(par, context, path);
         let failed = input.is_err();
         inputs.push(input);
         if failed {

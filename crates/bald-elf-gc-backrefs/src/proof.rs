@@ -34,6 +34,7 @@ fn candidates(object: &ObjectFile<'_>, foreign: impl Fn(&[u8]) -> bool) -> Vec<b
 }
 
 pub(super) fn dead_references<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     object: &'link ObjectFile<'link>,
@@ -59,7 +60,7 @@ pub(super) fn dead_references<'link>(
     if !private.iter().any(|&yes| yes) {
         return None;
     }
-    let pre = bald_par::temp_root(|par| bald_gc_pre::precompute(par, storage, cache, &[object])).ok()?;
+    let pre = bald_gc_pre::precompute(par, storage, cache, &[object]).ok()?;
     let graph = pre.per_file[0];
     let mut live: Vec<_> = private.iter().map(|&candidate| !candidate).collect();
     for section in &pre.pinned {

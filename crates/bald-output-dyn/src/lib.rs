@@ -49,17 +49,6 @@ pub struct DynamicLayout<'a, 'link> {
     pub relr: Option<&'a [u64]>,
 }
 pub fn write_dynamic<'link>(
-    cache: bald_input_cache_state::CacheRecorder<'link>,
-    out: &mut [u8],
-    files: &[FileRef<'link>],
-    resolution: &Resolution<'link>,
-    layout: DynamicLayout<'_, 'link>,
-    interp_path: &str,
-) -> Result<bald_output_plt::RelAddends> {
-    bald_par::temp_root(|par| write_dynamic_in(par, cache, out, files, resolution, layout, interp_path))
-}
-
-fn write_dynamic_in<'link>(
     par: &bald_par::Par,
     cache: bald_input_cache_state::CacheRecorder<'link>,
     out: &mut [u8],
@@ -80,48 +69,46 @@ fn write_dynamic_in<'link>(
     };
     let metadata = &dynamic.metadata;
     let sections = &dynamic.layout;
-    let dynamic_symbols = bald_par::temp_root(|par| {
-        write_symbols(
-            par,
-            cache,
-            out,
-            files,
-            resolution,
-            SymbolLayout {
-                common_sec: layout.common_sec,
-                eh_sec: layout.eh_sec,
-                arch: layout.arch,
-                outsecs: layout.outsecs,
-                order: layout.order,
-                placements: layout.placements,
-                merge: layout.merge,
-                tls_vaddr: layout.tls_vaddr,
-                lld: metadata.lld,
-                shared: layout.shared,
-                pic: layout.shared || layout.pie,
-                gnu_unique: layout.gnu_unique,
-                deletions: layout.deletions,
-            },
-            DynamicSymbols {
-                iplt: layout.ifuncs.0,
-                iplt_resolvers: layout.ifuncs.1,
-                interp_sec: sections.interp_sec,
-                dynstr_sec: sections.dynstr_sec,
-                dynstr: &metadata.dynstr,
-                dynsyms: &metadata.dynsyms,
-                sparc_registers: &metadata.sparc_registers,
-                unaligned_base: metadata.unaligned_base,
-                dynsym_name_offs: &metadata.dynsym_name_offs,
-                dynsym_undef_overrides: &metadata.dynsym_undef_overrides,
-                copies: &metadata.copies,
-                plt_map: &metadata.plt_map,
-                canonical_plts: &metadata.canonical_plts,
-                copy_aliases: &metadata.copy_aliases,
-                dynsym_sec: sections.dynsym_sec,
-            },
-            interp_path,
-        )
-    })?;
+    let dynamic_symbols = write_symbols(
+        par,
+        cache,
+        out,
+        files,
+        resolution,
+        SymbolLayout {
+            common_sec: layout.common_sec,
+            eh_sec: layout.eh_sec,
+            arch: layout.arch,
+            outsecs: layout.outsecs,
+            order: layout.order,
+            placements: layout.placements,
+            merge: layout.merge,
+            tls_vaddr: layout.tls_vaddr,
+            lld: metadata.lld,
+            shared: layout.shared,
+            pic: layout.shared || layout.pie,
+            gnu_unique: layout.gnu_unique,
+            deletions: layout.deletions,
+        },
+        DynamicSymbols {
+            iplt: layout.ifuncs.0,
+            iplt_resolvers: layout.ifuncs.1,
+            interp_sec: sections.interp_sec,
+            dynstr_sec: sections.dynstr_sec,
+            dynstr: &metadata.dynstr,
+            dynsyms: &metadata.dynsyms,
+            sparc_registers: &metadata.sparc_registers,
+            unaligned_base: metadata.unaligned_base,
+            dynsym_name_offs: &metadata.dynsym_name_offs,
+            dynsym_undef_overrides: &metadata.dynsym_undef_overrides,
+            copies: &metadata.copies,
+            plt_map: &metadata.plt_map,
+            canonical_plts: &metadata.canonical_plts,
+            copy_aliases: &metadata.copy_aliases,
+            dynsym_sec: sections.dynsym_sec,
+        },
+        interp_path,
+    )?;
     write_hash_tables(
         out,
         HashLayout {
@@ -207,11 +194,9 @@ fn write_dynamic_in<'link>(
     }
     relocs::write_iplt(out, relocation_layout, relocation_info)?;
     if let Some(groups) = &sections.input_relocations {
-        bald_layout_dyn_claims::write::emit(out, files, resolution, relocation_layout, relocation_info, groups)?;
+        bald_layout_dyn_claims::write::emit(par, out, files, resolution, relocation_layout, relocation_info, groups)?;
     } else {
-        bald_par::temp_root(|par| {
-            relocs::write_dynamic(par, out, files, resolution, relocation_layout, relocation_info)
-        })?;
+        relocs::write_dynamic(par, out, files, resolution, relocation_layout, relocation_info)?;
     }
     if !metadata.no_combreloc
         && let Some((start, size, _)) = sections.input_relocations.as_ref().and_then(|groups| {

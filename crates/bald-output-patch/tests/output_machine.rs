@@ -39,7 +39,7 @@ fn generic_machine_header_preserves_relocation_architecture_shape() {
         for output_machine in [0, arch.e_machine()] {
             let mut bytes = vec![0; 256];
             let layout = layout(arch, output_machine);
-            write_elf_headers(&mut bytes, layout, 0, 0).unwrap();
+            bald_test_support_par::par(|par| write_elf_headers(par, &mut bytes, layout, 0, 0)).unwrap();
             assert_eq!(bytes[4], if arch.is_32bit() { 1 } else { 2 });
             assert_eq!(bytes[5], if arch.big_endian() { 2 } else { 1 });
             let machine = [bytes[18], bytes[19]];
@@ -72,7 +72,7 @@ fn fixed_pie_uses_all_load_segments_in_the_header_table() {
                         ..layout(arch, arch.e_machine())
                     };
                     let mut bytes = [0; 240];
-                    write_elf_headers(&mut bytes, header, 0, 0).unwrap();
+                    bald_test_support_par::par(|par| write_elf_headers(par, &mut bytes, header, 0, 0)).unwrap();
                     let kind = [bytes[16], bytes[17]];
                     let kind = if arch.big_endian() { u16::from_be_bytes(kind) } else { u16::from_le_bytes(kind) };
                     let fixed = pie && !lld && [a, b].iter().any(|p| p.0 == 1) && ![a, b].contains(&(1, 0));

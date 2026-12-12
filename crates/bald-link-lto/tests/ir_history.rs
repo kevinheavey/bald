@@ -86,24 +86,27 @@ fn post_codegen_selection_keeps_original_ir_barriers_and_independent_helper_dema
                             ..Default::default()
                         }
                     };
-                    let selected = select_live_raw_pipelined(
-                        &storage,
-                        &files,
-                        Roots {
-                            ld_lld: true,
-                            lto: LtoObjects {
-                                ir: facts_present.then_some(&facts),
-                                start: 3,
-                                count: 1,
+                    let selected = bald_test_support_par::par(|par| {
+                        select_live_raw_pipelined(
+                            par,
+                            &storage,
+                            &files,
+                            Roots {
+                                ld_lld: true,
+                                lto: LtoObjects {
+                                    ir: facts_present.then_some(&facts),
+                                    start: 3,
+                                    count: 1,
+                                    ..Default::default()
+                                },
                                 ..Default::default()
                             },
-                            ..Default::default()
-                        },
-                        None,
-                        None,
-                        None,
-                        None,
-                    )
+                            None,
+                            None,
+                            None,
+                            None,
+                        )
+                    })
                     .unwrap();
                     // Actual generated strong references remain real demands. A
                     // definition barrier blocks target, while a weak-origin barrier

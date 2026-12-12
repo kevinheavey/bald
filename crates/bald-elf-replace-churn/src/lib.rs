@@ -71,7 +71,12 @@ pub fn exchange(cache: CacheRead<'_>) -> Option<Record> {
 
 /// What changed since the cached link, whose record `previous` is, when
 /// its command line differs from this link's only in codegen units.
-pub fn churned(cache: CacheRead<'_>, previous: Option<Record>, inputs: &[Input<'_>]) -> Result<ForeignChanges, String> {
+pub fn churned(
+    par: &bald_par::Par,
+    cache: CacheRead<'_>,
+    previous: Option<Record>,
+    inputs: &[Input<'_>],
+) -> Result<ForeignChanges, String> {
     // An object after an archive or library could resolve against it
     // differently: rustc's units all come before them.
     let mut objects = true;
@@ -90,12 +95,13 @@ pub fn churned(cache: CacheRead<'_>, previous: Option<Record>, inputs: &[Input<'
         }
         objects &= object;
     }
-    churned_paths(cache, previous, bald_fast_relink_probe::direct_input_paths(inputs).collect())
+    churned_paths(par, cache, previous, bald_fast_relink_probe::direct_input_paths(inputs).collect())
 }
 
 /// [`churned`] for a link whose direct inputs are `current`, in order, and
 /// whose codegen units come before any archive or library.
 pub fn churned_paths(
+    par: &bald_par::Par,
     cache: CacheRead<'_>,
     previous: Option<Record>,
     current: Vec<&str>,
@@ -216,8 +222,7 @@ pub fn churned_paths(
     }
     let manifest = InputManifest { files, misses, warnings, rename: Some(rename), null_only: false };
     let (plan, mut files) =
-        bald_par::temp_root(|par| bald_fast_relink_cache::foreign_relink_manifest(par, cache, manifest))
-            .map_err(|miss| format!("{miss:?}"))?;
+        bald_fast_relink_cache::foreign_relink_manifest(par, cache, manifest).map_err(|miss| format!("{miss:?}"))?;
     for path in &added {
         let source =
             bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed while it was read"))?;
@@ -290,11 +295,18 @@ fn reordered_rlibs(
 /// input manifest is rebuilt for this link's inputs, and its records follow
 /// the inputs rustc moved. A torn commit leaves a cache the next link
 /// rejects.
-pub fn commit(cache: CacheCommit<'_>, changes: &ForeignChanges, churn: &Churn, dirty: &[std::ops::Range<usize>]) {
-    commit_state(cache, changes, churn, dirty, None);
+pub fn commit(
+    par: &bald_par::Par,
+    cache: CacheCommit<'_>,
+    changes: &ForeignChanges,
+    churn: &Churn,
+    dirty: &[std::ops::Range<usize>],
+) {
+    commit_state(par, cache, changes, churn, dirty, None);
 }
 
 fn commit_state(
+    par: &bald_par::Par,
     cache: CacheCommit<'_>,
     changes: &ForeignChanges,
     churn: &Churn,
@@ -355,22 +367,21 @@ fn commit_state(
         return;
     };
     if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
-        bald_par::temp_root(|par| digests.note_patched(par, out, dirty));
+        digests.note_patched(par, out, dirty);
     }
     bald_input_cache_store::settle_output_best_effort(cache);
-    bald_par::temp_root(|par| tx.seal(par, out, None));
+    tx.seal(par, out, None);
 }
 
 pub fn commit_changes_with_state(
+    par: &bald_par::Par,
     cache: CacheCommit<'_>,
     changes: &ForeignChanges,
     dirty: &[std::ops::Range<usize>],
     revision: Option<std::num::NonZeroU128>,
 ) {
     match &changes.churn {
-        Some(churn) => commit_state(cache, changes, churn, dirty, revision),
-        None => bald_par::temp_root(|par| {
-            bald_fast_relink_commit::commit_foreign_state(par, cache, changes, dirty, revision)
-        }),
+        Some(churn) => commit_state(par, cache, changes, churn, dirty, revision),
+        None => bald_fast_relink_commit::commit_foreign_state(par, cache, changes, dirty, revision),
     }
 }

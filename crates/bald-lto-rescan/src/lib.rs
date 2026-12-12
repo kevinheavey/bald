@@ -58,6 +58,7 @@ pub fn weak_member_references<'link>(
 
 /// Keep command-root and native-reference flags separate from IR retention.
 pub fn omit_root_ir_references<'link>(
+    par: &bald_par::Par,
     keys: &bald_input_name::NameHashKeys,
     raw: &[RawInput<'link>],
     roots: bald_resolve_extract_types::Roots<'_>,
@@ -123,9 +124,7 @@ pub fn omit_root_ir_references<'link>(
             }
         }
         if !names.is_empty() {
-            bald_par::temp_root(|par| {
-                bald_resolve_extract_demand::first_read_libraries(par, keys, raw, libraries, live, scan)
-            });
+            bald_resolve_extract_demand::first_read_libraries(par, keys, raw, libraries, live, scan);
             if let Some(scan) = scan {
                 for name in names {
                     scan.omit_ir_reference(keys, name);

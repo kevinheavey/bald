@@ -56,17 +56,20 @@ fn activation_guard_retains_lto_group_and_default_version_collisions() {
     shadows.conditional(&table, table.entry_by_name(keys, b"unique").unwrap(), 0, true);
     shadows.lto_objects = 0..1;
     shadows.codegen.insert(key);
-    let resolved = resolve_lazy_members(
-        &files,
-        MemberResolver {
-            name_hash_keys: keys,
-            lazy_metadata: &lazy_metadata,
-            lazy: &table,
-            rename: &|_| None,
-            has_wrap: false,
-            shadows: &shadows,
-        },
-    );
+    let resolved = bald_test_support_par::par(|par| {
+        resolve_lazy_members(
+            par,
+            &files,
+            MemberResolver {
+                name_hash_keys: keys,
+                lazy_metadata: &lazy_metadata,
+                lazy: &table,
+                rename: &|_| None,
+                has_wrap: false,
+                shadows: &shadows,
+            },
+        )
+    });
     // Race the first lazy lookup, then revisit its populated cache through
     // the activation preflight. Every caller must receive the same entries.
     let barrier = bald_par::Barrier::new(8);

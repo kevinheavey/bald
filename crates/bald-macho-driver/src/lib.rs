@@ -225,9 +225,12 @@ fn link_inner(
         // Read before this link's record of its arguments replaces it.
         #[cfg(unix)]
         let previous = incremental.then(|| bald_macho_incr_churn::exchange(input_context.cache_read()));
-        let verdict = cached_foreign_relink(input_context.cache_read(), inputs, !incremental);
+        let verdict =
+            bald_par::temp_root(|par| cached_foreign_relink(par, input_context.cache_read(), inputs, !incremental));
         #[cfg(unix)]
-        let verdict = bald_macho_incr_churn::churned(input_context.cache_read(), previous, verdict, inputs, stats);
+        let verdict = bald_par::temp_root(|par| {
+            bald_macho_incr_churn::churned(par, input_context.cache_read(), previous, verdict, inputs, stats)
+        });
         // A renamed input the debug map names needs its new path there, as
         // rustc renames its objects every build: a patch with no changed
         // bytes rewrites the debug map.
@@ -283,11 +286,19 @@ fn link_inner(
                 // of an incremental output follows it.
                 if incremental && let Some(cache) = input_context.cache_read().cache_path() {
                     let (output, cache) = (output.to_owned(), cache.to_owned());
-                    input_context
-                        .defer(move |_| bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)));
+                    input_context.defer(move |par, _| bald_output_retain::retain(par, &output, &cache));
                 }
                 if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                    bald_relink_artifact::replay(input_context.cache_read(), output, map, bytes, output_transaction)?;
+                    bald_par::temp_root(|par| {
+                        bald_relink_artifact::replay(
+                            par,
+                            input_context.cache_read(),
+                            output,
+                            map,
+                            bytes,
+                            output_transaction,
+                        )
+                    })?;
                 }
                 timer.phase("null-link");
                 return Ok(());
@@ -409,15 +420,18 @@ fn link_inner(
                         }
                     }
                 } else {
-                    bald_macho_patch::patch::patch(
-                        &bald_macho_patch::patch::PatchRequest {
-                            context: input_context,
-                            cache: cache_commit,
-                            output,
-                            transaction: output_transaction,
-                        },
-                        &changes,
-                    )
+                    bald_par::temp_root(|par| {
+                        bald_macho_patch::patch::patch(
+                            par,
+                            &bald_macho_patch::patch::PatchRequest {
+                                context: input_context,
+                                cache: cache_commit,
+                                output,
+                                transaction: output_transaction,
+                            },
+                            &changes,
+                        )
+                    })
                     .map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
@@ -433,13 +447,16 @@ fn link_inner(
                             ensure_executable(output)?;
                         }
                         if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                            bald_relink_artifact::replay(
-                                input_context.cache_read(),
-                                output,
-                                map,
-                                bytes,
-                                output_transaction,
-                            )?;
+                            bald_par::temp_root(|par| {
+                                bald_relink_artifact::replay(
+                                    par,
+                                    input_context.cache_read(),
+                                    output,
+                                    map,
+                                    bytes,
+                                    output_transaction,
+                                )
+                            })?;
                         }
                         for warning in &changes.cache.warnings {
                             diagnostics.replay_warning(warning);
@@ -482,27 +499,30 @@ fn link_inner(
         lto_emitted,
         missing_autolinks,
         foreign_objects,
-    } = load(
-        input_context,
-        LoadRequest {
-            output,
-            inputs,
-            lib_dirs,
-            entry,
-            shared,
-            relocatable,
-            incremental,
-            init,
-            trace,
-            why_load,
-            llvm_options,
-            options: macho_args,
-            undefined,
-            reexports: &reexports,
-        },
-        diagnostics,
-        &mut |phase| timer.phase(phase),
-    )?;
+    } = bald_par::temp_root(|par| {
+        load(
+            par,
+            input_context,
+            LoadRequest {
+                output,
+                inputs,
+                lib_dirs,
+                entry,
+                shared,
+                relocatable,
+                incremental,
+                init,
+                trace,
+                why_load,
+                llvm_options,
+                options: macho_args,
+                undefined,
+                reexports: &reexports,
+            },
+            diagnostics,
+            &mut |phase| timer.phase(phase),
+        )
+    })?;
     // As ld64.lld: the index files, or the bitcode, are the output.
     if index_only {
         return Ok(());
@@ -539,7 +559,7 @@ fn link_inner(
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating LTO object directory {}", parent.display()))?;
         }
-        write_artifact(path, bytes, output_transaction)
+        bald_par::temp_root(|par| write_artifact(par, path, bytes, output_transaction))
             .with_context(|| format!("cannot write -object_path_lto {}", path.display()))?;
     }
     let image_info_segment = (!relocatable).then(|| {
@@ -560,7 +580,7 @@ fn link_inner(
     // reusing the previous output's file consumes it, so a refusal found only
     // when the reports are published would leave no previous output to keep.
     for report in map_file.into_iter().chain(macho_args.dependency_info.as_deref()) {
-        output_transaction.check_artifact(report)?;
+        bald_par::temp_root(|par| output_transaction.check_artifact(par, report))?;
     }
     if relocatable {
         if explicit_dylibs > 0 {
@@ -582,17 +602,22 @@ fn link_inner(
                 .find_map(bald_macho_input::MachoObject::build_version)
                 .unwrap_or(macho_args.platform_version),
         };
-        let image = bald_macho_rel::build_reusing(
-            &mut objects,
-            platform_version,
-            macho_args.demangle,
-            discard_locals,
-            macho_args.keep_private_externs,
-            (force_common, macho_args.max_default_common_align.unwrap_or(15)),
-            reuse.as_deref(),
-        )?;
+        let image = bald_par::temp_root(|par| {
+            bald_macho_rel::build_reusing(
+                par,
+                &mut objects,
+                platform_version,
+                macho_args.demangle,
+                discard_locals,
+                macho_args.keep_private_externs,
+                (force_common, macho_args.max_default_common_align.unwrap_or(15)),
+                reuse.as_deref(),
+            )
+        })?;
         bald_par::temp_root(|par| write_file(par, output, &image, output_transaction, OutputMode::Regular))?;
-        bald_macho_dependency_info::write(macho_args, &paths, output_name, output_transaction)?;
+        bald_par::temp_root(|par| {
+            bald_macho_dependency_info::write(par, macho_args, &paths, output_name, output_transaction)
+        })?;
         if let Some(reuse) = reuse {
             reuse.save();
             if stats {
@@ -848,7 +873,9 @@ fn link_inner(
         },
     };
     options.record_patch &= options.icf == IcfMode::None && options.header.patchable();
-    bald_macho_dependency_info::write(macho_args, &paths, output_name, output_transaction)?;
+    bald_par::temp_root(|par| {
+        bald_macho_dependency_info::write(par, macho_args, &paths, output_name, output_transaction)
+    })?;
     timer.phase("dylibs");
     bald_macho_driver_ld64::hide_archives(&mut objects, &hidden_archives);
     let mut dylib_uses = bald_macho_driver_ld64::dylib_uses(
@@ -885,7 +912,11 @@ fn link_inner(
             })
             .collect::<Vec<_>>()
     });
-    let run = || macho_layout::link(output, &options, objects, dylibs, &dylib_uses, &mut |phase| timer.phase(phase));
+    let run = || {
+        bald_par::temp_root(|par| {
+            macho_layout::link(par, output, &options, objects, dylibs, &dylib_uses, &mut |phase| timer.phase(phase))
+        })
+    };
     #[expect(clippy::disallowed_methods, reason = "a root: a large macOS link runs on the wide pool built here for it")]
     let mut linked = match &wide_pool {
         Some(pool) => bald_par::Par::install(pool, |_| run()),
@@ -901,7 +932,7 @@ fn link_inner(
         }
         // Saving hashes and writes every retained plan: a forked link does it after returning.
         let reuse = reuse.clone();
-        input_context.defer_before_cache(move |_| reuse.save());
+        input_context.defer_before_cache(move |_, _| reuse.save());
     }
     for warning in &linked.warnings {
         diagnostics.warn(format_args!("{warning}"));
@@ -912,8 +943,10 @@ fn link_inner(
         }
     }
     if let (Some(path), Some(map)) = (map_file, linked.map.as_ref()) {
-        write_artifact(path, &bald_input_file_name::restore(map.as_bytes()), output_transaction)
-            .with_context(|| format!("cannot write map file {}", path.display()))?;
+        bald_par::temp_root(|par| {
+            write_artifact(par, path, &bald_input_file_name::restore(map.as_bytes()), output_transaction)
+        })
+        .with_context(|| format!("cannot write map file {}", path.display()))?;
     }
     let mut patch = linked.patch.take();
     #[cfg(unix)]
@@ -969,7 +1002,7 @@ fn write_signed(
                 file.write_all_at(&linkedit[..blob.start - base], base as u64)?;
                 file.write_all_at(&linkedit[blob.end - base..], blob.end as u64)
             },
-            |_| bald_macho_finish_emit::signed_page_hashes(&image, &linkedit, base, &signature, early),
+            |par| bald_macho_finish_emit::signed_page_hashes(par, &image, &linkedit, base, &signature, early),
         )
     });
     written.with_context(|| format!("cannot write {}", path.display()))?;
@@ -998,7 +1031,9 @@ fn write_signed(
     patch: Option<&mut Vec<[u8; 32]>>,
 ) -> Result<Option<[u8; 16]>> {
     let macho_layout::LinkedImage { mut image, mut linkedit, linkedit_start, signature, .. } = linked;
-    let mut hashes = bald_macho_finish_emit::signed_page_hashes(&image, &linkedit, linkedit_start, &signature, None);
+    let mut hashes = bald_par::temp_root(|par| {
+        bald_macho_finish_emit::signed_page_hashes(par, &image, &linkedit, linkedit_start, &signature, None)
+    });
     let uuid =
         bald_macho_finish_emit::complete_signature(&mut image, &mut linkedit, linkedit_start, &signature, &mut hashes)?;
     if let Some(patch) = patch.filter(|_| signature.unsigned()) {

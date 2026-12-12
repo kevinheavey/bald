@@ -79,7 +79,7 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
         let path =
             args.out_implib.clone().unwrap_or_else(|| bald_args_pe::coff_output_with_extension(request.output, "lib"));
         let bytes = bald_pe_implib::lld_link_import_library(machine, name, &exports, args.lld_mingw)?;
-        bald_output_io::write_artifact(&path, &bytes, request.output_transaction)?;
+        bald_par::temp_root(|par| bald_output_io::write_artifact(par, &path, &bytes, request.output_transaction))?;
     }
     Ok(true)
 }

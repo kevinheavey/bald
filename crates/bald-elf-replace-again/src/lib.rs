@@ -48,7 +48,10 @@ pub fn write_and_publish(
         (write(), state.stage_image(cache_path))
     };
     let required = state.selected_members.is_some();
-    if written.is_err() || (required && staged.is_none()) || transaction.publish().is_err() {
+    if written.is_err()
+        || (required && staged.is_none())
+        || bald_par::temp_root(|par| transaction.publish(par)).is_err()
+    {
         let _ = (transaction.discard(output), state.publish_stage(cache_path, false));
         return Err("the patched output or its state could not be written".into());
     }
@@ -207,7 +210,7 @@ impl Plan<'_> {
                 true => bald_par::temp_root(|par| {
                     bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
                 }),
-                false => bald_output_patch::build_id_bytes(&map, field.len()),
+                false => bald_par::temp_root(|par| bald_output_patch::build_id_bytes(par, &map, field.len())),
             };
             map[field.clone()].copy_from_slice(&digest);
             dirty.push(field.clone());

@@ -3,11 +3,14 @@ use bald_args_diagnostics::Diagnostics;
 use std::ffi::OsStr;
 
 fn accepts(flags: &[&str]) -> bool {
-    parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        flags.iter().copied().chain(["-arch", "x86_64", "a.o"]),
-        Some(OsStr::new("ld64.lld")),
-    )
+    bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            flags.iter().copied().chain(["-arch", "x86_64", "a.o"]),
+            Some(OsStr::new("ld64.lld")),
+        )
+    })
     .is_ok()
 }
 

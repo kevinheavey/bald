@@ -103,64 +103,62 @@ impl Islands {
             .collect();
         (offsets, slots as usize)
     }
-    pub fn apply(&self, bin: &mut Bin) {
+    pub fn apply(&self, par: &bald_par::Par, bin: &mut Bin) {
         let pad_outputs = self.pads.sections().iter().map(|pads| pads.output);
         let mut outputs: Vec<OutputSectionId> = self.sections.iter().map(|s| s.output).chain(pad_outputs).collect();
         outputs.sort_unstable();
         outputs.dedup();
-        bald_par::temp_root(|par| {
-            for output in outputs {
-                let thunks = self.sections.iter().find(|section| section.output == output);
-                let mut prefix = vec![0u64];
-                for (_, bytes) in thunks.iter().flat_map(|s| s.spans(self.stride)) {
-                    prefix.push(prefix.last().copied().unwrap() + bytes);
-                }
-                let pads = self.pads.section(output);
-                let total = prefix.last().copied().unwrap() + pads.map_or(0, |pads| pads.total());
-                if total == 0 {
-                    continue;
-                }
-                // Island offsets are aligned to the granule; so must be the section.
-                if let Some(section) = thunks.filter(|section| section.granule > 4 && prefix.last() != Some(&0)) {
-                    let align = &mut bin.outsecs.secs[output].align;
-                    *align = (*align).max(section.granule);
-                }
-                let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
-                let mut scripted = true;
-                for (i, (position, bytes)) in groups.enumerate() {
-                    let anchor = thunks.and_then(|s| s.anchors[i]);
-                    scripted &= bytes == 0
-                        || if let Some(anchor) = anchor {
-                            bin.insert_at_input(output, anchor, bytes)
-                        } else {
-                            bin.insert_in_script(output, position, bytes)
-                        };
-                }
-                for (position, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
-                    scripted &= bytes == 0 || bin.insert_before_input(output, position, bytes);
-                }
-                par.iter_mut(&mut bin.placements).for_each(|placements| {
-                    for placement in placements.iter_mut() {
-                        if placement.out_sec.output_section() != Some(output) {
-                            continue;
-                        }
-                        let offset = placement.offset;
-                        if let Some(section) = thunks {
-                            let groups = section.positions.partition_point(|&p| p <= offset);
-                            placement.offset += prefix[groups];
-                        }
-                        placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
-                    }
-                });
-                if scripted {
-                    continue;
-                }
-                let size = bin.outsecs.secs[output].size;
-                let padding =
-                    thunks.and_then(|section| section.positions.last()).map_or(0, |&last| last.saturating_sub(size));
-                bin.outsecs.secs[output].size += total + padding;
+        for output in outputs {
+            let thunks = self.sections.iter().find(|section| section.output == output);
+            let mut prefix = vec![0u64];
+            for (_, bytes) in thunks.iter().flat_map(|s| s.spans(self.stride)) {
+                prefix.push(prefix.last().copied().unwrap() + bytes);
             }
-        });
+            let pads = self.pads.section(output);
+            let total = prefix.last().copied().unwrap() + pads.map_or(0, |pads| pads.total());
+            if total == 0 {
+                continue;
+            }
+            // Island offsets are aligned to the granule; so must be the section.
+            if let Some(section) = thunks.filter(|section| section.granule > 4 && prefix.last() != Some(&0)) {
+                let align = &mut bin.outsecs.secs[output].align;
+                *align = (*align).max(section.granule);
+            }
+            let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
+            let mut scripted = true;
+            for (i, (position, bytes)) in groups.enumerate() {
+                let anchor = thunks.and_then(|s| s.anchors[i]);
+                scripted &= bytes == 0
+                    || if let Some(anchor) = anchor {
+                        bin.insert_at_input(output, anchor, bytes)
+                    } else {
+                        bin.insert_in_script(output, position, bytes)
+                    };
+            }
+            for (position, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
+                scripted &= bytes == 0 || bin.insert_before_input(output, position, bytes);
+            }
+            par.iter_mut(&mut bin.placements).for_each(|placements| {
+                for placement in placements.iter_mut() {
+                    if placement.out_sec.output_section() != Some(output) {
+                        continue;
+                    }
+                    let offset = placement.offset;
+                    if let Some(section) = thunks {
+                        let groups = section.positions.partition_point(|&p| p <= offset);
+                        placement.offset += prefix[groups];
+                    }
+                    placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
+                }
+            });
+            if scripted {
+                continue;
+            }
+            let size = bin.outsecs.secs[output].size;
+            let padding =
+                thunks.and_then(|section| section.positions.last()).map_or(0, |&last| last.saturating_sub(size));
+            bin.outsecs.secs[output].size += total + padding;
+        }
     }
     fn thunk_shift(&self, output: OutputSectionId, offset: u64) -> u64 {
         (self.sections.iter().find(|section| section.output == output))
@@ -286,13 +284,14 @@ fn preceding_shift(groups: &IslandSection, offset: u64, stride: u64) -> u64 {
 /// `stub_ends` says where erratum stubs end in their output sections: a
 /// group after the last input section goes past any there.
 pub fn plan(
+    par: &bald_par::Par,
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
     (range, wide_range): (i64, i64),
     skip_near: bool,
     stub_ends: &[(OutputSectionId, u64, u64)],
 ) -> anyhow::Result<Option<Plan>> {
-    bald_par::temp_root(|par| plan_spaced(par, files, layout, range, wide_range, range, skip_near, stub_ends))
+    plan_spaced(par, files, layout, range, wide_range, range, skip_near, stub_ends)
 }
 #[expect(clippy::too_many_arguments, reason = "the planning inputs and the Par the planning runs on")]
 fn plan_spaced(
@@ -365,14 +364,14 @@ fn plan_spaced(
     let stride = match (layout.ppc32.as_ref(), layout.arm) {
         (Some(_), _) => bald_elf_ppc32::THUNK_SIZE,
         (None, Some(arm)) => arm.style.slot(),
-        (None, None) if bald_par::temp_root(|par| layout.wide_aarch64(par, &by_file)) => 32,
+        (None, None) if layout.wide_aarch64(par, &by_file) => 32,
         (None, None) => VENEER_SIZE,
     };
     // A far target without a landing pad gets one up front.
     let aarch64 = layout.arm.is_none() && layout.ppc32.is_none() && layout.ppc64.is_none();
     let pads = if layout.bti && aarch64 {
         let targets = by_file.iter().flatten().map(|call| call.target).collect();
-        Pads::plan(files, layout, targets)?
+        Pads::plan(par, files, layout, targets)?
     } else {
         Pads::default()
     };
@@ -388,7 +387,7 @@ fn plan_spaced(
     let mut unwind = Vec::new();
     let mut sections = Vec::new();
     let bins = bald_veneer_bins::Bins::new(par, &by_file, &bases, &outputs, layout.outsecs);
-    let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(layout, files, &outputs);
+    let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(par, layout, files, &outputs);
     for ((output, inputs_end), index) in outputs.into_iter().zip(inputs_ends).zip(indices) {
         let osec = &layout.outsecs[output];
         let granule = if aarch64 { 8 } else { 4 };
@@ -435,7 +434,7 @@ fn plan_spaced(
                 .checked_sub(osec.addr)
                 .ok_or_else(|| bald_error::internal("aarch64 branch site precedes its output section"))?;
             // Prefer a forward boundary within reach.
-            let mut group_position = group_boundary(first_offset, leading_reach, |limit| boundaries.below(limit))
+            let mut group_position = group_boundary(first_offset, leading_reach, |limit| boundaries.below(par, limit))
                 .ok_or_else(|| {
                     anyhow::anyhow!(
                         "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
@@ -531,7 +530,7 @@ fn plan_spaced(
                 }
                 // A dense batch can need more stubs than its reserved gap.
                 let midpoint = first_offset + group_position.saturating_sub(first_offset) / 2;
-                let Some(position) = boundaries.below(midpoint + 1).filter(|&p| p > first_offset) else {
+                let Some(position) = boundaries.below(par, midpoint + 1).filter(|&p| p > first_offset) else {
                     if group_position.saturating_sub(first_offset).saturating_add(bytes) < range {
                         break (needed_calls, count, keys);
                     }
@@ -780,15 +779,6 @@ type Buckets = Vec<Vec<(u64, u64)>>;
 /// range. Each one uses the forward group chosen during pessimistic planning.
 /// `None` means a branch the plan skipped as near went out of range.
 pub fn route(
-    files: &[FileRef],
-    layout: VeneerLayout<'_, '_>,
-    range: i64,
-    plan: &Plan,
-    islands: &Islands,
-) -> anyhow::Result<Option<Route>> {
-    bald_par::temp_root(|par| route_in(par, files, layout, range, plan, islands))
-}
-fn route_in(
     par: &bald_par::Par,
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
@@ -846,19 +836,8 @@ type GroupRoutes = (Vec<(u64, u64)>, Vec<Veneer>);
 /// Materialize the exact veneer tables and site-to-veneer redirects for the
 /// final layout. Unused capacity is harmless padding; exact reachability and
 /// the planner's capacity bound are checked before anything is emitted.
-pub fn finalize(
-    outsecs: &[OutputSection],
-    placements: &[&mut [bald_layout_placement::Placement]],
-    veneers: &mut Vec<Veneer>,
-    veneer_route: &mut CallRoutes,
-    islands: &Islands,
-    route: &Route,
-    range: i64,
-) -> anyhow::Result<()> {
-    bald_par::temp_root(|par| finalize_in(par, outsecs, placements, veneers, veneer_route, islands, route, range))
-}
 #[expect(clippy::too_many_arguments, reason = "finalize's inputs and the Par its routes are built on")]
-fn finalize_in(
+pub fn finalize(
     par: &bald_par::Par,
     outsecs: &[OutputSection],
     placements: &[&mut [bald_layout_placement::Placement]],

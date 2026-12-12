@@ -150,6 +150,7 @@ impl<'a> EagerInputs<'a> {
 
     pub fn parse(
         &mut self,
+        par: &bald_par::Par,
         opts: &Options,
         environment: bald_env::WorkerConfig,
         pool: &mut Option<ArchivePool>,
@@ -168,7 +169,7 @@ impl<'a> EagerInputs<'a> {
             )?);
         }
         match pool.as_deref().filter(|_| parallel) {
-            Some(pool) => bald_par::temp_root(|par| self.parse_in_pool(opts, Some((par, pool)))),
+            Some(pool) => self.parse_in_pool(opts, Some((par, pool))),
             None => self.parse_in_pool(opts, None),
         }
     }
@@ -279,7 +280,9 @@ impl<'a> LazyInputs<'a> {
 // While collecting native archives, queued eager inputs always precede the
 // queued lazy metadata. Parse those independent batches on the same bounded
 // pool, then consume errors and reports in input order.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn parse_native_inputs<'a>(
+    par: &bald_par::Par,
     eager: &mut EagerInputs<'a>,
     pending_lazy: &mut LazyInputs<'a>,
     objects: &mut Vec<Object<'a>>,
@@ -300,20 +303,18 @@ pub fn parse_native_inputs<'a>(
         .as_deref()
         .filter(|workers| workers.current_num_threads() > 1 && eager.substantial() && !pending_lazy.0.is_empty())
     {
-        let (eager_result, lazy_result) = bald_par::temp_root(|par| {
-            par.install_in(workers, |par| {
-                par.join(
-                    |par| eager.parse_in_pool(opts, Some((par, workers))),
-                    |par| pending_lazy.parse(lazy, Some((par, workers))),
-                )
-            })
+        let (eager_result, lazy_result) = par.install_in(workers, |par| {
+            par.join(
+                |par| eager.parse_in_pool(opts, Some((par, workers))),
+                |par| pending_lazy.parse(lazy, Some((par, workers))),
+            )
         });
         objects.extend(eager_result?);
         lazy_result?;
     } else {
-        objects.extend(eager.parse(opts, environment, pool)?);
+        objects.extend(eager.parse(par, opts, environment, pool)?);
         match pool.as_deref() {
-            Some(workers) => bald_par::temp_root(|par| pending_lazy.parse(lazy, Some((par, workers))))?,
+            Some(workers) => pending_lazy.parse(lazy, Some((par, workers)))?,
             None => pending_lazy.parse(lazy, None)?,
         }
     }

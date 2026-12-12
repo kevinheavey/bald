@@ -20,7 +20,7 @@ type Named<'a> = Vec<(&'a [u8], Symbol)>;
 
 /// Where the link's records put the global definitions of some names that
 /// the image holds as plain locals: each found name with its address.
-pub type Localized<'a> = Box<dyn Fn(&[&[u8]]) -> Vec<(Vec<u8>, u64)> + Send + Sync + 'a>;
+pub type Localized<'a> = Box<dyn Fn(&Par, &[&[u8]]) -> Vec<(Vec<u8>, u64)> + Send + Sync + 'a>;
 
 pub struct Image<'a> {
     pub elf: Elf<'a>,
@@ -309,7 +309,7 @@ impl<'a> Image<'a> {
         let mut answers: Vec<(Vec<u8>, Option<Symbol>)> = fresh.iter().map(|name| (name.to_vec(), None)).collect();
         if !fresh.is_empty() {
             let mut places: FxHashMap<u64, Vec<Vec<u8>>> = FxHashMap::default();
-            for (name, address) in resolve(&fresh) {
+            for (name, address) in resolve(par, &fresh) {
                 places.entry(address).or_default().push(name);
             }
             let local = |s: &&Symbol| !places.is_empty() && s.binding() == STB_LOCAL && s.shndx != u32::from(SHN_UNDEF);

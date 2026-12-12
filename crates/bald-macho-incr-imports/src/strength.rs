@@ -4,7 +4,9 @@ use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use rustc_hash::FxHashMap;
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn update(
+    par: &bald_par::Par,
     source: super::policy::Source<'_, '_>,
     no_weak_imports: bool,
     image: &OutputImage,
@@ -50,7 +52,7 @@ pub fn update(
         .map(|(import, _)| import.name.to_owned())
         .collect();
     let providers =
-        if flat.is_empty() { FxHashMap::default() } else { super::providers(source.0, image, source.1, &flat)? };
+        if flat.is_empty() { FxHashMap::default() } else { super::providers(par, source.0, image, source.1, &flat)? };
     for (import, declared_weak) in changes {
         let ordinal = providers.get(import.name).copied().unwrap_or(import.ordinal);
         let command = image.dylib_commands().find(|(index, _, _)| *index == ordinal).map(|(_, _, command)| command);

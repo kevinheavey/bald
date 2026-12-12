@@ -19,6 +19,7 @@ pub struct Libraries {
 }
 impl Libraries {
     pub fn new<'link, T: ExtractionInput<'link>>(
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         seeds: &[FileSeed<'link, '_>],
@@ -43,15 +44,13 @@ impl Libraries {
         });
         let mut result = Self {
             passes: seeds.iter().map(|seed| (!seed.as_needed).then_some(0)).collect(),
-            scan: Some(bald_par::temp_root(|par| DemandScan::for_group_libraries(par, keys, files, live, scan))),
+            scan: Some(DemandScan::for_group_libraries(par, keys, files, live, scan)),
         };
         let mut kept = Vec::new();
         let mut views = result.inputs(files);
         for (input, _) in seeds.iter().enumerate().filter(|(_, seed)| seed.as_needed) {
             views[input].visible = true;
-            let needed = bald_par::temp_root(|par| {
-                at_read_with_kept(par, keys, &views, input, live, result.scan.as_deref_mut().unwrap(), &kept)
-            });
+            let needed = at_read_with_kept(par, keys, &views, input, live, result.scan.as_deref_mut().unwrap(), &kept);
             result.passes[input] = needed.then_some(0);
             kept.extend((needed && !common).then_some(input));
             views[input].visible = needed;
@@ -67,6 +66,7 @@ impl Libraries {
     }
     pub fn update<'link, T: ExtractionInput<'link>>(
         &mut self,
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
@@ -76,11 +76,7 @@ impl Libraries {
         let Some(visits) = chosen.visits().filter(|_| !self.passes.is_empty()) else {
             return false;
         };
-        let never = self
-            .scan
-            .as_deref_mut()
-            .and_then(Option::as_mut)
-            .map(|scan| bald_par::temp_root(|par| scan.focus_on(par, keys, files, live)));
+        let never = self.scan.as_deref_mut().and_then(Option::as_mut).map(|scan| scan.focus_on(par, keys, files, live));
         let mut changed = false;
         let mut last_by_rank: FxHashMap<u32, u32> = FxHashMap::default();
         for visit in visits {
@@ -158,7 +154,7 @@ impl Libraries {
                 views[input].pass = pass;
                 let scan = self.scan.as_deref_mut().unwrap();
                 scan.as_mut().unwrap().prepare_group_query(&before);
-                let kept = bald_par::temp_root(|par| at_group_read(par, keys, &views, input, &before, scan));
+                let kept = at_group_read(par, keys, &views, input, &before, scan);
                 (views[input].visible, views[input].pass) = (false, 0);
                 if kept {
                     self.passes[input] = Some(pass);

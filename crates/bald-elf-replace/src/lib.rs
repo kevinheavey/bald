@@ -125,6 +125,7 @@ fn aarch64(image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
     Ok(())
 }
 pub fn patch(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: Option<State>,
     changed: &[Changed<'_>],
@@ -143,7 +144,12 @@ pub fn patch(
     if image.symtab.is_none() {
         return Err("the image has no symbol table".into());
     }
-    bald_elf_replace_valid::valid(image, changed.iter().map(|c| (c.key.as_str(), c.object.elf.data)), options.lld)?;
+    bald_elf_replace_valid::valid(
+        par,
+        image,
+        changed.iter().map(|c| (c.key.as_str(), c.object.elf.data)),
+        options.lld,
+    )?;
     collectable(image, options.gc)?;
     let first = state.is_none();
     if first && image.spare_segments().len() < 3 {
@@ -219,7 +225,7 @@ pub fn patch(
     let shared = options.shared.is_some();
     let keys = || changed.iter().map(|c| c.key.as_str());
     let mut plan = replan.take_or(keys(), shared, &options.imports, &mut areas, |areas| {
-        bald_elf_replace_plan::plan(image, &objects, areas, &options)
+        bald_elf_replace_plan::plan(par, image, &objects, areas, &options)
     })?;
     if plan.retemplate {
         return Err(Refused::Template);
@@ -250,8 +256,8 @@ pub fn patch(
         }
         return Err(refused);
     }
-    bald_elf_replace_resolve::resolve(image, &objects, &mut areas, &options, &mut plan)?;
-    let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(image, &objects, &plan, stands));
+    bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &options, &mut plan)?;
+    let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(par, image, &objects, &plan, stands));
     let loads = loads.transpose()?.unwrap_or_default();
     // An AArch64 link says of its procedure linkage table, in dynamic
     // tags, how its entries are protected: with the table's first entry
@@ -266,7 +272,7 @@ pub fn patch(
     }
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
-    let applied = apply::apply(image, &state, &objects, &plan, &areas, &options, &mut writes)?;
+    let applied = apply::apply(par, image, &state, &objects, &plan, &areas, &options, &mut writes)?;
     // A definition that is no longer what its folded address holds moves:
     // the caller lays out what names it, and asks again.
     if !applied.unfolded.is_empty() {
@@ -298,32 +304,30 @@ pub fn patch(
         imports,
         unimported: &options_unimported,
     };
-    let symbols = bald_elf_replace_symtab::rewrite(image, &state, &objects, &plan, &bindings)?;
+    let symbols = bald_elf_replace_symtab::rewrite(par, image, &state, &objects, &plan, &bindings)?;
     let old_globals = objects.iter().flat_map(|(_, old)| old.globals.keys().map(Vec::as_slice));
     let retired = old_globals.chain(loads.unexported.iter().map(Vec::as_slice)).collect();
     let (defined, newly) = loads.widen(&symbols.defined, exports)?;
-    let exported = bald_par::temp_root(|par| {
-        bald_elf_replace_dynsym::rewrite(
-            par,
-            image,
-            &mut state,
-            &bald_elf_replace_dynsym::Exports {
-                retired,
-                defined: &defined,
-                added: newly.as_deref(),
-                unused: &options.unused,
-                unexported: &loads.unexported,
-                lld: options.lld,
-                numbered: if options.shared.is_some() { &added } else { &[] },
-            },
-            (imports, &options_unimported),
-            &mut writes,
-        )
-    })?;
-    let tables = bald_par::temp_root(|par| {
-        tables::rewrite(par, image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)
-    })?;
+    let exported = bald_elf_replace_dynsym::rewrite(
+        par,
+        image,
+        &mut state,
+        &bald_elf_replace_dynsym::Exports {
+            retired,
+            defined: &defined,
+            added: newly.as_deref(),
+            unused: &options.unused,
+            unexported: &loads.unexported,
+            lld: options.lld,
+            numbered: if options.shared.is_some() { &added } else { &[] },
+        },
+        (imports, &options_unimported),
+        &mut writes,
+    )?;
+    let tables =
+        tables::rewrite(par, image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)?;
     let debug = bald_elf_replace_debug::rewrite::rewrite(
+        par,
         image,
         &mut state,
         &objects,
@@ -338,11 +342,9 @@ pub fn patch(
     // Each record on a core of its own: one is of all an object's bytes
     // (its signature), and an edit of mold changes 42 objects.
     use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
-    let mut records: Vec<_> = bald_par::temp_root(|par| {
-        (par.iter(changed).zip(debug).enumerate())
-            .map(|(k, (changed, debug))| apply::record(changed, &plan, k, debug, machine.stub_size()))
-            .collect()
-    });
+    let mut records: Vec<_> = (par.iter(changed).zip(debug).enumerate())
+        .map(|(k, (changed, debug))| apply::record(changed, &plan, k, debug, machine.stub_size()))
+        .collect();
     // A renamed input's record is found by its new name from now on; one
     // left under either name would describe what is no longer there.
     for (record, changed) in records.iter_mut().zip(changed) {

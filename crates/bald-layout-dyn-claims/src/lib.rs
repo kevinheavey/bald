@@ -28,7 +28,9 @@ pub struct Context<'a, 'link> {
 }
 
 #[cold]
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn configure<'link>(
+    par: &bald_par::Par,
     script: Option<&Sections>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -97,6 +99,7 @@ pub fn configure<'link>(
         subset[source.file().index()]
             .extend(cx.sites[source.file().index()].iter().copied().filter(|s| s.section() == source.section()));
         let counts = count_relocations(
+            par,
             files,
             resolution,
             true,

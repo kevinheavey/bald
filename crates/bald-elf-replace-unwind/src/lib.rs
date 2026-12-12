@@ -50,6 +50,7 @@ fn relocated(
 /// Rewrite the records and the table for the patch `plan` makes of
 /// `objects`. Returns their sizes.
 pub fn rewrite(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &mut State,
     first: bool,
@@ -62,12 +63,12 @@ pub fn rewrite(
     let here = image.elf.find(b".eh_frame").is_some_and(|i| image.elf.sections[i].addr == state.eh_frame.vaddr);
     let table = span(image.elf.data, state.eh_frame_hdr.offset, state.eh_frame_hdr.used);
     let Some(table) = table.filter(|table| (!first || here) && table.starts_with(&TABLE)) else {
-        return rebuild(image, state, first, objects, plan, writes);
+        return rebuild(par, image, state, first, objects, plan, writes);
     };
     // A debug build makes both and compares them.
     let whole = cfg!(debug_assertions).then(|| {
         let (mut state, mut writes) = (state.clone(), Writes::default());
-        rebuild(image, &mut state, first, objects, plan, &mut writes).map(|sizes| (sizes, state, writes))
+        rebuild(par, image, &mut state, first, objects, plan, &mut writes).map(|sizes| (sizes, state, writes))
     });
     let made = writes.bytes.len();
     let sizes = update(image, state, objects, plan, table, writes)?;
@@ -109,6 +110,7 @@ fn original(image: &Image<'_>) -> Option<bald_elf_replace_elf::Section> {
 
 /// Every record read, emptied or kept, and the table built of them all.
 fn rebuild(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &mut State,
     first: bool,
@@ -185,9 +187,8 @@ fn rebuild(
         return Err("the moved .eh_frame is full".into());
     }
     let frames = parse(&records)?;
-    let header =
-        bald_par::temp_root(|par| header(par, &records, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr))
-            .ok_or("the .eh_frame_hdr table cannot be built")?;
+    let header = header(par, &records, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr)
+        .ok_or("the .eh_frame_hdr table cannot be built")?;
     if header.len() as u64 > state.eh_frame_hdr.capacity {
         return Err("the moved .eh_frame_hdr is full".into());
     }

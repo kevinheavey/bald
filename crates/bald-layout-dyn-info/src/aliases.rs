@@ -36,6 +36,7 @@ pub(super) struct AliasPolicy<'a> {
 }
 
 pub(super) fn build_copy_aliases<'link>(
+    par: &bald_par::Par,
     copies: &[CopyRelocation],
     tables: AliasTables<'_>,
     dsos: &[bald_dynamic::SharedObject<'link>],
@@ -146,7 +147,7 @@ pub(super) fn build_copy_aliases<'link>(
                 }
                 ordinal += 1;
             }) {
-                for (ordinal, (&name, &symbol)) in bald_par::temp_root(|par| source.defs.iter(par)).enumerate() {
+                for (ordinal, (&name, &symbol)) in source.defs.iter(par).enumerate() {
                     consider(addresses, ordinal, name, symbol);
                 }
             }

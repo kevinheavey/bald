@@ -22,8 +22,10 @@ impl<'link> Context<'_, 'link> {
     /// Materialize one contribution, retaining the caller's specialized copy.
     /// `INSPECT` preserves the direct writer's diagnostic-field restoration.
     #[inline(always)]
+    #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
     pub fn materialize<const INSPECT: bool>(
         &self,
+        par: &bald_par::Par,
         job: &Job,
         object: FileRef<'link>,
         destination: &mut [u8],
@@ -33,9 +35,7 @@ impl<'link> Context<'_, 'link> {
     ) -> Result<()> {
         let index = job.section.section().index();
         copy(destination, relaxed);
-        bald_par::temp_root(|par| {
-            bald_output_apply::apply_relocations(par, job, destination, object, self.resolution, &self.layout, source)
-        })?;
+        bald_output_apply::apply_relocations(par, job, destination, object, self.resolution, &self.layout, source)?;
         if INSPECT && self.layout.report_errors.is_some() && self.layout.lld {
             bald_output_apply_inspection::restore_fields(
                 destination,
@@ -55,7 +55,7 @@ impl<'link> Context<'_, 'link> {
         Ok(())
     }
 
-    fn render(&self, job: &Job, destination: &mut [u8], limit: usize) -> Result<bool> {
+    fn render(&self, par: &bald_par::Par, job: &Job, destination: &mut [u8], limit: usize) -> Result<bool> {
         let object = self.files[job.section.file().index()];
         let index = job.section.section().index();
         let large = destination.len() > limit;
@@ -89,7 +89,7 @@ impl<'link> Context<'_, 'link> {
             return Ok(false);
         }
         scratch::update_bounded(destination, limit, |buffer| {
-            self.materialize::<false>(job, object, buffer, source, &relaxed, bald_output_bytes::copy_bytes)
+            self.materialize::<false>(par, job, object, buffer, source, &relaxed, bald_output_bytes::copy_bytes)
         })
     }
 }
@@ -111,15 +111,17 @@ fn fill(bytes: &mut [u8], code: Option<(Arch, bool)>, at: usize) -> Result<()> {
 /// # Safety
 /// Jobs/spans/gaps must have passed the ordinary copy preflight: every job's
 /// output length equals its relaxed input, and output/gap ranges are in bounds
-/// and disjoint. The fallback receives only those same validated jobs/gaps.
+/// and disjoint. The fallback receives only those same validated jobs/gaps,
+/// and the `Par` of the worker that runs it.
 pub unsafe fn run<F>(
+    par: &bald_par::Par,
     context: &Context<'_, '_>,
     plan: (&[Job], &[JobSpan], &[JobGap]),
     output: SharedMut<'_, u8>,
     error: &ErrorSlot,
     fallback: F,
 ) where
-    F: Fn(&Job, (JobGap, Option<(Arch, bool)>)) + Sync,
+    F: Fn(&bald_par::Par, &Job, (JobGap, Option<(Arch, bool)>)) + Sync,
 {
     let (all_jobs, spans, gaps) = plan;
     // The sixteen-worker comparison class also covers sub-GiB content.
@@ -136,43 +138,40 @@ pub unsafe fn run<F>(
         scratch::LIMIT
     };
 
-    // Phase B: `run` takes the caller's `Par`.
-    bald_par::temp_root(|par| {
-        par.iter(spans).for_each_par(|par, span| {
-            let section = &context.layout.outsecs[span.output_section];
-            let traps = bald_elf_code_fill::traps(context.layout.lld, &section.name);
-            let code = (section.flags & SHF_EXECINSTR != 0).then_some((context.layout.arch, traps));
-            let limit = if section.flags & SHF_ALLOC == 0 { metadata_limit } else { scratch::LIMIT };
+    par.iter(spans).for_each_par(|par, span| {
+        let section = &context.layout.outsecs[span.output_section];
+        let traps = bald_elf_code_fill::traps(context.layout.lld, &section.name);
+        let code = (section.flags & SHF_EXECINSTR != 0).then_some((context.layout.arch, traps));
+        let limit = if section.flags & SHF_ALLOC == 0 { metadata_limit } else { scratch::LIMIT };
 
-            let range = span.range();
-            let jobs = &all_jobs[range.clone()];
-            par.iter(jobs).enumerate().for_each(|(index, job)| {
-                prefetch_job_source::<true>(context.files, jobs, index);
-                let gap = gaps[range.start + index];
-                let start = job.output.start();
-                let end = job.output.end();
-                let result = (|| -> Result<bool> {
-                    // SAFETY: caller proved disjoint in-bounds ownership and lengths.
-                    if !context.render(job, unsafe { output.range(start..end) }, limit)? {
-                        return Ok(false);
-                    }
-                    // SAFETY: each validated gap belongs exclusively to this job.
-                    unsafe {
-                        if gap.leading() > 0 {
-                            fill(output.range(start - gap.leading()..start), code, start - gap.leading())?;
-                        }
-                        if gap.trailing() > 0 {
-                            fill(output.range(end..end + gap.trailing()), code, end)?;
-                        }
-                    }
-                    Ok(true)
-                })();
-                match result {
-                    Ok(true) => {}
-                    Ok(false) => fallback(job, (gap, code)),
-                    Err(value) => error.with(|error| *error = Some(value)),
+        let range = span.range();
+        let jobs = &all_jobs[range.clone()];
+        par.iter(jobs).enumerate().for_each_par(|par, (index, job)| {
+            prefetch_job_source::<true>(context.files, jobs, index);
+            let gap = gaps[range.start + index];
+            let start = job.output.start();
+            let end = job.output.end();
+            let result = (|| -> Result<bool> {
+                // SAFETY: caller proved disjoint in-bounds ownership and lengths.
+                if !context.render(par, job, unsafe { output.range(start..end) }, limit)? {
+                    return Ok(false);
                 }
-            });
+                // SAFETY: each validated gap belongs exclusively to this job.
+                unsafe {
+                    if gap.leading() > 0 {
+                        fill(output.range(start - gap.leading()..start), code, start - gap.leading())?;
+                    }
+                    if gap.trailing() > 0 {
+                        fill(output.range(end..end + gap.trailing()), code, end)?;
+                    }
+                }
+                Ok(true)
+            })();
+            match result {
+                Ok(true) => {}
+                Ok(false) => fallback(par, job, (gap, code)),
+                Err(value) => error.with(|error| *error = Some(value)),
+            }
         });
     });
 }

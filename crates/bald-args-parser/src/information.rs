@@ -8,7 +8,11 @@ use std::ffi::OsStr;
 /// The native CLI follows its inputs. Compatible driver names retain their
 /// configured-target report, including information requests without inputs.
 #[cold]
-pub fn infer_output_format(state: &mut ParseState<'_>, frontend: Option<InputFormat>) -> Result<String> {
+pub fn infer_output_format(
+    par: &bald_par::Par,
+    state: &mut ParseState<'_>,
+    frontend: Option<InputFormat>,
+) -> Result<String> {
     let remap = OptimizationArgs::remap_rules(&state.optimization.remap_inputs);
     let target = frontend.or(if state.macho.ld64_syntax || state.macho.arch.is_some() {
         Some(InputFormat::Macho)
@@ -17,16 +21,14 @@ pub fn infer_output_format(state: &mut ParseState<'_>, frontend: Option<InputFor
     } else {
         None
     });
-    let (detection, elf_arch, coff_machine) = bald_par::temp_root(|par| {
-        bald_input_format::probe_output_target(
-            par,
-            state.common.chroot.as_deref(),
-            &state.input.inputs,
-            &state.pe.definitions,
-            remap.as_deref(),
-            bald_input_format::DetectFlags { lld: state.common.mode.lld(), open_target: target.is_none() },
-        )
-    });
+    let (detection, elf_arch, coff_machine) = bald_input_format::probe_output_target(
+        par,
+        state.common.chroot.as_deref(),
+        &state.input.inputs,
+        &state.pe.definitions,
+        remap.as_deref(),
+        bald_input_format::DetectFlags { lld: state.common.mode.lld(), open_target: target.is_none() },
+    );
     let format = match detection {
         Detection::Recognized(format) => {
             if let Some(target) = target {

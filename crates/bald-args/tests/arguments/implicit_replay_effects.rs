@@ -7,11 +7,14 @@ use bald_script_sections::SecCommand;
 use std::{ffi::OsStr, ops::ControlFlow, sync::Arc};
 
 fn args(lld: bool) -> Args<'static> {
-    let ControlFlow::Continue(mut args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        ["input.o"].into_iter(),
-        Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
-    )
+    let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            ["input.o"].into_iter(),
+            Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
+        )
+    })
     .unwrap() else {
         panic!("unexpected informational option")
     };
@@ -265,11 +268,14 @@ fn numeric_cli_definition_survives_positional_provide_reconstruction() {
     use bald_script_expr::Expr;
     use bald_script_sections::Command;
     for lld in [false, true] {
-        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["main.o", "provide.ld", "libversion.so", "--defsym=V1=99"].into_iter(),
-            Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["main.o", "provide.ld", "libversion.so", "--defsym=V1=99"].into_iter(),
+                Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
+            )
+        })
         .unwrap() else {
             panic!("unexpected informational option")
         };

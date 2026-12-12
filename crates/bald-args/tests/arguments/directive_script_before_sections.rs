@@ -13,11 +13,14 @@ fn directive_only_scripts_do_not_claim_a_sections_command() {
         for text in ["", "OUTPUT(first)", "ENTRY(_start)", "SEARCH_DIR(/custom)", "marker = 9;", "SECTIONS {}"] {
             std::fs::write(&first, text).unwrap();
             let argv = ["-T", first.to_str().unwrap(), "-T", inner.to_str().unwrap()];
-            let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                argv.into_iter(),
-                Some(OsStr::new(program)),
-            )
+            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    argv.into_iter(),
+                    Some(OsStr::new(program)),
+                )
+            })
             .unwrap_or_else(|error| panic!("{program} {text}: {error}")) else {
                 panic!("expected a link");
             };

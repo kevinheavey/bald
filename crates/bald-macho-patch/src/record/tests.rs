@@ -62,7 +62,7 @@ fn stable_snapshots_keep_linked_bytes_when_the_original_path_is_rewritten() {
         let file = std::fs::File::options().write(true).open(&input).unwrap();
         file.write_all_at(&replacement, 0).unwrap();
         file.set_modified(metadata.modified().unwrap() + std::time::Duration::from_secs(1)).unwrap();
-        context.run_before_cache();
+        bald_test_support_par::par(|par| context.run_before_cache(par));
         let path = path_beside(&cache);
         assert_eq!(path.exists(), stable);
         if stable {

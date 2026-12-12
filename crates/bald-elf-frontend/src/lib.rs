@@ -16,7 +16,7 @@ impl NativeBackend for Backend {
         diagnostics: &bald_args_diagnostics::Diagnostics,
         error: bald_error_core::Error,
     ) -> bald_error_core::Error {
-        bald_elf_driver_inputs::rejected::diagnose(inputs, diagnostics, error)
+        bald_par::temp_root(|par| bald_elf_driver_inputs::rejected::diagnose(par, inputs, diagnostics, error))
     }
 
     fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {

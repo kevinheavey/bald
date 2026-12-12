@@ -50,7 +50,7 @@ fn fixture(count: usize, shape: &str) -> Vec<(String, String, String)> {
 }
 #[inline(never)]
 fn run(opts: &Options, rows: &[(String, String, String)]) {
-    extracted(black_box(opts), black_box(rows)).unwrap();
+    bald_test_support_par::par(|par| extracted(par, black_box(opts), black_box(rows))).unwrap();
 }
 /// Where timed rounds write the report: discarded.
 const DISCARD: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };

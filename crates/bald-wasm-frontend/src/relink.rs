@@ -150,15 +150,16 @@ pub fn try_fast(
     let prepare_map = |replacement: Option<&[u8]>| -> Result<_, String> {
         let Some((path, bytes)) = opts.map.as_ref().zip(replacement.or(map)) else { return Ok(None) };
         let transaction = bald_output_io::OutputTransaction::default();
-        bald_output_io::write_artifact(path, bytes, &transaction)
-            .and_then(|()| transaction.publish())
-            .map_err(|error| format!("{error:#}"))?;
+        bald_par::temp_root(|par| {
+            bald_output_io::write_artifact(par, path, bytes, &transaction).and_then(|()| transaction.publish(par))
+        })
+        .map_err(|error| format!("{error:#}"))?;
         Ok(Some(transaction))
     };
     let finish_map = |report: Option<bald_output_io::OutputTransaction>| {
         if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
             bald_relink_artifact::after_publish(cache.read(), &opts.output, path, &transaction);
-            return transaction.commit().is_ok();
+            return bald_par::temp_root(|par| transaction.commit(par)).is_ok();
         }
         true
     };
@@ -173,7 +174,9 @@ pub fn try_fast(
     ) {
         bald_input_cache_state::veto_replan(cache.read());
     }
-    if opts.dependency_file.is_none() && bald_wasm_replace_relink::after_churn(cache, opts, &verdict, &current) {
+    if opts.dependency_file.is_none()
+        && bald_par::temp_root(|par| bald_wasm_replace_relink::after_churn(par, cache, opts, &verdict, &current))
+    {
         timer.phase("replace-link");
         return true;
     }
@@ -202,7 +205,9 @@ pub fn try_fast(
             }
         }
         ForeignVerdict::Changed(changes) if opts.record_patch => {
-            match bald_wasm_incr::patch(context, cache, opts, &changes, map, prepare_map) {
+            match bald_par::temp_root(|par| {
+                bald_wasm_incr::patch(par, context, cache, opts, &changes, map, prepare_map)
+            }) {
                 Ok(report) => {
                     if finish_map(report) {
                         timer.phase("patch-link");
@@ -213,7 +218,9 @@ pub fn try_fast(
                     if opts.stats {
                         eprintln!("bald: fast relink declined: {reason}");
                     }
-                    if bald_wasm_replace_relink::after_decline(cache, opts, &changes, &current) {
+                    if bald_par::temp_root(|par| {
+                        bald_wasm_replace_relink::after_decline(par, cache, opts, &changes, &current)
+                    }) {
                         timer.phase("replace-link");
                         return true;
                     }

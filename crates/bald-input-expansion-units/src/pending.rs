@@ -23,7 +23,7 @@ pub(super) fn prepare<'a>(
     min_len: usize,
 ) -> Result<Vec<Pending<'a>>> {
     if index.groups().is_none() {
-        anyhow::ensure!(bald_par::temp_root(|par| index.validate(par)).is_some(), "malformed GNU archive index");
+        anyhow::ensure!(index.validate(par).is_some(), "malformed GNU archive index");
     }
     par.into_iter(members)
         .zip(par.into_iter(spans))
@@ -34,7 +34,7 @@ pub(super) fn prepare<'a>(
                 && member.data.get(16..18).is_some_and(|kind| {
                     if member.data[5] == bald_elf_types::ELFDATA2MSB { kind != [0, 1] } else { kind != [1, 0] }
                 });
-            let included = !bald_par::temp_root(|par| index.is_empty(par, offset));
+            let included = !index.is_empty(par, offset);
             let native = included
                 && !nonrel
                 && (elf || is_bitcode(member.data))

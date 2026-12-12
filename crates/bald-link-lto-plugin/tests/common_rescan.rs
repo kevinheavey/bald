@@ -73,7 +73,9 @@ fn common_rescan_preserves_a_library_already_needed_before_late_member_reference
         RawInput::Dso(Box::new(library)),
     ];
     let context = InputContext::new(&storage, Default::default(), false, false, None);
-    let selected = select(&context, &raw, Roots::default(), None, false, None).unwrap().unwrap();
+    let selected = bald_test_support_par::par(|par| select(par, &context, &raw, Roots::default(), None, false, None))
+        .unwrap()
+        .unwrap();
     assert!(selected.selection.live[2], "COMMON must fetch its native strong upgrade");
     assert!(!selected.selection.live[1], "the late native reference must use the already retained DSO");
     assert!(selected.after_plugin.contains(&2));

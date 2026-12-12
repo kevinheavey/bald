@@ -13,11 +13,15 @@ use std::{
     ffi::{CStr, c_char},
     path::Path,
 };
-fn query(context: &InputContext<'_>, plugin: Option<&str>) -> Option<(FxHashSet<Vec<u8>>, DynamicLibrary)> {
+fn query(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    plugin: Option<&str>,
+) -> Option<(FxHashSet<Vec<u8>>, DynamicLibrary)> {
     let parent = Path::new(plugin?).parent()?;
     let path = parent.join(if cfg!(windows) { "LTO.dll" } else { "libLTO.so" });
     let library = DynamicLibrary::loaded(&path)?;
-    bald_par::temp_root(|par| mmap_input(par, context, &path)).ok()?;
+    mmap_input(par, context, &path).ok()?;
     type Version = unsafe extern "C" fn() -> *const c_char;
     // LLVM 19 returns runtime symbols from a destroyed temporary vector.
     // Decline its optional hints and keep the existing target-aware fallback.
@@ -98,13 +102,14 @@ fn gnu_call_members(raw: &[RawInput<'_>], live: &[bool]) -> Vec<bool> {
     members
 }
 fn membership(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     raw: &[RawInput<'_>],
     live: &[bool],
     plugin: Option<&str>,
 ) -> (FxHashSet<Vec<u8>>, Option<DynamicLibrary>) {
     let triple = triple(raw, live);
-    let (symbols, library) = query(context, plugin)
+    let (symbols, library) = query(par, context, plugin)
         .map_or_else(|| (None, None), |(symbols, library)| (Some(symbols.into_iter().collect()), Some(library)));
     let symbols = bald_lto_runtime_symbols::runtime_names(triple.as_deref().unwrap_or_default(), symbols);
     (symbols, library)
@@ -132,6 +137,7 @@ pub struct Selected<'link> {
     pub initial_kept: FxHashSet<usize>,
 }
 pub fn select<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     raw: &[RawInput<'link>],
     roots: Roots<'_>,
@@ -144,8 +150,15 @@ pub fn select<'link>(
     let roots = Roots { skip_backward: roots.skip_backward || !roots.ld_lld, ..roots };
     let mut why = Vec::new();
     let mut catalog = None;
-    let Some(mut selection) =
-        select_raw_with_options(context.storage(), raw, roots, record.then_some(&mut why), Some(&mut catalog), globs)?
+    let Some(mut selection) = select_raw_with_options(
+        par,
+        context.storage(),
+        raw,
+        roots,
+        record.then_some(&mut why),
+        Some(&mut catalog),
+        globs,
+    )?
     else {
         return Ok(None);
     };
@@ -154,11 +167,8 @@ pub fn select<'link>(
     let mut weak =
         if roots.ld_lld { Vec::new() } else { bald_lto_rescan::groups::weak_ir_references(raw, &selection.live) };
     if common_rescan || !weak.is_empty() {
-        catalog = catalog.map(|catalog| {
-            bald_par::temp_root(|par| {
-                catalog.initial_retention(par, context.storage().name_hash().keys(), raw, &selection.live)
-            })
-        });
+        catalog = catalog
+            .map(|catalog| catalog.initial_retention(par, context.storage().name_hash().keys(), raw, &selection.live));
     }
     let initial_kept: FxHashSet<_> =
         catalog.as_ref().into_iter().flat_map(|catalog| catalog.kept().iter().copied()).collect();
@@ -228,6 +238,7 @@ pub fn select<'link>(
                 .collect();
             let mut previous_why = std::mem::take(&mut why);
             let mut next = select_raw_with_options(
+                par,
                 context.storage(),
                 &inputs,
                 roots,
@@ -270,7 +281,7 @@ pub fn select<'link>(
         let runtime = Runtime { call_members, ..Runtime::default() };
         return Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }));
     }
-    let (calls, library) = membership(context, raw, &selection.live, plugin);
+    let (calls, library) = membership(par, context, raw, &selection.live, plugin);
     let mut defined_names = FxHashSet::default();
     for (unit, live) in raw.iter().zip(&selection.live) {
         match unit {
@@ -312,6 +323,7 @@ pub fn select<'link>(
     if !libcalls.is_empty() {
         why.clear();
         selection = select_raw_with_options(
+            par,
             context.storage(),
             raw,
             Roots { lto: bald_resolve_extract_types::LtoObjects { libcalls: &libcalls, ..roots.lto }, ..roots },
@@ -357,6 +369,7 @@ pub struct ArchiveSelection {
 }
 /// Preserve first-read DSO demand before reconsidering dropped libraries on the plugin rescan.
 pub fn retain_shared(
+    par: &bald_par::Par,
     storage: &bald_input_storage::LinkStorage,
     raw: &mut [RawInput<'_>],
     mut selection: Option<&mut ArchiveSelection>,
@@ -382,33 +395,33 @@ pub fn retain_shared(
     let mut scan = selection.as_mut().and_then(|s| s.catalog.take()).and_then(|c| c.fresh_scan(raw));
     let keys = storage.name_hash().keys();
     if let Some(selection) = &selection {
-        bald_lto_rescan::groups::restore_reads(keys, raw, &libraries, &live, &selection.load_at, &mut scan);
+        bald_lto_rescan::groups::restore_reads(par, keys, raw, &libraries, &live, &selection.load_at, &mut scan);
     }
     if !roots.wrap.is_empty() {
         let renames = bald_wrap_rename::build_wrap_rename(storage, roots.wrap);
-        bald_par::temp_root(|par| {
-            bald_resolve_extract_demand::DemandScan::with_renames(par, &mut scan, keys, &renames)
-        });
+        bald_resolve_extract_demand::DemandScan::with_renames(par, &mut scan, keys, &renames);
     }
-    bald_lto_rescan::omit_root_ir_references(keys, raw, roots, &libraries, &live, &mut scan);
-    bald_resolve_extract_worklist::held::rooted_ir_libraries((keys, raw, None), roots, &libraries, &live, &mut scan);
+    bald_lto_rescan::omit_root_ir_references(par, keys, raw, roots, &libraries, &live, &mut scan);
+    bald_resolve_extract_worklist::held::rooted_ir_libraries(
+        par,
+        (keys, raw, None),
+        roots,
+        &libraries,
+        &live,
+        &mut scan,
+    );
     let versioned = libraries.iter().any(|&i| matches!(&raw[i], RawInput::Dso(dso) if dso.has_version_definitions));
-    let first_read = (versioned && bald_resolve_extract_types::demand::distinct_group_reads(raw, &live)).then(|| {
-        bald_par::temp_root(|par| {
-            bald_resolve_extract_demand::first_read_libraries(par, keys, raw, &libraries, &live, &mut scan)
-        })
-    });
+    let first_read = (versioned && bald_resolve_extract_types::demand::distinct_group_reads(raw, &live))
+        .then(|| bald_resolve_extract_demand::first_read_libraries(par, keys, raw, &libraries, &live, &mut scan));
     let query = |scan: &mut Option<bald_resolve_extract_demand::DemandScan>| {
-        bald_par::temp_root(|par| {
-            bald_resolve_extract_demand::as_needed_libraries_demanded(
-                par,
-                storage.name_hash().keys(),
-                raw,
-                &libraries,
-                &live,
-                scan,
-            )
-        })
+        bald_resolve_extract_demand::as_needed_libraries_demanded(
+            par,
+            storage.name_hash().keys(),
+            raw,
+            &libraries,
+            &live,
+            scan,
+        )
     };
     let mut demanded = query(&mut scan);
     let deferred = if versioned {

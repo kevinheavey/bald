@@ -56,11 +56,15 @@ fn pin() -> Pinned {
 #[test]
 fn pinned_code_reaches_new_writable_data_through_a_strong_provider() {
     let mut changed = vec![object(false), object(true)];
-    assert!(preflight(&changed, true).unwrap_err().contains("early writable-data refusal"));
+    assert!(
+        bald_test_support_par::par(|par| preflight(par, &changed, true))
+            .unwrap_err()
+            .contains("early writable-data refusal")
+    );
     // A root remains pinned when an edit moves its definition between units.
     changed[0].old.globals.clear();
     changed[1].old.globals.insert(b"root".to_vec(), pin());
-    assert!(preflight(&changed, true).is_err());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_err());
 }
 
 #[test]
@@ -68,8 +72,8 @@ fn dead_code_and_unchanged_pins_do_not_start_the_walk() {
     let mut changed = vec![object(false), object(true)];
     changed[0].old.globals.clear();
     changed[1].old.globals.insert(b"helper".to_vec(), pin());
-    assert!(preflight(&changed, true).is_ok());
-    assert!(preflight(&changed, false).is_err());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, false)).is_err());
 }
 
 #[test]
@@ -77,27 +81,27 @@ fn already_present_code_or_data_and_newly_selected_objects_are_allowed() {
     for present in [4, 5] {
         let mut changed = vec![object(false), object(true)];
         changed[1].old.present.as_mut().unwrap().insert(present, 4096);
-        assert!(preflight(&changed, true).is_ok());
+        assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
     }
     let mut changed = vec![object(false), object(true)];
     changed[1].old.present = None;
-    assert!(preflight(&changed, true).is_ok());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
 }
 
 #[test]
 fn weak_and_ambiguous_definitions_stay_with_the_late_proof() {
     let mut changed = vec![object(false), object(true)];
     changed[1].object.symbols[2].info = STB_WEAK << 4;
-    assert!(preflight(&changed, true).is_ok());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
     let changed = vec![object(false), object(true), object(true)];
-    assert!(preflight(&changed, true).is_ok());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
 }
 
 #[test]
 fn local_undefined_references_do_not_follow_global_providers() {
     let mut changed = vec![object(false), object(true)];
     changed[0].object.symbols[2].info = STB_LOCAL << 4;
-    assert!(preflight(&changed, true).is_ok());
+    assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
 }
 
 #[test]
@@ -105,6 +109,6 @@ fn comdat_roots_and_providers_stay_with_the_late_proof() {
     for k in [0, 1] {
         let mut changed = vec![object(false), object(true)];
         changed[k].object.groups.push(Group { signature: b"signature", comdat: true, members: vec![4] });
-        assert!(preflight(&changed, true).is_ok());
+        assert!(bald_test_support_par::par(|par| preflight(par, &changed, true)).is_ok());
     }
 }

@@ -33,7 +33,7 @@ fn the_open_takes_the_reserved_file() {
     assert!(len == LEN as u64 || len == 0, "{len}");
     file.set_len(4096).unwrap();
     drop(file);
-    drop(transaction.commit().map_err(|failure| failure.error).unwrap());
+    drop(bald_test_support_par::par(|par| transaction.commit(par)).map_err(|failure| failure.error).unwrap());
     assert_eq!(fs::metadata(&path).unwrap().len(), 4096);
     assert!(working_files(directory.path()).is_empty());
 }

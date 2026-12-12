@@ -51,7 +51,7 @@ where
     let names = |entry: EntryRef<'table>| bound.may_hold(std::ptr::from_ref(entry.state(lazy)) as usize);
     let names = (!regular_bindings.is_empty()).then_some(&names as &(dyn Fn(EntryRef<'table>) -> bool + Sync));
     // Idle link-pool workers split while this thread sets up (no walk needed).
-    let build = || bald_resolve_extract_walks::Walks::build(lazy, end, members, names);
+    let build = |par: &bald_par::Par| bald_resolve_extract_walks::Walks::build(par, lazy, end, members, names);
     // The filter spares nearly every name the hash lookup.
     let binds = |bindings: &Bindings, name: bald_resolve_lazy_table::EntryRef<'table>| {
         let key = std::ptr::from_ref(name.state(lazy)) as usize;
@@ -100,7 +100,7 @@ where
         }
         (repeats, read, waiting, eager_strong)
     };
-    let ((mut repeats, read, mut waiting, eager_strong), walks) = par.join(|par| setup(par), |_| build());
+    let ((mut repeats, read, mut waiting, eager_strong), walks) = par.join(|par| setup(par), |par| build(par));
     let mut next_read = 0;
     let mut now = 0;
     let mut defined = 0;

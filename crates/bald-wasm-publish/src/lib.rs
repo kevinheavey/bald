@@ -4,6 +4,7 @@ use anyhow::Result;
 use bald_input_cache_io::output_digest::OutputDigests;
 
 pub fn publish(
+    par: &bald_par::Par,
     opts: &bald_wasm_options::Options,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     linked: bald_wasm_output::output::Linked,
@@ -42,7 +43,7 @@ pub fn publish(
         }
         saved.publish(Some((tmp.path(), &opts.output)), check)?;
         if full_image && let Some(digests) = digests {
-            bald_par::temp_root(|par| digests.note_written(par, &opts.output, &[&bytes]));
+            digests.note_written(par, &opts.output, &[&bytes]);
         }
         return Ok(());
     }
@@ -64,7 +65,7 @@ pub fn publish(
     }
     // The bytes are the output: where the cache needs its digest, hash them.
     if let Some(digests) = digests {
-        bald_par::temp_root(|par| digests.note_written(par, &opts.output, &[&bytes]));
+        digests.note_written(par, &opts.output, &[&bytes]);
     }
     bald_wasm_output::output::publish(tmp, &opts.output)
 }

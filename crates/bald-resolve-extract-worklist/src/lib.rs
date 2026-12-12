@@ -203,7 +203,7 @@ fn seed_merge_is_parallel(file_seeds: &[FileSeed<'_, '_>]) -> bool {
     EXTRACTION.parallel_seed_merge(seeds)
 }
 
-pub fn apply_definitions(file_seeds: &[FileSeed<'_, '_>]) {
+pub fn apply_definitions(par: &bald_par::Par, file_seeds: &[FileSeed<'_, '_>]) {
     // Definition states form a monotone max lattice, so this fold is order
     // independent and runs per file in parallel.
     // One large file's definitions would otherwise run alone (Chrome
@@ -216,17 +216,16 @@ pub fn apply_definitions(file_seeds: &[FileSeed<'_, '_>]) {
             file.definitions.iter().for_each(|definition| definition.apply());
         }
     };
-    bald_par::temp_root(|par| {
-        if seed_merge_is_parallel(file_seeds) {
-            par.iter(file_seeds).for_each_par(apply_file);
-        } else {
-            file_seeds.iter().for_each(|file| apply_file(par, file));
-        }
-    });
+    if seed_merge_is_parallel(file_seeds) {
+        par.iter(file_seeds).for_each_par(apply_file);
+    } else {
+        file_seeds.iter().for_each(|file| apply_file(par, file));
+    }
 }
 
 #[expect(clippy::too_many_arguments, reason = "the seeds, shadow facts and output queues are independent")]
 pub fn queue_file_seeds<'link, 'table>(
+    par: &bald_par::Par,
     file_seeds: &[FileSeed<'link, 'table>],
     shadows: &DsoShadows,
     commons: &bald_resolve_extract_shadows::commons::Commons,
@@ -278,14 +277,12 @@ pub fn queue_file_seeds<'link, 'table>(
         }
         return;
     }
-    bald_par::temp_root(|par| {
-        let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> =
-            par.iter(file_seeds).enumerate().map(|(file_index, file)| filter(file_index, file)).collect();
-        let (entries, file_causes): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
-        // In place: extending from a flattened copy moves it all serially.
-        bald_parallel_write::append_runs(par, None, queue, entries.iter().map(Vec::as_slice));
-        bald_parallel_write::append_runs(par, None, causes, file_causes.iter().map(Vec::as_slice));
-    });
+    let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> =
+        par.iter(file_seeds).enumerate().map(|(file_index, file)| filter(file_index, file)).collect();
+    let (entries, file_causes): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
+    // In place: extending from a flattened copy moves it all serially.
+    bald_parallel_write::append_runs(par, None, queue, entries.iter().map(Vec::as_slice));
+    bald_parallel_write::append_runs(par, None, causes, file_causes.iter().map(Vec::as_slice));
 }
 
 /// Whether a seed reference still needs a provider once every definition is

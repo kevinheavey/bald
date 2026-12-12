@@ -63,6 +63,7 @@ pub fn settle(resolution: &mut Resolution<'_>, flags: &[u8]) {
 /// GNU chooses as-needed libraries before GC. Before parallel relocation reads, settle discarded weak/waived
 /// definitions as though those libraries had never supplied the name.
 pub fn settle_dropped<'link>(
+    par: &bald_par::Par,
     files: &[bald_input_types::FileRef<'link>],
     dsos: &[bald_dynamic::SharedObject<'link>],
     resolution: &mut Resolution<'link>,
@@ -103,18 +104,16 @@ pub fn settle_dropped<'link>(
     } else {
         bald_layout_dyn_select::ImportFlags::default()
     };
-    let selected = bald_par::temp_root(|par| {
-        bald_layout_dyn_select::select_dynamic_inputs(
-            par,
-            files,
-            dsos,
-            resolution,
-            options,
-            &flags,
-            &candidates,
-            &resolution.strong_dynamic_references,
-        )
-    })?;
+    let selected = bald_layout_dyn_select::select_dynamic_inputs(
+        par,
+        files,
+        dsos,
+        resolution,
+        options,
+        &flags,
+        &candidates,
+        &resolution.strong_dynamic_references,
+    )?;
     for id in candidates {
         if selected.effective_dynamic.get(&id).is_some_and(|metadata| metadata.source.dso().is_none()) {
             let global = &mut resolution.globals[id.index()];

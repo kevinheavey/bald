@@ -122,18 +122,12 @@ impl<'link> Bin<'link> {
     /// merge write plan is not copied: address assignment only carries it
     /// into the layout, so a caller retrying layout moves the real plan into
     /// whichever duplicate becomes final.
-    pub fn duplicate(&self, storage: &'link bald_input_storage::LinkStorage) -> Self {
+    pub fn duplicate(&self, par: &bald_par::Par, storage: &'link bald_input_storage::LinkStorage) -> Self {
         use rayon::prelude::*;
-        let (placements, merge) = bald_par::temp_root(|par| {
-            par.join(
-                |par| {
-                    par.iter(&self.placements)
-                        .map(|table| storage.with_arena(|arena| arena.copy_slice(table)))
-                        .collect()
-                },
-                |par| par.iter(&self.merge).map(|map| map.duplicate(storage)).collect(),
-            )
-        });
+        let (placements, merge) = par.join(
+            |par| par.iter(&self.placements).map(|table| storage.with_arena(|arena| arena.copy_slice(table))).collect(),
+            |par| par.iter(&self.merge).map(|map| map.duplicate(storage)).collect(),
+        );
         Self {
             outsecs: self.outsecs.clone(),
             placements,
@@ -165,7 +159,7 @@ impl<'link> Bin<'link> {
     /// output sections. Relaxation deletes code bytes only, so nothing else
     /// a binning decides can differ. `false` (and this binning is unusable)
     /// when `core` places a section elsewhere.
-    pub fn graft_code(&mut self, core: &BinCore<'link>) -> bool {
+    pub fn graft_code(&mut self, par: &bald_par::Par, core: &BinCore<'link>) -> bool {
         use bald_elf_types::SHF_EXECINSTR;
         use rayon::prelude::*;
         let code: Vec<bool> = core.outsecs.secs.iter().map(|section| section.flags & SHF_EXECINSTR != 0).collect();
@@ -193,22 +187,20 @@ impl<'link> Bin<'link> {
             }
         }
         let placements = &mut self.placements;
-        bald_par::temp_root(|par| {
-            par.iter_mut(placements).zip(&core.placements).all(|(mine, theirs)| {
-                mine.len() == theirs.len()
-                    && mine.iter_mut().zip(theirs.iter()).all(|(mine, theirs)| {
-                        let Some(output) = theirs.out_sec.output_section() else {
-                            return true;
-                        };
-                        if mine.out_sec != theirs.out_sec {
-                            return false;
-                        }
-                        if code[output.index()] {
-                            mine.offset = theirs.offset;
-                        }
-                        true
-                    })
-            })
+        par.iter_mut(placements).zip(&core.placements).all(|(mine, theirs)| {
+            mine.len() == theirs.len()
+                && mine.iter_mut().zip(theirs.iter()).all(|(mine, theirs)| {
+                    let Some(output) = theirs.out_sec.output_section() else {
+                        return true;
+                    };
+                    if mine.out_sec != theirs.out_sec {
+                        return false;
+                    }
+                    if code[output.index()] {
+                        mine.offset = theirs.offset;
+                    }
+                    true
+                })
         })
     }
 

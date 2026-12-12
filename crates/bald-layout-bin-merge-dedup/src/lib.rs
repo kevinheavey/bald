@@ -85,6 +85,7 @@ impl<'link> Prescanned<'link> {
     /// already recorded cache metadata; recording twice can mix shard widths.
     pub fn reconcile(
         self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         cache: CacheRecorder<'link>,
         files: &[FileRef<'link>],
@@ -115,13 +116,19 @@ impl<'link> Prescanned<'link> {
                     RetainedScans::Small(scans) => ScannedSectionsAny::Small(subset_scans(scans, &keep)),
                     RetainedScans::Large(scans) => ScannedSectionsAny::Large(subset_scans(scans, &keep)),
                 };
-                return record_and_dedup(storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming);
+                return record_and_dedup(
+                    par,
+                    storage,
+                    CacheHandles::new(None).recorder(),
+                    files,
+                    inputs,
+                    scanned,
+                    naming,
+                );
             }
         }
-        let scanned = bald_par::temp_root(|par| {
-            scan_merge_sections_dispatch(par, storage, cache.read(), files, inputs, naming.relocatable)
-        })?;
-        record_and_dedup(storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming)
+        let scanned = scan_merge_sections_dispatch(par, storage, cache.read(), files, inputs, naming.relocatable)?;
+        record_and_dedup(par, storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming)
     }
 }
 
@@ -151,36 +158,38 @@ fn collect_merge_inputs(
 /// only on input contents; the completed mark is applied to those fragment
 /// maps later.
 pub fn prescan_merge<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
     pre: &PreClass,
 ) -> Result<Prescanned<'link>> {
-    let merge_inputs = bald_par::temp_root(|par| collect_merge_inputs(par, pre, None));
-    prescan_merge_inputs(storage, cache_session, files, pre, merge_inputs)
+    let merge_inputs = collect_merge_inputs(par, pre, None);
+    prescan_merge_inputs(par, storage, cache_session, files, pre, merge_inputs)
 }
 
 fn prescan_merge_inputs<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
     pre: &PreClass,
     merge_inputs: Vec<InputSectionId>,
 ) -> Result<Prescanned<'link>> {
-    if let Some(dedup) = prescan_grouped(storage, cache_session, files, &merge_inputs, pre.naming)? {
+    if let Some(dedup) = prescan_grouped(par, storage, cache_session, files, &merge_inputs, pre.naming)? {
         return Ok(Prescanned { merge_inputs, dedup, scans: None });
     }
-    let scanned = bald_par::temp_root(|par| {
-        scan_merge_sections_dispatch(par, storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)
-    })?;
+    let scanned =
+        scan_merge_sections_dispatch(par, storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)?;
     let scans = Some(retain_scans(&scanned));
-    let dedup = record_and_dedup(storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
+    let dedup = record_and_dedup(par, storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })
 }
 
 /// `prescan_merge` using fragment scans prepared beside archive parsing when
 /// available. The global, order-sensitive dedup remains exactly where it was.
 pub fn prescan_merge_pipelined<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -188,11 +197,12 @@ pub fn prescan_merge_pipelined<'link>(
     loaded_indices: &[usize],
     pipeline: &MergePipeline<'link>,
 ) -> Result<Prescanned<'link>> {
-    let merge_inputs = bald_par::temp_root(|par| collect_merge_inputs(par, pre, None));
-    prescan_merge_pipelined_inputs(storage, cache_session, files, pre, (loaded_indices, pipeline), merge_inputs)
+    let merge_inputs = collect_merge_inputs(par, pre, None);
+    prescan_merge_pipelined_inputs(par, storage, cache_session, files, pre, (loaded_indices, pipeline), merge_inputs)
 }
 
 fn prescan_merge_pipelined_inputs<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -200,26 +210,25 @@ fn prescan_merge_pipelined_inputs<'link>(
     (loaded_indices, pipeline): (&[usize], &MergePipeline<'link>),
     merge_inputs: Vec<InputSectionId>,
 ) -> Result<Prescanned<'link>> {
-    let scanned = bald_par::temp_root(|par| {
-        scan_merge_sections_dispatch_pipelined(
-            par,
-            storage,
-            cache_session.read(),
-            files,
-            &merge_inputs,
-            pre.naming.relocatable,
-            loaded_indices,
-            pipeline,
-        )
-    })?;
+    let scanned = scan_merge_sections_dispatch_pipelined(
+        par,
+        storage,
+        cache_session.read(),
+        files,
+        &merge_inputs,
+        pre.naming.relocatable,
+        loaded_indices,
+        pipeline,
+    )?;
     let scans = Some(retain_scans(&scanned));
-    let dedup = record_and_dedup(storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
+    let dedup = record_and_dedup(par, storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })
 }
 
 /// `prescan_merge`, or `prescan_merge_pipelined` given archive parsing's
 /// loaded indices and fragment scans.
 pub fn prescan_merge_with<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -227,10 +236,12 @@ pub fn prescan_merge_with<'link>(
     pipeline: Option<(&[usize], &MergePipeline<'link>)>,
     discarded: &[Option<Vec<bool>>],
 ) -> Result<Prescanned<'link>> {
-    let merge_inputs = bald_par::temp_root(|par| collect_merge_inputs(par, pre, Some(discarded)));
+    let merge_inputs = collect_merge_inputs(par, pre, Some(discarded));
     match pipeline {
-        Some(pipeline) => prescan_merge_pipelined_inputs(storage, cache_session, files, pre, pipeline, merge_inputs),
-        None => prescan_merge_inputs(storage, cache_session, files, pre, merge_inputs),
+        Some(pipeline) => {
+            prescan_merge_pipelined_inputs(par, storage, cache_session, files, pre, pipeline, merge_inputs)
+        }
+        None => prescan_merge_inputs(par, storage, cache_session, files, pre, merge_inputs),
     }
 }
 
@@ -242,6 +253,7 @@ const GROUPED_MAX_BYTES: u64 = 512 << 20;
 /// scanned and deduplicated a group of sections at a time. `None` where the
 /// per-section route runs instead.
 fn prescan_grouped<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -266,7 +278,7 @@ fn prescan_grouped<'link>(
     {
         return Ok(None);
     }
-    let Some(grouped) = bald_layout_bin_merge_grouped::scan(files, merge_inputs)? else {
+    let Some(grouped) = bald_layout_bin_merge_grouped::scan(par, files, merge_inputs)? else {
         return Ok(None);
     };
     let n = merge_inputs.len();
@@ -281,9 +293,7 @@ fn prescan_grouped<'link>(
         name_alloc: _,
         representative_bytes,
         sec_ni,
-    } = bald_par::temp_root(|par| {
-        merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| grouped.fragments(si))
-    })?;
+    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| grouped.fragments(si))?;
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     let many_merge_frags = representative_frags >= 65_536;
     let unique_heavy = many_merge_frags && representative_bytes >= representative_frags as u64 * 96;
@@ -300,8 +310,8 @@ fn prescan_grouped<'link>(
         .collect();
     let name_index: Vec<u32> = sec_ni.iter().map(|name| name.index() as u32).collect();
     let inputs = bald_layout_bin_merge_grouped::Inputs { name: &name_index, align: &sec_align, data: &merge_data };
-    let (results, outs) = bald_layout_bin_merge_grouped::dedup(&grouped, inputs, &capacity, many_merge_frags);
-    let frag_tables = bald_layout_bin_merge_grouped::tables(storage, &grouped, &results);
+    let (results, outs) = bald_layout_bin_merge_grouped::dedup(par, &grouped, inputs, &capacity, many_merge_frags);
+    let frag_tables = bald_layout_bin_merge_grouped::tables(par, storage, &grouped, &results);
     static NO_OFFSETS: [u32; LARGE_MERGE_OFFSETS] = [0; LARGE_MERGE_OFFSETS];
     Ok(Some(PreDedup::Large(PreDedupN {
         scanned: vec![(&[][..], &NO_OFFSETS); n],
@@ -360,6 +370,7 @@ fn record_and_strip<'link, const OFFSETS: usize>(
 }
 
 pub fn record_and_dedup<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
@@ -367,7 +378,7 @@ pub fn record_and_dedup<'link>(
     scanned: ScannedSectionsAny<'link>,
     naming: OrphanNaming,
 ) -> Result<PreDedup<'link>> {
-    bald_par::temp_root(|par| match scanned {
+    match scanned {
         ScannedSectionsAny::Small(scanned) => {
             let scans = record_and_strip(cache_session, files, merge_inputs, scanned);
             Ok(PreDedup::Small(dedup_frags::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
@@ -390,7 +401,7 @@ pub fn record_and_dedup<'link>(
                 naming,
             )?))
         }
-    })
+    }
 }
 
 /// Everything about SHF_MERGE dedup that depends only on section CONTENT:
@@ -602,9 +613,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         name_alloc,
         representative_bytes,
         sec_ni,
-    } = bald_par::temp_root(|par| {
-        merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].0.len())
-    })?;
+    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].0.len())?;
     // The fragment tables don't depend on interning order, so allocate them
     // in parallel; content shards fill them below.
     let mut frag_table_of = Vec::with_capacity(nsec);

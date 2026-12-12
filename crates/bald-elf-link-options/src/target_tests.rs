@@ -15,11 +15,14 @@ fn architecture_options_are_validated_after_target_selection() {
         ("--pcrel-optimize", Arch::Ppc64),
     ] {
         let diagnostics = Diagnostics::default();
-        let ControlFlow::Continue(args) = bald_args::parse_with_diagnostics_and_program(
-            &diagnostics,
-            [option, "input.o"].into_iter(),
-            Some(OsStr::new("ld.lld")),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            bald_args::parse_with_diagnostics_and_program(
+                par,
+                &diagnostics,
+                [option, "input.o"].into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+        })
         .unwrap() else {
             panic!("expected arguments");
         };
@@ -32,11 +35,14 @@ fn architecture_options_are_validated_after_target_selection() {
     {
         for program in ["ld", "ld.lld"] {
             let diagnostics = Diagnostics::default();
-            let ControlFlow::Continue(mut args) = bald_args::parse_with_diagnostics_and_program(
-                &diagnostics,
-                ["-z", option, "input.o"].into_iter(),
-                Some(OsStr::new(program)),
-            )
+            let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
+                bald_args::parse_with_diagnostics_and_program(
+                    par,
+                    &diagnostics,
+                    ["-z", option, "input.o"].into_iter(),
+                    Some(OsStr::new(program)),
+                )
+            })
             .unwrap() else {
                 panic!("expected arguments");
             };

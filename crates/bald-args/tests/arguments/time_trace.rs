@@ -24,11 +24,19 @@ fn trace_options_use_one_default_and_the_last_destination() {
             (vec!["--time-trace=first.json", "--time-trace=chosen.json"], "chosen.json"),
         ] {
             let output: &[&str] = if program == "lld-link" { &["/out:image.out"] } else { &["-o", "image.out"] };
-            let parsed = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                target.iter().copied().chain(flags.iter().copied()).chain(output.iter().copied()).chain(["input.o"]),
-                Some(OsStr::new(program)),
-            )
+            let parsed = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    target
+                        .iter()
+                        .copied()
+                        .chain(flags.iter().copied())
+                        .chain(output.iter().copied())
+                        .chain(["input.o"]),
+                    Some(OsStr::new(program)),
+                )
+            })
             .unwrap_or_else(|error| panic!("{program} {target:?} {flags:?}: {error}"));
             let ControlFlow::Continue(args) = parsed else { panic!("unexpected print request") };
             assert_eq!(args.common.time_trace.as_deref(), Some(Path::new(expected)), "{program} {flags:?}");
@@ -44,11 +52,14 @@ fn llvm_plugin_trace_aliases_share_the_destination_order() {
         vec!["--plugin-opt=time-trace=first.json", "--time-trace"],
         vec!["-plugin-opt", "time-trace="],
     ] {
-        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            flags.iter().copied().chain(["-o", "image.out", "input.o"]),
-            Some(OsStr::new("ld.lld")),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                flags.iter().copied().chain(["-o", "image.out", "input.o"]),
+                Some(OsStr::new("ld.lld")),
+            )
+        })
         .unwrap() else {
             panic!("unexpected print request")
         };
@@ -60,20 +71,23 @@ fn llvm_plugin_trace_aliases_share_the_destination_order() {
 fn derived_trace_and_debug_names_use_the_last_request_and_final_image() {
     for output in ["-", "./-", "dir/image.bin"] {
         for debug in ["--separate-debug-file", "--separate-debug-file="] {
-            let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                [
-                    "--time-trace=named",
-                    "--separate-debug-file=named.dbg",
-                    "-o",
-                    output,
-                    debug,
-                    "--time-trace",
-                    "input.o",
-                ]
-                .into_iter(),
-                Some(OsStr::new("ld.lld")),
-            )
+            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    [
+                        "--time-trace=named",
+                        "--separate-debug-file=named.dbg",
+                        "-o",
+                        output,
+                        debug,
+                        "--time-trace",
+                        "input.o",
+                    ]
+                    .into_iter(),
+                    Some(OsStr::new("ld.lld")),
+                )
+            })
             .unwrap() else {
                 panic!("unexpected print request")
             };
@@ -98,11 +112,14 @@ fn explicit_and_derived_trace_names_are_rebased_once() {
         ("--time-trace", "/root/images/image.time-trace.json"),
         ("--time-trace=local.json", "local.json"),
     ] {
-        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            [flag, "-o", "/images/image", "in.o", "--chroot", "/root"].into_iter(),
-            Some(OsStr::new("ld.lld")),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                [flag, "-o", "/images/image", "in.o", "--chroot", "/root"].into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+        })
         .unwrap() else {
             panic!("unexpected print request")
         };

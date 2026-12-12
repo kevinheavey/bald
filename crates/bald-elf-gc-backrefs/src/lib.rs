@@ -137,6 +137,7 @@ fn references<'link, T: ExtractionInput<'link>>(files: &[T]) -> Facts<'link> {
 }
 
 fn object<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     pre: &PreParsed<'link>,
     index: usize,
@@ -152,7 +153,7 @@ fn object<'link>(
             if data.starts_with(b"\x7fELF") && !file.is_plugin_input() =>
         {
             pre.remember_globals(index, meta);
-            pre.fill(storage, index, name, data, (file.archive_name_len(), file.rank()))
+            pre.fill(par, storage, index, name, data, (file.archive_name_len(), file.rank()))
         }
         ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
     }
@@ -214,6 +215,7 @@ fn filtered<'link>(
 
 #[expect(clippy::too_many_arguments, reason = "rare replay preserves the selector's existing phase inputs")]
 pub fn replay<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     files: &[InputRef<'_, 'link>],
@@ -250,8 +252,8 @@ pub fn replay<'link>(
     let mut changed = false;
     for (index, file) in files.iter().enumerate() {
         let summary = if selected.live[index] && order.common_backward(earliest, index) {
-            object(storage, pre, index, file)
-                .and_then(|object| proof::dead_references(storage, cache, object, index, &facts.external, &roots))
+            object(par, storage, pre, index, file)
+                .and_then(|object| proof::dead_references(par, storage, cache, object, index, &facts.external, &roots))
                 .and_then(|(object, mut dead)| {
                     for (symbol, omit) in object.symbols[object.first_global..].iter().zip(&mut dead) {
                         *omit &= facts
@@ -276,7 +278,7 @@ pub fn replay<'link>(
     // The final materializer still owns `files`, not these temporary views.
     let views: Vec<_> =
         files.iter().zip(&summaries).map(|(&file, summary)| summary.as_ref().map_or(file, InputRef::Summary)).collect();
-    bald_resolve_extract::select_live_pipelined_globs(storage, &views, roots, None, None, why, globs).map(Some)
+    bald_resolve_extract::select_live_pipelined_globs(par, storage, &views, roots, None, None, why, globs).map(Some)
 }
 
 #[cfg(test)]

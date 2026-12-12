@@ -163,11 +163,9 @@ pub fn after_publish(cache: CacheRead<'_>, output: &Path, map: &Path, transactio
         let manifest = input_manifest(cache_read);
         let retract = path(&cache);
         transaction.after_publish(
-            move || {
+            move |par| {
                 if let Some(manifest) = manifest {
-                    // The transaction runs this callback, which gets no `Par`, at
-                    // publication: a root until `publish` hands its callbacks one.
-                    bald_par::temp_root(|par| save(par, &cache, &output, &map, manifest));
+                    save(par, &cache, &output, &map, manifest);
                 } else {
                     let _ = std::fs::remove_file(path(&cache));
                 }
@@ -181,13 +179,14 @@ pub fn after_publish(cache: CacheRead<'_>, output: &Path, map: &Path, transactio
 
 /// Recreate the map even if a build system deleted or edited its old copy.
 pub fn replay(
+    par: &bald_par::Par,
     cache: CacheRead<'_>,
     output: &Path,
     map: &Path,
     bytes: &[u8],
     transaction: &bald_output_io::OutputTransaction,
 ) -> anyhow::Result<()> {
-    bald_output_io::write_artifact(map, bytes, transaction)?;
+    bald_output_io::write_artifact(par, map, bytes, transaction)?;
     after_publish(cache, output, map, transaction);
     Ok(())
 }

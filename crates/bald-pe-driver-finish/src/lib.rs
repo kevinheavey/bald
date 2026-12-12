@@ -55,7 +55,7 @@ pub fn finish<'link>(
     // Refuse a report that would replace an input before the image is
     // written: reusing the previous output's file consumes it.
     for report in map_files.iter().copied().chain(pe_args.pdb.as_deref()) {
-        output_transaction.check_artifact(report)?;
+        bald_par::temp_root(|par| output_transaction.check_artifact(par, report))?;
     }
     let command_dll = dll;
     let dll = dll
@@ -555,7 +555,7 @@ pub fn finish<'link>(
         && !bald_special_output::is_special(output);
     let image_file = bald_par::Mutex::new(None);
     let map_output = |len: usize, room: usize| {
-        let file = bald_output_io::create_artifact(output, output_transaction).ok()?;
+        let file = bald_par::temp_root(|par| bald_output_io::create_artifact(par, output, output_transaction)).ok()?;
         let image = file.try_clone().ok().and_then(|view| bald_pe_image_buf::ImageBuf::mapped(view, len, room));
         image_file.with(|image_file| *image_file = Some(file));
         image
@@ -618,9 +618,7 @@ pub fn finish<'link>(
     // the inputs outlive the link's storage, which holds them until the link ends.
     let (objects, opts): (&'link Vec<coff::CoffObject<'link>>, &'link PeOptions) =
         unsafe { (input_context.storage().retain_borrowed(objects), input_context.storage().retain_borrowed(opts)) };
-    selection_facts
-        .into_iter()
-        .for_each(|record| input_context.defer(move |_| bald_par::temp_root(|par| record(par, objects))));
+    selection_facts.into_iter().for_each(|record| input_context.defer(move |par, _| record(par, objects)));
     // Released first, the archives' record joins the deferred one; worked out
     // beside the link, it took cores and memory bandwidth the link needs.
     let (archive_sender, late_archive_sender) =
@@ -643,12 +641,16 @@ pub fn finish<'link>(
         Ok(if let Some(path) = &pe_args.pdb {
             // Mapped and faulted in as its size becomes known (Windows).
             let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
-            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(size, populate);
-            let hint = |lower| pdb.hint(lower);
+            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+                bald_par::temp_root(|par| pdb.write(par, size, populate))
+            };
+            let hint = |lower| bald_par::temp_root(|par| pdb.hint(par, lower));
             let mut write_stripped = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
                 let path = pe_args.pdb_stripped.as_ref().expect("stripped PDB output was requested");
-                bald_output_io::write_pdb_artifact(path, size, output_transaction, populate)
-                    .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
+                bald_par::temp_root(|par| {
+                    bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
+                })
+                .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
             };
             let stripped: &mut bald_pdb_model::OutputWriter<'_> = &mut write_stripped;
             let writers = bald_pdb_model::OutputWriters {
@@ -708,7 +710,7 @@ pub fn finish<'link>(
     }
     if let Some(path) = &pe_args.full_path_rsp {
         let response = bald_pe_write_types::full_path_rsp(response_paths.as_deref().unwrap_or_default());
-        bald_output_io::write_artifact(path, &response, output_transaction)
+        bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &response, output_transaction))
             .with_context(|| format!("cannot create {}", path.display()))?;
     }
     let manifest = bald_pe_driver_types::manifest_path(pe_args, name).or_else(|| {
@@ -725,46 +727,51 @@ pub fn finish<'link>(
     });
     if let Some(path) = manifest {
         let manifest = resources::default_manifest(objects, pe_args)?;
-        bald_output_io::write_artifact(&path, manifest.as_bytes(), output_transaction)
+        bald_par::temp_root(|par| bald_output_io::write_artifact(par, &path, manifest.as_bytes(), output_transaction))
             .with_context(|| format!("cannot create manifest {}", path.display()))?;
     }
     for (map, paths) in [(&linked.map, lld_map_files), (&linked.msvc_map, msvc_map_files)] {
         for path in paths.iter().filter(|_| map.is_some()) {
-            bald_output_io::write_artifact(path, map.as_deref().unwrap(), output_transaction)
-                .with_context(|| format!("cannot create map file {}", path.display()))?;
+            bald_par::temp_root(|par| {
+                bald_output_io::write_artifact(par, path, map.as_deref().unwrap(), output_transaction)
+            })
+            .with_context(|| format!("cannot create map file {}", path.display()))?;
         }
     }
     if let (Some(path), Some(rvas)) = (&pe_args.base_file, &linked.base_relocations) {
         let bytes: Vec<u8> = rvas.iter().flat_map(|rva| rva.to_le_bytes()).collect();
-        bald_output_io::write_artifact(path, &bytes, output_transaction)
+        bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &bytes, output_transaction))
             .with_context(|| format!("cannot create base file {}", path.display()))?;
     }
     if let Some(path) = &pe_args.output_def {
-        bald_output_io::write_artifact(
-            path,
-            &if pe_args.lld_output_def || ld_lld {
-                bald_pe_implib::image_def::definition_file(&linked.exports, &linked.image)
-            } else {
-                let mut file = driver_definition_file(
-                    definition_name,
-                    dll.then_some(opts.dll_name.as_slice()),
-                    &linked.exports,
-                    (!ld_lld && !pe_args.lld_link).then_some(pe_args.leading_underscore.unwrap_or(i386)),
-                    opts.image_base,
-                );
-                // GNU repeats the input .def's other statements after LIBRARY.
-                if let Some(definition) = module_definition.as_ref().filter(|_| !pe_args.lld_link) {
-                    let at = if file.starts_with(b"LIBRARY") || file.starts_with(b"NAME") {
-                        file.iter().position(|&b| b == b'\n').map_or(file.len(), |n| n + 1)
-                    } else {
-                        0
-                    };
-                    file.splice(at..at, definition.gnu_output_def_header());
-                }
-                file
-            },
-            output_transaction,
-        )
+        bald_par::temp_root(|par| {
+            bald_output_io::write_artifact(
+                par,
+                path,
+                &if pe_args.lld_output_def || ld_lld {
+                    bald_pe_implib::image_def::definition_file(&linked.exports, &linked.image)
+                } else {
+                    let mut file = driver_definition_file(
+                        definition_name,
+                        dll.then_some(opts.dll_name.as_slice()),
+                        &linked.exports,
+                        (!ld_lld && !pe_args.lld_link).then_some(pe_args.leading_underscore.unwrap_or(i386)),
+                        opts.image_base,
+                    );
+                    // GNU repeats the input .def's other statements after LIBRARY.
+                    if let Some(definition) = module_definition.as_ref().filter(|_| !pe_args.lld_link) {
+                        let at = if file.starts_with(b"LIBRARY") || file.starts_with(b"NAME") {
+                            file.iter().position(|&b| b == b'\n').map_or(file.len(), |n| n + 1)
+                        } else {
+                            0
+                        };
+                        file.splice(at..at, definition.gnu_output_def_header());
+                    }
+                    file
+                },
+                output_transaction,
+            )
+        })
         .with_context(|| format!("cannot create definition file {}", path.display()))?;
     }
     if let Some(path) = out_implib
@@ -783,7 +790,7 @@ pub fn finish<'link>(
             bald_pe_implib::gnu_import_library(opts.machine, &opts.dll_name, &linked.exports, extras)?
         };
         if !(incremental || pe_args.debug) || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
-            bald_output_io::write_artifact(path, &bytes, output_transaction)
+            bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &bytes, output_transaction))
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }
     }
@@ -823,7 +830,7 @@ pub fn finish<'link>(
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
     let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
-    input_context.defer_before_cache(move |context| {
+    input_context.defer_before_cache(move |_, context| {
         if let Some((sender, paths, datas)) = late_archives {
             let _ =
                 sender.send(bald_pe_incr_archive::record(&paths, &datas, delay_load, auto_import, auto_import_linear));
@@ -849,7 +856,7 @@ pub fn finish<'link>(
         if patch.is_some()
             && let Some((output, pdb, cache)) = retained
         {
-            context.defer(move |_| bald_pe_driver_relink_commit::retain_outputs(&output, pdb.as_deref(), &cache));
+            context.defer(move |_, _| bald_pe_driver_relink_commit::retain_outputs(&output, pdb.as_deref(), &cache));
         }
     });
     timer.phase("pe-write");

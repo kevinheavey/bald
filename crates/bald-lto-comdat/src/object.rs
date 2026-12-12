@@ -113,14 +113,18 @@ pub fn bytes(keys: &[&[u8]]) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-pub fn holder<'link>(storage: &'link LinkStorage, keys: &[&[u8]]) -> Result<FileRef<'link>> {
+pub fn holder<'link>(par: &bald_par::Par, storage: &'link LinkStorage, keys: &[&[u8]]) -> Result<FileRef<'link>> {
     let data = storage.retain(bytes(keys)?);
-    Ok(bald_par::temp_root(|par| parse_object(par, storage, "<bald IR COMDAT owners>", data.as_slice()))?)
+    Ok(parse_object(par, storage, "<bald IR COMDAT owners>", data.as_slice())?)
 }
 
 /// Weak undefined records retain visibility when codegen removes the only IR
 /// symbol carrying it. They supply no definition or strong extraction demand.
-pub fn visibility_holder<'link>(storage: &'link LinkStorage, symbols: &[(&[u8], u8)]) -> Result<FileRef<'link>> {
+pub fn visibility_holder<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    symbols: &[(&[u8], u8)],
+) -> Result<FileRef<'link>> {
     let names: Vec<_> = symbols.iter().map(|&(name, _)| name).collect();
     let mut data = bytes(&names)?;
     let headers = Le::get_at::<u64>(&data, 40) as usize;
@@ -137,5 +141,5 @@ pub fn visibility_holder<'link>(storage: &'link LinkStorage, symbols: &[(&[u8], 
         Le::put_at(&mut data, group + 4, 0u32);
     }
     let data = storage.retain(data);
-    Ok(bald_par::temp_root(|par| parse_object(par, storage, "<bald IR visibility>", data.as_slice()))?)
+    Ok(parse_object(par, storage, "<bald IR visibility>", data.as_slice())?)
 }

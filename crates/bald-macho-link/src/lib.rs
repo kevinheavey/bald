@@ -44,6 +44,7 @@ pub struct LinkedImage<'link> {
 }
 
 pub fn link<'link>(
+    par: &bald_par::Par,
     output: &Path,
     opts: &MachoOpts,
     objects: Vec<MachoObject<'link>>,
@@ -143,6 +144,7 @@ pub fn link<'link>(
         resolved_imports,
         hidden_weak,
     } = prepare(
+        par,
         PrepareOptions {
             previous_dylibs: opts.previous_dylibs,
             lto_references: opts.lto_references,
@@ -216,7 +218,7 @@ pub fn link<'link>(
         dylib_weak_exports: &dylib_weak_exports,
         mode,
     };
-    let mut weak_defs = bald_par::temp_root(|par| weak_definitions(par, &weak_inputs));
+    let mut weak_defs = weak_definitions(par, &weak_inputs);
     // A flat-namespace dylib reaches its own exports as the weak ones,
     // through stubs and bound slots, but bound by flat lookup.
     let interposable = if opts.flat_namespace { interposable_definitions(&weak_inputs) } else { FxHashSet::default() };
@@ -238,24 +240,22 @@ pub fn link<'link>(
         tlvp_names,
         tlvp_local,
         tlvp_owner,
-    } = bald_par::temp_root(|par| {
-        discover(
-            par,
-            DiscoveryInputs {
-                arch,
-                has_dyld: mode.has_dyld(),
-                objects: &objects,
-                live: live.as_ref(),
-                names: &names,
-                object_names: &object_names,
-                globals: &globals,
-                commons: &commons,
-                import_ordinal: &import_ordinal,
-                flat_ok,
-                weak_defs: &weak_defs,
-            },
-        )
-    });
+    } = discover(
+        par,
+        DiscoveryInputs {
+            arch,
+            has_dyld: mode.has_dyld(),
+            objects: &objects,
+            live: live.as_ref(),
+            names: &names,
+            object_names: &object_names,
+            globals: &globals,
+            commons: &commons,
+            import_ordinal: &import_ordinal,
+            flat_ok,
+            weak_defs: &weak_defs,
+        },
+    );
     if opts.header.objc_stubs_small
         && arch == Arch::Arm64
         && !objc_stub_names.is_empty()
@@ -424,9 +424,7 @@ pub fn link<'link>(
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
     let thunks = if arch == bald_macho_core::Arch::Arm64 {
-        bald_par::temp_root(|par| {
-            bald_macho_thunks::plan(par, &objects, &object_names, &mut out_secs, &mut placements)
-        })?
+        bald_macho_thunks::plan(par, &objects, &object_names, &mut out_secs, &mut placements)?
     } else {
         bald_macho_thunks::BranchThunks::default()
     };
@@ -555,45 +553,43 @@ pub fn link<'link>(
         local_got_rebases,
         tlvp_rebases,
         tlvp_imports,
-    } = bald_par::temp_root(|par| {
-        bald_macho_link_image::image::build(
-            par,
-            ImageRequest {
-                options: ImageOptions {
-                    arch,
-                    page,
-                    init: opts.init,
-                    demangle: opts.demangle,
-                    sectcreate: opts.sectcreate,
-                    stub_size,
-                    linkedit_fileoff,
-                    flat_ok,
-                },
-                link: ImageLink {
-                    objects: &objects,
-                    placements: &placements,
-                    names: &names,
-                    globals: &globals,
-                    import_ordinal: &import_ordinal,
-                },
-                synthetics: ImageSynthetics {
-                    synthetic: &synthetic,
-                    stub_names: &stub_names,
-                    objc_stub_names: &objc_stub_names,
-                    objc_msg_send,
-                    got_names: &got_names,
-                    local_got_names: &local_got_names,
-                    local_got_def: &local_got_def,
-                    local_got_owner: &local_got_owner,
-                    tlvp_names: &tlvp_names,
-                    tlvp_local: &tlvp_local,
-                    tlvp_owner: &tlvp_owner,
-                },
-                out_secs,
-                addresses,
+    } = bald_macho_link_image::image::build(
+        par,
+        ImageRequest {
+            options: ImageOptions {
+                arch,
+                page,
+                init: opts.init,
+                demangle: opts.demangle,
+                sectcreate: opts.sectcreate,
+                stub_size,
+                linkedit_fileoff,
+                flat_ok,
             },
-        )
-    })?;
+            link: ImageLink {
+                objects: &objects,
+                placements: &placements,
+                names: &names,
+                globals: &globals,
+                import_ordinal: &import_ordinal,
+            },
+            synthetics: ImageSynthetics {
+                synthetic: &synthetic,
+                stub_names: &stub_names,
+                objc_stub_names: &objc_stub_names,
+                objc_msg_send,
+                got_names: &got_names,
+                local_got_names: &local_got_names,
+                local_got_def: &local_got_def,
+                local_got_owner: &local_got_owner,
+                tlvp_names: &tlvp_names,
+                tlvp_local: &tlvp_local,
+                tlvp_owner: &tlvp_owner,
+            },
+            out_secs,
+            addresses,
+        },
+    )?;
     init_offsets.write(
         &mut image,
         &bald_macho_reloc_target::RelocTargetContext {
@@ -622,96 +618,99 @@ pub fn link<'link>(
     // The placer moves atoms, and cannot replan the islands between them.
     let incremental = (record_patch && thunks.is_empty() && opts.header.incremental && init_offsets.is_empty())
         .then(|| (PatchSource::sections(&out_secs), imports.clone()));
-    let emitted = finish(FinishInput {
-        context: FinishContext {
-            replan: opts.replan.as_deref(),
-            output,
-            early_output: opts.early_output,
-            phase,
-            link: FinishLink {
-                objects: &objects,
-                placements: &placements,
-                folds: &folds,
-                names: &names,
-                object_names: &object_names,
-                globals: &globals,
-                hidden_weak: &hidden_weak,
-            },
-            dynamic: FinishDynamic {
-                dylibs: &dylibs,
-                native_weak_overrides: &native_weak_overrides,
-                loader_weak_exports: opts.loader_weak_exports,
-                imported_weak_defs: &imported_weak_defs,
-                import_ordinal: &import_ordinal,
-                weak_imports: &weak_imports,
-                local_got_names: &local_got_names,
-                tlvp_names: &tlvp_names,
-                pers_idx: &pers_idx,
-                stub_names: &stub_names,
-                got_names: &got_names,
-                weak_defs: &weak_defs,
-                interposable: &interposable,
-                reexports: &reexports,
-                reexport_ordinals: reexport_ordinals.as_ref(),
-            },
-            policies: FinishPolicies {
-                optimize_hints: opts.optimize_hints,
-                demangle: opts.demangle,
-                emit: EmitOptions {
-                    symbols: EmitSymbolOptions {
-                        folded: (!opts.header.keep_icf_stabs && !folds.is_empty()).then_some(&folds),
-                        discard_locals: opts.discard_locals,
-                        debug_map: !opts.strip_debug,
-                        ast_paths: opts.ast_paths,
-                        exported: opts.exported_symbols,
-                        unexported: opts.unexported_symbols,
-                        aliases: opts.aliases,
-                        oso_prefix: opts.oso_prefix,
+    let emitted = finish(
+        par,
+        FinishInput {
+            context: FinishContext {
+                replan: opts.replan.as_deref(),
+                output,
+                early_output: opts.early_output,
+                phase,
+                link: FinishLink {
+                    objects: &objects,
+                    placements: &placements,
+                    folds: &folds,
+                    names: &names,
+                    object_names: &object_names,
+                    globals: &globals,
+                    hidden_weak: &hidden_weak,
+                },
+                dynamic: FinishDynamic {
+                    dylibs: &dylibs,
+                    native_weak_overrides: &native_weak_overrides,
+                    loader_weak_exports: opts.loader_weak_exports,
+                    imported_weak_defs: &imported_weak_defs,
+                    import_ordinal: &import_ordinal,
+                    weak_imports: &weak_imports,
+                    local_got_names: &local_got_names,
+                    tlvp_names: &tlvp_names,
+                    pers_idx: &pers_idx,
+                    stub_names: &stub_names,
+                    got_names: &got_names,
+                    weak_defs: &weak_defs,
+                    interposable: &interposable,
+                    reexports: &reexports,
+                    reexport_ordinals: reexport_ordinals.as_ref(),
+                },
+                policies: FinishPolicies {
+                    optimize_hints: opts.optimize_hints,
+                    demangle: opts.demangle,
+                    emit: EmitOptions {
+                        symbols: EmitSymbolOptions {
+                            folded: (!opts.header.keep_icf_stabs && !folds.is_empty()).then_some(&folds),
+                            discard_locals: opts.discard_locals,
+                            debug_map: !opts.strip_debug,
+                            ast_paths: opts.ast_paths,
+                            exported: opts.exported_symbols,
+                            unexported: opts.unexported_symbols,
+                            aliases: opts.aliases,
+                            oso_prefix: opts.oso_prefix,
+                        },
+                        commands: EmitCommandOptions {
+                            header: &opts.header,
+                            flat_namespace: opts.flat_namespace,
+                            compatibility_version: opts.compatibility_version,
+                            current_version: opts.current_version,
+                            platform_version: opts.platform_version,
+                            rpaths: opts.rpaths,
+                        },
+                        map: opts.emit_map,
+                        dead_strip: opts.dead_strip,
                     },
-                    commands: EmitCommandOptions {
-                        header: &opts.header,
-                        flat_namespace: opts.flat_namespace,
-                        compatibility_version: opts.compatibility_version,
-                        current_version: opts.current_version,
-                        platform_version: opts.platform_version,
-                        rpaths: opts.rpaths,
-                    },
-                    map: opts.emit_map,
-                    dead_strip: opts.dead_strip,
                 },
             },
+            config: FinishConfig { arch, mode, page, arm64e, chained, install_name, sizeofcmds, dylib_uses },
+            fixups: FinishFixups {
+                imports,
+                common_syms: common_symbols,
+                local_got_rebases,
+                tlvp_rebases,
+                tlvp_imports,
+                tlvp_sec: synthetic.tlvp,
+                unwind_sec: synthetic.unwind,
+                stubs_sec: synthetic.stubs,
+                got_sec: synthetic.got,
+                got_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.got),
+                tlvp_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.tlvp),
+                thunks,
+            },
+            image: FinishImage {
+                out: image,
+                out_secs,
+                text_out,
+                sec_order: section_order,
+                entry_addr: entry,
+                init_routine,
+                text_filesize,
+                text_vmsize,
+                data_fileoff,
+                data_vmaddr,
+                data_vmsize,
+                data_segs,
+                linkedit_fileoff,
+            },
         },
-        config: FinishConfig { arch, mode, page, arm64e, chained, install_name, sizeofcmds, dylib_uses },
-        fixups: FinishFixups {
-            imports,
-            common_syms: common_symbols,
-            local_got_rebases,
-            tlvp_rebases,
-            tlvp_imports,
-            tlvp_sec: synthetic.tlvp,
-            unwind_sec: synthetic.unwind,
-            stubs_sec: synthetic.stubs,
-            got_sec: synthetic.got,
-            got_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.got),
-            tlvp_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.tlvp),
-            thunks,
-        },
-        image: FinishImage {
-            out: image,
-            out_secs,
-            text_out,
-            sec_order: section_order,
-            entry_addr: entry,
-            init_routine,
-            text_filesize,
-            text_vmsize,
-            data_fileoff,
-            data_vmaddr,
-            data_vmsize,
-            data_segs,
-            linkedit_fileoff,
-        },
-    })?;
+    )?;
     let incremental = incremental.map(|(sections, imports)| IncrementalSource {
         lto_facts: opts.lto_facts.clone(),
         has_weak_exports: emitted.weak_exports,

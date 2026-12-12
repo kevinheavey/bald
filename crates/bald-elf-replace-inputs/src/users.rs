@@ -8,13 +8,13 @@ impl<'a> Tables<'a> {
     /// The objects the link has that name one of `names`, defining it or
     /// not (a copy that lost names the winner): each one's recorded key
     /// and bytes, in input order. `None` if an input cannot be read.
-    pub fn users(&self, names: &FxHashSet<Vec<u8>>) -> Option<Vec<(String, &'a [u8])>> {
-        if self.incomplete.is_some() || !self.lookup().unreadable.is_empty() {
+    pub fn users(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Option<Vec<(String, &'a [u8])>> {
+        if self.incomplete.is_some() || !self.lookup(par).unreadable.is_empty() {
             return None;
         }
         let mut users = FxHashMap::default();
         for name in names {
-            for (k, global) in self.named(name_hash(name)) {
+            for (k, global) in self.named(par, name_hash(name)) {
                 let table = &self.tables[k];
                 let actual = global.name(table.symtab, table.strtab)?;
                 if let Some(key) = table.member.recorded.as_ref()
@@ -39,13 +39,18 @@ impl<'a> Tables<'a> {
     /// Each of `names` that an object the link has names, the objects at
     /// `skip` (by their bytes' address) aside: whether one of those hides
     /// it, with hidden or internal visibility.
-    pub fn views(&self, names: &FxHashSet<Vec<u8>>, skip: &FxHashSet<usize>) -> Option<FxHashMap<Vec<u8>, bool>> {
-        if self.incomplete.is_some() || !self.lookup().unreadable.is_empty() {
+    pub fn views(
+        &self,
+        par: &bald_par::Par,
+        names: &FxHashSet<Vec<u8>>,
+        skip: &FxHashSet<usize>,
+    ) -> Option<FxHashMap<Vec<u8>, bool>> {
+        if self.incomplete.is_some() || !self.lookup(par).unreadable.is_empty() {
             return None;
         }
         let mut views = FxHashMap::default();
         for name in names {
-            for (k, global) in self.named(name_hash(name)) {
+            for (k, global) in self.named(par, name_hash(name)) {
                 let table = &self.tables[k];
                 if table.member.recorded.is_none() || skip.contains(&(table.member.data.as_ptr() as usize)) {
                     continue;

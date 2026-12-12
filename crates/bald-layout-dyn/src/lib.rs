@@ -116,6 +116,7 @@ impl DynamicMetadataState {
 #[expect(clippy::too_many_arguments, reason = "dynamic layout consumes independent narrow phase inputs")]
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn build_dynamic_shape(
+    par: &bald_par::Par,
     files: &[FileRef],
     dsos: &[bald_dynamic::SharedObject],
     mut access: bald_layout_dyn_version_nodes::ResolutionAccess<'_, '_>,
@@ -159,7 +160,7 @@ pub fn build_dynamic_shape(
         has_pc_relative_imports,
         notoc_plt,
         toc_base,
-    } = inputs::collect(files, dsos, access.get(), outsecs, (placements, folds), opts.scan, pre)?;
+    } = inputs::collect(par, files, dsos, access.get(), outsecs, (placements, folds), opts.scan, pre)?;
     let auth_records = if let Some(sites) = auth_data_sites.as_deref() {
         bald_pauth_data::count(
             bald_pauth_data::Binding {
@@ -189,18 +190,16 @@ pub fn build_dynamic_shape(
     {
         DynamicMetadataState::Disabled(preemptible)
     } else {
-        let mut selection = bald_par::temp_root(|par| {
-            bald_layout_dyn_select::select_dynamic_inputs(
-                par,
-                files,
-                dsos,
-                access.get(),
-                opts.selection,
-                &import_flags,
-                &import_order,
-                &naked_dynamic_imports,
-            )
-        })?;
+        let mut selection = bald_layout_dyn_select::select_dynamic_inputs(
+            par,
+            files,
+            dsos,
+            access.get(),
+            opts.selection,
+            &import_flags,
+            &import_order,
+            &naked_dynamic_imports,
+        )?;
         opts.record_required_providers(selection.used_dsos.iter().copied());
         if !opts.output.lld {
             provide_overrides = bald_resolve_defsym::provides::retained(
@@ -232,6 +231,7 @@ pub fn build_dynamic_shape(
             opts.info.replay_warning,
         );
         bald_layout_dyn_refs::check_excluded_references(
+            par,
             files,
             dsos,
             access.get(),
@@ -239,6 +239,7 @@ pub fn build_dynamic_shape(
             (&selection.used_dsos, placements),
         )?;
         bald_layout_dyn_scan::drop_unneeded_exports(
+            par,
             (files, dsos),
             access.get(),
             &opts.scan.prepare,
@@ -258,24 +259,27 @@ pub fn build_dynamic_shape(
                 import_order: &mut import_order,
             },
         )?;
-        let mut metadata = bald_layout_dyn_info::build_dyn_info(bald_layout_dyn_info::DynInfoRequest {
-            direct_sites,
-            files,
-            dsos,
-            resolution: access.get(),
-            dso_name_globals: &dso_name_globals,
-            outsecs,
-            options: opts.info,
-            import_flags: &import_flags,
-            import_order: &import_order,
-            exports,
-            export_node,
-            explicit_ver,
-            preemptible,
-            selection,
-            relr_provider: relr.provider,
-            mark_plt: opts.output.mark_plt && opts.output.arch == bald_elf_types::Arch::X86_64,
-        })?;
+        let mut metadata = bald_layout_dyn_info::build_dyn_info(
+            par,
+            bald_layout_dyn_info::DynInfoRequest {
+                direct_sites,
+                files,
+                dsos,
+                resolution: access.get(),
+                dso_name_globals: &dso_name_globals,
+                outsecs,
+                options: opts.info,
+                import_flags: &import_flags,
+                import_order: &import_order,
+                exports,
+                export_node,
+                explicit_ver,
+                preemptible,
+                selection,
+                relr_provider: relr.provider,
+                mark_plt: opts.output.mark_plt && opts.output.arch == bald_elf_types::Arch::X86_64,
+            },
+        )?;
         objects::bind(files, access.get(), &mut got, &mut metadata, !opts.output.pie, gnu_relaxed_got.as_deref());
         metadata.ppc64_multi_toc = notoc_plt;
         metadata.gnu_hidden_calls = gnu_hidden_calls;
@@ -346,6 +350,7 @@ pub fn build_dynamic_shape(
         (false, false) => count_abs64_dynamic_relocations::<false, false>,
     };
     let mut counts = count_absolute(
+        par,
         files,
         access.get(),
         dynamic.metadata().is_some(),
@@ -387,6 +392,7 @@ pub fn build_dynamic_shape(
         )?;
         if opts.output.lld && opts.output.arch == bald_elf_types::Arch::X86_64 {
             counts = relocations::without_textrel(
+                par,
                 files,
                 access.get(),
                 dynamic.preemptible(),
@@ -401,8 +407,7 @@ pub fn build_dynamic_shape(
         }
     }
     let got_imports = dynamic.metadata().map(|metadata| metadata.glob_dat.as_slice());
-    let got_relative =
-        bald_par::temp_root(|par| count_got_relative_relocations(par, files, got_imports, &global_flags, &got, pic));
+    let got_relative = count_got_relative_relocations(par, files, got_imports, &global_flags, &got, pic);
     counts.relative += got_relative;
     if relr.enabled && opts.output.arch.is_aarch64() {
         for &(entry, _) in &got.entries {
@@ -591,6 +596,7 @@ pub fn build_dynamic_shape(
             (relative + got.import_slot_count(&info.metadata.glob_dat) as u64 + tls + ifunc_symbolic, relative)
         };
         bald_layout_dyn_claims::configure(
+            par,
             opts.script,
             files,
             access.get(),

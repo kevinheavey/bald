@@ -227,7 +227,7 @@ fn retire_labels(path: &Path) -> Result<()> {
 }
 
 /// Unknown newly selected sources still require full linking to establish order.
-fn rebuild(context: &InputContext<'_>, changed: &[(&str, &[u8])]) -> Result<Option<Vec<u8>>> {
+fn rebuild(par: &bald_par::Par, context: &InputContext<'_>, changed: &[(&str, &[u8])]) -> Result<Option<Vec<u8>>> {
     // A generic edit can change source ownership while preserving output bytes.
     // Retire that assumption before any output or input-cache commit can occur.
     invalidate_labels(context)?;
@@ -272,7 +272,7 @@ fn rebuild(context: &InputContext<'_>, changed: &[(&str, &[u8])]) -> Result<Opti
         } else {
             bald_input_load::shared::read_raw(context, Path::new(name))?
         };
-        inputs.push(bald_par::temp_root(|par| bald_input_parse::parse_object(par, &storage, name, bytes))? as FileRef<'_>);
+        inputs.push(bald_input_parse::parse_object(par, &storage, name, bytes)? as FileRef<'_>);
     }
     Ok(crate::merged(&inputs, false)?.map(|merged| merged.bytes))
 }
@@ -328,7 +328,11 @@ fn relabel(
     bald_ctf_relabel::apply(payload(&sealed), current, &changed, limits).ok().flatten()
 }
 
-pub fn prepare(context: &InputContext<'_>, plan: &mut bald_input_cache_patch::PatchPlan) -> Result<()> {
+pub fn prepare(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    plan: &mut bald_input_cache_patch::PatchPlan,
+) -> Result<()> {
     if !needed(context, plan)? {
         return Ok(());
     }
@@ -362,7 +366,7 @@ pub fn prepare(context: &InputContext<'_>, plan: &mut bald_input_cache_patch::Pa
                     changed.push((file.path.as_str(), &*file.data));
                 }
             }
-            Some(rebuild(context, &changed)?.unwrap_or_default())
+            Some(rebuild(par, context, &changed)?.unwrap_or_default())
         }
     };
     ensure!(
@@ -385,6 +389,7 @@ pub fn prepare(context: &InputContext<'_>, plan: &mut bald_input_cache_patch::Pa
 }
 /// Extend a re-place transaction with the regenerated CTF and its section header.
 pub fn replace(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     elf: &Elf<'_>,
     changed: &[(&str, &[u8])],
@@ -394,7 +399,7 @@ pub fn replace(
         ensure!(!changed.iter().any(|(_, data)| has_ctf(data)), "new CTF output needs layout");
         return Ok(());
     };
-    let bytes = rebuild(context, changed)?.unwrap_or_default();
+    let bytes = rebuild(par, context, changed)?.unwrap_or_default();
     let mut section = elf.sections[index];
     ensure!(section.flags & bald_elf_types::SHF_ALLOC == 0, "cannot re-place allocated CTF");
     let (offset, _) = patched.state.make_room(b".ctf", bytes.len() as u64, 0);

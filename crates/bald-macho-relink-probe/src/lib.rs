@@ -6,9 +6,14 @@ use bald_macho_patch_snapshot::fingerprint::{structure, supported};
 use bald_macho_patch_snapshot::{FileRecord, MemberKind, Snapshot};
 use bald_par::Once;
 
-pub fn cached_foreign_relink(cache: CacheRead<'_>, inputs: &[Input<'_>], fixed: bool) -> ForeignVerdict {
+pub fn cached_foreign_relink(
+    par: &bald_par::Par,
+    cache: CacheRead<'_>,
+    inputs: &[Input<'_>],
+    fixed: bool,
+) -> ForeignVerdict {
     let check = Check { cache, snapshot: Once::new(), fixed };
-    bald_fast_relink_probe::cached_foreign_relink(cache, inputs, Some(&check))
+    bald_fast_relink_probe::cached_foreign_relink(par, cache, inputs, Some(&check))
 }
 
 struct Check<'link> {
@@ -21,7 +26,7 @@ impl ResizeProof for Check<'_> {
     fn fixed_objects(&self) -> bool {
         self.fixed
     }
-    fn permits(&self, path: &str, data: &[u8]) -> bool {
+    fn permits(&self, par: &bald_par::Par, path: &str, data: &[u8]) -> bool {
         if data.len() < 1 << 20
             || (self.fixed && !data.starts_with(bald_ar::ARCHIVE_MAGIC))
             || (!self.fixed && !incremental::large_object(data))
@@ -41,7 +46,7 @@ impl ResizeProof for Check<'_> {
             return true;
         };
         if !self.fixed {
-            return incremental::permits(self.cache, snapshot.as_ref().unwrap(), file, data);
+            return incremental::permits(par, self.cache, snapshot.as_ref().unwrap(), file, data);
         }
         // Header parsing must pay for itself: leave archives full of small
         // objects to the ordinary hash/proof path, whose work is parallel.

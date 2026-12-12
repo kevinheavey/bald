@@ -70,7 +70,7 @@ pub struct InputContext<'a> {
     /// Best-effort jobs are discarded on failure before input storage drops.
     deferred: Mutex<Vec<(bool, DeferredJob<'a>)>>,
 }
-type DeferredJob<'a> = Box<dyn FnOnce(&InputContext<'a>) + Send + 'a>;
+type DeferredJob<'a> = Box<dyn FnOnce(&bald_par::Par, &InputContext<'a>) + Send + 'a>;
 impl<'a> InputContext<'a> {
     #[inline]
     pub fn new(
@@ -201,25 +201,26 @@ impl<'a> InputContext<'a> {
         noted.into_iter().map(|(_, position, dir)| (position, dir)).collect()
     }
     /// Best-effort work after completion, waiter release and cache persistence; never required for correctness.
-    pub fn defer(&self, job: impl FnOnce(&InputContext<'a>) + Send + 'a) {
+    /// Jobs run outside the context's lock, on the `Par` their runner passes.
+    pub fn defer(&self, job: impl FnOnce(&bald_par::Par, &InputContext<'a>) + Send + 'a) {
         let job: DeferredJob<'a> = Box::new(job);
         self.deferred.with(|deferred| deferred.push((false, job)));
     }
     /// Deferred proofs that need the original input ledger before persistence.
-    pub fn defer_before_cache(&self, job: impl FnOnce(&InputContext<'a>) + Send + 'a) {
+    pub fn defer_before_cache(&self, job: impl FnOnce(&bald_par::Par, &InputContext<'a>) + Send + 'a) {
         let job: DeferredJob<'a> = Box::new(job);
         self.deferred.with(|deferred| deferred.push((true, job)));
     }
-    pub fn run_before_cache(&self) {
+    pub fn run_before_cache(&self, par: &bald_par::Par) {
         let jobs: Vec<_> = self.deferred.with(|deferred| deferred.extract_if(.., |(before, _)| *before).collect());
         for (_, job) in jobs {
-            job(self);
+            job(par, self);
         }
     }
-    pub fn run_deferred(&self) {
+    pub fn run_deferred(&self, par: &bald_par::Par) {
         let jobs = self.deferred.with(std::mem::take);
         for (_, job) in jobs {
-            job(self);
+            job(par, self);
         }
     }
     /// Size the read-versus-map cutoff from total input bytes and worker count.

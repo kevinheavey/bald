@@ -328,11 +328,14 @@ fn common_first_reads_match_the_original_scan_with_a_singleton_dso_group() {
                 files.push(RawInput::Dso(Box::new(library)));
             }
             files.push(RawInput::Lto(&archive));
-            let original = select_raw(&storage, &files, Roots::default()).unwrap().unwrap();
+            let original =
+                bald_test_support_par::par(|par| select_raw(par, &storage, &files, Roots::default())).unwrap().unwrap();
             let mut catalog = None;
-            let selected = select_raw_with_options(&storage, &files, Roots::default(), None, Some(&mut catalog), None)
-                .unwrap()
-                .unwrap();
+            let selected = bald_test_support_par::par(|par| {
+                select_raw_with_options(par, &storage, &files, Roots::default(), None, Some(&mut catalog), None)
+            })
+            .unwrap()
+            .unwrap();
             assert_eq!(selected.live, original.live);
             assert_eq!(selected.order, original.order);
             assert_eq!(selected.load_at, original.load_at);

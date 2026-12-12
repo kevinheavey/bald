@@ -47,15 +47,17 @@ pub fn lto_unit<'link, const LAZY: bool>(
 }
 /// A unit that joins the link only if it defines something still needed.
 fn lazy_unit<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
 ) -> Result<RawInput<'link>> {
-    lazy_indexed_unit_at(storage, name, data, (archive_name_len, rank), None, None)
+    lazy_indexed_unit_at(par, storage, name, data, (archive_name_len, rank), None, None)
 }
 /// A physical archive offset is retained only for members proven to be IR.
 fn lazy_indexed_unit_at<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
@@ -63,10 +65,11 @@ fn lazy_indexed_unit_at<'link>(
     archive_offset: Option<usize>,
     indexed: Option<(&bald_input_archive::index::Index<'link>, usize)>,
 ) -> Result<RawInput<'link>> {
-    let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
-    Ok(lazy_scanned_unit_at(storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
+    let scan = scan_member_retained(par, storage, name, data)?;
+    Ok(lazy_scanned_unit_at(par, storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
 }
 fn lazy_scanned_unit_at<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
@@ -75,7 +78,7 @@ fn lazy_scanned_unit_at<'link>(
     (indexed, mut scan): (Option<(&bald_input_archive::index::Index<'link>, usize)>, MemberScan<'link>),
 ) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
-        let names = bald_par::temp_root(|par| index.names(par, offset));
+        let names = index.names(par, offset);
         let definition = |symbol: &&bald_input_types::LazySym<'_>| {
             matches!(
                 symbol,
@@ -150,6 +153,7 @@ fn lazy_scanned_unit_at<'link>(
 /// An object, or bitcode for an unconditional LTO unit.
 #[inline]
 fn eager_unit<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     recorder: cache::CacheRecorder<'link>,
     name: &'link str,
@@ -157,10 +161,12 @@ fn eager_unit<'link>(
     cache_key: Option<Key<'link>>,
     (archive_name_len, rank): (u32, u32),
 ) -> Result<RawInput<'link>> {
-    eager_unit_at(storage, recorder, name, data, cache_key, (archive_name_len, rank), None)
+    eager_unit_at(par, storage, recorder, name, data, cache_key, (archive_name_len, rank), None)
 }
 /// Unconditional IR members retain the same identity as lazy occurrences.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub(crate) fn eager_unit_at<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     recorder: cache::CacheRecorder<'link>,
     name: &'link str,
@@ -169,13 +175,13 @@ pub(crate) fn eager_unit_at<'link>(
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<usize>,
 ) -> Result<RawInput<'link>> {
-    Ok(match bald_par::temp_root(|par| parse_object_or_lto(par, storage, recorder, name, data, cache_key))? {
+    Ok(match parse_object_or_lto(par, storage, recorder, name, data, cache_key)? {
         Some(object) => {
             object.origin = (object.origin).with_archive_name_len(archive_name_len).with_rank(rank);
             RawInput::Object(object)
         }
         None => {
-            let scan = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
+            let scan = scan_member_retained(par, storage, name, data)?;
             if let Some(offset) = archive_offset
                 && bald_input_archive::lto::parts(name, archive_name_len as usize).is_none()
             {
@@ -188,34 +194,37 @@ pub(crate) fn eager_unit_at<'link>(
 
 /// A --start-lib object stays lazy; archives and DSOs retain their usual mode.
 pub fn lazy_object<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     path: &'link str,
     data: &'link [u8],
     rank: u32,
 ) -> Result<RawGroup<'link>> {
-    Ok(RawGroup::One(lazy_unit(storage, path, data, (0, rank))?, data.len() as u64))
+    Ok(RawGroup::One(lazy_unit(par, storage, path, data, (0, rank))?, data.len() as u64))
 }
 
 /// Wrap binary data as a machine-neutral object with _binary_<name> symbols.
 pub fn binary_input<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     path: FilePath<'link>,
     rank: u32,
     position: usize,
 ) -> Result<RawGroup<'link>> {
-    let data = bald_par::temp_root(|par| mmap_input_at(par, input_context, path.as_path(), position))?;
+    let data = mmap_input_at(par, input_context, path.as_path(), position)?;
     let storage = input_context.storage();
     // The file's bytes are mapped behind the headers, not copied.
     let obj = mapped_binary_object(storage, path.as_path(), data)
         .unwrap_or_else(|| binary_object(storage, path.as_path(), data));
     let path = path.name(storage);
-    let object = bald_par::temp_root(|par| parse_object(par, storage, path, obj))?;
+    let object = parse_object(par, storage, path, obj)?;
     object.origin = object.origin.with_rank(rank);
     object.name_flags = object.name_flags.with_binary_root(!input_context.lld());
     Ok(RawGroup::One(RawInput::Object(object), obj.len() as u64))
 }
 
 pub fn expand_object<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     path: &'link str,
     data: &'link [u8],
@@ -230,6 +239,6 @@ pub fn expand_object<'link>(
         stamp: time.time.stamp,
         racy: time.racy,
     });
-    let unit = eager_unit(input_context.storage(), recorder, path, data, key, (0, rank))?;
+    let unit = eager_unit(par, input_context.storage(), recorder, path, data, key, (0, rank))?;
     Ok(RawGroup::One(unit, data.len() as u64))
 }

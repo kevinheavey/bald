@@ -718,7 +718,8 @@ mod tests {
             for (bytes, count) in [(&small, 2), (&large, 1), (&large, 2)] {
                 let mut pool = None;
                 let mut batch = EagerInputs((0..count).map(|i| (format!("bad-{i}.o"), bytes.as_slice())).collect());
-                let error = batch.parse(&opts, environment, &mut pool).err().unwrap();
+                let error =
+                    bald_test_support_par::par(|par| batch.parse(par, &opts, environment, &mut pool)).err().unwrap();
                 assert!(format!("{error:#}").contains("bad-0.o"));
                 assert!(!format!("{error:#}").contains("bad-1.o"));
                 assert_eq!(pool.is_some(), threads > 1 && count > 1 && bytes.len() >= 256 * 1024);
@@ -734,7 +735,8 @@ mod tests {
                 ("first-small.o".into(), small.as_slice()),
                 ("later-large.o".into(), large.as_slice()),
             ]);
-            let error = batch.parse(&opts, environment, &mut pool).err().unwrap();
+            let error =
+                bald_test_support_par::par(|par| batch.parse(par, &opts, environment, &mut pool)).err().unwrap();
             assert!(format!("{error:#}").contains("first-small.o"));
             assert!(!format!("{error:#}").contains("later-large.o"));
             assert!(batch.0.is_empty());

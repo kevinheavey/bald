@@ -168,12 +168,13 @@ impl<'table> OnDemand<'_, '_, 'table> {
 }
 
 pub fn resolve_lazy_members<'r, 'link, 'table, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     files: &[T],
     resolver: MemberResolver<'r, 'link, 'table>,
 ) -> ResolvedMembers<'r, 'link, 'table> {
     let total: usize = resolver.lazy_metadata.iter().map(|(metadata, _)| metadata.len()).sum();
     if EXTRACTION.eager_member_resolution(total) {
-        bald_par::temp_root(|par| resolve_eagerly(par, files, resolver))
+        resolve_eagerly(par, files, resolver)
     } else {
         resolve_on_demand(files, resolver)
     }

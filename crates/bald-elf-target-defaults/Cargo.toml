@@ -18,6 +18,7 @@ bald-dynamic.workspace = true
 bald-input-types.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-args = { path = "../bald-args" }
 
 [lints]

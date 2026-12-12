@@ -66,6 +66,9 @@ rayon.workspace = true
 [target.'cfg(windows)'.dependencies]
 bald-alloc-pages.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true
 

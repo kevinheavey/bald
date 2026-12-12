@@ -51,7 +51,7 @@ struct DisplacedOutput {
 struct TransactionState {
     touched: Vec<TrackedOutput>,
     displaced: Vec<DisplacedOutput>,
-    after_publish: Vec<(Effect, Effect)>,
+    after_publish: Vec<(Record, Effect)>,
     /// Retractions of the deferred records a publish ran; a rollback runs
     /// them, and commit, the terminal success, discards them.
     published: Vec<Effect>,
@@ -64,7 +64,10 @@ struct TransactionState {
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
-pub type ArtifactCheck = Box<dyn Fn(&Path, bool) -> Result<()> + Send + Sync>;
+/// A deferred record: it runs after the state lock is released, so it may
+/// start parallel work on the `Par` it is given.
+type Record = Box<dyn FnOnce(&Par) + Send>;
+pub type ArtifactCheck = Box<dyn Fn(&Par, &Path, bool) -> Result<()> + Send + Sync>;
 
 /// Exact output files owned by one link invocation.
 ///
@@ -81,15 +84,19 @@ pub type ArtifactCheck = Box<dyn Fn(&Path, bool) -> Result<()> + Send + Sync>;
 /// write, publish or register an effect after either has run:
 ///
 /// ```compile_fail,E0382
-/// let transaction = bald_output_io::OutputTransaction::default();
-/// transaction.rollback().unwrap();
-/// transaction.publish().unwrap();
+/// bald_test_support_par::par(|par| {
+///     let transaction = bald_output_io::OutputTransaction::default();
+///     transaction.rollback().unwrap();
+///     transaction.publish(par).unwrap();
+/// });
 /// ```
 ///
 /// ```compile_fail,E0382
-/// let transaction = bald_output_io::OutputTransaction::default();
-/// let _committed = transaction.commit();
-/// transaction.rollback().unwrap();
+/// bald_test_support_par::par(|par| {
+///     let transaction = bald_output_io::OutputTransaction::default();
+///     let _committed = transaction.commit(par);
+///     transaction.rollback().unwrap();
+/// });
 /// ```
 #[derive(Default)]
 pub struct OutputTransaction {
@@ -106,8 +113,8 @@ impl std::fmt::Debug for OutputTransaction {
 
 impl OutputTransaction {
     /// Validate a side output before any existing main output is reused.
-    pub fn check_artifact(&self, path: &Path) -> Result<()> {
-        self.artifact_check.as_ref().map_or(Ok(()), |check| check(path, false))
+    pub fn check_artifact(&self, par: &Par, path: &Path) -> Result<()> {
+        self.artifact_check.as_ref().map_or(Ok(()), |check| check(par, path, false))
     }
 
     pub fn with_artifact_check(mut self, check: ArtifactCheck) -> Self {
@@ -204,7 +211,7 @@ impl OutputTransaction {
     /// Rename every staged output into place (see `bald_output_stage`). The
     /// previous outputs are kept until commit, as superseded files, so a
     /// rollback can still put them back.
-    pub fn publish(&self) -> Result<()> {
+    pub fn publish(&self, par: &Par) -> Result<()> {
         // The check reads inputs in parallel, so it runs outside the lock.
         if let Some(check) = &self.artifact_check {
             let checked: Vec<PathBuf> = self.state.with(|state| {
@@ -216,7 +223,7 @@ impl OutputTransaction {
                     .collect()
             });
             for path in &checked {
-                check(path, true)?;
+                check(par, path, true)?;
             }
         }
         let after_publish = self.state.with(|state| {
@@ -248,7 +255,7 @@ impl OutputTransaction {
         }
         let mut retractions = Vec::with_capacity(after_publish.len());
         for (record, retract) in after_publish {
-            record();
+            record(par);
             retractions.push(retract);
         }
         self.state.with(|state| state.published.extend(retractions));
@@ -260,15 +267,15 @@ impl OutputTransaction {
     /// invocation's success, so a rollback after `record` ran runs `retract`
     /// (newest first, before outputs are restored) to withdraw what `record`
     /// wrote; a rollback before it drops both. Commit discards `retract`.
-    pub fn after_publish(&self, record: impl FnOnce() + Send + 'static, retract: impl FnOnce() + Send + 'static) {
+    pub fn after_publish(&self, record: impl FnOnce(&Par) + Send + 'static, retract: impl FnOnce() + Send + 'static) {
         self.state.with(|state| state.after_publish.push((Box::new(record), Box::new(retract))));
     }
     /// Publish every tracked output and make it durable from the
     /// transaction's perspective. Superseded inodes remain available for
     /// deferred deletion through the returned `CommittedOutputs`. A failed
     /// publication hands the transaction back, still open, for rollback.
-    pub fn commit(mut self) -> Result<CommittedOutputs, CommitFailure> {
-        if let Err(error) = self.publish() {
+    pub fn commit(mut self, par: &Par) -> Result<CommittedOutputs, CommitFailure> {
+        if let Err(error) = self.publish(par) {
             return Err(CommitFailure { error, transaction: Box::new(self) });
         }
         // Emptied, the dropped transaction has nothing left to roll back.
@@ -534,25 +541,25 @@ fn write_file_mode<const REUSE: bool>(
 ///
 /// Side outputs are not on the ordinary link's hot path, so preserving their
 /// predecessor on failure is more valuable than reusing its page cache.
-pub fn create_artifact(path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
+pub fn create_artifact(par: &Par, path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
     // `-Map=-`, `--why-extract=-` and the like: standard output, as lld
     // (and GNU ld's -Map) read the name.
     let stdout = path.as_os_str() == "-";
     if stdout || bald_special_output::is_special(path) {
-        transaction.check_artifact(path)?;
+        transaction.check_artifact(par, path)?;
         return if stdout { standard_output() } else { open_special_file(path) };
     }
     if let Some(file) = try_open_staged(path, transaction, OutputMode::Regular, false)? {
         return Ok(file.0);
     }
-    transaction.check_artifact(path)?;
+    transaction.check_artifact(par, path)?;
     open_in_place(path, transaction, OutputMode::Regular, false).map(|(file, _)| file)
 }
 
 /// `create_artifact` for a report that helps explain a failed link
 /// (`--why-extract`): a rollback publishes it instead of removing it.
-pub fn create_failure_report(path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
-    let file = create_artifact(path, transaction)?;
+pub fn create_failure_report(par: &Par, path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
+    let file = create_artifact(par, path, transaction)?;
     if path.as_os_str() != "-" && !bald_special_output::is_special(path) {
         let key = transaction.path_key(path)?;
         transaction.state.with(|state| state.kept_on_failure.push(key));
@@ -593,8 +600,8 @@ fn open_special_file(path: &Path) -> Result<std::fs::File> {
 
 /// Write a fully assembled side artifact while preserving any predecessor
 /// until the whole link commits.
-pub fn write_artifact(path: &Path, bytes: &[u8], transaction: &OutputTransaction) -> Result<()> {
-    let mut file = create_artifact(path, transaction)?;
+pub fn write_artifact(par: &Par, path: &Path, bytes: &[u8], transaction: &OutputTransaction) -> Result<()> {
+    let mut file = create_artifact(par, path, transaction)?;
     file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write output artifact {}", path.display())))
 }
 
@@ -713,12 +720,13 @@ pub fn stage_prepared_signed_patch(
 /// rollback. Local Windows PDBs avoid a second multi-gigabyte allocation/copy;
 /// other destinations retain the buffered writer.
 pub fn write_pdb_artifact(
+    par: &Par,
     path: &Path,
     size: usize,
     transaction: &OutputTransaction,
     populate: &mut dyn FnMut(&mut [u8]) -> Result<()>,
 ) -> Result<()> {
-    write_pdb_into(create_artifact(path, transaction)?, path, size, transaction, populate)
+    write_pdb_into(create_artifact(par, path, transaction)?, path, size, transaction, populate)
 }
 
 /// `write_pdb_artifact` into a file `create_artifact` already made.

@@ -172,7 +172,7 @@ fn on_demand_member_resolution_matches_eager_across_state_reset() {
     let eager = resolve_eagerly(&files, resolver());
     let on_demand = resolve_on_demand(&files, resolver());
     // A handful of symbols is the on-demand route's territory.
-    assert!(resolve_lazy_members(&files, resolver()).on_demand.is_some());
+    assert!(bald_test_support_par::par(|par| resolve_lazy_members(par, &files, resolver())).on_demand.is_some());
     let keys_of = |members: &[Option<EntryRef<'_>>]| -> Vec<Option<usize>> {
         members.iter().map(|entry| entry.map(EntryRef::key)).collect()
     };

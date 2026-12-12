@@ -36,6 +36,7 @@ pub struct DrainState<'s, 'link, 'table> {
 /// runs on this thread, in serial extraction order, for every member made
 /// live, with the cause of the extracting reference when `want_why` is set.
 pub fn drain<'a, 'link, 'table, M, R, E>(
+    par: &bald_par::Par,
     members: &M,
     rename: &R,
     want_why: bool,
@@ -49,11 +50,12 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
     E: FnMut(usize, Option<Cause<'link>>),
 {
-    drain_with_threshold::<SPECULATION_MIN, _, _, _>(members, rename, want_why, state, on_extract)
+    drain_with_threshold::<SPECULATION_MIN, _, _, _>(par, members, rename, want_why, state, on_extract)
 }
 /// `drain` with an explicit speculation threshold, for equivalence tests.
 #[doc(hidden)]
 pub fn drain_with_threshold<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
+    par: &bald_par::Par,
     members: &M,
     rename: &R,
     want_why: bool,
@@ -73,7 +75,7 @@ where
         if chosen.lld_order() { Vec::new() } else { take_late_references(queue, causes, want_why, chosen.in_order()) };
     chosen.start_drain(queue.len());
     let mut head = 0usize;
-    bald_par::temp_root(|par| -> Result<()> {
+    {
         settle::<MINIMUM, _, _, _>(
             par,
             lazy,
@@ -119,8 +121,7 @@ where
                 &mut on_extract,
             )?;
         }
-        Ok(())
-    })?;
+    }
     if !chosen.needs_restart() {
         chosen.settle_unproved((lazy, members), queue, live);
     }

@@ -5,7 +5,13 @@ use bald_input_format::{Detection, InputFormat, detect_with_elf_metadata};
 use std::path::Path;
 
 fn template() -> Input<'static> {
-    bald_args::parse(["entry.o"].into_iter()).unwrap().continue_value().unwrap().common.inputs.remove(0)
+    bald_test_support_par::par(|par| bald_args::parse(par, ["entry.o"].into_iter()))
+        .unwrap()
+        .continue_value()
+        .unwrap()
+        .common
+        .inputs
+        .remove(0)
 }
 fn marker(path: &Path, producer: bool) -> InputKind<'static> {
     InputKind::ScriptFile(Box::new(ScriptFile {

@@ -5,6 +5,7 @@ use bald_resolve_types::{Definition, Resolution};
 use bald_version_script::{ExportVersion, VersionScript};
 
 pub(super) fn filter(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     files: &[FileRef<'_>],
     (dsos, needed): (&[SharedObject<'_>], &[SharedObject<'_>]),
@@ -13,7 +14,7 @@ pub(super) fn filter(
 ) {
     let mut slot = 0;
     for (library, dso) in dsos.iter().chain(needed).enumerate() {
-        for (&name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
+        for (&name, symbol) in dso.defs.iter(par) {
             let current = slot;
             slot += 1;
             let Some(version) = symbol.version else {

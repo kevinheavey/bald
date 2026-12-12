@@ -3,29 +3,36 @@ use bald_elf_link_options::{LinkOptionsInputs, build};
 use bald_elf_types::Arch;
 
 fn target(lld: bool, formats: &[&str], emulation: Option<Arch>) -> anyhow::Result<Arch> {
-    let std::ops::ControlFlow::Continue(mut parsed) = bald_args::parse(["empty.a"].into_iter()).unwrap() else {
+    let std::ops::ControlFlow::Continue(mut parsed) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["empty.a"].into_iter())).unwrap()
+    else {
         panic!("expected link arguments")
     };
     parsed.elf.linking.ld_lld = lld;
     parsed.elf.script.script_targets = formats.iter().map(|name| (*name).to_owned()).collect();
     parsed.elf.optimization.emulation = emulation;
     let args = LinkArgs { common: &parsed.common, elf: &parsed.elf };
-    build(LinkOptionsInputs {
-        diagnostics: &Default::default(),
-        early_defined: None,
-        tuning: Default::default(),
-        args: &args,
-        files: &[],
-        dsos: &[],
-        needed: &Default::default(),
-        file_indices: &[],
-        dso_indices: &[],
-        excluded_lto_symbols: &Default::default(),
-        has_lto: false,
-        rpath: None,
-        merge_strings_checked: false,
+    bald_test_support_par::par(|par| {
+        build(
+            par,
+            LinkOptionsInputs {
+                diagnostics: &Default::default(),
+                early_defined: None,
+                tuning: Default::default(),
+                args: &args,
+                files: &[],
+                dsos: &[],
+                needed: &Default::default(),
+                file_indices: &[],
+                dso_indices: &[],
+                excluded_lto_symbols: &Default::default(),
+                has_lto: false,
+                rpath: None,
+                merge_strings_checked: false,
+            },
+        )
+        .map(|options| options.target.arch)
     })
-    .map(|options| options.target.arch)
 }
 
 #[test]

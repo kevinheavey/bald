@@ -8,20 +8,23 @@ use std::ops::ControlFlow;
 fn strict_gnu_clusters_keep_warning_policy_and_pe_long_option_precedence() {
     for (flag, warnings) in [("-sx", 1), ("-ss", 0)] {
         let diagnostics = Diagnostics::default();
-        let ControlFlow::Continue(args) =
-            parse_with_diagnostics_and_program(&diagnostics, [flag, "input.o"].into_iter(), Some(OsStr::new("ld")))
-                .unwrap()
-        else {
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(par, &diagnostics, [flag, "input.o"].into_iter(), Some(OsStr::new("ld")))
+        })
+        .unwrap() else {
             panic!()
         };
         assert!(args.common.strip_all);
         assert_eq!(diagnostics.warnings(), warnings);
     }
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        ["-m", "i386pep", "-disable-nxcompat", "-heap", "0x200000", "input.o"].into_iter(),
-        Some(OsStr::new("ld")),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            ["-m", "i386pep", "-disable-nxcompat", "-heap", "0x200000", "input.o"].into_iter(),
+            Some(OsStr::new("ld")),
+        )
+    })
     .unwrap() else {
         panic!()
     };
@@ -29,11 +32,12 @@ fn strict_gnu_clusters_keep_warning_policy_and_pe_long_option_precedence() {
     assert_eq!(args.pe.heap_reserve, 0x200000);
     for (program, flag) in [("ld", "-sLfoo"), ("ld.lld", "-sx"), ("ld", "-sectcreate")] {
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 [flag, "input.o"].into_iter(),
                 Some(OsStr::new(program)),
-            )
+            ))
             .is_err(),
             "{program} {flag}"
         );
@@ -43,11 +47,14 @@ fn strict_gnu_clusters_keep_warning_policy_and_pe_long_option_precedence() {
 #[test]
 fn native_separator_keeps_literal_files_but_strict_gnu_discards_the_tail() {
     for (program, count) in [("bald", 3), ("ld", 1)] {
-        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["input.o", "--", "--not-an-option", "tail.o"].into_iter(),
-            Some(OsStr::new(program)),
-        )
+        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["input.o", "--", "--not-an-option", "tail.o"].into_iter(),
+                Some(OsStr::new(program)),
+            )
+        })
         .unwrap() else {
             panic!()
         };
@@ -68,11 +75,14 @@ fn gnu_discarded_native_tail_is_accounted_without_weakening_operand_validation()
     use std::os::unix::ffi::OsStringExt;
     let tail = OsString::from_vec(b"-ignored-\xff.o".to_vec());
     let argv = transport(vec!["input.o".into(), "--".into(), tail]).unwrap();
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        argv.iter().map(String::as_str),
-        Some(OsStr::new("ld")),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().map(String::as_str),
+            Some(OsStr::new("ld")),
+        )
+    })
     .unwrap() else {
         panic!()
     };
@@ -81,11 +91,12 @@ fn gnu_discarded_native_tail_is_accounted_without_weakening_operand_validation()
         let operand = OsString::from_vec(b"invalid-operand-\xff".to_vec());
         let argv = transport(vec![option.into(), operand, "input.o".into(), "--".into(), "ignored.o".into()]).unwrap();
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 argv.iter().map(String::as_str),
                 Some(OsStr::new("ld")),
-            )
+            ))
             .is_err(),
             "{option}"
         );

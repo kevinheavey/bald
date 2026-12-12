@@ -33,32 +33,30 @@ type Terminal = (u64, u64);
 
 /// The new trie, or `None` when every entry the patch could touch is
 /// already as the full link would write it.
-pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
+pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
     let mini = request.mini;
     let no_weak = FxHashSet::default();
-    let mut collected = bald_par::temp_root(|par| {
-        bald_macho_exports::collect(
-            par,
-            &ExportInputs {
-                objects: &mini.objects,
-                placements: &mini.placements,
-                sections: &mini.out_secs,
-                globals: &mini.globals,
-                hidden_weak: &mini.hidden_weak,
-                object_names: &mini.object_names,
-                common_symbols: &[],
-                names: &mini.names,
-                aliases: request.aliases,
-                exported: request.exported,
-                unexported: request.unexported,
-                dylib_weak_exports: &no_weak,
-                // Only the changed objects' names are taken: the header symbol an
-                // executable exports is not one of them.
-                mode: OutputMode::Dylib,
-                base: request.base,
-            },
-        )
-    });
+    let mut collected = bald_macho_exports::collect(
+        par,
+        &ExportInputs {
+            objects: &mini.objects,
+            placements: &mini.placements,
+            sections: &mini.out_secs,
+            globals: &mini.globals,
+            hidden_weak: &mini.hidden_weak,
+            object_names: &mini.object_names,
+            common_symbols: &[],
+            names: &mini.names,
+            aliases: request.aliases,
+            exported: request.exported,
+            unexported: request.unexported,
+            dylib_weak_exports: &no_weak,
+            // Only the changed objects' names are taken: the header symbol an
+            // executable exports is not one of them.
+            mode: OutputMode::Dylib,
+            base: request.base,
+        },
+    );
     let public = bald_macho_incr_refs::public_entries(
         &mini.names,
         mini.thunks.iter().map(|thunk| (thunk.name, thunk.at)),
@@ -126,7 +124,7 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
             .filter(|export| touched.contains(export.name))
             .map(|export| Export { name: export.name, ..*export }),
     );
-    Ok(Some(bald_par::temp_root(|par| bald_macho_dyld::encode_exports(par, exports))))
+    Ok(Some(bald_macho_dyld::encode_exports(par, exports)))
 }
 
 /// Whether the encoded exports require MH_WEAK_DEFINES.

@@ -8,17 +8,21 @@ use bald_args_values::parse_dylib_version;
 use bald_driver_options::Driver;
 use bald_input_format::InputFormat;
 
+/// How a link decides its inputs are Mach-O: a detector reads the inputs,
+/// in parallel, on the `Par` the link's parse runs on.
 pub enum Target<'a> {
     Options,
-    Inputs(&'a mut Option<InputFormat>, fn(&ParseState<'_>) -> Option<InputFormat>),
+    Inputs(&'a mut Option<InputFormat>, Detect, &'a bald_par::Par),
     Macho,
 }
 
+type Detect = fn(&bald_par::Par, &ParseState<'_>) -> Option<InputFormat>;
+
 impl<'a> Target<'a> {
-    pub fn for_link(frontend: &'a mut Option<InputFormat>, detect: fn(&ParseState<'_>) -> Option<InputFormat>) -> Self {
+    pub fn for_link(frontend: &'a mut Option<InputFormat>, detect: Detect, par: &'a bald_par::Par) -> Self {
         match *frontend {
             Some(InputFormat::Macho) => Self::Macho,
-            None => Self::Inputs(frontend, detect),
+            None => Self::Inputs(frontend, detect, par),
             _ => Self::Options,
         }
     }
@@ -35,8 +39,8 @@ impl<'a> Target<'a> {
         match self {
             Self::Options => false,
             Self::Macho => true,
-            Self::Inputs(frontend, detect) => {
-                *frontend = detect(state);
+            Self::Inputs(frontend, detect, par) => {
+                *frontend = detect(par, state);
                 *frontend == Some(InputFormat::Macho)
             }
         }

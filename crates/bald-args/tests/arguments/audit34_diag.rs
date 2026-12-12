@@ -5,9 +5,10 @@ use std::ops::ControlFlow;
 
 fn parse_as(program: &str, options: &[&'static str]) -> bald_args_elf::DiagnosticsArgs {
     let argv = options.iter().copied().chain(["a.o"]);
-    let ControlFlow::Continue(args) =
-        parse_with_diagnostics_and_program(&Diagnostics::default(), argv, Some(OsStr::new(program))).unwrap()
-    else {
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv, Some(OsStr::new(program)))
+    })
+    .unwrap() else {
         panic!("expected a link")
     };
     args.elf.diagnostics

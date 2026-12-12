@@ -69,8 +69,10 @@ fn check(dwarf: u8, mixed: bool) {
             }
         }
     }
-    let bytes =
-        build_reusing(&mut objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None).unwrap();
+    let bytes = bald_test_support_par::par(|par| {
+        build_reusing(par, &mut objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+    })
+    .unwrap();
     let partial = dir.join("partial.o");
     fs::write(&partial, &bytes).unwrap();
     let object = parse_bytes("partial.o".into(), &bytes).unwrap();
@@ -115,7 +117,10 @@ fn check(dwarf: u8, mixed: bool) {
     let dump = String::from_utf8_lossy(&dump.stdout);
     assert!(dump.contains("one") && dump.contains("two"));
     let mut again = [parse_bytes("partial.o".into(), &bytes).unwrap()];
-    let bytes = build_reusing(&mut again, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None).unwrap();
+    let bytes = bald_test_support_par::par(|par| {
+        build_reusing(par, &mut again, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+    })
+    .unwrap();
     fs::write(&partial, &bytes).unwrap();
     let library = dir.join("debug.dylib");
     let linked = reference_lld(Flavor::Ld64Lld)
@@ -178,7 +183,10 @@ fn hidden_inline_static_has_one_storage_and_debug_location_after_repeated_partia
         inputs.push(fs::read(object).unwrap());
     }
     let build = |objects: &mut [_]| {
-        build_reusing(objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None).unwrap()
+        bald_test_support_par::par(|par| {
+            build_reusing(par, objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+        })
+        .unwrap()
     };
     let first = build(&mut [parse_bytes("one.o".into(), &inputs[0]).unwrap()]);
     let combined =

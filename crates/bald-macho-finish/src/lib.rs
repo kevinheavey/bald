@@ -141,7 +141,7 @@ pub fn imported_weak_definitions(
     imported_weak_defs
 }
 
-pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
+pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput> {
     let FinishInput { context, config, fixups, mut image } = input;
     let base = context.policies.emit.commands.header.base(config.mode);
 
@@ -157,27 +157,25 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
     // Addresses are final, so the exports are known now. Their trie is
     // mostly serial work, so it is encoded on its own thread while the
     // image is relocated and the other dyld blobs are built.
-    let Exports { strong_overrides, mut exports, mut weak_exports } = bald_par::temp_root(|par| {
-        collect_exports(
-            par,
-            &ExportInputs {
-                objects: context.link.objects,
-                placements: context.link.placements,
-                sections: &image.out_secs,
-                globals: context.link.globals,
-                hidden_weak: context.link.hidden_weak,
-                object_names: context.link.object_names,
-                common_symbols: &fixups.common_syms,
-                names: context.link.names,
-                aliases: context.policies.emit.symbols.aliases,
-                exported: context.policies.emit.symbols.exported,
-                unexported: context.policies.emit.symbols.unexported,
-                dylib_weak_exports: &dylib_weak_exports,
-                mode: config.mode,
-                base,
-            },
-        )
-    });
+    let Exports { strong_overrides, mut exports, mut weak_exports } = collect_exports(
+        par,
+        &ExportInputs {
+            objects: context.link.objects,
+            placements: context.link.placements,
+            sections: &image.out_secs,
+            globals: context.link.globals,
+            hidden_weak: context.link.hidden_weak,
+            object_names: context.link.object_names,
+            common_symbols: &fixups.common_syms,
+            names: context.link.names,
+            aliases: context.policies.emit.symbols.aliases,
+            exported: context.policies.emit.symbols.exported,
+            unexported: context.policies.emit.symbols.unexported,
+            dylib_weak_exports: &dylib_weak_exports,
+            mode: config.mode,
+            base,
+        },
+    );
     // A re-export names its dylib by ordinal, and is weak if the dylib's
     // definition is, which makes the image MH_WEAK_DEFINES, as in ld64.
     let reexport_tlv: FxHashSet<&[u8]> = if context.dynamic.reexports.is_empty() {
@@ -205,20 +203,19 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
     // A pool job, not a stage thread: the encoder's parallel calls would
     // otherwise start Rayon's global pool, a thread per CPU.
     let mut export = None;
-    let dyld = bald_par::temp_root(|par| {
-        par.in_place_scope(|par, scope| {
-            let replan = context.replan;
-            let export = &mut export;
-            scope.spawn(move |_, _| {
-                *export = Some(bald_par::temp_root(|par| bald_macho_dyld::encode_exports_reusing(par, exports, replan)))
-            });
-            (|| -> Result<_> {
-                // Planning the dyld blobs reads only the layout, so it runs while
-                // the image is relocated and its unwind info written; only the
-                // chained fixups wait for the relocated image.
-                let (written, plan) = par.join(
-                    |_| -> Result<()> {
-                        relocate(RelocateInput {
+    let dyld = par.in_place_scope(|par, scope| {
+        let replan = context.replan;
+        let export = &mut export;
+        scope.spawn(move |par, _| *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan)));
+        (|| -> Result<_> {
+            // Planning the dyld blobs reads only the layout, so it runs while
+            // the image is relocated and its unwind info written; only the
+            // chained fixups wait for the relocated image.
+            let (written, plan) = par.join(
+                |par| -> Result<()> {
+                    relocate(
+                        par,
+                        RelocateInput {
                             output: &mut image.out,
                             sections: &image.out_secs,
                             placements: context.link.placements,
@@ -233,8 +230,11 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
                             weak_defs: context.dynamic.weak_defs,
                             rebased_got: &fixups.local_got_rebases,
                             thunks: &fixups.thunks,
-                        })?;
-                        write_unwind(UnwindInput {
+                        },
+                    )?;
+                    write_unwind(
+                        par,
+                        UnwindInput {
                             arch: config.arch,
                             output: &mut image.out,
                             sections: &image.out_secs,
@@ -245,10 +245,13 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
                             personality_indices: context.dynamic.pers_idx,
                             unwind_section: fixups.unwind_sec,
                             base,
-                        })
-                    },
-                    |_| {
-                        plan_dyld(DyldInput {
+                        },
+                    )
+                },
+                |par| {
+                    plan_dyld(
+                        par,
+                        DyldInput {
                             context: DyldContext {
                                 objects: context.link.objects,
                                 placements: context.link.placements,
@@ -290,16 +293,16 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
                                 ),
                                 no_pie: context.policies.emit.commands.header.no_pie,
                             },
-                        })
-                    },
-                );
-                written?;
-                (context.phase)("macho-relocate");
-                let dyld = plan?.apply(&mut image.out)?;
-                (context.phase)("macho-blobs");
-                Ok(dyld)
-            })()
-        })
+                        },
+                    )
+                },
+            );
+            written?;
+            (context.phase)("macho-relocate");
+            let dyld = plan?.apply(&mut image.out)?;
+            (context.phase)("macho-blobs");
+            Ok(dyld)
+        })()
     });
     let export = export.expect("the scope ran the export trie encoding");
     let mut dyld = dyld?;
@@ -316,6 +319,7 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
     }
 
     emit(
+        par,
         EmitInput {
             context: EmitContext {
                 output: context.output,

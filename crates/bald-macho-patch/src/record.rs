@@ -26,7 +26,7 @@ pub fn record_after_link<'link>(
     };
     let snapshot_path = path_beside(cache);
     let state_path = bald_macho_incr_state::path_beside(cache);
-    context.defer_before_cache(move |context| {
+    context.defer_before_cache(move |par, context| {
         let notes = context.cache_read().recorded_inputs();
         // Private copies keep the generation used to link. Mapped inputs
         // must retain their original identities through snapshot construction;
@@ -46,7 +46,7 @@ pub fn record_after_link<'link>(
         // identities before publication. One post-read check covers the
         // complete snapshot construction interval without a duplicate sweep.
         let original: rustc_hash::FxHashMap<_, _> = notes.iter().map(|note| (note.path.as_str(), note.data)).collect();
-        let snapshot = uuid.and_then(|uuid| snapshot(context, &inputs, &direct, &mut source, uuid, &original));
+        let snapshot = uuid.and_then(|uuid| snapshot(par, context, &inputs, &direct, &mut source, uuid, &original));
         // An incremental image's state, without which a later link cannot
         // re-place changed objects; a stale one names another UUID.
         let state = uuid.and_then(|uuid| bald_macho_incr_record::record(uuid, &source));
@@ -68,7 +68,7 @@ pub fn record_after_link<'link>(
         if !patchable {
             let _ = std::fs::remove_file(&snapshot_path);
         }
-        let saved = state.and_then(|state| bald_par::temp_root(|par| state.save(par, &state_path)));
+        let saved = state.and_then(|state| state.save(par, &state_path));
         if saved.is_none() {
             let _ = std::fs::remove_file(&state_path);
         }
@@ -78,7 +78,7 @@ pub fn record_after_link<'link>(
         // once rustc was seen deleting it.
         if let Some(cache) = context.cache_read().cache_path() {
             if saved.is_some() || patchable && bald_relink_strategy::keeps_copy(cache) {
-                bald_par::temp_root(|par| bald_output_retain::retain(par, &output, cache));
+                bald_output_retain::retain(par, &output, cache);
             } else {
                 bald_output_retain::forget(cache);
             }
@@ -87,6 +87,7 @@ pub fn record_after_link<'link>(
 }
 
 fn snapshot<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     inputs: &[PathBuf],
     direct: &[Option<usize>],
@@ -106,7 +107,7 @@ fn snapshot<'link>(
     archives.sort_unstable();
     for path in inputs.iter().map(PathBuf::as_path).chain(archives).filter(|path| seen.insert(*path)) {
         let data = *original.get(path.to_str()?)?;
-        if let Some(file) = input_bytes(context, path, data) {
+        if let Some(file) = input_bytes(par, context, path, data) {
             files.push(file);
         }
     }
@@ -116,13 +117,16 @@ fn snapshot<'link>(
         .iter()
         .map(|position| Some(positions.get(inputs.get((*position)?)?.to_str()?).copied()))
         .collect::<Option<Vec<_>>>()?;
-    Some(bald_par::temp_root(|par| {
-        record(par, uuid, context.cache_recorder().next_generation(), direct_files, &files, source)
-    }))
+    Some({ record(par, uuid, context.cache_recorder().next_generation(), direct_files, &files, source) })
 }
 
 /// Parse original loose-object or archive bytes without reopening the path.
-fn input_bytes<'link>(context: &InputContext<'link>, path: &Path, data: &'link [u8]) -> Option<InputFile<'link>> {
+fn input_bytes<'link>(
+    par: &bald_par::Par,
+    context: &InputContext<'link>,
+    path: &Path,
+    data: &'link [u8],
+) -> Option<InputFile<'link>> {
     let name = path.to_str()?;
     if data.starts_with(&bald_macho_types::MH_MAGIC_64.to_le_bytes()) {
         return Some(InputFile { path: name.to_owned(), data, members: None });
@@ -132,9 +136,7 @@ fn input_bytes<'link>(context: &InputContext<'link>, path: &Path, data: &'link [
         return None;
     }
     let name = context.storage().retain(name.to_owned()).as_str();
-    let members =
-        bald_par::temp_root(|par| bald_input_archive::parse_archive_at_path(par, context, name, path, data, thin))
-            .ok()?;
+    let members = bald_input_archive::parse_archive_at_path(par, context, name, path, data, thin).ok()?;
     Some(InputFile {
         path: name.to_owned(),
         data,

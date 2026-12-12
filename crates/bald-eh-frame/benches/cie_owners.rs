@@ -15,7 +15,7 @@ fn main() {
         Fixture::new(cies, fdes, bald_test_support_eh_frame::Shape::parse(parts[3]).expect("a fixture shape"));
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     bald_test_support_par::install(&pool, |par| {
-        fixture.with_inputs(|diagnostics, files, resolution, placements| {
+        fixture.with_inputs(par, |diagnostics, files, resolution, placements| {
             let run = || collect(par, diagnostics, files, resolution, placements).unwrap();
             let fingerprint = fixture.check(&run());
             black_box(run());

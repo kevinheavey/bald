@@ -53,6 +53,7 @@ pub fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [
 /// lays out refer to, `skip` and `keys` tell the changed objects, and
 /// `known` the sections known to be kept.
 pub fn harmless(
+    par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &Shelf<'_, '_, '_>,
     names: Vec<Vec<u8>>,
@@ -99,7 +100,7 @@ pub fn harmless(
             let data = object(shelf, path).ok_or_else(untold)?;
             let elf = Elf::parse(data).ok_or_else(untold)?;
             let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB).ok_or_else(untold)?;
-            let symbols = bald_par::temp_root(|par| elf.symbols(par, table)).ok_or_else(untold)?;
+            let symbols = elf.symbols(par, table).ok_or_else(untold)?;
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).ok_or_else(untold)?;
             let kept = |section: usize| match present {
                 Some(present) => present.iter().any(|&(index, _)| index as usize == section),
@@ -113,18 +114,18 @@ pub fn harmless(
                 continue;
             };
             found = true;
-            let sections = reached((&elf, &symbols), symbol.shndx as usize, &kept);
+            let sections = reached(par, (&elf, &symbols), symbol.shndx as usize, &kept);
             if sections.iter().any(|&section| elf.sections[section].flags & SHF_TLS != 0) {
                 return Err(format!("{} loses its last use, and thread-local data with it", lossy(&name)));
             }
             // What they use that other objects or the loader define.
             let mut uses: FxHashSet<Vec<u8>> = FxHashSet::default();
-            for index in relocations(&elf, &sections) {
+            for index in relocations(par, &elf, &sections) {
                 let global = symbols.get(index as usize).filter(|symbol| symbol.binding() != STB_LOCAL);
                 let outside = global.filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF));
                 uses.extend(outside.and_then(|symbol| elf.symbol_name(table, *symbol)).map(<[u8]>::to_vec));
             }
-            let held = bald_par::temp_root(|par| image.globals(par, &uses.iter().map(Vec::as_slice).collect()));
+            let held = image.globals(par, &uses.iter().map(Vec::as_slice).collect());
             uses.retain(|used| bound.contains(used.as_slice()) || held.contains_key(used));
             let defines =
                 |symbol: &&Symbol| symbol.binding() != STB_LOCAL && sections.contains(&(symbol.shndx as usize));
@@ -149,7 +150,7 @@ pub fn harmless(
                 }
             }
             going.borrow_mut().entry(path.to_owned()).or_default().extend(sections.iter().copied());
-            let live = shelf.live_users(&uses, (skip, keys, &still)).ok_or_else(untold)?;
+            let live = shelf.live_users(par, &uses, (skip, keys, &still)).ok_or_else(untold)?;
             for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
             {
                 if bound.contains(used.as_slice()) {
@@ -216,7 +217,7 @@ fn loader_entries(image: &Image<'_>, mut loaded: Vec<(u64, u64, String)>) -> Res
 /// class defines and no object leaves undefined), and a shared library
 /// binds such a reference as it does one to an import. Only the first few
 /// are read; one a patch laid out again does not record its sections.
-pub fn refers(shelf: &Shelf<'_, '_, '_>, users: &[(String, &[u8])], name: &[u8]) -> bool {
+pub fn refers(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, users: &[(String, &[u8])], name: &[u8]) -> bool {
     let refers = |(path, data): &(String, &[u8])| -> Option<bool> {
         let stable = bald_elf_replace_old::stable(path);
         let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == stable));
@@ -233,31 +234,34 @@ pub fn refers(shelf: &Shelf<'_, '_, '_>, users: &[(String, &[u8])], name: &[u8])
         let elf = Elf::parse(data)?;
         let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB)?;
         let named = |symbol: &Symbol| symbol.binding() != STB_LOCAL && elf.symbol_name(table, *symbol) == Some(name);
-        let index = bald_par::temp_root(|par| elf.symbols(par, table))?.iter().position(named)? as u32;
+        let index = elf.symbols(par, table)?.iter().position(named)? as u32;
         let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
         let mut placed = tables.filter(|&i| kept(elf.sections[i].info as usize));
-        bald_par::temp_root(|par| {
-            Some(placed.any(|i| elf.relas(par, i).unwrap_or_default().iter().any(|rela| rela.sym == index)))
-        })
+        Some(placed.any(|i| elf.relas(par, i).unwrap_or_default().iter().any(|rela| rela.sym == index)))
     };
     users.iter().take(4 * MOST).any(|user| refers(user) == Some(true))
 }
 
 /// The symbols the relocation records of `sections` name.
-fn relocations(elf: &Elf<'_>, sections: &[usize]) -> Vec<u32> {
+fn relocations(par: &bald_par::Par, elf: &Elf<'_>, sections: &[usize]) -> Vec<u32> {
     let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
     let of = tables.filter(|&i| sections.contains(&(elf.sections[i].info as usize)));
-    bald_par::temp_root(|par| of.flat_map(|i| elf.relas(par, i).unwrap_or_default()).map(|rela| rela.sym).collect())
+    of.flat_map(|i| elf.relas(par, i).unwrap_or_default()).map(|rela| rela.sym).collect()
 }
 
 /// The loaded sections of an object the link placed (`kept`) that are
 /// reached from `start` through what the object defines itself.
-fn reached((elf, symbols): (&Elf<'_>, &[Symbol]), start: usize, kept: &dyn Fn(usize) -> bool) -> Vec<usize> {
+fn reached(
+    par: &bald_par::Par,
+    (elf, symbols): (&Elf<'_>, &[Symbol]),
+    start: usize,
+    kept: &dyn Fn(usize) -> bool,
+) -> Vec<usize> {
     let mut sections = vec![start];
     let mut next = 0;
     while let Some(&section) = sections.get(next) {
         next += 1;
-        for symbol in relocations(elf, &[section]) {
+        for symbol in relocations(par, elf, &[section]) {
             let to =
                 symbols.get(symbol as usize).filter(|symbol| symbol.in_section()).map(|symbol| symbol.shndx as usize);
             let loaded = |&to: &usize| elf.sections.get(to).is_some_and(|section| section.flags & SHF_ALLOC != 0);
@@ -279,10 +283,10 @@ pub struct Facts {
 }
 
 impl Facts {
-    pub fn of(shelf: &Shelf<'_, '_, '_>, key: &str) -> Option<Self> {
+    pub fn of(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, key: &str) -> Option<Self> {
         let elf = bald_elf_replace_elf::Elf::parse(object(shelf, key)?)?;
         let table = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB)?;
-        let symbols = bald_par::temp_root(|par| elf.symbols(par, table))?;
+        let symbols = elf.symbols(par, table)?;
         let mut defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>> = rustc_hash::FxHashMap::default();
         for symbol in symbols.iter().filter(|symbol| symbol.binding() == STB_GLOBAL && symbol.in_section()) {
             defines.entry(symbol.shndx as usize).or_default().push(elf.symbol_name(table, *symbol)?.to_vec());
@@ -296,7 +300,7 @@ impl Facts {
         });
         for i in relocations {
             let from = elf.sections[i].info as usize;
-            for rela in bald_par::temp_root(|par| elf.relas(par, i))? {
+            for rela in elf.relas(par, i)? {
                 let to = symbols.get(rela.sym as usize).filter(|symbol| symbol.in_section()).map(|s| s.shndx as usize);
                 if let Some(to) = to.filter(|&to| to != from) {
                     referred.entry(to).or_default().push(from);

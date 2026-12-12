@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-wasm-incr-state.workspace = true
 bald-wasm-output.workspace = true
 bald-wasm-incr-snapshot.workspace = true

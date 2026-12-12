@@ -5,7 +5,14 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 pub fn parsed<'a>(program: &str, argv: &[&'a str]) -> Result<Args<'a>, String> {
-    match parse_with_diagnostics_and_program(&Diagnostics::default(), argv.iter().copied(), Some(OsStr::new(program))) {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    }) {
         Ok(ControlFlow::Continue(args)) => Ok(args),
         Ok(ControlFlow::Break(_)) => panic!("unexpected print request"),
         Err(error) => Err(error.to_string()),

@@ -43,7 +43,7 @@ pub struct Finish<'ctx, 'a> {
     pub wrapper_ids: hashbrown::HashMap<(usize, usize), u32>,
 }
 
-pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
+pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
     let Finish {
         active,
         archive_pool,
@@ -121,18 +121,16 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
                     && pool.current_num_threads() > 1
                     && functions.first().zip(functions.last()).is_some_and(|(a, b)| a.0 != b.0)
             }) {
-                bald_par::temp_root(|par| {
-                    crate::function_names::collect(
-                        par,
-                        &mut names,
-                        function_ids[functions[0].0][functions[0].1].expect("missing function index") as usize,
-                        objects,
-                        &function_ids,
-                        &functions,
-                        opts.demangle,
-                        pool,
-                    )
-                })
+                crate::function_names::collect(
+                    par,
+                    &mut names,
+                    function_ids[functions[0].0][functions[0].1].expect("missing function index") as usize,
+                    objects,
+                    &function_ids,
+                    &functions,
+                    opts.demangle,
+                    pool,
+                )
             } else {
                 crate::function_names::collect_serial(&mut names, objects, &function_ids, &functions, opts.demangle)
             };
@@ -266,9 +264,7 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
             let maps = [(1, names), (7, global_names), (9, data_names)];
             (maps, literal)
         };
-        bald_par::temp_root(|par| {
-            crate::metadata::names(par, &mut output, opts, &maps, &literal, archive_pool.as_deref())
-        });
+        crate::metadata::names(par, &mut output, opts, &maps, &literal, archive_pool.as_deref());
     }
     timer.phase("wasm-names");
     crate::metadata::append(&mut output, objects, &active, features, opts);
@@ -365,7 +361,7 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
                 crate::reports::Location::Index(global_imports.len() as u64 + u64::from(index)),
             ));
         }
-        crate::reports::map(opts, &output, imports.len() as u32, global_imports.len() as u32, rows)?;
+        crate::reports::map(par, opts, &output, imports.len() as u32, global_imports.len() as u32, rows)?;
     }
     Ok(Linked { bytes: output, staged, placed: None, data_end: 0 })
 }

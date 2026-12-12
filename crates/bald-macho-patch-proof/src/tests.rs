@@ -38,7 +38,7 @@ fn borrowed_input_pages_accept_overlapping_repairs_and_keep_valid_signatures() {
         overlay.write_input(4 * page, &original[4 * page..5 * page]).unwrap();
         let mut cached = Vec::new();
         let crate::image::Signed { writes, uuid, unsigned_hashes, .. } =
-            overlay.sign(&image, None, &mut cached).unwrap();
+            bald_test_support_par::par(|par| overlay.sign(par, &image, None, &mut cached)).unwrap();
         assert!(unsigned_hashes.is_none() && cached.is_empty());
         let slots: Vec<_> =
             writes.iter().filter(|(at, _)| *at >= limit).map(|(at, bytes)| (*at, bytes.len())).collect();
@@ -95,7 +95,7 @@ fn private_body_writes_overlap_hashing_and_leave_only_uuid_and_signature_repairs
         overlay.write_input(page, &input).unwrap();
         overlay.write(2 * page + 7, &[3; 13]).unwrap();
         let private = bald_par::Mutex::new(original.clone());
-        let early = |_: &std::fs::File, writes: &[(usize, &[u8])]| {
+        let early = |_: &bald_par::Par, _: &std::fs::File, writes: &[(usize, &[u8])]| {
             if !accepted {
                 return false;
             }
@@ -110,7 +110,7 @@ fn private_body_writes_overlap_hashing_and_leave_only_uuid_and_signature_repairs
             true
         };
         let mut cached = Vec::new();
-        let signed = overlay.sign(&image, Some(&early), &mut cached).unwrap();
+        let signed = bald_test_support_par::par(|par| overlay.sign(par, &image, Some(&early), &mut cached)).unwrap();
         assert!(signed.unsigned_hashes.is_none() && cached.is_empty());
         assert_eq!(signed.prewritten, (accepted && !reserve).then_some((0, page)));
         let mut actual = private.into_inner();
@@ -149,12 +149,15 @@ fn unsigned_page_hashes_survive_successive_plain_patches() {
         slots_at: 0,
         slots: bytes.len() / page,
     };
-    assert!(Pages::new(&source, &image, true).sign(&image, None, &mut Vec::new()).is_none());
+    assert!(
+        bald_test_support_par::par(|par| Pages::new(&source, &image, true).sign(par, &image, None, &mut Vec::new()))
+            .is_none()
+    );
     let mut cached = bald_test_support_par::par(|par| bald_macho_sign::page_hashes(par, &bytes));
     for (at, replacement) in [(page + 17, vec![2; 19]), (2 * page + 11, vec![3; 13])] {
         let mut overlay = Pages::new(&source, &image, true);
         overlay.write_input(at, &replacement).unwrap();
-        let signed = overlay.sign(&image, None, &mut cached).unwrap();
+        let signed = bald_test_support_par::par(|par| overlay.sign(par, &image, None, &mut cached)).unwrap();
         assert!(cached.is_empty(), "the old snapshot's hashes are consumed");
         assert!(signed.writes.iter().all(|(at, data)| at + data.len() <= image.code_limit));
         bytes[at..at + replacement.len()].copy_from_slice(&replacement);

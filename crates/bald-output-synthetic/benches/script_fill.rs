@@ -131,7 +131,7 @@ fn main() {
     };
     let mut expected = output.clone();
     reference(&mut expected, arch, &sections, &relocs, &writes);
-    write_auxiliary(&mut output, arch, &sections, &relocs, &writes).unwrap();
+    bald_test_support_par::par(|par| write_auxiliary(par, &mut output, arch, &sections, &relocs, &writes)).unwrap();
     assert_eq!(output, expected);
     if args.iter().any(|a| a == "--capture") {
         use std::io::Write;
@@ -141,13 +141,16 @@ fn main() {
     let mut elapsed = Duration::ZERO;
     for _ in 0..iterations {
         let start = Instant::now();
-        write_auxiliary(
-            black_box(&mut output),
-            black_box(arch),
-            black_box(&sections),
-            black_box(&relocs),
-            black_box(&writes),
-        )
+        bald_test_support_par::par(|par| {
+            write_auxiliary(
+                par,
+                black_box(&mut output),
+                black_box(arch),
+                black_box(&sections),
+                black_box(&relocs),
+                black_box(&writes),
+            )
+        })
         .unwrap();
         elapsed += start.elapsed();
         black_box(&output);

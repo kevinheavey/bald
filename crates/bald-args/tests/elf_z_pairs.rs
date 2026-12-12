@@ -58,11 +58,14 @@ fn lld_two_way_z_options_resolve_or_warn_in_argument_order() {
                 argv.extend(["-o".into(), operand.clone(), "one.o".into()]);
                 let diag = Diagnostics::default();
                 diag.retain_warnings();
-                let args = parse_with_diagnostics_and_program(
-                    &diag,
-                    argv.iter().map(String::as_str),
-                    Some(OsStr::new("ld.lld")),
-                )
+                let args = bald_test_support_par::par(|par| {
+                    parse_with_diagnostics_and_program(
+                        par,
+                        &diag,
+                        argv.iter().map(String::as_str),
+                        Some(OsStr::new("ld.lld")),
+                    )
+                })
                 .unwrap()
                 .continue_value()
                 .unwrap();
@@ -82,10 +85,12 @@ fn paired_keywords_preserve_every_other_request_through_the_public_parser() {
     let supported: Vec<_> = pairs().filter(|&(positive, _)| positive != "keep-data-section-prefix").collect();
     let snapshot = |words: &[&str]| {
         let diag = Diagnostics::default();
-        let args = parse_with_diagnostics_and_program(&diag, words.iter().copied(), Some(OsStr::new("ld.lld")))
-            .unwrap()
-            .continue_value()
-            .unwrap();
+        let args = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(par, &diag, words.iter().copied(), Some(OsStr::new("ld.lld")))
+        })
+        .unwrap()
+        .continue_value()
+        .unwrap();
         assert!(args.elf.linking.ld_lld);
         assert_eq!(diag.warnings(), 0, "{words:?}");
         supported.iter().map(|&(pos, _)| selected(&args.elf, pos)).collect::<Vec<_>>()

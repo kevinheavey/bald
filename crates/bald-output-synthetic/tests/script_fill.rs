@@ -51,7 +51,8 @@ fn repeated_patterns_match_modulo_across_copy_boundaries() {
                 let mut actual = vec![0xa5; length + 15];
                 let mut expected = actual.clone();
                 oracle(&mut expected, &sections, &writes);
-                write_auxiliary(&mut actual, arch, &sections, &[], &writes).unwrap();
+                bald_test_support_par::par(|par| write_auxiliary(par, &mut actual, arch, &sections, &[], &writes))
+                    .unwrap();
                 assert_eq!(actual, expected, "{arch:?}, width={width}, length={length}");
             }
         }
@@ -78,7 +79,7 @@ fn overlapping_skipped_and_truncated_writes_keep_exact_byte_order() {
     let mut actual = vec![0xa5; 32];
     let mut expected = actual.clone();
     oracle(&mut expected, &sections, &writes);
-    write_auxiliary(&mut actual, Arch::X86_64, &sections, &[], &writes).unwrap();
+    bald_test_support_par::par(|par| write_auxiliary(par, &mut actual, Arch::X86_64, &sections, &[], &writes)).unwrap();
     assert_eq!(actual, expected);
     assert_eq!(&actual[8..19], &[0xde, 0xad, 1, 2, 0xad, 0xbe, 0xde, 0xad, 0xbe, 0xde, 0xad]);
     assert!(actual[..8].iter().chain(&actual[19..]).all(|&b| b == 0xa5));
@@ -141,7 +142,10 @@ fn script_patterns_skip_exact_stub_extents_without_restarting_the_phase() {
                     let end = start + length as usize;
                     expected[start..end].copy_from_slice(&original[start..end]);
                 }
-                write_auxiliary_remapped(&mut actual, arch, &sections, &[], &writes, None, Some(layout)).unwrap();
+                bald_test_support_par::par(|par| {
+                    write_auxiliary_remapped(par, &mut actual, arch, &sections, &[], &writes, None, Some(layout))
+                })
+                .unwrap();
                 assert_eq!(actual, expected, "{arch:?} width={width} offset={offset} len={len}");
             }
         }

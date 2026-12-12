@@ -103,7 +103,9 @@ fn needed_default_version_provider_settles_only_the_pending_plain_alias() {
         })
         .unwrap();
         let mut inputs = [RawInput::Dso(Box::new(pending)), RawInput::Dso(Box::new(later))];
-        preserve_at(&mut inputs, &[b"f"], Some((&[1, 2], None, &[claim(LDPK_UNDEF)])));
+        bald_test_support_par::par(|par| {
+            preserve_at(par, &mut inputs, &[b"f"], Some((&[1, 2], None, &[claim(LDPK_UNDEF)])))
+        });
         let RawInput::Dso(pending) = &inputs[0] else { panic!("not a DSO") };
         assert!(!pending.defs.contains_key(b"f".as_slice()));
         assert!(pending.defs.contains_key(b"f@VER".as_slice()), "explicit version identity survives");
@@ -135,12 +137,15 @@ fn section_backed_pending_default_alias_requires_the_later_providers_exact_versi
                 let mut inputs = [RawInput::Dso(Box::new(first)), RawInput::Dso(Box::new(later))];
                 let claims = [claim(kind)];
                 let references = if kind == LDPK_UNDEF { vec![b"f".as_slice()] } else { Vec::new() };
-                preserve_with_history(
-                    &mut inputs,
-                    &references,
-                    Some((&[1, 2], None, &claims)),
-                    if late_retained { &[1] } else { &[] },
-                );
+                bald_test_support_par::par(|par| {
+                    preserve_with_history(
+                        par,
+                        &mut inputs,
+                        &references,
+                        Some((&[1, 2], None, &claims)),
+                        if late_retained { &[1] } else { &[] },
+                    )
+                });
                 let RawInput::Dso(first) = &inputs[0] else { panic!("not DSO") };
                 assert_eq!(first.defs.contains_key(b"f".as_slice()), same_version);
                 assert!(first.defs.contains_key(b"f@VER".as_slice()), "explicit identity is never pruned");
@@ -259,7 +264,7 @@ fn first_ir_insertion_keeps_libraries_eligible_for_later_ir_references() {
             early.symbols[0].name = b"unrelated".to_vec();
             claims.push(early);
         }
-        preserve_at(&mut inputs, &[b"f"], Some((&[2], None, &claims)));
+        bald_test_support_par::par(|par| preserve_at(par, &mut inputs, &[b"f"], Some((&[2], None, &claims))));
         let RawInput::Dso(library) = &inputs[0] else { panic!("not DSO") };
         assert_eq!(library.defs.contains_key(b"f".as_slice()), early_ir);
     }
@@ -304,7 +309,16 @@ fn unrelated_ir_does_not_reopen_a_native_uses_settled_default_version_alias() {
                 let references = if original_ir { vec![b"f".as_slice()] } else { Vec::new() };
                 let mut native = NativeSymbols::default();
                 native.references.insert(b"f");
-                preserve_with_native_history(&mut inputs, &references, Some((&[1, 3], None, &claims)), &[], &native);
+                bald_test_support_par::par(|par| {
+                    preserve_with_native_history(
+                        par,
+                        &mut inputs,
+                        &references,
+                        Some((&[1, 3], None, &claims)),
+                        &[],
+                        &native,
+                    )
+                });
                 let RawInput::Dso(first) = &inputs[0] else { unreachable!() };
                 let expected = if original_ir {
                     !first_versioned || later_versioned
@@ -336,7 +350,7 @@ fn discarded_libraries_before_ir_cannot_answer_later_native_only_names() {
         unrelated.position = Place::at(2);
         unrelated.symbols[0].name = b"unrelated".to_vec();
         let ranks = if same_group { [0, 1, 1] } else { [0, 1, 2] };
-        preserve_at(&mut inputs, &[], Some((&[1], Some(&ranks), &[unrelated])));
+        bald_test_support_par::par(|par| preserve_at(par, &mut inputs, &[], Some((&[1], Some(&ranks), &[unrelated]))));
         let RawInput::Dso(library) = &inputs[0] else { panic!("not DSO") };
         assert_eq!(library.defs.contains_key(b"f".as_slice()), !conditional || same_group);
     }
@@ -359,12 +373,15 @@ fn late_retention_and_weak_ir_do_not_restore_displaced_default_aliases() {
             let mut inputs = [RawInput::Dso(Box::new(first)), RawInput::Dso(Box::new(later))];
             let claims = [claim(kind)];
             let references = if kind == LDPK_UNDEF { vec![b"f".as_slice()] } else { Vec::new() };
-            preserve_with_history(
-                &mut inputs,
-                &references,
-                Some((&[1, 2], None, &claims)),
-                if late_retained { &[1] } else { &[] },
-            );
+            bald_test_support_par::par(|par| {
+                preserve_with_history(
+                    par,
+                    &mut inputs,
+                    &references,
+                    Some((&[1, 2], None, &claims)),
+                    if late_retained { &[1] } else { &[] },
+                )
+            });
             let RawInput::Dso(first) = &inputs[0] else { panic!("not DSO") };
             assert!(!first.defs.contains_key(b"f".as_slice()));
             assert!(first.defs.contains_key(b"f@VER".as_slice()));
