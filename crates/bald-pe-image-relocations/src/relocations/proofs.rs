@@ -31,16 +31,13 @@ fn cache_survives_wrap_and_spill() {
 #[kani::proof]
 #[kani::unwind(5)]
 fn repeated_types_reuse_the_first_step() {
-    let kinds: [u16; 4] = kani::any();
+    let [a, b, c, d]: [u16; 4] = kani::any();
     let mut pairs = Pairs::default();
     let mut spill = None;
     let mut steps = 0u32;
-    let mut assigned = [0u32; 4];
-    for (i, kind) in kinds.into_iter().enumerate() {
+    let mut visit = |kind| {
         let hit = pairs.find(1, kind).or_else(|| spill.and_then(|(key, at)| if key == kind { Some(at) } else { None }));
-        let first = kinds[..i].iter().position(|&prior| prior == kind);
-        assert!(hit == first.map(|j| assigned[j]));
-        assigned[i] = hit.unwrap_or_else(|| {
+        let at = hit.unwrap_or_else(|| {
             let at = steps;
             if !pairs.insert(1, kind, at) {
                 assert!(steps >= 2);
@@ -49,5 +46,16 @@ fn repeated_types_reuse_the_first_step() {
             steps += 1;
             at
         });
-    }
+        (hit, at)
+    };
+    // Check against prior visits in order. Spelling out the four cases
+    // keeps a second symbolic search over the prefix out of the proof.
+    let (first, x) = visit(a);
+    assert!(first.is_none());
+    let (second, y) = visit(b);
+    assert!(second == (b == a).then_some(x));
+    let (third, z) = visit(c);
+    assert!(third == (c == a).then_some(x).or((c == b).then_some(y)));
+    let (fourth, _) = visit(d);
+    assert!(fourth == (d == a).then_some(x).or((d == b).then_some(y)).or((d == c).then_some(z)));
 }
