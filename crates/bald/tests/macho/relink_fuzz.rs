@@ -529,7 +529,7 @@ impl Image {
             for global in &unit.globals {
                 let name = match global.kind {
                     Kind::Tls => format!("_{}$tlv$init", global.name),
-                    Kind::Data | Kind::Rodata | Kind::Bss => format!("_{}", global.name),
+                    Kind::Data | Kind::Rodata | Kind::Bss | Kind::Custom => format!("_{}", global.name),
                 };
                 let Some(&address) = by_name.get(name.as_str()) else {
                     continue;
@@ -617,6 +617,7 @@ fn macho() -> Option<Macho> {
             hub_tail: MAIN,
             call_hook: None,
             table: None,
+            custom_section: Some("__DATA,__fuzz"),
             imports: &[],
             elf: false,
         },

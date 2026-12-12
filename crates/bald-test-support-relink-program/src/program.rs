@@ -18,6 +18,9 @@ pub enum Kind {
     Rodata,
     Bss,
     Tls,
+    /// Data in [`Dialect::custom_section`]: a section of its own name,
+    /// which a resize grows on its own.
+    Custom,
 }
 
 #[derive(Clone, Debug)]
@@ -75,6 +78,9 @@ pub struct Dialect {
     /// the hub walks from `__start_` to `__stop_`, whose members a
     /// collecting link keeps by what reaches them.
     pub table: Option<&'static str>,
+    /// A section attribute's argument (`__DATA,__fuzz` on Mach-O) for
+    /// globals of [`Kind::Custom`]; none, no such globals.
+    pub custom_section: Option<&'static str>,
     /// Functions of the C library (`int f(void)`) that some generated
     /// functions call, and some uncalled companions of theirs: a link that
     /// collects unused sections imports each only for code it keeps.
@@ -122,7 +128,7 @@ fn declaration(global: &Global) -> String {
     let (qualifier, length) = match global.kind {
         Kind::Rodata => ("extern const", global.values.len()),
         Kind::Tls => ("extern __thread", global.values.len()),
-        Kind::Data | Kind::Bss => ("extern", global.values.len()),
+        Kind::Data | Kind::Bss | Kind::Custom => ("extern", global.values.len()),
     };
     format!("{qualifier} unsigned {}[{length}];\n", global.name)
 }
@@ -171,6 +177,11 @@ fn definition(global: &Global, dialect: &Dialect) -> String {
         Kind::Rodata => format!("{attrs}const unsigned {}[{length}]{};\n", global.name, init()),
         Kind::Bss => format!("{attrs}unsigned {}[{length}];\n", global.name),
         Kind::Tls => format!("{attrs}__thread unsigned {}[{length}]{};\n", global.name, init()),
+        Kind::Custom => {
+            let section = dialect.custom_section.expect("a custom-section global without a custom section");
+            let name = &global.name;
+            format!("{attrs}__attribute__((section(\"{section}\"))) unsigned {name}[{length}]{};\n", init())
+        }
     }
 }
 
@@ -190,9 +201,14 @@ impl Program {
     }
 
     pub(crate) fn random_kind(rng: &mut Rng, dialect: &Dialect) -> Kind {
-        let kinds = [Kind::Data, Kind::Rodata, Kind::Bss, Kind::Tls];
-        let count = if dialect.tls { 4 } else { 3 };
-        kinds[rng.below(count)]
+        let mut kinds = vec![Kind::Data, Kind::Rodata, Kind::Bss];
+        if dialect.tls {
+            kinds.push(Kind::Tls);
+        }
+        if dialect.custom_section.is_some() {
+            kinds.push(Kind::Custom);
+        }
+        *rng.pick(&kinds)
     }
 
     pub(crate) fn random_func(&mut self, rng: &mut Rng) -> Func {

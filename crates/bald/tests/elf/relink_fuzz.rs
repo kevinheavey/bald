@@ -108,6 +108,7 @@ impl Elf {
                 hub_tail: tail,
                 call_hook: None,
                 table: Some("fuzz_table"),
+                custom_section: None,
                 imports: &[
                     "getpid",
                     "getppid",
