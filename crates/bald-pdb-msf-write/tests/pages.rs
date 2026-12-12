@@ -26,7 +26,7 @@ fn page_runs_are_consecutive_free_pages_and_overflow_is_an_error() {
         let starts = [0, 1, 2, 3, 4, block_size - 2, block_size - 1, block_size, block_size.saturating_add(1)];
         for start in starts.into_iter().chain([u32::MAX - 34, u32::MAX - 17, u32::MAX - 1, u32::MAX]) {
             for count in [0, 1, 2, 8, 16, 17, 31, 4096, 65536] {
-                let context = format!("block_size={block_size}, start={start}, count={count}");
+                let _context = format!("block_size={block_size}, start={start}, count={count}");
                 let free = |page: u64| !matches!(page % u64::from(block_size), 1 | 2);
                 let mut expected = Vec::new();
                 let mut page = u64::from(start);
@@ -39,12 +39,12 @@ fn page_runs_are_consecutive_free_pages_and_overflow_is_an_error() {
                 let mut next = start;
                 match allocate_blocks(&mut next, count, block_size as usize) {
                     Ok(blocks) => {
-                        assert!(page <= u64::from(u32::MAX), "{context}");
-                        assert!(blocks.iter().map(|&b| u64::from(b)).eq(expected), "{context}");
-                        assert_eq!(u64::from(next), if count == 0 { u64::from(start) } else { page }, "{context}");
+                        assert!(page <= u64::from(u32::MAX), "{_context}");
+                        assert!(blocks.iter().map(|&b| u64::from(b)).eq(expected), "{_context}");
+                        assert_eq!(u64::from(next), if count == 0 { u64::from(start) } else { page }, "{_context}");
                     }
                     Err(error) => {
-                        assert!(page > u64::from(u32::MAX), "{context}: {error:#}");
+                        assert!(page > u64::from(u32::MAX), "{_context}: {error:#}");
                         assert_eq!(format!("{error:#}"), "PDB block count overflow");
                     }
                 }
