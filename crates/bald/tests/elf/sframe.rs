@@ -380,3 +380,23 @@ fn relinks_patch_only_edits_that_keep_the_tables() {
     let exe = expect_link(t.link(&args), Verdict::Full);
     assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t));
 }
+
+/// GNU as 2.45 emits an empty `.sframe` for an object with nothing to
+/// unwind (glibc's Scrt1.o): it holds no table, and the link skips it, as
+/// GNU ld and LLD do (mold #1646). bald refused the link ("an empty table").
+#[test]
+fn an_empty_sframe_input_is_skipped() {
+    let mut t = TestDir::new();
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
+    let empty = t.obj("empty.s", ".section .sframe,\"a\"\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    let plain = t.obj("plain.c", "int main(void) { return 0; }\n", &[]);
+    let objects = [
+        compile(&mut t, "main.c", MAIN, &[]),
+        compile(&mut t, "f.c", CALLER, &[]),
+        compile(&mut t, "g.c", CALLEE, &[]),
+    ];
+    link(&t, "lone", &[&empty, &plain], &[]);
+    let (exe, _) = link(&t, "merged", &[&empty, &objects[0], &objects[1], &objects[2]], &[]);
+    let (_, starts) = fde_starts(&exe);
+    assert!(starts.contains(&sym_addr(&exe, "main")), "{starts:x?}");
+}
