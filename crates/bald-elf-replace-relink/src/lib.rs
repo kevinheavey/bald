@@ -100,8 +100,8 @@ pub fn prepare<'cmd>(
         spaced().unserved();
         return Err(Some(why.into()));
     }
-    if let Some((refused, left)) = spaced().skips() {
-        bald_elf_replace_spaced::wait(refused, left);
+    if let Some(backoff) = spaced().skips() {
+        bald_elf_replace_spaced::wait(backoff);
         // Only objects a re-placing patch laid out take a quiet edit. A
         // rebuild that changed nothing is still told so: Cargo rewrites a
         // library whose code is unchanged (a test-only edit, a touched
