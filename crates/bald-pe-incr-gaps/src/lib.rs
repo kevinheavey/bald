@@ -27,17 +27,24 @@ pub struct Gaps {
     split: Vec<SectionState>,
 }
 
+impl FreeGap {
+    #[inline(always)]
+    fn eligible(s: &SectionState, pinned: &[Pinned], outputs: &[OutputState]) -> bool {
+        if !s.key.starts_with(b"\0cold\0") {
+            return false;
+        }
+        let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
+        !pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva))
+    }
+}
+
 impl Gaps {
     /// The gaps of `sections`, but for those holding an old address of
     /// `pinned` definitions in `outputs`: a definition there that moves
     /// leaves a jump in its place.
     pub fn new(sections: &[SectionState], pinned: &[Pinned], outputs: &[OutputState]) -> Self {
-        let holds_pin = |s: &SectionState| {
-            let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
-            pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva))
-        };
         let mut gaps: rustc_hash::FxHashMap<u32, Vec<FreeGap>> = Default::default();
-        for gap in sections.iter().filter(|s| s.key.starts_with(b"\0cold\0") && !holds_pin(s)) {
+        for gap in sections.iter().filter(|s| FreeGap::eligible(s, pinned, outputs)) {
             gaps.entry(gap.out).or_default().push(FreeGap(gap.clone()));
         }
         gaps.values_mut().for_each(|gaps| gaps.sort_by_key(|s| s.0.capacity));
@@ -55,6 +62,20 @@ impl Gaps {
         holds: impl Fn(u64, u64) -> bool,
     ) -> Option<(u64, u64, Vec<u8>)> {
         let gaps = self.gaps.get_mut(&out)?;
+        Self::take_from(gaps, &mut self.split, (out, rva), align, size, holds)
+    }
+
+    // Work on one output's capacity-sorted list. The caller has already
+    // excluded pinned gaps and empty contributions.
+    #[inline(always)]
+    fn take_from(
+        gaps: &mut Vec<FreeGap>,
+        split: &mut Vec<SectionState>,
+        (out, rva): (u32, u64),
+        align: u64,
+        size: u64,
+        holds: impl Fn(u64, u64) -> bool,
+    ) -> Option<(u64, u64, Vec<u8>)> {
         // No smaller gap holds it.
         let from = gaps.partition_point(|gap| gap.0.capacity < size);
         let at = from
@@ -74,7 +95,7 @@ impl Gaps {
                 SectionState { key: key(start + capacity), out, off: start + capacity - rva, len, capacity: len };
             let at = gaps.partition_point(|gap| gap.0.capacity < rest.capacity);
             gaps.insert(at, FreeGap(rest.clone()));
-            self.split.push(rest);
+            split.push(rest);
         }
         Some((start - rva, capacity, gap.key))
     }
@@ -143,3 +164,6 @@ mod tests {
         assert_eq!(taken, [(0, 9), (12, 9), (24, 9), (36, 9), (48, 9)]);
     }
 }
+
+#[cfg(kani)]
+mod proofs;
