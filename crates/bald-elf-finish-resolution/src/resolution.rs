@@ -352,7 +352,7 @@ pub fn run<'link>(
                     GcWork::Disabled => Ok(ResolveArm::WithoutGc(mid)),
                 }
             },
-            |_| -> anyhow::Result<Option<PreLayout<'link>>> {
+            |par| -> anyhow::Result<Option<PreLayout<'link>>> {
                 if !pre_layout.enabled || late_constraints {
                     return Ok(None);
                 }
@@ -393,9 +393,9 @@ pub fn run<'link>(
                         .icf
                         .then(|| match merge_pipeline {
                             Some((loaded_indices, pipeline)) => {
-                                prescan_merge_pipelined(storage, cache, files, &pre, loaded_indices, pipeline)
+                                prescan_merge_pipelined(par, storage, cache, files, &pre, loaded_indices, pipeline)
                             }
-                            _ => bald_layout_bin_merge_dedup::prescan_merge(storage, cache, files, &pre),
+                            _ => bald_layout_bin_merge_dedup::prescan_merge(par, storage, cache, files, &pre),
                         })
                         .transpose()?;
                     Ok(Some(PreLayout::Pre(Box::new(PreLayoutPrescan { class: pre, merge }))))

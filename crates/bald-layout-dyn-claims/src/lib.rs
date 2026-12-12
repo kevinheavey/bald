@@ -96,21 +96,24 @@ pub fn configure<'link>(
         let mut subset = vec![Vec::new(); files.len()];
         subset[source.file().index()]
             .extend(cx.sites[source.file().index()].iter().copied().filter(|s| s.section() == source.section()));
-        let counts = count_relocations(
-            files,
-            resolution,
-            true,
-            &info.metadata.preemptible,
-            (cx.global_flags, cx.iplt),
-            &subset,
-            cx.pic,
-            cx.relr_word,
-            (&outsecs.secs, cx.placements),
-            (cx.arch, false),
-            cx.deletions,
-            tags,
-            cx.addresses,
-        )?;
+        let counts = bald_par::temp_root(|par| {
+            count_relocations(
+                par,
+                files,
+                resolution,
+                true,
+                &info.metadata.preemptible,
+                (cx.global_flags, cx.iplt),
+                &subset,
+                cx.pic,
+                cx.relr_word,
+                (&outsecs.secs, cx.placements),
+                (cx.arch, false),
+                cx.deletions,
+                tags,
+                cx.addresses,
+            )
+        })?;
         let relative = if cx.relr_word.is_some() { counts.relative_unpackable } else { counts.relative };
         let mut count = relative + counts.symbolic;
         if let Some(auth) = cx.auth {

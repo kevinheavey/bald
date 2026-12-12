@@ -382,7 +382,9 @@ pub fn retain_shared(
     let mut scan = selection.as_mut().and_then(|s| s.catalog.take()).and_then(|c| c.fresh_scan(raw));
     let keys = storage.name_hash().keys();
     if let Some(selection) = &selection {
-        bald_lto_rescan::groups::restore_reads(keys, raw, &libraries, &live, &selection.load_at, &mut scan);
+        bald_par::temp_root(|par| {
+            bald_lto_rescan::groups::restore_reads(par, keys, raw, &libraries, &live, &selection.load_at, &mut scan)
+        });
     }
     if !roots.wrap.is_empty() {
         let renames = bald_wrap_rename::build_wrap_rename(storage, roots.wrap);
@@ -390,7 +392,9 @@ pub fn retain_shared(
             bald_resolve_extract_demand::DemandScan::with_renames(par, &mut scan, keys, &renames)
         });
     }
-    bald_lto_rescan::omit_root_ir_references(keys, raw, roots, &libraries, &live, &mut scan);
+    bald_par::temp_root(|par| {
+        bald_lto_rescan::omit_root_ir_references(par, keys, raw, roots, &libraries, &live, &mut scan)
+    });
     bald_resolve_extract_worklist::held::rooted_ir_libraries((keys, raw, None), roots, &libraries, &live, &mut scan);
     let versioned = libraries.iter().any(|&i| matches!(&raw[i], RawInput::Dso(dso) if dso.has_version_definitions));
     let first_read = (versioned && bald_resolve_extract_types::demand::distinct_group_reads(raw, &live)).then(|| {

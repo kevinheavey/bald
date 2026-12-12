@@ -33,6 +33,7 @@ pub(super) struct DynsymInputs<'a> {
     pub explicit_versions: &'a FxHashMap<GlobalId, (Vec<u8>, bool)>,
 }
 pub(super) fn build(
+    par: &bald_par::Par,
     dynstr: Vec<u8>,
     resolution: &Resolution,
     dsos: &[bald_dynamic::SharedObject],
@@ -87,7 +88,7 @@ pub(super) fn build(
     let ranks: &[usize] = if !resolution.lld_symbol_ranks.is_empty() || !sysv_order {
         &resolution.lld_symbol_ranks
     } else {
-        file_ranks = bald_par::temp_root(|par| bald_layout_import_flags::order::file_ranks(par, resolution));
+        file_ranks = bald_layout_import_flags::order::file_ranks(par, resolution);
         &file_ranks
     };
     if policy.lld && !ranks.is_empty() {
@@ -110,18 +111,16 @@ pub(super) fn build(
     };
     if cached_hashes {
         let export_count = if policy.lld { 0 } else { exports.len() - unhashed_exports };
-        bald_par::temp_root(|par| {
-            build_large(
-                par,
-                &mut symbols,
-                resolution,
-                policy,
-                inputs.explicit_versions,
-                export_count,
-                participating,
-                order,
-            )
-        })?;
+        build_large(
+            par,
+            &mut symbols,
+            resolution,
+            policy,
+            inputs.explicit_versions,
+            export_count,
+            participating,
+            order,
+        )?;
     } else {
         build_small(&mut symbols, resolution, participating, order)?;
     }

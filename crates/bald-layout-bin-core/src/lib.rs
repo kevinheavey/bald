@@ -77,16 +77,16 @@ pub fn bin_core<'link>(
                 let deferred = Some(MergePreparation::Deferred);
                 let (core, ps) = par.join(
                     |par| parallel::bin(par, storage, cache, files, discarded, opts, deletions, Some(&pre), deferred),
-                    |_| {
+                    |par| {
                         bald_layout_bin_merge_dedup::prescan_merge_with(
-                            storage, cache, files, &pre, pipeline, discarded,
+                            par, storage, cache, files, &pre, pipeline, discarded,
                         )
                     },
                 );
                 let mut core = core?;
                 let ps = ps?;
                 let inputs = &core.merge_inputs;
-                core.prescanned = Some(ps.reconcile(storage, cache, files, inputs, opts.naming())?);
+                core.prescanned = Some(ps.reconcile(par, storage, cache, files, inputs, opts.naming())?);
                 Ok(core)
             }
             (prescanned, pre) => {
@@ -100,7 +100,9 @@ pub fn bin_core<'link>(
             serial::bin::<false>(storage, files, discarded, opts, deletions)?
         };
         if let Some(MergePreparation::Deduplicated(ps)) = prescanned {
-            core.prescanned = Some(ps.reconcile(storage, cache, files, &core.merge_inputs, opts.naming())?);
+            core.prescanned = Some(bald_par::temp_root(|par| {
+                ps.reconcile(par, storage, cache, files, &core.merge_inputs, opts.naming())
+            })?);
         }
         Ok(core)
     }?;

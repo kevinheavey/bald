@@ -109,6 +109,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, Refusal> {
 /// `linker_held` identifies metadata consumers; `required` names must stay defined.
 #[expect(clippy::too_many_arguments)]
 pub fn prepare(
+    par: &bald_par::Par,
     arch: bald_macho_core::Arch,
     changed: &[Changed],
     parsed: Vec<MachoObject<'static>>,
@@ -136,11 +137,11 @@ pub fn prepare(
         }
     }
     if split.all {
-        bald_par::temp_root(|par| bald_macho_atoms::split_atoms(par, &mut objects));
+        bald_macho_atoms::split_atoms(par, &mut objects);
     } else {
-        bald_par::temp_root(|par| bald_macho_atoms::split_weak_functions::<true>(par, &mut objects, false));
+        bald_macho_atoms::split_weak_functions::<true>(par, &mut objects, false);
     }
-    bald_par::temp_root(|par| bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects));
+    bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects);
     let old: Vec<usize> = changed.iter().map(|object| object.index).collect();
     // The recorded objects this patch replaces: the changed ones, then the
     // ones an archive lost, whose slots and names it takes over too.
@@ -177,7 +178,7 @@ pub fn prepare(
     };
     let text = |name: NameId| String::from_utf8_lossy(names.get(name)).into_owned();
     // Each name's recorded global, looked up once: every pass below asks.
-    let resolved = bald_par::temp_root(|par| resolve_names(par, &names, &objects, &name_of, state));
+    let resolved = resolve_names(par, &names, &objects, &name_of, state);
     let global_index = |name: NameId| resolved[name.index()].map(|index| index as usize);
     let global_of = |name: NameId| global_index(name).map(|index| state.global_at(index));
     // What the changed objects define, which must not take a name from an
@@ -386,45 +387,37 @@ pub fn prepare(
     }
     let (symbols_by_atom, keys): (Vec<Vec<Vec<usize>>>, Vec<Vec<u64>>) = {
         use rayon::prelude::*;
-        bald_par::temp_root(|par| {
-            (par.iter(&objects))
-                .map(|object| {
-                    let symbols = atom_symbols(object);
-                    let keys = atom_keys(object, &symbols);
-                    (symbols, keys)
-                })
-                .unzip()
-        })
+        (par.iter(&objects))
+            .map(|object| {
+                let symbols = atom_symbols(object);
+                let keys = atom_keys(object, &symbols);
+                (symbols, keys)
+            })
+            .unzip()
     };
-    let mut live = bald_par::temp_root(|par| {
-        live_atoms(
-            par,
-            &objects,
-            &globals,
-            &names,
-            &object_names,
-            &symbols_by_atom,
-            &keys,
-            &dropped,
-            &|name| {
-                global_of(name).is_some_and(|global| global.addr != 0)
-                    || std::str::from_utf8(names.get(name)).is_ok_and(required)
-            },
-            state,
-            &old,
-            split.dead_strip,
-            split.keep_all_globals,
-            visibility,
-            &weak.chosen,
-        )
-    });
+    let mut live = live_atoms(
+        par,
+        &objects,
+        &globals,
+        &names,
+        &object_names,
+        &symbols_by_atom,
+        &keys,
+        &dropped,
+        &|name| {
+            global_of(name).is_some_and(|global| global.addr != 0)
+                || std::str::from_utf8(names.get(name)).is_ok_and(required)
+        },
+        state,
+        &old,
+        split.dead_strip,
+        split.keep_all_globals,
+        visibility,
+        &weak.chosen,
+    );
     // Each object keeps the frames of its live functions, as the full link
     // keeps them; its pruned `__eh_frame` is then live if anything is left.
-    bald_par::temp_root(|par| {
-        bald_macho_eh_prune::prune_eh_frame(par, &mut objects, |atom| {
-            live[atom.object().index()][atom.section().index()]
-        })
-    });
+    bald_macho_eh_prune::prune_eh_frame(par, &mut objects, |atom| live[atom.object().index()][atom.section().index()]);
     for (object, flags) in objects.iter().zip(&mut live) {
         for (atom, section) in object.sections.iter().enumerate() {
             if section.is_section(bald_macho_types::SectionKind::EhFrame) {

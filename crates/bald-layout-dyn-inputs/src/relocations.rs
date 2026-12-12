@@ -23,6 +23,7 @@ pub struct DynamicRelocCounts {
 }
 #[expect(clippy::too_many_arguments)]
 pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     dynamic_present: bool,
@@ -49,7 +50,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     let typed_fields = !lld && arch.is_ppc64() || arch == bald_elf_types::Arch::Sparc64;
     // The scan already collected precisely the placed, allocated abs64 sites.
     // Count both possible dynamic forms while that compact list is hot.
-    let per_file: Vec<DynamicRelocCounts> = bald_par::temp_root(|par| {
+    let per_file: Vec<DynamicRelocCounts> = {
         par_collect_ok(
             par,
             par.iter(files).enumerate().map(|(file_idx, object)| -> Result<DynamicRelocCounts> {
@@ -178,7 +179,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                 Ok(counts)
             }),
         )
-    })?;
+    }?;
     let mut counts = DynamicRelocCounts::default();
     for file in per_file {
         counts.relative += file.relative;
@@ -195,6 +196,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
 /// Recount LLD's dynamic x86-64 inspection image after it discards forbidden text relocations.
 #[expect(clippy::too_many_arguments)]
 pub fn without_textrel(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     preemptible: &GlobalSet,
@@ -215,6 +217,7 @@ pub fn without_textrel(
         count_abs64_dynamic_relocations::<false, false>
     };
     count(
+        par,
         files,
         resolution,
         true,
