@@ -208,3 +208,6 @@ pub fn layout(r: LayoutRequest<'_>, session: Option<&Session>) -> anyhow::Result
     }
     Ok(result)
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -110,6 +110,7 @@ fn snapshot(result: &(ImageLayout, Vec<OutSec>)) -> Vec<u8> {
                 s.flags,
                 s.align_pow2,
                 s.size,
+                s.private_tail,
                 s.addr,
                 s.offset,
                 s.zerofill,
@@ -171,12 +172,13 @@ fn utf8_names_keep_input_and_stable_tie_order() {
 fn section_wire(s: &OutSec) -> String {
     let text = |value: &str| serde_json::to_string(value).unwrap();
     format!(
-        r#"{{"segment":{},"name":{},"flags":{},"align":{},"size":{},"addr":{},"offset":{},"zerofill":{},"reserved1":{},"reserved2":{}}}"#,
+        r#"{{"segment":{},"name":{},"flags":{},"align":{},"size":{},"private_tail":{},"addr":{},"offset":{},"zerofill":{},"reserved1":{},"reserved2":{}}}"#,
         text(&s.segname),
         text(&s.sectname),
         s.flags,
         s.align_pow2,
         s.size,
+        s.private_tail,
         s.addr,
         s.offset,
         s.zerofill,
@@ -227,6 +229,7 @@ fn cache_keys_records_and_replay_use_the_section_wire_format() {
         section("__slash\\", S_ATTR_PURE_INSTRUCTIONS, true),
         section("__line\n", S_ATTR_PURE_INSTRUCTIONS, true),
         section("__data", 0, false),
+        section("__target", 0, false),
     ];
     for (i, section) in sections.iter_mut().enumerate() {
         section.reserved1 = i as u32;
@@ -242,6 +245,10 @@ fn cache_keys_records_and_replay_use_the_section_wire_format() {
         assert_eq!(stored["sections"].as_array().unwrap().len(), sections.len());
         assert_eq!(stored["sections"][1]["name"], "__quote\"");
         assert_eq!(stored["sections"][4]["reserved2"], 17);
+        let target = &expected.1[5];
+        assert_eq!(stored["sections"][5]["private_tail"], target.private_tail);
+        assert_eq!(target.private_tail > 0, incremental);
+        assert_eq!(target.size - target.private_tail, 8);
         assert_eq!(stored["text_vm"], expected.0.text_vmsize);
         assert_eq!(stored["linkedit"], expected.0.linkedit_fileoff);
         assert_eq!(stored["commands"], expected.0.sizeofcmds);
