@@ -38,11 +38,13 @@ impl CuResolver<'_> {
             if sym.is_defined_sect() {
                 // The field holds the addend, as for any extern UNSIGNED.
                 let addend = read_u64_le(self.bytes, field_off)?;
-                let def = Def::Section {
-                    obj: self.object_index,
-                    sect: *obj.sym_sect.get(symbol_id.index())?,
-                    value: sym.n_value.wrapping_add(addend),
-                };
+                let sect = *obj.sym_sect.get(symbol_id.index())?;
+                // A dead-stripped function has no address. `final_addr`
+                // reports 0 for it, which in an image based at 0 (a dylib
+                // or bundle) is a real offset: the record would describe
+                // the image's first bytes, in space nobody reserved.
+                self.placements.get(bald_macho_ids::AtomId::new(self.object_index, sect))?;
+                let def = Def::Section { obj: self.object_index, sect, value: sym.n_value.wrapping_add(addend) };
                 final_addr(self.out_secs, self.placements, self.objects, def)
             } else {
                 // Extern to an import (e.g. a personality) — handled via the GOT,
