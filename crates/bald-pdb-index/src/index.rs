@@ -318,8 +318,8 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 /// visits each shard's candidates in input order.
 pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
     const SHARDS: usize = 64;
-    let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
     let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
+    let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
     let buckets: Vec<Vec<Vec<u32>>> = (par.chunks(candidates, chunk).enumerate())
         .map(|(at, part)| {
             let mut buckets = vec![Vec::new(); SHARDS];
@@ -329,21 +329,7 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
             buckets
         })
         .collect();
-    let mut first = vec![0u32; candidates.len()];
-    let shared = SharedMut::new(&mut first);
-    par.into_iter(0..SHARDS).for_each(|index| {
-        let mut seen: HashTable<u32> = HashTable::new();
-        visit_shard(&buckets, index, |i| {
-            let (hash, bytes) = candidates[i as usize];
-            let owner = match seen.find(hash, |&j| candidates[j as usize].1 == bytes) {
-                Some(&j) => j,
-                None => *seen.insert_unique(hash, i, |&j| candidates[j as usize].0).get(),
-            };
-            // SAFETY: every candidate index belongs to exactly one shard.
-            unsafe { shared.write(i as usize, owner) };
-        });
-    });
-    first
+    include!("index/owners.rs")
 }
 
 pub fn build(
