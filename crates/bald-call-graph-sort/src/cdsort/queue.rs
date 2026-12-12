@@ -149,3 +149,8 @@ mod tests {
         assert!(queue.pop_first().is_none());
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    include!("../../tests/proofs/queue.rs");
+}
