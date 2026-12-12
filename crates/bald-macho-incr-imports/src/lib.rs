@@ -441,27 +441,15 @@ fn find_providers(
 /// dylib plan. A later strong export replaces an earlier weak one regardless
 /// of whether either symbol came from the dependency itself or a re-export.
 fn select_provider(libraries: &[Exports], name: &[u8]) -> Result<(Option<usize>, bool), ()> {
-    let mut chosen = None;
-    let mut weak_choice = false;
-    for (index, library) in libraries.iter().enumerate() {
-        if (library.own.contains(name) || library.reexported.contains(name)) && (chosen.is_none() || weak_choice) {
-            let weak = library.weak.contains(name);
-            if chosen.is_none() || !weak {
-                chosen = Some(index);
-                weak_choice = weak;
-            }
-        }
-        // Public re-exports have their own load commands. Only defer when
-        // their lookup position can affect the provider being selected.
-        if (chosen.is_none() || weak_choice) && library.public.contains(name) {
-            return Err(());
-        }
-        if chosen.is_some() && !weak_choice {
-            break;
-        }
-    }
-    Ok((chosen, weak_choice))
+    provider::choose(
+        libraries,
+        |lib| lib.own.contains(name) || lib.reexported.contains(name),
+        |lib| lib.weak.contains(name),
+        |lib| lib.public.contains(name),
+    )
 }
+
+mod provider;
 
 /// Binding ordinals and the provider identities used to update load policy.
 pub struct Resolution {
