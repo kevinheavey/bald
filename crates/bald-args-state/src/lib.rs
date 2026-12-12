@@ -220,6 +220,8 @@ pub struct CommonState {
     pub deferred_print: Option<PrintRequest>,
     pub llvm_grammar: bool,
     pub cross_driver_options: bool,
+    pub gold_or_mold: bool,
+    pub generic_ppc: bool,
     pub information: bald_args_gnu_defaults::Information,
 }
 impl CommonState {
@@ -728,6 +730,8 @@ impl Default for CommonState {
             deferred_print: None,
             llvm_grammar: false,
             cross_driver_options: true,
+            gold_or_mold: false,
+            generic_ppc: false,
             information: Default::default(),
         }
     }

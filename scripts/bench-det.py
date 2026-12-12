@@ -67,7 +67,7 @@ def sim(binary, wl, threads):
     for f in (out, out + ".bald-cache", cg):
         if os.path.exists(f):
             os.unlink(f)
-    shutil.rmtree(out + ".bald-cache.d", ignore_errors=True)
+    shutil.rmtree(os.path.join(os.path.dirname(out), f".{os.path.basename(out)}.bald-cache.d"), ignore_errors=True)
     env = controlled_env(threads)
     r = subprocess.run(
         ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--branch-sim=yes",

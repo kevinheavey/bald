@@ -41,6 +41,9 @@ const LINK: &[&str] = &["-pie", "-Wl,--incremental", "-Wl,--gc-sections", "-Wl,-
 fn link(t: &TestDir, inputs: &[std::path::PathBuf], cold: bool) -> (std::path::PathBuf, String) {
     let image = t.path(if cold { "fresh" } else { "out" });
     let mut command = driver(t, "cc");
+    // Match Cargo's comparison environment when running this test binary
+    // directly. The spacing tests below opt into the production policy.
+    command.env("BALD_INTERNAL_REPLACE_SPACING", "0");
     command.args(LINK).arg("-o").arg(&image).args(inputs);
     command.env("BALD_CACHE", if cold { "0".into() } else { t.path("cache") });
     let out = command.output().unwrap();
@@ -3134,6 +3137,32 @@ fn a_newly_used_name_binds_to_the_definition_a_link_chooses() {
     assert_eq!(stdout(&t.path("fresh"), &[]), "hi 21\n");
     assert_eq!(stdout(&t.path("out"), &[]), "hi 21\n", "{log}");
     assert_loads_like(&t.path("out"), &t.path("fresh"));
+}
+
+/// Planning a larger TLS block restarts the patch with every object that
+/// reads it. The attempt must not count as a previous refusal of itself.
+#[test]
+fn a_template_retry_does_not_consume_its_own_backoff() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let lib = |n| {
+        format!(
+            "__thread int data[{n}] = {{7}}; int value(int x) {{ return data[x % {n}]; }}\n\
+         const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let inputs = [main, t.obj("lib.c", &lib(1), FLAGS)];
+    link(&t, &inputs, false);
+    t.obj("lib.c", &lib(3), FLAGS);
+    let mut command = driver(&t, "cc");
+    command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs);
+    command.env("BALD_CACHE", t.path("cache")).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+    let out = command.output().unwrap();
+    assert_success(&out);
+    assert_runs_like_fresh(&t, &inputs, &String::from_utf8_lossy(&out.stderr), "replace");
 }
 
 #[test]
@@ -6367,4 +6396,32 @@ fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
     let (_, log) = link(&t, &inputs, false);
     assert!(log.contains("no longer asks for a name that may have had an input loaded"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "full");
+}
+
+/// A COMDAT group's kept copy is the first input's that defines it. An edit
+/// that gives an earlier object a copy of a group a later, unchanged object
+/// holds moves the kept copy to the edited object, as a full link of the
+/// same inputs keeps it: every caller then runs the edited object's copy.
+#[test]
+fn a_comdat_copy_an_earlier_object_comes_to_hold_is_the_one_kept() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nint fa(int);\nint fb(int);\n\
+                int main(void) { printf(\"%d %d\\n\", fa(1), fb(1)); return 0; }\n";
+    let later = "inline int shared(int x) { return x + 1; }\nextern \"C\" int fb(int x) { return shared(x) * 10; }\n";
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        compile_cxx(&t, "a.cc", "extern \"C\" int fa(int x) { return x; }\n"),
+        compile_cxx(&t, "b.cc", later),
+    ];
+    link(&t, &inputs, false);
+    compile_cxx(
+        &t,
+        "a.cc",
+        "inline int shared(int x) { return x + 2; }\nextern \"C\" int fa(int x) { return shared(x); }\n",
+    );
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }

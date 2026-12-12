@@ -72,10 +72,10 @@ pub fn handle<'a>(
         state.elf_link.plugin_opts.push(option.to_owned());
         return Ok(true);
     }
-    // ld64.lld spells it with two dashes only: `-lto-O2` is `-l to-O2`.
-    if let Some(level) =
-        arg.strip_prefix("--lto-O").or_else(|| arg.strip_prefix("-lto-O").filter(|_| !state.macho.ld64_syntax))
-    {
+    // LLD spells it with two dashes only: `-lto-O2` is `-l to-O2`.
+    if let Some(level) = arg.strip_prefix("--lto-O").or_else(|| {
+        arg.strip_prefix("-lto-O").filter(|_| !state.macho.ld64_syntax && (!state.common.mode.lld() || pe_gnu))
+    }) {
         // Joined only, as the drivers' option tables have it: a following
         // word stays an input. `--lto-O=N` is a GNU-mode extension.
         let lld = state.common.mode.lld() || state.macho.ld64_syntax;
@@ -101,6 +101,12 @@ pub fn handle<'a>(
     if let Some(options) = bald_lld_lto_options::plugin_options(arg, &mut next)? {
         if pe_gnu {
             bald_args_pe_compat::mingw_lto_linker_options(&options, &mut state.pe.lto_tuning)?;
+        }
+        // The default has no plugin spelling. Remove the setting it supersedes.
+        if arg == "--no-lto-basic-block-address-map" {
+            state.elf_link.plugin_opts.retain(|opt| opt != "-basic-block-address-map");
+        } else if arg == "--lto" || arg.starts_with("--lto=") {
+            state.elf_link.plugin_opts.retain(|opt| !opt.starts_with("bald-unified-lto="));
         }
         // Mach-O LTO reads them here, and refuses what it cannot do.
         (state.macho.lld_lto).push((arg.to_owned(), options.clone()));

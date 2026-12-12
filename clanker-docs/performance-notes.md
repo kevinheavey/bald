@@ -978,7 +978,7 @@ steps, 24-26 weighted seconds of compiles, whatever the linker.
 | LLD (REF, ICF) | 75 s | 43.8 s | 26 s | 13-14 s each |
 | LLD `/OPT:NOREF,NOICF` | 77 s | 45 s | 25 s | 14-16 s |
 | bald full (REF, ICF) | 51-53 s | 16-21 s | 7-11 s | 4.7-5 s |
-| bald `/INCREMENTAL` (NOREF, NOICF), patch | 42-44 s | 8-10 s | 1.6 s | 0.17 s |
+| bald `/INCREMENTAL` (NOREF, NOICF), patch | 42-44 s | 8-10 s | 1.4-1.6 s | 0.17-0.67 s |
 | bald `/INCREMENTAL`, full fallback | 55-60 s | 22-27 s | 11-16 s | 6-7 s |
 
 Using bald in Chromium's build found:
@@ -990,14 +990,31 @@ Using bald in Chromium's build found:
   handle had write access), and the build runs the generators it links at
   once. Executables are now written with WriteFile. A 65-300 MiB test
   image did not reproduce it; Chromium's 300 MiB generator did, every time.
-- `<output>.bald-cache.d` beside `initialexe/chrome.exe` breaks Chromium's
-  `reorder-imports.py`, which copies every `chrome.exe.*`: the measurement
-  passed `--cache=` outside the build directory.
-- Open: a patch leaves unchanged side outputs (a generator's PDB) alone,
-  and Siso then sets every output of a step without `restat` to one time,
-  so bald's next link finds its recorded identity changed and links in
-  full; `chrome.dll` (with `restat`) also declined its side-output proof
-  after a patch. So patches and full links alternate.
+- `<output>.bald-cache.d` beside `initialexe/chrome.exe` broke Chromium's
+  `reorder-imports.py`, which copies every `chrome.exe.*` and cannot copy a
+  directory. The default cache directory is now `.<output>.bald-cache.d`.
+- Siso sets the times of a step's outputs after it: all to one time where
+  the step left one as it was (a patch leaves an unchanged import library,
+  a null link every output's bytes), even to the times they had. Setting a
+  time moves the change time, which the output's recorded identity holds,
+  so every other link of `chrome.dll` was full. An output whose change time
+  alone moved (`OutputTimesChanged`) now goes to a re-placing patch, whose
+  image digest proves its bytes, and never in place or null; side outputs
+  whose change time alone moved pass too, a small one (an import library)
+  only holding its kept bytes, the PDB on its metadata. `chrome.dll` then
+  patches at every edit (1.45-2.2 s; rebuilds 44-47 s).
+- Siso decides by bytes, not times: after a null link, which leaves every
+  output's bytes as they were, it gave the image and the PDB one new
+  modification time, ~20 ms after bald dated them both (touching the PDB on
+  a null link, tried, changed nothing). The V8 generators, which the edit's
+  archive changes do not reach, alternated between a null link (0.17 s) and
+  a full one (6.5 s). An image of the recorded file and size whose times
+  moved is now `OutputTimesChanged` too, its bytes proven by the re-placing
+  patch's digest, and a side output whose modification time moved to the
+  image's current one passes as drift (the PDB if its info stream's GUID and age are the image's CodeView record's, a kept
+  artifact on its bytes). The generators now take 0.17 s, then 0.65 s at
+  every later edit (the digest of their 300 MiB images); rebuilds 42-43 s,
+  weighted link 8.9 s.
 
 ## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
 

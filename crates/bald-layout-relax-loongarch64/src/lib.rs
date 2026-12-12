@@ -44,11 +44,11 @@ use bald_elf_loongarch::{
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, SectionDels};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches};
 use bald_layout_types::{GlobalSet, Layout};
 use bald_reloc_scan_loongarch64::{
-    REBASE_GOT_TO_ADDI, TlsDescForm, pcrel_linktime_const, relaxable, relaxable_got_load, relaxable_pcala, tlsdesc_form,
+    TlsDescForm, pcrel_linktime_const, relaxable, relaxable_got_load, relaxable_pcala, tlsdesc_form,
 };
 use bald_resolve_types::{Definition, Resolution};
 
@@ -236,7 +236,7 @@ fn plan_section(
             relas.in_offset_order(&mut sorted)
         };
     let mut dels: Vec<(u32, u32)> = Vec::new();
-    let mut rebase: Vec<(u32, u8)> = Vec::new();
+    let mut rebase: Vec<(u32, RebaseKind)> = Vec::new();
     let mut deleted = 0u64;
     let mut padding_end = 0u64;
     for (i, r) in relas.iter().enumerate() {
@@ -290,6 +290,9 @@ fn plan_section(
             if desired > actual {
                 bail!("{}: section {shndx}: misaligned R_LARCH_ALIGN padding", cx.obj.name);
             }
+            if padding_end > u64::from(u32::MAX) && (desired != actual || max_skip != 0 && desired - p > max_skip) {
+                bail!("{}: section {shndx}: relaxation padding exceeds 32 bits", cx.obj.name);
+            }
             if max_skip != 0 && desired - p > max_skip {
                 remove(alignment - 4, &mut deleted);
             } else if desired != actual {
@@ -297,7 +300,7 @@ fn plan_section(
             }
             continue;
         }
-        if !inputs.relax || !relaxable(relas, i) {
+        if !inputs.relax || off > u64::from(u32::MAX) || !relaxable(relas, i) {
             continue;
         }
         let sym = SymbolId::from_u32(r.sym()).index();
@@ -340,7 +343,7 @@ fn plan_section(
                     if distance.is_some_and(|(d, m)| d & 3 == 0 && reaches(d, m, -(1 << 21), 1 << 21)) {
                         remove(4, &mut deleted);
                     } else if distance.is_none_or(|(d, m)| reaches(d, m, PCALA_REACH.0, PCALA_REACH.1)) {
-                        rebase.push((off as u32, REBASE_GOT_TO_ADDI));
+                        rebase.push((off as u32, RebaseKind::LoongArchGotToAddi));
                     }
                 }
             }
@@ -385,10 +388,9 @@ fn plan_section(
 
 /// A section's plan from its deletions and rebases in relocation order,
 /// which need not be offset order: the plan's lookups binary-search both.
-fn sorted_plan(mut dels: Vec<(u32, u32)>, mut rebase: Vec<(u32, u8)>) -> Option<SectionDels> {
+fn sorted_plan(mut dels: Vec<(u32, u32)>, rebase: Vec<(u32, RebaseKind)>) -> Option<SectionDels> {
     dels.sort_unstable();
-    rebase.sort_unstable();
-    rebase.dedup();
+
     SectionDels::try_with_rebase(dels, rebase)
 }
 
@@ -448,14 +450,18 @@ fn plan(inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
 
 #[cfg(test)]
 mod tests {
-    use super::sorted_plan;
+    use super::{RebaseKind, sorted_plan};
 
     #[test]
     fn relocations_out_of_offset_order_still_plan() {
-        let plan = sorted_plan(vec![(8, 4), (0, 4)], vec![(24, 1), (16, 1)]).unwrap();
+        let plan = sorted_plan(
+            vec![(8, 4), (0, 4)],
+            vec![(24, RebaseKind::LoongArchGotToAddi), (16, RebaseKind::LoongArchGotToAddi)],
+        )
+        .unwrap();
         assert_eq!(plan.remap(12), 4);
-        assert_eq!(plan.rebased(16), Some(1));
-        assert_eq!(plan.rebased(24), Some(1));
+        assert_eq!(plan.rebased(16), Some(RebaseKind::LoongArchGotToAddi));
+        assert_eq!(plan.rebased(24), Some(RebaseKind::LoongArchGotToAddi));
         assert!(sorted_plan(vec![(0, 8), (4, 4)], Vec::new()).is_none());
     }
 }

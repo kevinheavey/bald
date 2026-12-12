@@ -251,8 +251,9 @@ fn once<'d, D: AsRef<[u8]>>(
     let (mut given_up, mut comdats) = pull::given_up(&state, &objects);
     let (cold_comdats, cold_plain) = pull::split_comdats(&state, &objects, cold_given_up);
     comdats.extend(cold_comdats);
-    if let Err(reason) = pull::provide::stand_ins(&mut state, output, &objects, &comdats, pdb.is_some()) {
-        return Err(Miss::proof(reason, cold));
+    match pull::provide::stand_ins(&mut state, output, &objects, &comdats, pdb.is_some()) {
+        Ok(verified) => verified.install(),
+        Err(reason) => return Err(Miss::proof(reason, cold)),
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
     let new_references = pull::new_references(&state, &objects);

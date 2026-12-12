@@ -723,6 +723,7 @@ dependencies = [
 name = "bald-args-pe-gnu"
 version = "6.0.0"
 dependencies = [
+ "bald-args-common",
  "bald-args-pe",
  "bald-args-spelling",
  "bald-driver-options",
@@ -3173,6 +3174,7 @@ name = "bald-elf-replace"
 version = "1.0.0"
 dependencies = [
  "bald-elf-replace-arch",
+ "bald-elf-replace-copies",
  "bald-elf-replace-debug",
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
@@ -3280,6 +3282,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-name",
+ "bald-rayon",
  "memmap2",
  "rustc-hash",
 ]
@@ -6230,6 +6233,7 @@ dependencies = [
  "bald-aarch64-memtag",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-elf-formats",
  "bald-arm-attributes",
  "bald-dynamic",
  "bald-elf-abi",
@@ -10946,6 +10950,7 @@ dependencies = [
 name = "bald-macho-patch-snapshot"
 version = "1.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-atomic-write",
  "bald-binary-read",
  "bald-cache-codec",
@@ -11928,6 +11933,7 @@ dependencies = [
  "bald-error",
  "bald-got-types",
  "bald-input-types",
+ "bald-layout-placement",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-apply-util",
@@ -12030,6 +12036,7 @@ dependencies = [
  "bald-error",
  "bald-got-types",
  "bald-input-types",
+ "bald-layout-placement",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-apply-util",
@@ -15173,6 +15180,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-input-name",
+ "bald-pe-incr-budget",
  "bald-pe-incr-dependencies",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
@@ -16212,7 +16220,10 @@ dependencies = [
  "bald-output-io",
  "bald-output-side",
  "bald-output-stat",
+ "bald-pdb-msf",
  "bald-pe-driver-types",
+ "bald-pe-incr-directories",
+ "bald-pe-incr-tables",
  "bald-relink-artifact",
  "memmap2",
  "tempfile",
@@ -21212,6 +21223,7 @@ dependencies = [
 name = "bald-wasm-replace-old"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-object",
  "bald-wasm-replace-image",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",

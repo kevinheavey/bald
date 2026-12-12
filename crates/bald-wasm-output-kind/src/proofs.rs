@@ -18,14 +18,9 @@ fn history(requests: Requests) -> (bool, bool, bool) {
 #[kani::proof]
 fn output_kind_induction() {
     assert_eq!(history(Requests::default()), (false, false, false));
-    let mut requests = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
+    let mut requests: Requests = kani::any();
     let (had_relocatable, had_shared, had_pie) = history(requests);
-    let flag = match kani::any::<u8>() {
-        0 => Flag::Relocatable,
-        1 => Flag::Shared,
-        2 => Flag::Pie,
-        _ => Flag::NoPie,
-    };
+    let flag: Flag = kani::any();
     requests.apply(flag);
     let expected = (
         had_relocatable || matches!(flag, Flag::Relocatable),
@@ -61,8 +56,8 @@ pub(super) fn same_text(actual: &str, expected: &str) {
 #[kani::proof]
 fn table_request_phases_and_limits() {
     use crate::table;
-    let output = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
-    let table = table::Requests { import: kani::any(), export: kani::any(), growable: kani::any() };
+    let output: Requests = kani::any();
+    let table: table::Requests = kani::any();
     let cooperative = kani::any();
     let minimum: u64 = kani::any();
     let export_all = kani::any();
@@ -95,8 +90,8 @@ fn table_request_phases_and_limits() {
 #[kani::unwind(8)]
 fn interface_conflict_order_and_error_limit() {
     use crate::table;
-    let output = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
-    let table = table::Requests { import: kani::any(), export: kani::any(), growable: kani::any() };
+    let output: Requests = kani::any();
+    let table: table::Requests = kani::any();
     let limit: usize = kani::any();
     let memory_export = kani::any();
     let mut memory = crate::memory::Requests::default();

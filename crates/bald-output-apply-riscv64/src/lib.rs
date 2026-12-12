@@ -30,6 +30,7 @@ use bald_elf_types::{
 };
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId, SymbolValue};
+use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_apply_util::read32;
@@ -342,9 +343,10 @@ pub fn apply_section<'link, const BE: bool>(
         if !is_pcrel_hi20(rela.rtype()) {
             continue;
         }
-        let (mapped, deleted) =
-            remapper.as_mut().map_or((rela.r_offset, false), |cursor| cursor.remap_deleted(rela.r_offset));
-        let p = (job.addr + mapped) as i64;
+        let (mapped, deleted) = remapper
+            .as_mut()
+            .map_or((RelaxedOffset(rela.r_offset), false), |cursor| cursor.remap_deleted(InputOffset(rela.r_offset)));
+        let p = (job.addr + mapped.0) as i64;
         let v = match rela.rtype() {
             // A deleted `auipc` means the planner made this pair
             // gp-relative; the low part reads its value from here, so this
@@ -427,8 +429,10 @@ pub fn apply_section<'link, const BE: bool>(
             continue;
         }
         let (mapped, deleted, rebased) =
-            remapper.as_mut().map_or((rela.r_offset, false, None), |cursor| cursor.relocation(rela.r_offset));
-        let off = mapped as usize;
+            remapper.as_mut().map_or((RelaxedOffset(rela.r_offset), false, None), |cursor| {
+                cursor.relocation(InputOffset(rela.r_offset))
+            });
+        let off = mapped.0 as usize;
         // Every field is at most 8 bytes: only near the end does its width
         // matter.
         if dst.len() < off.saturating_add(8)
@@ -462,7 +466,7 @@ pub fn apply_section<'link, const BE: bool>(
                 continue;
             }
         }
-        let p = (job.addr + mapped) as i64;
+        let p = (job.addr + mapped.0) as i64;
         let err = |what: &str| {
             anyhow::anyhow!(
                 "{}: riscv relocation {} against `{}` {}",
@@ -563,7 +567,14 @@ pub fn apply_section<'link, const BE: bool>(
                     if !(-2048..2048).contains(&v) {
                         return Err(err(&format!("is out of {base} range after relaxation")));
                     }
-                    insn = set_rs1(insn, reg);
+                    insn = set_rs1(
+                        insn,
+                        match reg {
+                            RebaseKind::RiscvGp => 3,
+                            RebaseKind::RiscvTp => 4,
+                            RebaseKind::LoongArchGotToAddi => return Err(err("has a foreign rebase")),
+                        },
+                    );
                 }
                 let insn = if matches!(rtype, R_RISCV_LO12_I | R_RISCV_PCREL_LO12_I | R_RISCV_TPREL_LO12_I) {
                     set_lo12_i(insn, v)

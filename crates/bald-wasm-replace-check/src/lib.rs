@@ -1,6 +1,7 @@
 //! What a re-placing WebAssembly patch must find unchanged to keep every
 //! other input where it is: what the link makes of the replaced inputs
 //! beyond their symbols' places, and the bindings other inputs have.
+pub mod indices;
 use bald_wasm_object::object::Object;
 use bald_wasm_replace_state::State;
 use hashbrown::{HashMap, HashSet};
@@ -27,8 +28,10 @@ pub fn bounded(name: &str) -> bool {
 /// alignment), hashed and sorted: a patch places none of them anew.
 pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let name = |symbol: usize| object.symbols.get(symbol).map_or("", |s| s.name).as_bytes();
-    let constructors =
-        object.constructors.iter().map(|&(priority, symbol)| hash(&[b"ctor", &priority.to_le_bytes(), name(symbol)]));
+    let constructors = object.constructors.iter().enumerate().map(|(ordinal, &(priority, symbol))| {
+        // Sorting the interface must not erase the input and tie order.
+        hash(&[b"ctor", object.name.as_bytes(), &ordinal.to_le_bytes(), &priority.to_le_bytes(), name(symbol)])
+    });
     let exports = object.exports.iter().map(|(export, _)| hash(&[b"export", export.as_bytes()]));
     // WASM_SYM_EXPORTED.
     let exported = (object.symbols.iter())
@@ -59,19 +62,32 @@ pub fn uses(object: &Object<'_>) -> Vec<String> {
     names
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BindingStrength {
+    Weak,
+    Strong,
+}
+
+impl BindingStrength {
+    fn from_weak(weak: bool) -> Self {
+        if weak { Self::Weak } else { Self::Strong }
+    }
+}
+
 /// The global functions and data an object defines, each with whether it
 /// is a strong definition.
-fn defined<'o>(object: &'o Object<'_>) -> impl Iterator<Item = (&'o str, bool)> {
+fn defined<'o>(object: &'o Object<'_>) -> impl Iterator<Item = (&'o str, BindingStrength)> {
     (object.symbols.iter())
         .filter(|s| s.kind <= 1 && !s.undefined() && !s.local() && !s.name.is_empty())
-        .map(|s| (s.name, !s.weak()))
+        .map(|s| (s.name, BindingStrength::from_weak(s.weak())))
 }
 
 /// The global names an object's record places, each with whether it is a
 /// strong definition.
-fn strengths(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = (&str, bool)> {
-    let functions = o.functions.iter().filter(|f| !f.local).map(|f| (f.name.as_str(), !f.weak));
-    functions.chain(o.data.iter().filter(|d| !d.local).map(|d| (d.name.as_str(), !d.weak)))
+fn strengths(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = (&str, BindingStrength)> {
+    let functions =
+        o.functions.iter().filter(|f| !f.local).map(|f| (f.name.as_str(), BindingStrength::from_weak(f.weak)));
+    functions.chain(o.data.iter().filter(|d| !d.local).map(|d| (d.name.as_str(), BindingStrength::from_weak(d.weak))))
 }
 
 /// Whether `inputs` may take the place of the `replaced` objects of
@@ -83,14 +99,17 @@ pub fn bindings(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[&Object<'_>],
+    has_imports: bool,
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
 ) -> Result<(), String> {
     exported(all, named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
     }
-    imported(state, replaced, inputs)?;
+    let had: HashSet<&str> = state.objects.iter().flat_map(definitions).collect();
+    imported(state, replaced, inputs, &had)?;
     let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
+    lost_requests(&old, &unchanged, inputs, has_imports.then_some(&had))?;
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
     before.sort_unstable();
@@ -102,12 +121,16 @@ pub fn bindings(
     // definition among them, before and after.
     let mut strong: HashMap<&str, (bool, bool)> = HashMap::new();
     for o in &old {
-        for (name, is_strong) in strengths(o) {
-            strong.entry(name).or_default().0 |= is_strong;
+        for (name, strength) in strengths(o) {
+            strong.entry(name).or_default().0 |= strength == BindingStrength::Strong;
         }
     }
-    for (name, is_strong) in inputs.iter().flat_map(|o| defined(o)) {
-        strong.entry(name).or_default().1 |= is_strong;
+    for (name, strength) in inputs.iter().flat_map(|o| defined(o)) {
+        let seen = &mut strong.entry(name).or_default().1;
+        if strength == BindingStrength::Strong && *seen {
+            return Err(format!("the edit defines `{name}` strongly twice"));
+        }
+        *seen |= strength == BindingStrength::Strong;
     }
     // A name another input defines binds to a strong definition if there is
     // one; one the edit stops defining must not be another input's to use.
@@ -120,12 +143,57 @@ pub fn bindings(
     }
     for o in &unchanged {
         // Its copies the link left out (a COMDAT another input's won) too.
-        let mut defines = strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str));
+        let mut defines = definitions(o);
         if let Some(name) = defines.find(|name| changed.contains(name) || gone.contains(name)) {
             return Err(format!("the edit changes which definition of `{name}` another input binds to"));
         }
         if let Some(name) = o.uses.iter().find(|name| gone.contains(name.as_str())) {
             return Err(format!("the edit removes `{name}`, which another input uses"));
+        }
+    }
+    Ok(())
+}
+
+fn definitions(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = &str> {
+    strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str))
+}
+
+/// Removing a request can retire an import or a member. Unused private
+/// code may stay, but a constructor or an override cannot.
+fn lost_requests(
+    old: &[&bald_wasm_replace_state::Object],
+    unchanged: &[&bald_wasm_replace_state::Object],
+    inputs: &[&Object<'_>],
+    defined: Option<&HashSet<&str>>,
+) -> Result<(), String> {
+    let mut lost: HashSet<_> = old.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
+    if lost.is_empty() {
+        return Ok(());
+    }
+    for s in inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && !s.weak()) {
+        lost.remove(s.name);
+    }
+    if lost.is_empty() {
+        return Ok(());
+    }
+    if defined.is_some_and(|had| lost.iter().any(|n| !had.contains(n))) {
+        return Err("the edit may remove a function import".into());
+    }
+    // Batch all retiring members so dropping many requests still takes
+    // just one pass over the other definitions.
+    let mut retiring = HashMap::new();
+    let members = unchanged.iter().filter(|o| o.name.ends_with(')'));
+    for member in members.filter(|o| strengths(o).any(|(n, _)| lost.contains(n))) {
+        if !member.interface.is_empty() {
+            return Err("a member with link-time effects may no longer be selected".into());
+        }
+        retiring.extend(strengths(member).map(|(n, _)| (n, &member.name)));
+    }
+    if !retiring.is_empty() {
+        for other in old.iter().chain(unchanged) {
+            if definitions(other).any(|n| retiring.get(n).is_some_and(|owner| **owner != other.name)) {
+                return Err("a member overriding another definition may no longer be selected".into());
+            }
         }
     }
     Ok(())
@@ -189,10 +257,12 @@ fn exported_dynamic(
 
 /// Whether the edit defines no name another input uses that the link left
 /// to an import or undefined: those uses would bind to the definition.
-fn imported(state: &State, replaced: &HashSet<&str>, inputs: &[&Object<'_>]) -> Result<(), String> {
-    let had: HashSet<&str> = (state.objects.iter())
-        .flat_map(|o| strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str)))
-        .collect();
+fn imported(
+    state: &State,
+    replaced: &HashSet<&str>,
+    inputs: &[&Object<'_>],
+    had: &HashSet<&str>,
+) -> Result<(), String> {
     let new: HashSet<&str> =
         inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains(n)).collect();
     if new.is_empty() {
@@ -203,6 +273,30 @@ fn imported(state: &State, replaced: &HashSet<&str>, inputs: &[&Object<'_>]) -> 
         Some(name) => Err(format!("the edit defines `{name}`, which another input imports or leaves undefined")),
         None => Ok(()),
     }
+}
+
+/// Check each undefined function against its selected definition or the
+/// module's actual import type, not the input's type index.
+pub fn signatures<'a>(
+    object: &Object<'_>,
+    types: &'a bald_wasm_types::types::InputTypes,
+    imports: &HashMap<(&str, &str), u32>,
+    import_types: &[u32],
+    defined: impl Fn(&str) -> Option<(&'a bald_wasm_types::types::InputTypes, u32)>,
+) -> Result<(), String> {
+    for s in object.symbols.iter().filter(|s| s.kind == 0 && s.undefined()) {
+        let import = object.imports.get(s.index as usize).ok_or("invalid function import")?;
+        let target = defined(s.name).or_else(|| {
+            let index = *imports.get(&(import.module, import.name))?;
+            Some((types, *import_types.get(index as usize)?))
+        });
+        if let Some((other, ty)) = target
+            && !object.type_info.equivalent(import.ty, other, ty)
+        {
+            return Err(format!("{} has a conflicting function type", s.name));
+        }
+    }
+    Ok(())
 }
 
 /// The output type of `object`'s type `ty`: one of the image's `types`, or
@@ -227,20 +321,32 @@ pub fn type_index(
     Ok((types.len() + at) as u32)
 }
 
-/// Whether no function that `moves` (name, old body, new body) to another
-/// body is one an export or a table entry (by function index) names: they
-/// would name its old body, as one of another type is placed last.
+/// Unchanged callers, exports and table slots still name the old body
+/// when a type change moves a function to a new slot.
 pub fn moved<'a>(
     exports: &HashSet<u32>,
     table: &HashMap<u32, u32>,
     imports: u32,
+    state: &State,
+    replaced: &HashSet<usize>,
     moves: impl Iterator<Item = (&'a str, Option<u32>, Option<u32>)>,
 ) -> Result<(), String> {
+    let mut moved = HashSet::new();
     for (name, was, now) in moves {
         let Some(was) = was else { continue };
+        if now == Some(was) {
+            continue;
+        }
         let index = imports + was;
-        if now != Some(was) && (exports.contains(&index) || table.contains_key(&index)) {
+        if exports.contains(&index) || table.contains_key(&index) {
             return Err(format!("`{name}` moves, which an export or table entry names"));
+        }
+        moved.insert(name);
+    }
+    if !moved.is_empty() {
+        let kept = state.objects.iter().enumerate().filter(|(i, _)| !replaced.contains(i));
+        if let Some(name) = kept.flat_map(|(_, o)| &o.uses).find(|n| moved.contains(n.as_str())) {
+            return Err(format!("an unchanged caller still refers to the old body of `{name}`"));
         }
     }
     Ok(())
@@ -269,7 +375,7 @@ pub fn decode(field: &[u8], kind: u8) -> Option<i64> {
 /// chunks' `bodies` and data segments' addresses (`segments`).
 pub fn placed(
     object: &Object<'_>,
-    bodies: &[Option<u32>],
+    bodies: &[Option<indices::Placement>],
     segments: &[Option<u64>],
 ) -> (Vec<bald_wasm_replace_state::Function>, Vec<bald_wasm_replace_state::Data>) {
     use bald_wasm_replace_state::{Data, Function};
@@ -277,7 +383,7 @@ pub fn placed(
     let functions = defined(0)
         .filter_map(|s| {
             let body = bodies.get((s.index as usize).checked_sub(object.imports.len())?).copied().flatten()?;
-            Some(Function { name: s.name.to_owned(), local: s.local(), weak: s.weak(), body })
+            Some(Function { name: s.name.to_owned(), local: s.local(), weak: s.weak(), body: body.index().0 })
         })
         .collect();
     let data = defined(1)
@@ -289,4 +395,36 @@ pub fn placed(
         })
         .collect();
     (functions, data)
+}
+/// Record a placed input's definition of `name`: the first, or a strong
+/// one over a weak one, as the link binds the name.
+pub fn bind<T>(
+    map: &mut HashMap<String, (T, BindingStrength)>,
+    symbol: &bald_wasm_object::object::Symbol<'_>,
+    value: T,
+) {
+    let strength = BindingStrength::from_weak(symbol.weak());
+    match map.get_mut(symbol.name) {
+        Some(had) if strength == BindingStrength::Strong && had.1 == BindingStrength::Weak => *had = (value, strength),
+        Some(_) => {}
+        None => {
+            map.insert(symbol.name.to_owned(), (value, strength));
+        }
+    }
+}
+
+/// A placed strong definition wins, then a kept one, then a placed weak one.
+pub fn binding<T: Copy>(placed: Option<(T, BindingStrength)>, kept: impl FnOnce() -> Option<T>) -> Option<T> {
+    match placed {
+        Some((at, BindingStrength::Strong)) => Some(at),
+        Some((at, BindingStrength::Weak)) => kept().or(Some(at)),
+        None => kept(),
+    }
+}
+
+#[test]
+fn placed_strength_controls_precedence() {
+    assert_eq!(binding(Some((3, BindingStrength::Strong)), || unreachable!()), Some(3));
+    assert_eq!(binding(Some((3, BindingStrength::Weak)), || Some(4)), Some(4));
+    assert_eq!(binding(Some((3, BindingStrength::Weak)), || None), Some(3));
 }

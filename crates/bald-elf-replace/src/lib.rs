@@ -46,6 +46,7 @@ pub struct Options<'a> {
     /// among the changed ones.
     pub movable: &'a rustc_hash::FxHashSet<Vec<u8>>,
     /// Closed function names whose original weak provider is being superseded.
+    pub order: &'a rustc_hash::FxHashMap<String, usize>,
     pub promotions: &'a [Vec<u8>],
     /// The room the full link left: what the loader protects after
     /// relocation, and after the unwind records.
@@ -214,6 +215,7 @@ pub fn patch(
         unused: options.unused.clone(),
         unfold: movable.clone(),
         promotions: options.promotions,
+        order: &|k| options.order.get(&changed[k.0].key).copied().map(bald_elf_replace_copies::LinkOrder),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
     };
     let shared = options.shared.is_some();

@@ -378,7 +378,7 @@ impl<'proof> State<'proof> {
             }
             Err(_) => {
                 (bald_pe_incr_dependencies::each_user(&self.overflow_users, at, self.objects.len(), |o| retired(&o)))
-                    .is_some_and(|rooted| rooted.is_some_and(|rooted| !rooted || self.root_covered(key)))
+                    .is_some_and(|walk| walk.accepts(|| self.root_covered(key)))
             }
         }
     }

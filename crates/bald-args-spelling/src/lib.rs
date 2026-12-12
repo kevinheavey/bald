@@ -605,6 +605,12 @@ pub enum EmulationOptions {
     Other,
 }
 
+/// A spelling from another driver that GNU must expand before dispatch.
+pub fn gnu_prefix_collision(arg: &str) -> bool {
+    matches!(arg, "-U" | "--U" | "-Q" | "--Q" | "-export" | "--export" | "--dll" | "-dll" | "--map" | "--arch")
+        || arg.starts_with("--arch=")
+}
+
 /// Emulation-only options participate only in their emulation's prefix table.
 pub fn gnu_abbreviation_target<'a>(
     arg: &str,
@@ -615,11 +621,12 @@ pub fn gnu_abbreviation_target<'a>(
         return Ok(None);
     };
     let (name, value) = rest.split_once('=').map_or((rest, None), |(n, v)| (n, Some(v)));
+    let foreign = gnu_prefix_collision(arg);
     if name.is_empty()
-        || name.len() < 2 && value.is_none()
-        || (parsed_long_option(name) && !extras.clone().any(|option| option.starts_with(name)))
+        || !foreign && name.len() < 2 && value.is_none()
+        || (!foreign && parsed_long_option(name) && !extras.clone().any(|option| option.starts_with(name)))
         || extras.clone().any(|option| option == name)
-        || parsed_single_option(name)
+        || !foreign && parsed_single_option(name)
         || short_with_one_dash(name) && !arg.starts_with("--")
         || exact_gnu_long_option(name)
     {

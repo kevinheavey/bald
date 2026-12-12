@@ -7,20 +7,47 @@ fn proof_path(cache: CacheRead<'_>) -> Option<PathBuf> {
     Some(bald_input_cache_io::side_file(cache.cache_path()?, ".pe-outputs"))
 }
 
+/// Whether `pdb` is the PDB `image` names: its info stream's age and GUID
+/// are the image's CodeView record's. Each link's GUID hashes its inputs,
+/// so a PDB whose times a build tool set still names the image it was
+/// written with; one from another link does not.
+fn pdb_names_image(image: &Path, pdb: &Path) -> bool {
+    let map = |path: &Path| {
+        let file = std::fs::File::open(path).ok()?;
+        // SAFETY: read-only mappings, dropped before this returns.
+        unsafe { memmap2::Mmap::map(&file) }.ok()
+    };
+    let names = || -> Option<bool> {
+        let (image, pdb) = (map(image)?, map(pdb)?);
+        let headers = bald_pe_incr_tables::headers::Headers::parse(&image)?;
+        let record = bald_pe_incr_directories::guid::offset(&image, &headers)?;
+        let guid = bald_pdb_msf::msf::Reader::new(&pdb).ok()?.info_guid_offset()?;
+        let (image_guid, image_age) = (image.get(record..record + 16)?, image.get(record + 16..record + 20)?);
+        let (pdb_guid, pdb_age) = (pdb.get(guid..guid + 16)?, pdb.get(guid.checked_sub(4)?..guid)?);
+        Some(image_guid == pdb_guid && image_age == pdb_age)
+    };
+    names() == Some(true)
+}
+
 mod payload;
 use payload::{Artifact, capture, decode, encode};
 
 #[cfg(test)]
 mod tests;
 
-/// A verified generation and its optional, sealed map replay bytes.
+enum SideOutputProof {
+    Empty,
+    Sealed,
+    Captured,
+    Reseal,
+    Restore(Vec<PathBuf>),
+}
+
+/// A verified generation and its optional map replay bytes.
 pub struct Proof {
-    empty: bool,
-    sealed: bool,
+    status: SideOutputProof,
     sides: SideOutputs,
     maps: Vec<(PathBuf, Artifact)>,
-    rewrite_maps: bool,
-    restore: Vec<PathBuf>,
     args_hash: u64,
 }
 pub enum Update {
@@ -36,28 +63,34 @@ impl Proof {
         let requested = request.cache_side_outputs();
         if requested.is_empty() {
             return Some(Self {
-                empty: true,
-                sealed: true,
+                status: SideOutputProof::Empty,
                 sides: SideOutputs::read(&[])?,
                 maps: Vec::new(),
-                rewrite_maps: false,
-                restore: Vec::new(),
                 args_hash: 0,
             });
         }
         let sides = SideOutputs::read(&requested)?;
         let old = read_bounded::<{ 1 << 20 }>(&proof_path(cache)?)?;
-        let intact = old == sides.proof();
+        // A build tool may set a step's outputs' times (Siso gives every
+        // output one new time when one came out unchanged, as a patch leaves
+        // an import library and a null link every output). That moves their
+        // change times, and after a null link their modification times, the
+        // image's included; a PDB dated as the image was is then the same
+        // file, its image's digest proven by the re-placing patch an image
+        // whose times moved must take. A small artifact the replay payload
+        // keeps must still hold its bytes; the PDB, too large to keep, is
+        // trusted on its file and size and on naming the image (GUID, age).
+        let dated = cache.loaded().and_then(|loaded| {
+            let image = bald_output_stat::stat_output(request.output)?.identity;
+            ((image.inode, image.device, image.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
+                && image.mtime_ns != loaded.out_mtime_ns)
+                .then_some(image.mtime_ns)
+        });
+        let current = sides.proof();
+        let drifted = (old != current).then(|| sides.time_drift(&old, dated)).flatten();
+        let intact = old == current || drifted.is_some();
         if intact && sides.all_missing() {
-            return Some(Self {
-                empty: false,
-                sealed: true,
-                sides,
-                maps: Vec::new(),
-                rewrite_maps: false,
-                restore: Vec::new(),
-                args_hash: 0,
-            });
+            return Some(Self { status: SideOutputProof::Sealed, sides, maps: Vec::new(), args_hash: 0 });
         }
         let args_hash = bald_input_cache_state::args_identity(cache)?.args_hash();
         let paths: Vec<&Path> = requested.iter().map(PathBuf::as_path).collect();
@@ -78,7 +111,7 @@ impl Proof {
             data
         } else if intact {
             let captured = capture(&requested, cache.cache_path()?, &request.map_files()).unwrap_or_default();
-            if output_proof(&requested)? != sides.proof() {
+            if output_proof(&requested)? != current {
                 return None;
             }
             captured
@@ -98,16 +131,30 @@ impl Proof {
         if !intact && !sides.matches_except(&old, &allowed) {
             return None;
         }
-        let restore = allowed.into_iter().map(Path::to_path_buf).collect();
-        Some(Self { empty: false, sealed, sides, maps, rewrite_maps: !intact, restore, args_hash })
+        let drifted = drifted.unwrap_or_default();
+        for path in &drifted {
+            let kept = (sealed.then(|| maps.iter().find(|(p, _)| p == path))).flatten().and_then(|(_, a)| a.bytes());
+            let holds = kept.is_some_and(|kept| std::fs::read(path).is_ok_and(|now| now == kept));
+            if !holds && !(request.options.pdb.as_ref() == Some(path) && pdb_names_image(request.output, path)) {
+                return None;
+            }
+        }
+        let status = if !intact {
+            SideOutputProof::Restore(allowed.into_iter().map(Path::to_path_buf).collect())
+        } else if !drifted.is_empty() {
+            SideOutputProof::Reseal
+        } else if sealed {
+            SideOutputProof::Sealed
+        } else {
+            SideOutputProof::Captured
+        };
+        Some(Self { status, sides, maps, args_hash })
     }
 
     /// Stage side outputs from the verified generation before publication.
     pub fn stage(&self, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
-        if !self.rewrite_maps {
-            return Ok(());
-        }
-        for (path, bytes) in self.maps.iter().filter(|(path, _)| self.restore.contains(path)) {
+        let SideOutputProof::Restore(restore) = &self.status else { return Ok(()) };
+        for (path, bytes) in self.maps.iter().filter(|(path, _)| restore.contains(path)) {
             if let Some(source) = bytes.source()
                 && bald_output_io::clone_artifact::<false>(path, source, request.output_transaction)?.is_some()
             {
@@ -132,12 +179,14 @@ impl Proof {
     ) -> (bool, Option<PendingPayload>) {
         // A proven null link leaves the payload's content manifest and image
         // digest unchanged. Retain that exact seal; only repairs need a write.
-        if self.empty || matches!(update, Update::Null) && self.sealed && !self.rewrite_maps {
+        if matches!(self.status, SideOutputProof::Empty)
+            || matches!(update, Update::Null) && matches!(self.status, SideOutputProof::Sealed)
+        {
             return (true, None);
         }
         let mut valid = true;
-        if self.rewrite_maps {
-            for (path, bytes) in self.maps.iter().filter(|(path, _)| self.restore.contains(path)) {
+        if let SideOutputProof::Restore(restore) = &self.status {
+            for (path, bytes) in self.maps.iter().filter(|(path, _)| restore.contains(path)) {
                 valid &= bytes.bytes().is_some_and(|data| self.sides.refresh_bytes(path, data));
             }
         }
@@ -163,7 +212,8 @@ impl Proof {
         }
         // Replacing image bytes does not change untouched side identities.
         // Keep their existing record; restored maps and patched PDBs need one.
-        if self.rewrite_maps || matches!(update, Update::Pdb) {
+        if matches!(self.status, SideOutputProof::Restore(_) | SideOutputProof::Reseal) || matches!(update, Update::Pdb)
+        {
             valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &self.sides.proof()).is_some());
         }
         let pending = (valid && !self.maps.is_empty())

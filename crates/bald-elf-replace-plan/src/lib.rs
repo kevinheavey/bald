@@ -1,3 +1,4 @@
+use bald_elf_replace_copies::{LinkOrder, ObjectIndex};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -116,6 +117,7 @@ pub struct Options<'a> {
     /// Names at addresses folding made other sections' too whose
     /// definitions are known to differ from what is there: they move.
     pub unfold: FxHashSet<Vec<u8>>,
+    pub order: &'a (dyn Fn(ObjectIndex) -> Option<LinkOrder> + Sync),
     pub promotions: &'a [Vec<u8>],
     /// Set to lay the thread-local template out afresh: each object's place
     /// in the link's order, for those that have thread-local data. Every
@@ -240,24 +242,39 @@ pub fn plan(
     imports.extend(options.imports.iter().cloned());
     let owned = Spans::new((objects.iter()).flat_map(|(_, old)| &old.ranges).map(|&(start, size, _)| (start, size)));
     let in_old = |address: u64| owned.contains(address);
-    // Each kept group's signature, so that another object's copy is discarded.
-    // The object whose copy the image has keeps it (it defined a global of
-    // the group's there): with many laid out again, not the first to come.
-    let mut kept_groups: FxHashMap<&[u8], usize> = FxHashMap::default();
+    // Start with the image's winners, independent of adoption order.
+    let mut kept_groups: FxHashMap<&[u8], ObjectIndex> = FxHashMap::default();
+    // Adopt competing owners and users together. Identical leaf copies
+    // keep using the old address without opening the other inputs.
+    let mut competing = Vec::new();
     for (k, (object, old)) in objects.iter().enumerate() {
-        let mut held = vec![false; object.elf.sections.len()];
-        for (i, symbol) in object.symbols.iter().enumerate() {
-            if symbol.binding() != bald_elf_types::STB_LOCAL
-                && symbol.in_section()
-                && old.globals.contains_key(object.symbol_name(i))
-                && let Some(held) = held.get_mut(symbol.shndx as usize)
+        let candidate = |name: &[u8], section, symbol: &bald_elf_replace_elf::Symbol| {
+            if old.was.is_none()
+                && old.present.is_none()
+                && let Some(other) = image_globals.get(name)
+                && other.binding() == STB_WEAK
+                && !in_old(other.value)
+                && !bald_elf_replace_copies::identical(object, section, symbol, other, &image.elf)
             {
-                *held = true;
+                competing.push(name.to_vec());
             }
+        };
+        bald_elf_replace_copies::record_groups(object, &old.globals, ObjectIndex(k), &mut kept_groups, candidate);
+    }
+    if !competing.is_empty() {
+        return Err(Refused::Moves(Movement::Addresses(competing)));
+    }
+    // An earlier copy takes precedence over the old owner.
+    for (k, (object, old)) in objects.iter().enumerate() {
+        if old.was.is_some() || old.present.is_some() {
+            continue;
         }
-        for group in object.groups.iter().filter(|group| group.comdat) {
-            if group.members.iter().any(|&member| held[member]) {
-                kept_groups.entry(group.signature).or_insert(k);
+        for group in object.groups.iter().filter(|g| g.comdat) {
+            if let Some(owner) = kept_groups.get_mut(group.signature)
+                && let Some((here, there)) = (options.order)(ObjectIndex(k)).zip((options.order)(*owner))
+                && here < there
+            {
+                *owner = ObjectIndex(k);
             }
         }
     }
@@ -285,7 +302,7 @@ pub fn plan(
             let elsewhere = !old.globals.contains_key(group.signature)
                 && image_globals.get(group.signature).is_some_and(|symbol| !in_old(symbol.value));
             let lost = group.members.iter().any(|&member| dropped(member));
-            if lost || elsewhere || *kept_groups.entry(group.signature).or_insert(k) != k {
+            if lost || elsewhere || *kept_groups.entry(group.signature).or_insert(ObjectIndex(k)) != ObjectIndex(k) {
                 for &member in &group.members {
                     discarded[member] = true;
                 }

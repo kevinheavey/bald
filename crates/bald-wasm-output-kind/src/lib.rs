@@ -40,6 +40,7 @@ impl OutputKind {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Flag {
     Relocatable,
     Shared,
@@ -48,6 +49,7 @@ pub enum Flag {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Requests {
     relocatable: bool,
     shared: bool,

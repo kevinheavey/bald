@@ -1,7 +1,7 @@
 //! Which recorded objects changed: loose inputs by name, and the members of
 //! rebuilt archives that still select what they did.
 mod moves;
-use bald_pe_incr_archive::Selection;
+use bald_pe_incr_archive::{ArchiveOffset, MemberKey, Selection, rows};
 use bald_pe_incr_state::state::State;
 use std::collections::BTreeMap;
 
@@ -83,7 +83,8 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     let mut present = rustc_hash::FxHashSet::default();
     // Rebuilt archives whose index changed: the members the changes name,
     // and the recorded and new index.
-    let mut reindexed: Vec<(&str, rustc_hash::FxHashSet<u64>, &bald_pe_incr_archive::Members, Selection)> = Vec::new();
+    let mut reindexed: Vec<(&str, rustc_hash::FxHashSet<MemberKey>, &bald_pe_incr_archive::Members, Selection)> =
+        Vec::new();
     let mut updates = Vec::new();
     let mut unindexed = Vec::new();
     for (at, (path, digest)) in state.archives.iter().enumerate() {
@@ -230,7 +231,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     let mut moved = Vec::new();
     for (path, members, old, (_, new)) in &mut reindexed {
         let path: &str = path;
-        let changed_members: rustc_hash::FxHashSet<u64> = found
+        let changed_members: rustc_hash::FxHashSet<MemberKey> = found
             .iter()
             .filter_map(|(index, _)| {
                 let name = state.objects[*index].name.strip_prefix(path)?;
@@ -240,7 +241,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             .collect();
         // Unchanged members the index moved inert names to or from.
         if selected.is_none() && !members.is_subset(&changed_members) {
-            let unpatched: rustc_hash::FxHashSet<u64> = members.difference(&changed_members).copied().collect();
+            let unpatched: rustc_hash::FxHashSet<MemberKey> = members.difference(&changed_members).copied().collect();
             let archive = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok());
             let changes = changes.get_or_insert_with(|| moves::Changed::new(&found));
             let old = (bald_pe_incr_archive::selection::split(old)).map_or(&[][..], |(_, members)| members);
@@ -319,14 +320,14 @@ fn preserves_imports(
     state: &State,
     input: usize,
     archive: &bald_coff_archive::Archive<'_>,
-    changed: &rustc_hash::FxHashSet<u64>,
+    changed: &rustc_hash::FxHashSet<MemberKey>,
 ) -> bool {
     if state.importable.names.is_empty() {
         return true;
     }
     // Unchanged members already passed the full link's provider proof. Limit
     // name hashing and import-table lookups to the changed native providers.
-    let affected: rustc_hash::FxHashSet<u64> = archive
+    let affected: rustc_hash::FxHashSet<ArchiveOffset> = archive
         .members
         .iter()
         .zip(&archive.names)
@@ -334,9 +335,9 @@ fn preserves_imports(
             !matches!(member, bald_coff_archive::Member::Import(_))
                 && changed.contains(&bald_pe_incr_archive::member_key(name))
         })
-        .map(|((offset, _), _)| *offset)
+        .map(|((offset, _), _)| ArchiveOffset(*offset))
         .collect();
-    for &(name, _) in archive.index.iter().filter(|(_, offset)| affected.contains(offset)) {
+    for &(name, _) in archive.index.iter().filter(|(_, offset)| affected.contains(&ArchiveOffset(*offset))) {
         let key = bald_pe_incr_state::state::name_key(name);
         let Ok(at) = state.importable.names.binary_search_by_key(&key, |e| e.0) else {
             continue;
@@ -357,7 +358,7 @@ fn index_changes(
     rest: &[u8; 16],
     index: &[(u64, u64)],
     selected: bool,
-) -> Option<(rustc_hash::FxHashSet<u64>, Selection)> {
+) -> Option<(rustc_hash::FxHashSet<MemberKey>, Selection)> {
     if new_rest != *rest {
         return None;
     }
@@ -369,16 +370,15 @@ fn index_changes(
     if old_order != new_order && !selected {
         return None;
     }
-    let old: rustc_hash::FxHashMap<_, _> = index.iter().copied().collect();
-    let new: rustc_hash::FxHashMap<_, _> = new_members.iter().copied().collect();
+    let old: rustc_hash::FxHashMap<_, _> = rows(index).collect();
+    let new: rustc_hash::FxHashMap<_, _> = rows(new_members).collect();
     // Added/removed members do not renumber this proof. Retained members
     // must keep their relative order: it affects selection and ordered data
     // such as initializer lists, even when every member's bytes are equal.
-    if !index
-        .iter()
+    if !rows(index)
         .filter(|(key, _)| new.contains_key(key))
         .map(|m| m.0)
-        .eq(new_members.iter().filter(|(key, _)| old.contains_key(key)).map(|m| m.0))
+        .eq(rows(new_members).filter(|(key, _)| old.contains_key(key)).map(|m| m.0))
     {
         return None;
     }
@@ -405,8 +405,8 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
     path: &str,
     changed: &BTreeMap<String, D>,
     found: &[(usize, &[u8])],
-    members: &rustc_hash::FxHashSet<u64>,
-    changed_members: &rustc_hash::FxHashSet<u64>,
+    members: &rustc_hash::FxHashSet<MemberKey>,
+    changed_members: &rustc_hash::FxHashSet<MemberKey>,
 ) -> bool {
     let Some(archive) = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok()) else {
         return false;
@@ -449,7 +449,7 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
     let linked: rustc_hash::FxHashSet<&str> = state.objects.iter().map(|o| o.name.as_str()).collect();
     let mut first_providers = rustc_hash::FxHashMap::default();
     for &(name, offset) in &archive.index {
-        first_providers.entry(name).or_insert(offset);
+        first_providers.entry(name).or_insert(ArchiveOffset(offset));
     }
     for ((offset, member), name) in archive.members.iter().zip(&archive.names) {
         let key = bald_pe_incr_archive::member_key(name);
@@ -485,7 +485,7 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
             // any duplicate chain. Its new first provider wins even for
             // COMDATs, and editing the old object does not release a name
             // that the edited object still defines.
-            let first = first_providers.get(symbol_name) == Some(offset);
+            let first = first_providers.get(symbol_name) == Some(&ArchiveOffset(*offset));
             if state.resolve_key(key).is_some() && !released(key) && (!comdat || first) {
                 return false;
             }

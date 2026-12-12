@@ -353,7 +353,9 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
                     ));
                 }
                 let (_, remapper) = ordinary_section.as_mut().unwrap();
-                base + remapper.as_mut().map_or(symbol.st_value, |cursor| cursor.remap(symbol.st_value))
+                base + remapper.as_mut().map_or(symbol.st_value, |cursor| {
+                    cursor.remap(bald_layout_placement::InputOffset(symbol.st_value)).0
+                })
             }
         } else {
             section_sym_value(

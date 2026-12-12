@@ -226,7 +226,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         let proof = Proof::read(cache, &request);
         assert_eq!(proof.is_some(), sealed);
         if let Some(proof) = proof {
-            assert!(proof.rewrite_maps);
+            assert!(matches!(proof.status, super::SideOutputProof::Restore(_)));
             proof.stage(&request).unwrap();
             transaction.publish().unwrap();
             assert_eq!(std::fs::read(&manifest).unwrap(), b"dependency generation");
