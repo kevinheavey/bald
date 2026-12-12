@@ -1979,6 +1979,7 @@ dependencies = [
  "bald-elf-frontend",
  "bald-lto",
  "bald-native-process",
+ "bald-par",
 ]
 
 [[package]]
@@ -4301,6 +4302,7 @@ dependencies = [
  "bald-error-core",
  "bald-output",
  "bald-output-unmap",
+ "bald-par",
 ]
 
 [[package]]
@@ -9786,6 +9788,7 @@ dependencies = [
  "bald-lto-built",
  "bald-macho-frontend",
  "bald-native-process",
+ "bald-par",
  "bald-test-support-macho",
 ]
 
@@ -10443,6 +10446,7 @@ dependencies = [
  "bald-macho-driver",
  "bald-native-runtime",
  "bald-native-types",
+ "bald-par",
  "bald-pool",
  "bald-rayon",
  "bald-script-name",
@@ -11946,6 +11950,7 @@ dependencies = [
  "bald-native-types",
  "bald-output-stage",
  "bald-output-unmap",
+ "bald-par",
  "bald-response",
  "libc",
 ]
@@ -12031,6 +12036,7 @@ dependencies = [
  "bald-input-storage",
  "bald-layout-options",
  "bald-output-io",
+ "bald-par",
  "bald-pool-policy",
  "bald-timing",
 ]
@@ -14388,6 +14394,7 @@ dependencies = [
  "bald-env",
  "bald-lto-built",
  "bald-native-process",
+ "bald-par",
  "bald-pe-frontend",
  "bald-test-support-lld",
  "tempfile",
@@ -15184,6 +15191,7 @@ dependencies = [
  "bald-input-format",
  "bald-native-runtime",
  "bald-native-types",
+ "bald-par",
  "bald-pe-command-symbols",
  "bald-pe-driver",
  "bald-pe-driver-relink",
@@ -20884,6 +20892,7 @@ dependencies = [
  "bald-loader-host",
  "bald-lto-build-lib",
  "bald-lto-built",
+ "bald-par",
  "bald-response",
  "bald-subprocess",
  "bald-wasm-frontend",
@@ -21010,6 +21019,8 @@ dependencies = [
  "bald-lld-lto-options",
  "bald-lto-control",
  "bald-native-argv",
+ "bald-par",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-memory-policy",
  "bald-wasm-options",
@@ -21209,6 +21220,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-special-output",
  "bald-subprocess",
+ "bald-test-support-par",
  "bald-timing",
  "bald-toolchain-proof",
  "bald-wasm-archive",
@@ -21632,6 +21644,7 @@ dependencies = [
  "bald-link-api",
  "bald-link-isolate",
  "bald-lto-built",
+ "bald-par",
  "bald-wasm-frontend",
 ]
 

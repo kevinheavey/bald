@@ -34,6 +34,7 @@ pub struct Plan<'a> {
 /// Publish a complete patched image. A membership-changing patch also needs
 /// its new member ledger on disk before the input cache can certify the edit.
 pub fn write_and_publish(
+    par: &bald_par::Par,
     state: &State,
     (output, cache_path, transaction): (&std::path::Path, &std::path::Path, &bald_output_io::OutputTransaction),
     parallel: bool,
@@ -48,10 +49,7 @@ pub fn write_and_publish(
         (write(), state.stage_image(cache_path))
     };
     let required = state.selected_members.is_some();
-    if written.is_err()
-        || (required && staged.is_none())
-        || bald_par::temp_root(|par| transaction.publish(par)).is_err()
-    {
+    if written.is_err() || (required && staged.is_none()) || transaction.publish(par).is_err() {
         let _ = (transaction.discard(output), state.publish_stage(cache_path, false));
         return Err("the patched output or its state could not be written".into());
     }
@@ -66,6 +64,7 @@ pub fn write_and_publish(
 /// out again whose edit is a quiet one. `folded` says the link folds
 /// identical code, which bytes decide.
 pub fn plan<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: Option<&State>,
     inputs: &[Input<'a>],
@@ -91,7 +90,7 @@ pub fn plan<'a>(
     };
     let signatures: Option<Vec<_>> = match inputs {
         [input] => Some(vec![quiet(input, precomputed)?]),
-        many => bald_par::temp_root(|par| par.iter(many).map(|input| quiet(input, None)).collect()),
+        many => par.iter(many).map(|input| quiet(input, None)).collect(),
     };
     for (input, (at, signature)) in inputs.iter().zip(signatures?) {
         let record = &state.objects[at];
@@ -182,6 +181,7 @@ impl Plan<'_> {
     /// An error leaves the link to run in full.
     pub fn apply(
         self,
+        par: &bald_par::Par,
         mut state: State,
         (file, output, transaction): (&std::fs::File, &std::path::Path, &bald_output_io::OutputTransaction),
         (cache, changes): (CacheCommit<'_>, &ForeignChanges),
@@ -207,10 +207,8 @@ impl Plan<'_> {
             };
             map[field.clone()].fill(0);
             let digest = match bald_build_id_ledger::covers(field.len()) {
-                true => bald_par::temp_root(|par| {
-                    bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty)
-                }),
-                false => bald_par::temp_root(|par| bald_output_patch::build_id_bytes(par, &map, field.len())),
+                true => bald_build_id_ledger::patched(par, cache_path, &map, (*size, id), field.clone(), &dirty),
+                false => bald_output_patch::build_id_bytes(par, &map, field.len()),
             };
             map[field.clone()].copy_from_slice(&digest);
             dirty.push(field.clone());
@@ -219,17 +217,15 @@ impl Plan<'_> {
         for &(at, hash) in &self.hashes {
             state.objects[at].hash = hash;
         }
-        let saved = write_and_publish(&state, (output, cache_path, transaction), parallel, write)?;
+        let saved = write_and_publish(par, &state, (output, cache_path, transaction), parallel, write)?;
         timer.phase("replace-write");
-        bald_par::temp_root(|par| {
-            bald_fast_relink_commit::commit_foreign_state(
-                par,
-                cache,
-                changes,
-                &dirty,
-                saved.and_then(|record| record.revision),
-            )
-        });
+        bald_fast_relink_commit::commit_foreign_state(
+            par,
+            cache,
+            changes,
+            &dirty,
+            saved.and_then(|record| record.revision),
+        );
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("replace-link");
         Ok(())

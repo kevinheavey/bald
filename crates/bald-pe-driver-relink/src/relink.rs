@@ -209,15 +209,18 @@ fn attempt(
     let relinked = !matches!(verdict, FastVerdict::Full(_));
     let update =
         if matches!(&verdict, FastVerdict::Null(plan) if plan.rename.is_none()) { Update::Null } else { Update::Image };
-    let mut result = bald_fast_relink::complete_fast_relink(
-        cache,
-        verdict,
-        request.output,
-        request.output_transaction,
-        request.diagnostics,
-        stats,
-        timer,
-    );
+    let mut result = bald_par::temp_root(|par| {
+        bald_fast_relink::complete_fast_relink(
+            par,
+            cache,
+            verdict,
+            request.output,
+            request.output_transaction,
+            request.diagnostics,
+            stats,
+            timer,
+        )
+    });
     if relinked && matches!(result, Some(Ok(()))) {
         let replay =
             bald_par::temp_root(|par| proof.stage(par, request).and_then(|()| request.output_transaction.publish(par)));

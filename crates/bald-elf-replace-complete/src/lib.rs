@@ -22,12 +22,10 @@ use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
-fn tls_runtime(object: &Object<'_>, index: usize) -> bool {
+fn tls_runtime(par: &bald_par::Par, object: &Object<'_>, index: usize) -> bool {
     matches!(object.symbol_name(index), b"__tls_get_addr" | b"_GLOBAL_OFFSET_TABLE_")
-        && !(0..object.elf.sections.len()).any(|section| {
-            (bald_par::temp_root(|par| object.applied_relocations_of(par, section)).iter())
-                .any(|r| r.sym as usize == index)
-        })
+        && !(0..object.elf.sections.len())
+            .any(|section| (object.applied_relocations_of(par, section).iter()).any(|r| r.sym as usize == index))
 }
 type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
 fn missing<'a>(
@@ -48,8 +46,8 @@ fn missing<'a>(
     dropped.dedup();
     let names: FxHashSet<_> =
         reach.references.keys().copied().filter(|name| !defined.contains(name) && !asked.contains(*name)).collect();
-    let globals = bald_par::temp_root(|par| image.globals(par, &names));
-    let imports = bald_par::temp_root(|par| image.imports(par, &names));
+    let globals = image.globals(par, &names);
+    let imports = image.imports(par, &names);
     let mut needed: Vec<_> = names
         .into_iter()
         .filter_map(|name| {
@@ -100,7 +98,7 @@ impl<'a> Reach<'a> {
                 let name = c.object.symbol_name(i);
                 if symbol.in_section() {
                     self.defined.insert(name);
-                } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(&c.object, i) {
+                } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(par, &c.object, i) {
                     self.reference(name, symbol.binding() == STB_WEAK, &mut queue);
                 }
             }
@@ -159,9 +157,7 @@ impl<'a> Reach<'a> {
                     let object = &c.object;
                     let mut sorted = roots[at].clone();
                     sorted.sort_unstable();
-                    let live = bald_par::temp_root(|par| {
-                        bald_elf_replace_live::live(par, object, sorted, &|i| present(c, i), &|_| true)
-                    });
+                    let live = bald_elf_replace_live::live(par, object, sorted, &|i| present(c, i), &|_| true);
                     let mut found = Vec::new();
                     for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
                         for rela in object.applied_relocations_of(par, section) {
@@ -222,6 +218,7 @@ pub struct Completed<'a> {
 /// `changed` with the unchanged objects its new uses need, and the globals
 /// it may stop defining.
 pub fn complete<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     mut changed: Vec<Changed<'a>>,
     shelf: &'a Shelf<'_, '_, '_>,
@@ -232,139 +229,133 @@ pub fn complete<'a>(
     let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check(image, &changed, shelf)?;
     if let gc::Collection::Archive(selection) = gc {
-        let unused = bald_par::temp_root(|par| selection.apply(par, image, shelf, &mut changed))?;
+        let unused = selection.apply(par, image, shelf, &mut changed)?;
         return Ok(Completed { changed, unused, wanted: FxHashSet::default() });
     }
-    bald_par::temp_root(|par| bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables))?;
+    bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables)?;
     // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut reach = Reach::default();
-    bald_par::temp_root(|par| {
-        loop {
-            let (dropped, needed) = missing(par, image, &changed, &mut reach, &asked);
-            let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
-                .filter(|name| !asked.contains(*name))
-                .cloned()
-                .collect();
-            if fresh.is_empty() {
-                return Ok(Completed { changed, unused, wanted });
+    loop {
+        let (dropped, needed) = missing(par, image, &changed, &mut reach, &asked);
+        let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
+            .filter(|name| !asked.contains(*name))
+            .cloned()
+            .collect();
+        if fresh.is_empty() {
+            return Ok(Completed { changed, unused, wanted });
+        }
+        // A patch that rebuilds the dynamic symbol table drops them there.
+        let exported = if unexports {
+            FxHashSet::default()
+        } else {
+            image.exports(par, &dropped.iter().map(Vec::as_slice).collect())
+        };
+        if let Some(name) = exported.iter().next() {
+            return Err(format!("the image exports {}, which goes", lossy(name)));
+        }
+        asked.extend(fresh.iter().cloned());
+        let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
+        // Names that go which nothing else names, defined or not, are used
+        // by nothing: the cache's records say so, with no input read.
+        if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
+            unused.extend(fresh);
+            continue;
+        }
+        let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
+        // Read for these names alone, unless every object's are read already.
+        let narrowed = std::cell::OnceCell::new();
+        let tables = shelf.asked(par, tables, &narrowed, &fresh);
+        let (seen, held) = shelf.scan(par, tables, &fresh, &skip);
+        let candidates: FxHashSet<Vec<u8>> =
+            seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
+        if candidates.iter().any(|name| seen.competing.contains(name)) {
+            return Err("competing archive providers need command-line resolution".into());
+        }
+        if !candidates.is_empty() && !shelf.others.dsos(par, &candidates)?.defined.is_empty() {
+            return Err("archive and DSO providers need command-line resolution".into());
+        }
+        let mut pulled: Vec<usize> = Vec::new();
+        let state_uses = std::cell::OnceCell::new();
+        for name in dropped.iter().filter(|name| fresh.contains(*name)) {
+            if let Some(input) = &seen.incomplete {
+                return Err(format!("{} goes, and {input} is unreadable", lossy(name)));
             }
-            // A patch that rebuilds the dynamic symbol table drops them there.
-            let exported = if unexports {
-                FxHashSet::default()
-            } else {
-                bald_par::temp_root(|par| image.exports(par, &dropped.iter().map(Vec::as_slice).collect()))
-            };
-            if let Some(name) = exported.iter().next() {
-                return Err(format!("the image exports {}, which goes", lossy(name)));
+            if seen.defined.get(name).is_some_and(|&i| held[i].selected) {
+                return Err(format!("{} goes, and an unchanged definition would replace it", lossy(name)));
             }
-            asked.extend(fresh.iter().cloned());
-            let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
-            // Names that go which nothing else names, defined or not, are used
-            // by nothing: the cache's records say so, with no input read.
-            if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
-                unused.extend(fresh);
+            if !seen.used.contains(name)
+                && !state_uses.get_or_init(|| uses_in_state(state, &keys)).contains(name.as_slice())
+            {
+                unused.insert(name.clone());
                 continue;
             }
-            let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
-            // Read for these names alone, unless every object's are read already.
-            let narrowed = std::cell::OnceCell::new();
-            let tables = shelf.asked(par, tables, &narrowed, &fresh);
-            let (seen, held) = shelf.scan(par, tables, &fresh, &skip);
-            let candidates: FxHashSet<Vec<u8>> =
-                seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
-            if candidates.iter().any(|name| seen.competing.contains(name)) {
-                return Err("competing archive providers need command-line resolution".into());
-            }
-            if !candidates.is_empty()
-                && !bald_par::temp_root(|par| shelf.others.dsos(par, &candidates))?.defined.is_empty()
-            {
-                return Err("archive and DSO providers need command-line resolution".into());
-            }
-            let mut pulled: Vec<usize> = Vec::new();
-            let state_uses = std::cell::OnceCell::new();
-            for name in dropped.iter().filter(|name| fresh.contains(*name)) {
-                if let Some(input) = &seen.incomplete {
-                    return Err(format!("{} goes, and {input} is unreadable", lossy(name)));
-                }
-                if seen.defined.get(name).is_some_and(|&i| held[i].selected) {
-                    return Err(format!("{} goes, and an unchanged definition would replace it", lossy(name)));
-                }
-                if !seen.used.contains(name)
-                    && !state_uses.get_or_init(|| uses_in_state(state, &keys)).contains(name.as_slice())
-                {
-                    unused.insert(name.clone());
-                    continue;
-                }
-                // Still used: what defines it now takes its place, as rustc moves
-                // an item to a new codegen unit.
-                let Some(&index) = seen.defined.get(name) else {
-                    return Err(format!("{} goes, and an unchanged object uses it", lossy(name)));
-                };
-                if !pulled.contains(&index) {
-                    pulled.push(index);
-                }
-            }
-            for (name, weak) in needed.iter().filter(|(name, _)| fresh.contains(name)) {
-                if let Some(input) = &seen.incomplete {
-                    return Err(format!("{} is newly used, and {input} is unreadable", lossy(name)));
-                }
-                // No object defines it: a shared library must, which
-                // `transitions` finds out with the other binding changes.
-                if !weak && !seen.defined.contains_key(name) {
-                    wanted.insert(name.clone());
-                }
-                // A weak reference does not select an archive member.
-                if let Some(&index) = seen.defined.get(name)
-                    && (held[index].selected || !weak)
-                    && !pulled.contains(&index)
-                {
-                    pulled.push(index);
-                }
-            }
-            if pulled.is_empty() {
-                return Ok(Completed { changed, unused, wanted });
-            }
-            // Past this, laying out what an edit reaches costs more than a full
-            // link (scripts/bench-replace-sessions.py measures where).
-            if changed.len() + pulled.len() > MOST_OBJECTS {
-                return Err(format!(
-                    "the edit reaches more than {MOST_OBJECTS} objects ({} changed, {} more), \
-                 which a full link places sooner",
-                    changed.len(),
-                    pulled.len()
-                ));
-            }
-            let more = pulled.iter().map(|&index| held[index].data.len());
-            bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
-            for index in pulled {
-                let held = &held[index];
-                let key = stable(&held.key);
-                if keys.contains(&key) {
-                    continue;
-                }
-                // Only what the image lacks is added: the rest stays where it is.
-                // A member the link did not select is laid out whole.
-                let object = Object::parse_in(par, held.data, &shelf.copies)?;
-                let old = match state.and_then(|s| from_state(s, &key)) {
-                    Some(old) => old,
-                    None if held.selected => {
-                        from_cache(par, loaded, image, state, &held.key, Some(&object), held.data)?
-                    }
-                    None => Old::default(),
-                };
-                changed.push(Changed {
-                    key,
-                    rekey: None,
-                    hash: bald_input_fingerprint::probe_hash(held.data),
-                    object,
-                    old,
-                });
+            // Still used: what defines it now takes its place, as rustc moves
+            // an item to a new codegen unit.
+            let Some(&index) = seen.defined.get(name) else {
+                return Err(format!("{} goes, and an unchanged object uses it", lossy(name)));
+            };
+            if !pulled.contains(&index) {
+                pulled.push(index);
             }
         }
-    })
+        for (name, weak) in needed.iter().filter(|(name, _)| fresh.contains(name)) {
+            if let Some(input) = &seen.incomplete {
+                return Err(format!("{} is newly used, and {input} is unreadable", lossy(name)));
+            }
+            // No object defines it: a shared library must, which
+            // `transitions` finds out with the other binding changes.
+            if !weak && !seen.defined.contains_key(name) {
+                wanted.insert(name.clone());
+            }
+            // A weak reference does not select an archive member.
+            if let Some(&index) = seen.defined.get(name)
+                && (held[index].selected || !weak)
+                && !pulled.contains(&index)
+            {
+                pulled.push(index);
+            }
+        }
+        if pulled.is_empty() {
+            return Ok(Completed { changed, unused, wanted });
+        }
+        // Past this, laying out what an edit reaches costs more than a full
+        // link (scripts/bench-replace-sessions.py measures where).
+        if changed.len() + pulled.len() > MOST_OBJECTS {
+            return Err(format!(
+                "the edit reaches more than {MOST_OBJECTS} objects ({} changed, {} more), \
+             which a full link places sooner",
+                changed.len(),
+                pulled.len()
+            ));
+        }
+        let more = pulled.iter().map(|&index| held[index].data.len());
+        bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
+        for index in pulled {
+            let held = &held[index];
+            let key = stable(&held.key);
+            if keys.contains(&key) {
+                continue;
+            }
+            // Only what the image lacks is added: the rest stays where it is.
+            // A member the link did not select is laid out whole.
+            let object = Object::parse_in(par, held.data, &shelf.copies)?;
+            let old = match state.and_then(|s| from_state(s, &key)) {
+                Some(old) => old,
+                None if held.selected => from_cache(par, loaded, image, state, &held.key, Some(&object), held.data)?,
+                None => Old::default(),
+            };
+            changed.push(Changed {
+                key,
+                rekey: None,
+                hash: bald_input_fingerprint::probe_hash(held.data),
+                object,
+                old,
+            });
+        }
+    }
 }
 /// What [`transitions`] finds.
 pub struct Bindings {
@@ -380,6 +371,7 @@ pub struct Bindings {
 /// which `bounds_unused` says the last patch already found (`None` on the
 /// first patch of an image).
 pub fn transitions<'s>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     (shelf, tables): (&'s Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'s>>),
@@ -390,10 +382,7 @@ pub fn transitions<'s>(
     let bounds_unused = shelf.state.map(|s| s.bounds_unused);
     let removable = shelf.state.map_or(&[][..], |s| &s.imports);
     let old_names = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
-    if bald_par::temp_root(|par| image.globals(par, &old_names))
-        .values()
-        .any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC))
-    {
+    if image.globals(par, &old_names).values().any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC)) {
         return Err("an old indirect function needs a full link".into());
     }
     let mut new = FxHashSet::default();
@@ -408,7 +397,7 @@ pub fn transitions<'s>(
                 if matches!(symbol.visibility(), 0 | 3) {
                     visible.insert(name.to_vec());
                 }
-            } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(&c.object, i) {
+            } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(par, &c.object, i) {
                 undefined.insert(name.to_vec());
             } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() {
                 // Named, though the access that named it was relaxed away:
@@ -429,14 +418,12 @@ pub fn transitions<'s>(
         }
     }
     named.extend(undefined.iter().cloned());
-    let unimported = bald_par::temp_root(|par| {
-        bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)
-    })?;
-    weak::copies_still_read(image, changed, &|key, name| previously_named(shelf, key, name))?;
+    let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)?;
+    weak::copies_still_read(par, image, changed, &|key, name| previously_named(par, shelf, key, name))?;
     let known = if new.is_empty() {
         FxHashMap::default()
     } else {
-        bald_par::temp_root(|par| image.globals(par, &new.iter().map(Vec::as_slice).collect()))
+        image.globals(par, &new.iter().map(Vec::as_slice).collect())
     };
     // Nor is one an object this patch lays out again or drops defined: rustc
     // moved it to another codegen unit, and a hidden name is local to the
@@ -444,13 +431,13 @@ pub fn transitions<'s>(
     let before: FxHashSet<&[u8]> = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     new.retain(|name| !known.contains_key(name) && !before.contains(name.as_slice()));
     if localizes {
-        bald_par::temp_root(|par| weak::shadowed(par, image, changed, &new))?;
+        weak::shadowed(par, image, changed, &new)?;
     }
     visible.retain(|name| new.contains(name));
     if let gc::Collection::Archive(selection) = gc {
-        bald_par::temp_root(|par| selection.check_new_definitions(par, &new, changed))?;
+        selection.check_new_definitions(par, &new, changed)?;
     } else {
-        bald_par::temp_root(|par| bald_elf_replace_imports::added(par, &new, changed, shelf, tables))?;
+        bald_elf_replace_imports::added(par, &new, changed, shelf, tables)?;
     }
     let bounds: FxHashSet<&[u8]> = [
         b"_edata".as_slice(),
@@ -469,11 +456,11 @@ pub fn transitions<'s>(
     ]
     .into_iter()
     .collect();
-    let bounds = bald_par::temp_root(|par| image.globals(par, &bounds));
+    let bounds = image.globals(par, &bounds);
     // Unchanged code bound a name the changed objects newly define to a
     // shared library, or left it undefined; any other use of it is in code
     // the full link dropped.
-    let imported = bald_par::temp_root(|par| image.imports(par, &new.iter().map(Vec::as_slice).collect()));
+    let imported = image.imports(par, &new.iter().map(Vec::as_slice).collect());
     if let Some(name) = imported.keys().next() {
         return Err(format!("{} is bound in unchanged code", lossy(name)));
     }
@@ -488,13 +475,12 @@ pub fn transitions<'s>(
     // On the first patch every object is one the cache recorded, with the
     // hashes of the names it uses, and which of them it defines itself: an
     // object's own `__data_start` is no use of the linker's.
-    let recorded = || !bald_par::temp_root(|par| shelf.may_use(par, &queried));
+    let recorded = || !shelf.may_use(par, &queried);
     if !queried.is_empty() && !bounds_unused.unwrap_or_else(recorded) {
         let narrowed = std::cell::OnceCell::new();
-        let tables = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &queried));
+        let tables = shelf.asked(par, tables, &narrowed, &queried);
         let skip = changed.iter().map(|c| c.object.identity).collect();
-        let used = bald_par::temp_root(|par| tables.references(par, &queried, &skip))
-            .ok_or("an unchanged binding input is unreadable")?;
+        let used = tables.references(par, &queried, &skip).ok_or("an unchanged binding input is unreadable")?;
         if let Some(name) = used.iter().find(|n| queried.contains(*n)) {
             return Err(format!("{} is bound in unchanged code", lossy(name)));
         }
@@ -502,7 +488,7 @@ pub fn transitions<'s>(
     if !new.is_empty()
         && let Some(table) = image.symtab
     {
-        for &symbol in bald_par::temp_root(|par| image.symbols(par)).ok_or("the image symbols are unreadable")? {
+        for &symbol in image.symbols(par).ok_or("the image symbols are unreadable")? {
             if symbol.shndx == u32::from(SHN_UNDEF)
                 && let Some(name) = image.elf.symbol_name(table, symbol)
                 && new.contains(name)
@@ -514,16 +500,16 @@ pub fn transitions<'s>(
         }
     }
     // A name the image defines needs no import.
-    let defined = bald_par::temp_root(|par| image.globals(par, &undefined.iter().map(Vec::as_slice).collect()));
-    let copied = bald_par::temp_root(|par| image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect()))?;
+    let defined = image.globals(par, &undefined.iter().map(Vec::as_slice).collect());
+    let copied = image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect())?;
     undefined.retain(|name| !defined.contains_key(name) || copied.contains_key(name) || wanted.contains(name));
-    let imports = bald_par::temp_root(|par| image.imports(par, &undefined.iter().map(Vec::as_slice).collect()));
+    let imports = image.imports(par, &undefined.iter().map(Vec::as_slice).collect());
     let mut queried = undefined;
     queried.extend(visible.iter().cloned());
     if queried.is_empty() {
         return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported });
     }
-    let dsos = bald_par::temp_root(|par| shelf.others.dsos(par, &queried))?;
+    let dsos = shelf.others.dsos(par, &queried)?;
     let strong = |name: &[u8]| {
         changed.iter().filter(|c| c.old.present.is_none() || wanted.contains(name)).any(|c| {
             (c.object.symbols.iter().enumerate()).any(|(i, s)| {
@@ -600,14 +586,13 @@ pub fn transitions<'s>(
     if let Some(table) = image.symtab.filter(|_| !unbound.is_empty() && image.dynsym.is_some()) {
         // Nor is it a name the image has in any form (a hidden definition
         // is a local there).
-        let symbols =
-            bald_par::temp_root(|par| image.elf.symbols(par, table)).ok_or("the image symbols are unreadable")?;
+        let symbols = image.elf.symbols(par, table).ok_or("the image symbols are unreadable")?;
         let elf = &image.elf;
         let has =
             |symbol: &bald_elf_replace_elf::Symbol| elf.symbol_name(table, *symbol).filter(|n| unbound.contains(n));
-        let named: FxHashSet<&[u8]> = bald_par::temp_root(|par| par.iter(&symbols).filter_map(has).collect());
+        let named: FxHashSet<&[u8]> = par.iter(&symbols).filter_map(has).collect();
         unbound.retain(|name| !named.contains(name));
-        if !unbound.is_empty() && weak::published(image, table, &symbols, changed, &unbound)? {
+        if !unbound.is_empty() && weak::published(par, image, table, &symbols, changed, &unbound)? {
             let weak = |name: &[u8]| NewImport {
                 name: name.to_vec(),
                 version: None,
@@ -624,7 +609,12 @@ pub fn transitions<'s>(
 
 /// Whether the object `key` named `name` in the cached link or as a patch
 /// placed it.
-fn previously_named(shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>, key: &str, name: &[u8]) -> bool {
+fn previously_named(
+    par: &bald_par::Par,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    key: &str,
+    name: &[u8],
+) -> bool {
     if let Some(record) = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
         return record
             .undefined
@@ -636,7 +626,7 @@ fn previously_named(shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>, key: &st
     let hash = bald_input_name::name_bytes_hash(name);
     let confirm = bald_input_name::name_confirm(shelf.keys, name);
     // `key` is the stable form, a codegen unit's session dropped.
-    bald_par::temp_root(|par| bald_elf_replace_old::recorded(par, shelf.loaded, key)).is_some_and(|entry| {
+    bald_elf_replace_old::recorded(par, shelf.loaded, key).is_some_and(|entry| {
         entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
     })
 }

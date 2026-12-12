@@ -12,6 +12,7 @@ use bald_input_types::RawInput;
 use bald_link_lto_plugin::OutputKind;
 use bald_lto::GeneratedInputs;
 use bald_lto_wrap::{redirect_wrapped_references, strengthen_definitions, strengthen_references};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::path::PathBuf;
@@ -22,7 +23,9 @@ pub struct LibraryOptions<'a> {
     pub static_output: bool,
 }
 #[expect(clippy::type_complexity)]
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn integrate_generated<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     mut kept: Vec<RawInput<'link>>,
     generated_at: usize,
@@ -39,8 +42,8 @@ pub fn integrate_generated<'link>(
     let GeneratedInputs { objects, libraries, library_paths: extra_paths } = generated;
     let storage = input_context.storage();
     let strong_definitions = ir.map_or(&[][..], |ir| &ir.strong_wrapped_definitions[..]);
-    let parse_generated = |(index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
-        let mut data = bald_par::temp_root(|par| bald_input_load::mmap_host_input(par, input_context, path))
+    let parse_generated = |par: &bald_par::Par, (index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
+        let mut data = bald_input_load::mmap_host_input(par, input_context, path)
             .with_context(|| format!("reading LTO-generated object {}", path.display()))?;
         if !data.starts_with(b"\x7fELF") {
             // GNU ld also takes linker scripts and archives here (PR 33764).
@@ -75,9 +78,9 @@ pub fn integrate_generated<'link>(
         }
         let name = storage.retain(bald_input_file_name::of_path(path).into_owned()).as_str();
         let object = if output_kind.is_relocatable() {
-            bald_par::temp_root(|par| parse_relocatable_lto_object(par, storage, name, data))?
+            parse_relocatable_lto_object(par, storage, name, data)?
         } else {
-            bald_par::temp_root(|par| parse_object(par, storage, name, data))?
+            parse_object(par, storage, name, data)?
         };
         object.symbol_features.mark_lto_generated();
         if let Some((output, names)) = report {
@@ -87,9 +90,9 @@ pub fn integrate_generated<'link>(
     };
     let generated: Vec<RawInput<'link>> =
         if bald_performance_policy::lto::PRODUCTION.parse_generated_in_parallel(objects.len()) {
-            bald_par::temp_root(|par| par.iter(&objects).enumerate().map(parse_generated).collect::<Result<_>>())?
+            par.iter(&objects).enumerate().map_par(parse_generated).collect::<Result<_>>()?
         } else {
-            objects.iter().enumerate().map(parse_generated).collect::<Result<_>>()?
+            objects.iter().enumerate().map(|item| parse_generated(par, item)).collect::<Result<_>>()?
         };
     kept.splice(generated_at..generated_at, generated);
     input_context.forget_dependencies(&objects);
@@ -112,9 +115,8 @@ pub fn integrate_generated<'link>(
                 group: 0,
             })
             .collect::<Vec<_>>();
-        let added = bald_par::temp_root(|par| {
-            expand_inputs(par, input_context, &inputs, &library_dirs, library_options.static_output, &mut kept)
-        })?;
+        let added =
+            expand_inputs(par, input_context, &inputs, &library_dirs, library_options.static_output, &mut kept)?;
         kept.extend(added);
     }
     Ok(kept)

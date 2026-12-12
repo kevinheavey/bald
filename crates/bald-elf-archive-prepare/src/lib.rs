@@ -71,18 +71,21 @@ trait ArchivePopulation<'link>: Sized + Sync {
     fn eager_object(unit: &Self::Unit) -> Option<&'link ObjectFile<'link>>;
     fn unit_name(unit: &Self::Unit) -> bald_input_origin::Source<'_>;
 
+    #[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
     fn select_live(
         &self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         roots: bald_resolve_extract_types::Roots<'_>,
         pre: Option<&PreParsed<'link>>,
-        on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+        on_parsed: Option<&resolve::OnParsed<'_, 'link>>,
         why: Option<&mut Vec<WhyExtract<'link>>>,
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection>;
 
     fn materialize(
         self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
@@ -104,17 +107,16 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
 
     fn select_live(
         &self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         roots: bald_resolve_extract_types::Roots<'_>,
         pre: Option<&PreParsed<'link>>,
-        on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+        on_parsed: Option<&resolve::OnParsed<'_, 'link>>,
         why: Option<&mut Vec<WhyExtract<'link>>>,
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection> {
         // The engine's RawInput copy lives in its own crate.
-        bald_par::temp_root(|par| {
-            resolve::select_live_raw_pipelined(par, storage, &self.0, roots, pre, on_parsed, why, globs)
-        })
+        resolve::select_live_raw_pipelined(par, storage, &self.0, roots, pre, on_parsed, why, globs)
     }
 
     fn lazy_bytes(unit: &Self::Unit) -> usize {
@@ -137,11 +139,12 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
 
     fn materialize(
         self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
     ) -> Result<MaterializedInputs<'link>> {
-        bald_par::temp_root(|par| materialize::materialize_selected_raw(par, storage, self.0, live, pre))
+        materialize::materialize_selected_raw(par, storage, self.0, live, pre)
     }
 }
 
@@ -160,17 +163,16 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
 
     fn select_live(
         &self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         roots: bald_resolve_extract_types::Roots<'_>,
         pre: Option<&PreParsed<'link>>,
-        on_parsed: Option<&(dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
+        on_parsed: Option<&resolve::OnParsed<'_, 'link>>,
         why: Option<&mut Vec<WhyExtract<'link>>>,
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection> {
         // This crate holds the engine's one LoadedFile copy.
-        bald_par::temp_root(|par| {
-            resolve::select_live_pipelined_globs(par, storage, &self.0, roots, pre, on_parsed, why, globs)
-        })
+        resolve::select_live_pipelined_globs(par, storage, &self.0, roots, pre, on_parsed, why, globs)
     }
 
     fn lazy_bytes(unit: &Self::Unit) -> usize {
@@ -193,11 +195,12 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
 
     fn materialize(
         self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
     ) -> Result<MaterializedInputs<'link>> {
-        bald_par::temp_root(|par| materialize::materialize_pre_indexed(par, storage, self.0, live, pre))
+        materialize::materialize_pre_indexed(par, storage, self.0, live, pre)
     }
 }
 
@@ -240,12 +243,12 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     let lazy_bytes = population.units().iter().map(P::lazy_bytes).sum();
     let (mut pre, merge_pipeline, gc_pipeline) =
         parse_pipelines(population.units().len(), lazy_bytes, options.pipelines);
-    let analyze = |idx: usize, object: &'link ObjectFile<'link>| {
+    let analyze = |par: &bald_par::Par, idx: usize, object: &'link ObjectFile<'link>| {
         if let Some(pipeline) = merge_pipeline.as_ref() {
             pipeline.fill(storage, cache.read(), idx, object);
         }
         if let Some(pipeline) = gc_pipeline.as_ref() {
-            bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
+            pipeline.fill(par, storage, cache, idx, object);
         }
     };
     let expression_key = options.roots.expressions.map(|plan| {
@@ -283,9 +286,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if want_why {
         policy.push_str("|causes");
     }
-    let closure = bald_par::temp_root(|par| {
-        bald_elf_archive_reuse::Plan::open(par, cache.read(), population.units(), policy.as_bytes())
-    });
+    let closure = bald_elf_archive_reuse::Plan::open(par, cache.read(), population.units(), policy.as_bytes());
     let retained = closure.as_ref().and_then(|plan| plan.load(storage, population.units().len()));
     let mut why_records = Vec::new();
     let mut replayed = false;
@@ -328,8 +329,8 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     // borrow itself, so it can run beside the eager-object GC scan.
     let mut select = |par: &bald_par::Par| -> Result<bald_resolve_extract_types::Selection> {
         let roots = bald_resolve_extract_types::Roots { undefined: &roots, ..root_options };
-        let on_parsed = (merge_pipeline.is_some() || gc_pipeline.is_some())
-            .then_some(&analyze as &(dyn Fn(usize, &'link ObjectFile<'link>) + Sync));
+        let on_parsed =
+            (merge_pipeline.is_some() || gc_pipeline.is_some()).then_some(&analyze as &resolve::OnParsed<'_, 'link>);
         // Plain lld links: one map of archive definitions decides.
         let simple = why.is_none() && globs.is_none();
         let units = population.units();
@@ -338,7 +339,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         {
             return Ok(selection);
         }
-        let selection = population.select_live(storage, roots, pre.as_ref(), on_parsed, why.take(), globs)?;
+        let selection = population.select_live(par, storage, roots, pre.as_ref(), on_parsed, why.take(), globs)?;
         bald_resolve_extract_onepass::check_plan(&selection.live);
         Ok(selection)
     };
@@ -511,13 +512,13 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         Vec::new()
     };
     let MaterializedInputs { mut files, dsos, mut file_indices, dso_indices } =
-        population.materialize(storage, &live, pre.as_ref())?;
+        population.materialize(par, storage, &live, pre.as_ref())?;
     if !lazy.is_empty() {
-        par.iter(&files).zip(&file_indices).for_each(|(&object, &input)| {
+        par.iter(&files).zip(&file_indices).for_each_par(|par, (&object, &input)| {
             if lazy[input] {
-                analyze(input, object);
+                analyze(par, input, object);
             } else if let Some(pipeline) = gc_pipeline.as_ref() {
-                bald_par::temp_root(|par| pipeline.fill(par, storage, cache, input, object));
+                pipeline.fill(par, storage, cache, input, object);
             }
         });
     }
@@ -623,6 +624,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
 #[expect(clippy::too_many_arguments, reason = "raw archive preparation keeps independent phase inputs explicit")]
 #[inline(always)]
 pub fn prepare_raw<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     output_transaction: &OutputTransaction,
@@ -632,20 +634,18 @@ pub fn prepare_raw<'link>(
     lto: Option<Plugins<'link>>,
     layout_prepopulate: Option<LayoutPrepopulate>,
 ) -> Result<PreparedLink<'link>> {
-    bald_par::temp_root(|par| {
-        prepare_population(
-            par,
-            storage,
-            cache,
-            output_transaction,
-            options,
-            timer,
-            RawArchivePopulation(raw),
-            lto,
-            Default::default(),
-            layout_prepopulate,
-        )
-    })
+    prepare_population(
+        par,
+        storage,
+        cache,
+        output_transaction,
+        options,
+        timer,
+        RawArchivePopulation(raw),
+        lto,
+        Default::default(),
+        layout_prepopulate,
+    )
 }
 
 #[expect(
@@ -654,6 +654,7 @@ pub fn prepare_raw<'link>(
 )]
 #[inline(always)]
 pub fn prepare_loaded<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     output_transaction: &OutputTransaction,
@@ -664,20 +665,18 @@ pub fn prepare_loaded<'link>(
     excluded_lto_symbols: ExcludedLtoSymbols,
     layout_prepopulate: Option<LayoutPrepopulate>,
 ) -> Result<PreparedLink<'link>> {
-    bald_par::temp_root(|par| {
-        prepare_population(
-            par,
-            storage,
-            cache,
-            output_transaction,
-            options,
-            timer,
-            LoadedArchivePopulation(loaded),
-            lto,
-            excluded_lto_symbols,
-            layout_prepopulate,
-        )
-    })
+    prepare_population(
+        par,
+        storage,
+        cache,
+        output_transaction,
+        options,
+        timer,
+        LoadedArchivePopulation(loaded),
+        lto,
+        excluded_lto_symbols,
+        layout_prepopulate,
+    )
 }
 
 #[cfg(test)]

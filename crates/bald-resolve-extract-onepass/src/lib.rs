@@ -234,7 +234,8 @@ pub fn check_plan(live: &[bool]) {
 }
 
 /// The parse pipeline a selection feeds: member slots and the per-object hook.
-type Parse<'p, 'link> = (Option<&'p PreParsed<'link>>, Option<&'p (dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>);
+type Parse<'p, 'link> =
+    (Option<&'p PreParsed<'link>>, Option<&'p (dyn Fn(&bald_par::Par, usize, &'link ObjectFile<'link>) + Sync)>);
 
 /// A member's strong references, resolved to names once.
 type MemberRefs = Once<Box<[Ref]>>;
@@ -520,7 +521,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         if let Some(object) = parsed.fill(par, storage, index, name, data, origin)
             && let Some(analyze) = on_parsed
         {
-            analyze(index, object);
+            analyze(par, index, object);
         }
     };
     let parse_member = &parse_member;

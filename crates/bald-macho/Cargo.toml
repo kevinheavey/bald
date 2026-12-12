@@ -17,6 +17,7 @@ default = ["lto"]
 lto = ["bald-lto-built/lto"]
 
 [dependencies]
+bald-par.workspace = true
 bald-lto-built = { path = "../bald-lto-built", version = "1.0.0", default-features = false }
 bald-macho-frontend.workspace = true
 bald-native-process.workspace = true

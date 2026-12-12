@@ -167,7 +167,11 @@ pub struct PostLayoutView<'a, 'link> {
     pub map: MapLayout<'a, 'link>,
 }
 
-pub fn check<'link>(checks: PostLayoutChecks<'_, 'link>, layout: PostLayoutView<'_, 'link>) -> Result<()> {
+pub fn check<'link>(
+    par: &bald_par::Par,
+    checks: PostLayoutChecks<'_, 'link>,
+    layout: PostLayoutView<'_, 'link>,
+) -> Result<()> {
     let PostLayoutChecks { diagnostics, output_transaction, post_layout, files, dsos, needed, resolution } = checks;
     if post_layout.shared_objects.ld_lld
         && layout.script_phdrs.is_some_and(|headers| {
@@ -177,6 +181,7 @@ pub fn check<'link>(checks: PostLayoutChecks<'_, 'link>, layout: PostLayoutView<
         check_tls_symbols(layout.symtab, layout.dynamic, files, resolution)?;
     }
     let cross_reference = report_requested_symbol_uses(
+        par,
         files,
         dsos,
         needed,
@@ -219,6 +224,7 @@ pub fn check<'link>(checks: PostLayoutChecks<'_, 'link>, layout: PostLayoutView<
     // ld.lld delivers no `.gnu.warning.SYM` messages.
     if !post_layout.shared_objects.ld_lld {
         report_link_warnings(
+            par,
             files,
             layout.link_warnings,
             resolution,
@@ -246,6 +252,7 @@ pub fn check<'link>(checks: PostLayoutChecks<'_, 'link>, layout: PostLayoutView<
         post_layout.no_cross_refs_from,
     )?;
     write_map(
+        par,
         files,
         resolution,
         layout.map,
@@ -289,6 +296,7 @@ fn check_tls_symbols(
 }
 
 fn report_requested_symbol_uses(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     dsos: &[SharedObject<'_>],
     needed: &NeededLibraries<'_>,
@@ -311,17 +319,15 @@ fn report_requested_symbol_uses(
     let kept =
         closure(dsos, |index| !dsos[index].as_needed || retained.contains(dsos[index].soname.as_slice()), needed);
     let libraries = kept.libraries(dsos, needed);
-    let output = bald_par::temp_root(|par| {
-        bald_elf_cross_reference::render(
-            par,
-            files,
-            &libraries,
-            options.trace,
-            options.cross_reference,
-            lld,
-            options.demangle,
-        )
-    });
+    let output = bald_elf_cross_reference::render(
+        par,
+        files,
+        &libraries,
+        options.trace,
+        options.cross_reference,
+        lld,
+        options.demangle,
+    );
     for dso in dsos {
         for name in options.trace {
             if dso.defs.contains_key(name.as_bytes()) {
@@ -474,6 +480,7 @@ pub fn check_partial_stack(
 }
 
 pub fn partial_warnings(
+    par: &bald_par::Par,
     args: &bald_args_elf::LinkArgs<'_, '_>,
     files: &[FileRef<'_>],
     warnings: &[LinkWarning<'_>],
@@ -482,7 +489,7 @@ pub fn partial_warnings(
 ) -> Result<()> {
     if !args.elf.linking.ld_lld {
         let entry = if args.common.entry.requested() { args.common.entry.as_bytes() } else { &[] };
-        report_link_warnings(files, warnings, resolution, entry, args.elf.layout.gc_sections, None, diagnostics)?;
+        report_link_warnings(par, files, warnings, resolution, entry, args.elf.layout.gc_sections, None, diagnostics)?;
     }
     if bald_args_diagnostics::warnings_block_output(
         args.common.fatal_warnings,
@@ -494,7 +501,9 @@ pub fn partial_warnings(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 fn report_link_warnings(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     warnings: &[LinkWarning<'_>],
     resolution: &Resolution<'_>,
@@ -523,31 +532,29 @@ fn report_link_warnings(
     };
     // `.gnu.warning.SYM`: report a warning only when some other input
     // references the symbol, not merely because its defining object exists.
-    bald_par::temp_root(|par| {
-        for warning in warnings {
-            let symbol = warning.symbol;
-            let referenced = symbol == entry
-                || resolution.lookup(symbol).is_some_and(|global| {
-                    global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced)
+    for warning in warnings {
+        let symbol = warning.symbol;
+        let referenced = symbol == entry
+            || resolution
+                .lookup(symbol)
+                .is_some_and(|global| global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced))
+            || par.iter(files).enumerate().any(|(file, object)| {
+                let first = object.first_global.min(object.symbols.len());
+                object.symbols[first..].iter().enumerate().any(|(index, candidate)| {
+                    let tail = object.sym_name_tail(candidate);
+                    candidate.is_undef()
+                        && candidate.binding() != bald_elf_types::STB_WEAK
+                        && tail.starts_with(symbol)
+                        && tail.get(symbol.len()) == Some(&0)
+                        && live.is_none_or(|placements| live_reference(object, placements[file], first + index))
                 })
-                || par.iter(files).enumerate().any(|(file, object)| {
-                    let first = object.first_global.min(object.symbols.len());
-                    object.symbols[first..].iter().enumerate().any(|(index, candidate)| {
-                        let tail = object.sym_name_tail(candidate);
-                        candidate.is_undef()
-                            && candidate.binding() != bald_elf_types::STB_WEAK
-                            && tail.starts_with(symbol)
-                            && tail.get(symbol.len()) == Some(&0)
-                            && live.is_none_or(|placements| live_reference(object, placements[file], first + index))
-                    })
-                });
-            if referenced {
-                let text = String::from_utf8_lossy(warning.text);
-                let text = text.trim_end_matches('\0');
-                diagnostics.warn(format_args!("{text}"));
-            }
+            });
+        if referenced {
+            let text = String::from_utf8_lossy(warning.text);
+            let text = text.trim_end_matches('\0');
+            diagnostics.warn(format_args!("{text}"));
         }
-    });
+    }
     Ok(())
 }
 
@@ -759,6 +766,7 @@ fn check_cross_references<'link>(
 }
 
 fn write_map(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     layout: MapLayout<'_, '_>,
@@ -776,7 +784,7 @@ fn write_map(
         [options.archive_members, &render_map(files, resolution, layout, (options.lld, demangle)), cross_reference]
             .concat();
     if let Some(path) = options.path {
-        bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &map, output_transaction))
+        bald_output_io::write_artifact(par, path, &map, output_transaction)
             .with_context(|| format!("cannot write map file {}", path.display()))?;
     }
     if options.print {

@@ -12,14 +12,19 @@ pub struct Backend;
 impl NativeBackend for Backend {
     fn rejected_elf_inputs(
         &self,
+        par: &bald_par::Par,
         inputs: bald_args_native::rejected::RejectedElfInputs<'_>,
         diagnostics: &bald_args_diagnostics::Diagnostics,
         error: bald_error_core::Error,
     ) -> bald_error_core::Error {
-        bald_par::temp_root(|par| bald_elf_driver_inputs::rejected::diagnose(par, inputs, diagnostics, error))
+        bald_elf_driver_inputs::rejected::diagnose(par, inputs, diagnostics, error)
     }
 
-    fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {
+    fn link<'arg: 'link, 'link>(
+        &self,
+        par: &bald_par::Par,
+        request: LinkRequest<'arg, 'link, '_>,
+    ) -> bald_error_core::Result<()> {
         let LinkRequest {
             input_context, diagnostics, output_transaction, args, timer, execution, cache_commit, ..
         } = request;
@@ -46,6 +51,7 @@ impl NativeBackend for Backend {
         }
         let mut elf_args = bald_args_script::LinkConfiguration { common: &args.common, elf: &mut args.elf };
         bald_elf_driver::link(
+            par,
             input_context,
             diagnostics,
             output_transaction,
