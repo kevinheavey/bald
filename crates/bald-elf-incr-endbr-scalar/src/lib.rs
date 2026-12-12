@@ -35,9 +35,42 @@ fn nonallocated(sections: &[bald_elf_abi::Shdr], offset: u64, width: u64) -> boo
     }
     covered
 }
-fn binding(member: &Member, index: u32) -> Option<u64> {
-    let at = member.bindings.binary_search_by_key(&index, |row| row.index).ok()?;
-    Some(member.bindings[at].address)
+/// Keep a relocation's selected binding and addend together. Retain both
+/// operands for the wide displacement check even when their sum wraps.
+#[derive(Clone, Copy)]
+struct BoundTarget {
+    address: u64,
+    addend: i64,
+}
+
+impl BoundTarget {
+    #[inline(always)]
+    fn resolve(member: &Member, row: &[u8]) -> Option<Self> {
+        let index = Le::read::<u32>(row, 12)?;
+        let at = member.bindings.binary_search_by_key(&index, |row| row.index).ok()?;
+        Some(Self { address: member.bindings[at].address, addend: Le::read::<i64>(row, 16)? })
+    }
+
+    #[inline(always)]
+    fn value(self) -> u64 {
+        self.address.wrapping_add_signed(self.addend)
+    }
+
+    #[inline(always)]
+    fn repair(self, old: Self, scalar: Scalar, field: &[u8], offset: u64) -> Option<Writes> {
+        let delta = TargetDelta::between(old.address, old.addend, self.address, self.addend);
+        let (value, changed) = scalar.adjust(field, delta)?;
+        Some(if changed {
+            Writes::One(FieldWrite {
+                output_offset: offset,
+                value,
+                width: scalar.width() as u8,
+                target: FieldTarget::Section,
+            })
+        } else {
+            Writes::Empty
+        })
+    }
 }
 fn target(sections: &[bald_elf_abi::Shdr], address: u64, tree: &Tree<'_>) -> Option<Targets> {
     for section in sections {
@@ -95,11 +128,10 @@ pub fn prepare(
     {
         return None;
     }
-    let index = |row: &[u8]| Le::read::<u32>(row, 12);
-    let old_address = binding(member, index(old)?)?;
-    let address = binding(member, index(new)?)?;
-    let old_targets = if allocated { target(&headers.1, old_address, tree)? } else { Targets::from_slice(&[])? };
-    let targets = if allocated { target(&headers.1, address, tree)? } else { Targets::from_slice(&[])? };
+    let previous = BoundTarget::resolve(member, old)?;
+    let selected = BoundTarget::resolve(member, new)?;
+    let old_targets = if allocated { target(&headers.1, previous.address, tree)? } else { Targets::from_slice(&[])? };
+    let targets = if allocated { target(&headers.1, selected.address, tree)? } else { Targets::from_slice(&[])? };
     match reference {
         Some(prior) if !prior.plain || prior.executable != executable || prior.targets != old_targets => {
             return None;
@@ -107,7 +139,6 @@ pub fn prepare(
         None if !old_targets.is_empty() => return None,
         _ => {}
     }
-    let addend = |row: &[u8]| Le::read::<i64>(row, 16);
     let (output, size) = *blob.jobs.get(&SectionId::from_u32(section))?;
     let relative = u64::from_le_bytes(*old.first_chunk()?);
     if relative.checked_add(width as u64)? > size {
@@ -146,7 +177,7 @@ pub fn prepare(
     let at = usize::try_from(offset).ok()?;
     let field = image.get(at..at.checked_add(width)?)?;
     if dynamic_absolute && allocated {
-        let expected = old_address.wrapping_add_signed(addend(old)?).to_le_bytes();
+        let expected = previous.value().to_le_bytes();
         if field.iter().enumerate().any(|(index, byte)| surviving & (1 << index) != 0 && *byte != expected[index]) {
             return None;
         }
@@ -167,17 +198,11 @@ pub fn prepare(
             offset,
             surviving,
             field,
-            scalar.encode(old_address.wrapping_add_signed(addend(old)?), place)?.to_le_bytes(),
-            scalar.encode(address.wrapping_add_signed(addend(new)?), place)?.to_le_bytes(),
+            scalar.encode(previous.value(), place)?.to_le_bytes(),
+            scalar.encode(selected.value(), place)?.to_le_bytes(),
         )?
     } else {
-        let delta = TargetDelta::between(old_address, addend(old)?, address, addend(new)?);
-        let (value, changed) = scalar.adjust(field, delta)?;
-        if changed {
-            Writes::One(FieldWrite { output_offset: offset, value, width: width as u8, target: FieldTarget::Section })
-        } else {
-            Writes::Empty
-        }
+        selected.repair(previous, scalar, field, offset)?
     };
 
     let writes = if dynamic_absolute && allocated {
@@ -190,13 +215,7 @@ pub fn prepare(
             .flatten()
         })?;
         let site = loader?.get(section, ordinal)?;
-        let metadata = bald_elf_incr_loader::repair(
-            site,
-            image,
-            place,
-            old_address.wrapping_add_signed(addend(old)?),
-            address.wrapping_add_signed(addend(new)?),
-        )?;
+        let metadata = bald_elf_incr_loader::repair(site, image, place, previous.value(), selected.value())?;
         writes.with_metadata(metadata.metadata())
     } else {
         writes
@@ -221,3 +240,6 @@ pub fn threaded(reference: &Reference, row: &[u8], tree: &Tree<'_>) -> Option<()
     let offset = *reference.targets.iter().next()?;
     bald_elf_incr_cet_state::Record::decode(&tree.get(key(offset))??)?.current.raw.then_some(())
 }
+
+#[cfg(kani)]
+mod proofs;

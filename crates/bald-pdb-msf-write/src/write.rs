@@ -49,11 +49,37 @@ fn select_format(sizes: &[usize]) -> Result<usize, &'static str> {
 /// MSF reserves two free-page-map slots in every block-size interval,
 /// including intervals whose FPM data is not needed yet.
 pub fn allocate_blocks(next: &mut u32, count: u32, block_size: usize) -> Result<Vec<u32>> {
-    let block_size = block_size as u32;
+    allocate_to(next, count, block_size as u32)
+}
+
+// Keep the run representation until the output list consumes it.
+trait BlockList: Sized {
+    fn reserve(count: u32) -> Self;
+    fn page(&mut self, page: u32);
+    fn run(&mut self, pages: std::ops::Range<u32>);
+}
+
+impl BlockList for Vec<u32> {
+    #[inline(always)]
+    fn reserve(count: u32) -> Self {
+        Vec::with_capacity(count as usize)
+    }
+    #[inline(always)]
+    fn page(&mut self, page: u32) {
+        self.push(page);
+    }
+    #[inline(always)]
+    fn run(&mut self, pages: std::ops::Range<u32>) {
+        self.extend(pages);
+    }
+}
+
+#[inline(always)]
+fn allocate_to<B: BlockList>(next: &mut u32, count: u32, block_size: u32) -> Result<B> {
     if count > 16 && block_size >= 512 {
         return allocate_runs(next, count, block_size).context("PDB block count overflow");
     }
-    let mut blocks = Vec::with_capacity(count as usize);
+    let mut blocks = B::reserve(count);
     if block_size.is_power_of_two() {
         // Supported MSF sizes are powers of two. Tiny page lists need no
         // division either, while arbitrary public-API inputs keep modulo.
@@ -65,13 +91,13 @@ pub fn allocate_blocks(next: &mut u32, count: u32, block_size: usize) -> Result<
 }
 
 #[inline]
-fn allocate_small(next: &mut u32, count: u32, blocks: &mut Vec<u32>, residue: impl Fn(u32) -> u32) -> Option<()> {
+fn allocate_small(next: &mut u32, count: u32, blocks: &mut impl BlockList, residue: impl Fn(u32) -> u32) -> Option<()> {
     for _ in 0..count {
         let residue = residue(*next);
         if matches!(residue, 1 | 2) {
             *next = next.checked_add(3 - residue)?;
         }
-        blocks.push(*next);
+        blocks.page(*next);
         *next = next.checked_add(1)?;
     }
     Some(())
@@ -80,9 +106,9 @@ fn allocate_small(next: &mut u32, count: u32, blocks: &mut Vec<u32>, residue: im
 // Extend whole consecutive runs between the two reserved FPM slots. Keep
 // small allocations on their existing path, without the run-planning setup.
 #[inline(never)]
-fn allocate_runs(next: &mut u32, count: u32, block_size: u32) -> Option<Vec<u32>> {
-    let mut blocks = Vec::with_capacity(count as usize);
-    for_runs(next, count, block_size, |run| blocks.extend(run))?;
+fn allocate_runs<B: BlockList>(next: &mut u32, count: u32, block_size: u32) -> Option<B> {
+    let mut blocks = B::reserve(count);
+    for_runs(next, count, block_size, |run| blocks.run(run))?;
     Some(blocks)
 }
 
