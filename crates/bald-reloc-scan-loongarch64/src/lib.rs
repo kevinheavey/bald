@@ -212,12 +212,6 @@ pub fn pcrel_linktime_const(
     }
 }
 
-/// The planner's mark (in `SectionDels::rebase`, keyed by the high part's
-/// input offset) on a `pcalau12i` + `ld.d` GOT load whose address is a
-/// link-time constant too far for `pcaddi`: the load becomes an `addi.d`.
-/// Nothing is deleted, so without the mark the writer could not tell.
-pub const REBASE_GOT_TO_ADDI: u8 = 0xf0;
-
 /// What a TLS descriptor sequence becomes. A shared library keeps the
 /// descriptor the loader resolves, unless GNU merged it with an IE access
 /// to the same target; an executable knows the thread pointer

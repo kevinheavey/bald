@@ -21,6 +21,51 @@ use bald_elf_types::{
 use bald_input_name::{name_bytes_hash, name_confirm};
 use rustc_hash::FxHashSet;
 
+mod checked {
+    use super::{FxHashSet, Image, Symbol, loaded_at};
+
+    pub(super) struct UnreferencedSection(usize);
+    impl UnreferencedSection {
+        pub(super) fn check(
+            section: usize,
+            known: impl FnOnce(usize) -> bool,
+            siblings: &FxHashSet<Vec<u8>>,
+            uses: &FxHashSet<&[u8]>,
+            live: impl FnOnce() -> Result<bool, String>,
+        ) -> Result<Option<Self>, String> {
+            if known(section) || siblings.iter().any(|n| uses.contains(n.as_slice())) || !siblings.is_empty() && live()?
+            {
+                return Ok(None);
+            }
+            Ok(Some(Self(section)))
+        }
+        pub(super) fn index(self) -> usize {
+            self.0
+        }
+    }
+
+    pub(super) struct PrevailingWeak<'a> {
+        section: usize,
+        name: &'a [u8],
+    }
+    impl<'a> PrevailingWeak<'a> {
+        pub(super) fn check(
+            image: &Image<'_>,
+            offset: u64,
+            s: &Symbol,
+            name: &'a [u8],
+            winner: &Symbol,
+        ) -> Option<Self> {
+            (loaded_at(image, offset)?.checked_add(s.value)? == winner.value)
+                .then_some(Self { section: s.shndx as usize, name })
+        }
+        pub(super) fn register(self, defines: &mut rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>) {
+            defines.entry(self.section).or_default().push(self.name.to_vec());
+        }
+    }
+}
+use checked::{PrevailingWeak, UnreferencedSection};
+
 /// The objects followed before the link runs in full instead.
 const MOST: usize = 8;
 
@@ -114,7 +159,27 @@ pub fn harmless(
                 continue;
             };
             found = true;
-            let sections = reached(par, (&elf, &symbols), symbol.shndx as usize, &kept);
+            // A section can have several entry points. Losing the last
+            // user of one leaves the whole section live through any other.
+            let section = symbol.shndx as usize;
+            let siblings: FxHashSet<Vec<u8>> = symbols
+                .iter()
+                .filter(|s| s.shndx == symbol.shndx && s.binding() != STB_LOCAL)
+                .filter_map(|s| elf.symbol_name(table, *s))
+                .filter(|&other| other != name)
+                .map(<[u8]>::to_vec)
+                .collect();
+            let Some(start) = UnreferencedSection::check(
+                section,
+                |i| known(path, i),
+                &siblings,
+                laid_out_uses,
+                || Ok(!shelf.live_users(par, &siblings, (skip, keys, &still)).ok_or_else(untold)?.is_empty()),
+            )?
+            else {
+                break;
+            };
+            let sections = reached(par, (&elf, &symbols), start, &kept);
             if sections.iter().any(|&section| elf.sections[section].flags & SHF_TLS != 0) {
                 return Err(format!("{} loses its last use, and thread-local data with it", lossy(&name)));
             }
@@ -254,10 +319,10 @@ fn relocations(par: &bald_par::Par, elf: &Elf<'_>, sections: &[usize]) -> Vec<u3
 fn reached(
     par: &bald_par::Par,
     (elf, symbols): (&Elf<'_>, &[Symbol]),
-    start: usize,
+    start: UnreferencedSection,
     kept: &dyn Fn(usize) -> bool,
 ) -> Vec<usize> {
-    let mut sections = vec![start];
+    let mut sections = vec![start.index()];
     let mut next = 0;
     while let Some(&section) = sections.get(next) {
         next += 1;
@@ -274,8 +339,8 @@ fn reached(
 }
 
 /// What a patch asks of an unchanged object whose section's chain on
-/// record does not hold: the names each section defines strongly (a weak
-/// definition may have lost to another's), and the loaded sections that
+/// record does not hold: the names each section defines (including weak
+/// definitions at their prevailing address), and the loaded sections that
 /// refer to each.
 pub struct Facts {
     pub defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>,
@@ -283,13 +348,39 @@ pub struct Facts {
 }
 
 impl Facts {
-    pub fn of(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, key: &str) -> Option<Self> {
+    pub fn of(
+        par: &bald_par::Par,
+        shelf: &Shelf<'_, '_, '_>,
+        key: &str,
+        image: &Image<'_>,
+        used: &FxHashSet<&[u8]>,
+    ) -> Option<Self> {
         let elf = bald_elf_replace_elf::Elf::parse(object(shelf, key)?)?;
         let table = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB)?;
         let symbols = elf.symbols(par, table)?;
         let mut defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>> = rustc_hash::FxHashMap::default();
         for symbol in symbols.iter().filter(|symbol| symbol.binding() == STB_GLOBAL && symbol.in_section()) {
             defines.entry(symbol.shndx as usize).or_default().push(elf.symbol_name(table, *symbol)?.to_vec());
+        }
+        let weak: Vec<_> = symbols
+            .iter()
+            .filter(|s| s.binding() == bald_elf_types::STB_WEAK && s.in_section())
+            .filter_map(|s| Some((s, elf.symbol_name(table, *s)?)))
+            .filter(|(_, name)| used.contains(name))
+            .collect();
+        if !weak.is_empty() {
+            let winners = image.globals(par, &weak.iter().map(|&(_, name)| name).collect());
+            let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key)?;
+            let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
+            for (s, name) in weak {
+                let section = s.shndx as usize;
+                if let Some(Some(winner)) = winners.get(name)
+                    && let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
+                    && let Some(definition) = PrevailingWeak::check(image, offset, s, name, winner)
+                {
+                    definition.register(&mut defines);
+                }
+            }
         }
         let mut referred: rustc_hash::FxHashMap<usize, Vec<usize>> = rustc_hash::FxHashMap::default();
         let relocations = (0..elf.sections.len()).filter(|&i| {

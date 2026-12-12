@@ -667,7 +667,7 @@ pub fn relr_packability_changed(
             };
             let offset = object.relas_for(section.index())?.at(site.relocation().index()).r_offset;
             let align = object.sections[section.index()].sh_addralign;
-            if relr_packable(align, offset, word) != relr_packable(align, deleted.remap(offset), word) {
+            if relr_packable(align, offset, word) != relr_packable(align, deleted.remap(offset.into()).get(), word) {
                 return Ok(true);
             }
         }
@@ -773,7 +773,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 let base = osec.addr + pl.offset;
                 for site in run {
                     let rela = &relas.at(site.relocation().index());
-                    let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset));
+                    let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset.into()).get());
                     let address = base + legacy.as_ref().map_or(offset, |array| array.offset(offset));
                     if relr_site::<TAGGED>(
                         fi,
@@ -842,7 +842,8 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
         let natural = obj.sections[shndx].sh_addralign;
         let pack = (if CAPPED { relr_input_alignment(output, natural) } else { natural }) >= 2;
         let offset = if RELAXED {
-            layout.deletions.remap(InputSectionId::new(FileId::from_usize_unchecked(fi), section), rela.r_offset)
+            let id = InputSectionId::new(FileId::from_usize_unchecked(fi), section);
+            layout.deletions.remap(id, rela.r_offset.into()).get()
         } else {
             rela.r_offset
         };

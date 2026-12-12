@@ -22,7 +22,7 @@ fn flags(elf: &Elf<'_>) -> Option<u32> {
 /// code's, which a link's relaxation shortens and a patch does not, as
 /// its address is where the code is.
 pub fn check(image: &Image<'_>, objects: &[(&Object<'_>, &Old)]) -> Result<(), String> {
-    if image.ibt {
+    if image.pads.required() {
         return Err("an image with landing pads or a shadow stack is not re-placed".into());
     }
     for &(object, old) in objects.iter().filter(|(object, _)| object.elf.header.machine == EM_RISCV) {

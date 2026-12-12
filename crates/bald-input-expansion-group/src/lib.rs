@@ -123,7 +123,7 @@ impl<'link> RawGroup<'link> {
             for script in scripts.iter_mut().filter(|s| !s.externs.is_empty()) {
                 output.push(ImplicitScript {
                     position: script.position,
-                    load_position: offset + script.load_position,
+                    load_position: bald_input_script::UnitBoundary(offset + script.load_position.0),
                     externs: std::mem::take(&mut script.externs),
                     scan_group: script.scan_group.as_ref().map(|g| offset + g.start..offset + g.end),
                     ..Default::default()
@@ -224,7 +224,7 @@ impl<'link> RawGroup<'link> {
 
 fn shift_plans(scripts: &mut [ImplicitScript], offset: usize) {
     for script in scripts {
-        script.load_position += offset;
+        script.load_position.0 += offset;
         if let Some(end) = &mut script.group_end {
             *end += offset;
         }
@@ -258,7 +258,7 @@ pub fn deduplicate(
     }
     let original = positions.len();
     for script in scripts.iter() {
-        positions.push(u32::try_from(script.load_position).expect("script opening fits input count"));
+        positions.push(u32::try_from(script.load_position.0).expect("script opening fits input count"));
         if let Some(end) = script.group_end {
             positions.push(u32::try_from(end).expect("group end fits input count"));
         }
@@ -267,17 +267,16 @@ pub fn deduplicate(
             positions.push(u32::try_from(group.end).expect("group end fits input count"));
         }
         positions.extend(
-            script
-                .provide_positions
-                .iter()
-                .map(|&(_, at)| u32::try_from(script.load_position + at).expect("provider position fits input count")),
+            script.provide_positions.iter().map(|&(_, at)| {
+                u32::try_from(script.load_position.0 + at).expect("provider position fits input count")
+            }),
         );
     }
     bald_input_dedup::remove_indices(units, positions, &duplicate_dsos);
     let removed = bald_input_dedup::repeated_members_positioned(units, bytes, positions);
     let mut mapped = positions.drain(original..);
     for script in scripts {
-        script.load_position = mapped.next().unwrap() as usize;
+        script.load_position.0 = mapped.next().unwrap() as usize;
         if let Some(end) = &mut script.group_end {
             *end = mapped.next().unwrap() as usize;
         }
@@ -286,7 +285,7 @@ pub fn deduplicate(
             group.end = mapped.next().unwrap() as usize;
         }
         for (_, at) in &mut script.provide_positions {
-            *at = (mapped.next().unwrap() as usize) - script.load_position;
+            *at = (mapped.next().unwrap() as usize) - script.load_position.0;
         }
     }
     removed

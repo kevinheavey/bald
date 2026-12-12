@@ -54,8 +54,7 @@ fn counted_rows_preserve_values_and_reject_truncation_and_forged_counts() {
         assert_eq!(decode_rows(&bad, TLS), None);
     }
     assert_eq!(decode_rows(&0u64.to_le_bytes(), TLS), Some(Vec::new()));
-    assert_eq!(decode_rows(&bytes, 1), None);
-    assert_eq!(decode_rows(&bytes, 2), None);
+    assert_eq!(decode_rows(&bytes, bald_pe_incr_ordered_state::CALLBACKS), None);
 }
 
 #[test]

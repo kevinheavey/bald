@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 /// A global's file, name, whether it defines (and as a common), and
 /// whether a reference to it is strong.
-type Occurrence<'link> = (&'link str, &'link [u8], bool, bool, bool);
+type Occurrence<'link> = (&'link str, &'link [u8], bool, bool, bool, u64);
 
 fn symbol<'link, T: ExtractionInput<'link>>(unit: &T, at: usize) -> Option<Occurrence<'link>> {
     match unit.extraction_view() {
@@ -14,7 +14,7 @@ fn symbol<'link, T: ExtractionInput<'link>>(unit: &T, at: usize) -> Option<Occur
             let defined = symbol.st_shndx != bald_elf_types::SHN_UNDEF;
             let common = symbol.st_shndx == bald_elf_types::SHN_COMMON;
             let strong = symbol.binding() != bald_elf_types::STB_WEAK;
-            Some((object.name, object.sym_name(symbol), defined, common, strong))
+            Some((object.name, object.sym_name(symbol), defined, common, strong, symbol.st_size))
         }
         ExtractionView::Summary { name, syms, .. } => {
             let (symbol, defined, common, strong) = match syms.get(at)? {
@@ -23,7 +23,7 @@ fn symbol<'link, T: ExtractionInput<'link>>(unit: &T, at: usize) -> Option<Occur
                 LazySym::StrongUndef(name) => (*name, false, false, true),
                 LazySym::WeakUndef(name) => (*name, false, false, false),
             };
-            Some((name, symbol, defined, common, strong))
+            Some((name, symbol, defined, common, strong, 0))
         }
         ExtractionView::Dso(_) => None,
     }
@@ -47,7 +47,7 @@ pub(super) fn visit<'link, T: ExtractionInput<'link>>(
     let mut ir_defined = HashSet::new();
     let mut stack = Vec::new();
     // Traced commons still common, by name, with the file that holds them.
-    let mut commons: HashMap<&[u8], &str> = HashMap::new();
+    let mut commons: HashMap<&[u8], (&str, u64)> = HashMap::new();
     for (index, unit) in units.iter().enumerate() {
         if emitted[index] {
             continue;
@@ -104,7 +104,7 @@ pub(super) fn visit<'link, T: ExtractionInput<'link>>(
         emitted[index] = true;
         stack.push((index, 0));
         while let Some((current, at)) = stack.last_mut() {
-            let Some((file, name, definition, common, strong)) = symbol(&units[*current], *at) else {
+            let Some((file, name, definition, common, strong, size)) = symbol(&units[*current], *at) else {
                 stack.pop();
                 continue;
             };
@@ -115,9 +115,17 @@ pub(super) fn visit<'link, T: ExtractionInput<'link>>(
                     (true, false) => "definition of",
                     (false, _) => "reference to",
                 };
-                output(format_args!("{file}: {what} {}", String::from_utf8_lossy(name)));
+                if !common || !defined.contains(name) {
+                    output(format_args!("{file}: {what} {}", String::from_utf8_lossy(name)));
+                }
                 if common {
-                    commons.entry(name).or_insert(file);
+                    if let Some(winner) = commons.get_mut(name) {
+                        if size > winner.1 {
+                            *winner = (file, size);
+                        }
+                    } else if !defined.contains(name) {
+                        commons.insert(name, (file, size));
+                    }
                 } else if definition {
                     commons.remove(name);
                 }
@@ -141,7 +149,7 @@ pub(super) fn visit<'link, T: ExtractionInput<'link>>(
     // lld then turns the remaining commons into definitions, even under -r,
     // and says so.
     for name in requested {
-        if let Some(file) = commons.get(name.as_bytes()) {
+        if let Some((file, _)) = commons.get(name.as_bytes()) {
             output(format_args!("{file}: definition of {name}"));
         }
     }

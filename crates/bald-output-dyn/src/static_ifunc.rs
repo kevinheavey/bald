@@ -41,7 +41,7 @@ pub fn write(
             let placement = layout.placements[file][site.section().index()];
             let output = &layout.outsecs[placement.out_sec.output_index()];
             let input_offset =
-                layout.deletions.remap(InputSectionId::new(file_id, site.section()), relocation.r_offset);
+                layout.deletions.remap(InputSectionId::new(file_id, site.section()), relocation.r_offset.into()).get();
             let input_offset = bald_layout_placement::legacy::offset(
                 object,
                 site.section().index(),

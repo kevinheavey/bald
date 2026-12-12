@@ -27,60 +27,70 @@ pub fn relaxed(
     pic: bool,
 ) -> bool {
     global.unwrap_or_else(|| !symbol.is_undef() && (!pic || !symbol.is_abs()) && symbol.sym_type() != STT_GNU_IFUNC)
-        && in_relaxable_pair(relas, index, section)
+        && adr_pair::<true>(relas, index, section).is_some()
 }
 
-/// Whether relocation `index` is half of a relaxable pair: an ADR_GOT_PAGE
-/// on an ADRP, followed in both the relocation list and the code by a
-/// LD64_GOT_LO12_NC on a 64-bit LDR, against the same symbol with zero
-/// addends, where the LDR loads into the register the ADRP wrote and it
-/// addresses from.
-fn in_relaxable_pair(relas: &Relocations<'_>, index: usize, section: &[u8]) -> bool {
-    let start = match relas.get(index).map(|row| row.rtype()) {
-        Some(R_AARCH64_ADR_GOT_PAGE) => index,
-        Some(R_AARCH64_LD64_GOT_LO12_NC) if index > 0 => index - 1,
-        _ => return false,
-    };
-    let (Some(page), Some(load)) = (relas.get(start), relas.get(start + 1)) else {
-        return false;
-    };
-    let word = |at: u64| {
-        let at = usize::try_from(at).ok()?;
-        let bytes = section.get(at..at.checked_add(4)?)?;
-        Some(u32::from_le_bytes(bytes.try_into().ok()?))
-    };
-    page.rtype() == R_AARCH64_ADR_GOT_PAGE
-        && load.rtype() == R_AARCH64_LD64_GOT_LO12_NC
-        && load.r_offset == page.r_offset.wrapping_add(4)
-        && load.sym() == page.sym()
-        && page.r_addend == 0
-        && load.r_addend == 0
-        && word(page.r_offset).zip(word(load.r_offset)).is_some_and(|(adrp, ldr)| got_load(adrp, ldr))
+/// Register 31 changes meaning across ADRP and ADD, so is never a rewrite target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct GeneralRegister(u8);
+
+impl GeneralRegister {
+    pub fn bits(self) -> u32 {
+        u32::from(self.0)
+    }
 }
+
+/// Only the original instruction and relocation checks below construct this proof.
+/// ```compile_fail
+/// use bald_aarch64_got_relax::add_replacing;
+/// add_replacing(0xf940_0463, 0x1234);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValidatedAdrPair<const GOT: bool> {
+    first: bool,
+    register: GeneralRegister,
+}
+impl<const GOT: bool> ValidatedAdrPair<GOT> {
+    pub fn parts(self) -> (bool, GeneralRegister) {
+        (self.first, self.register)
+    }
+}
+const _: () = assert!(size_of::<Option<ValidatedAdrPair<true>>>() <= 2);
 
 /// An ADRP/ADD pair LLD may replace with NOP/ADR, or its already-relaxed
 /// ADRP/LDR GOT form. Inspect original bytes so both halves make the same
 /// decision even after the first instruction has been rewritten.
 /// Returns whether this is the first half and the pair's register.
 #[inline]
-pub fn adr_pair<const GOT: bool>(relas: &Relocations<'_>, index: usize, section: &[u8]) -> Option<(bool, u32)> {
+pub fn adr_pair<const GOT: bool>(
+    relas: &Relocations<'_>,
+    index: usize,
+    section: &[u8],
+) -> Option<ValidatedAdrPair<GOT>> {
     use bald_elf_types::{R_AARCH64_ADD_ABS_LO12_NC, R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADR_PREL_PG_HI21_NC};
-    let current = relas.get(index)?.rtype();
+    let row = relas.get(index)?;
+    let current = row.rtype();
     let high = if GOT { R_AARCH64_ADR_GOT_PAGE } else { R_AARCH64_ADR_PREL_PG_HI21 };
     let low = if GOT { R_AARCH64_LD64_GOT_LO12_NC } else { R_AARCH64_ADD_ABS_LO12_NC };
-    let first = current == high || !GOT && current == R_AARCH64_ADR_PREL_PG_HI21_NC;
-    let start = if first {
-        index
+    let is_high = |kind| kind == high || !GOT && kind == R_AARCH64_ADR_PREL_PG_HI21_NC;
+    let first = is_high(current);
+    let (page, add) = if first {
+        let add = relas.get(index + 1)?;
+        if add.rtype() != low {
+            return None;
+        }
+        (row, add)
     } else if current == low {
-        index.checked_sub(1)?
+        let page = relas.get(index.checked_sub(1)?)?;
+        if !is_high(page.rtype()) {
+            return None;
+        }
+        (page, row)
     } else {
         return None;
     };
-    let page = relas.get(start)?;
-    let add = relas.get(start + 1)?;
-    if !(page.rtype() == high || !GOT && page.rtype() == R_AARCH64_ADR_PREL_PG_HI21_NC)
-        || add.rtype() != low
-        || add.r_offset.checked_sub(page.r_offset) != Some(4)
+    if add.r_offset.checked_sub(page.r_offset) != Some(4)
         || page.sym() != add.sym()
         || page.r_addend != 0
         || add.r_addend != 0
@@ -100,7 +110,9 @@ pub fn adr_pair<const GOT: bool>(relas: &Relocations<'_>, index: usize, section:
             && add & 31 == register
             && (add >> 5) & 31 == register
     };
-    (valid && register != 31).then_some((first, register))
+    // Register 31 discards the ADRP result, but as an LDR/ADD base
+    // it denotes SP. The replacement ADD would also write SP.
+    (valid && register != 31).then_some(ValidatedAdrPair { first, register: GeneralRegister(register as u8) })
 }
 
 /// A standard initial-exec pair at relocation `index`. The caller already
@@ -139,16 +151,13 @@ pub fn tls_ie_load_registers(relas: &Relocations<'_>, index: usize, section: &[u
 
 /// `adrp xN, ...` then `ldr xN, [xN, #imm]` (64-bit, unsigned offset).
 const fn got_load(adrp: u32, ldr: u32) -> bool {
-    let register = ldr & 0x1f;
-    adrp & 0x9f00_0000 == 0x9000_0000
-        && ldr & 0xffc0_0000 == 0xf940_0000
-        && adrp & 0x1f == register
-        && (ldr >> 5) & 0x1f == register
+    let register = ldr & 31;
+    adrp & 0x9f00_001f == (0x9000_0000 | register) && ldr & 0xffc0_03e0 == (0xf940_0000 | (register << 5))
 }
 
 /// The `add xN, xN, #:lo12:address` that replaces `ldr xN, [xN, ...]`.
-pub const fn add_replacing(ldr: u32, address: u64) -> u32 {
-    let register = ldr & 0x1f;
+pub fn add_replacing(pair: ValidatedAdrPair<true>, address: u64) -> u32 {
+    let register = pair.register.bits();
     0x9100_0000 | ((address as u32 & 0xfff) << 10) | (register << 5) | register
 }
 
@@ -156,6 +165,11 @@ pub const fn add_replacing(ldr: u32, address: u64) -> u32 {
 mod tests {
     use super::*;
     use bald_elf_abi::Rela;
+
+    fn accepted(relas: &Relocations<'_>, index: usize, section: &[u8]) -> bool {
+        let symbol = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 1, st_value: 0, st_size: 0 };
+        relaxed(relas, index, section, &symbol, Some(true), true)
+    }
 
     fn rela(offset: u64, rtype: u32, sym: u32, addend: i64) -> Rela {
         Rela { r_offset: offset, r_info: (u64::from(sym) << 32) | u64::from(rtype), r_addend: addend }
@@ -168,8 +182,11 @@ mod tests {
     #[test]
     fn only_a_matching_pair_relaxes() {
         let pair = [rela(0, R_AARCH64_ADR_GOT_PAGE, 7, 0), rela(4, R_AARCH64_LD64_GOT_LO12_NC, 7, 0)];
-        assert!(in_relaxable_pair(&Relocations::Full(&pair), 0, &CODE));
-        assert!(in_relaxable_pair(&Relocations::Full(&pair), 1, &CODE));
+        assert!(accepted(&Relocations::Full(&pair), 0, &CODE));
+        assert!(accepted(&Relocations::Full(&pair), 1, &CODE));
+        let discarded = [0x1f, 0, 0, 0x90, 0xff, 3, 0x40, 0xf9];
+        assert!(!accepted(&Relocations::Full(&pair), 0, &discarded));
+        assert!(!accepted(&Relocations::Full(&pair), 1, &discarded));
         // A different symbol, a nonzero addend, a gap, or an LDR into
         // another register keeps the slot.
         for broken in [
@@ -177,14 +194,14 @@ mod tests {
             [rela(0, R_AARCH64_ADR_GOT_PAGE, 7, 8), pair[1]],
             [pair[0], rela(8, R_AARCH64_LD64_GOT_LO12_NC, 7, 0)],
         ] {
-            assert!(!in_relaxable_pair(&Relocations::Full(&broken), 0, &CODE));
-            assert!(!in_relaxable_pair(&Relocations::Full(&broken), 1, &CODE));
+            assert!(!accepted(&Relocations::Full(&broken), 0, &CODE));
+            assert!(!accepted(&Relocations::Full(&broken), 1, &CODE));
         }
         let other_register = [rela(8, R_AARCH64_ADR_GOT_PAGE, 7, 0), rela(12, R_AARCH64_LD64_GOT_LO12_NC, 7, 0)];
-        assert!(!in_relaxable_pair(&Relocations::Full(&other_register), 0, &CODE));
+        assert!(!accepted(&Relocations::Full(&other_register), 0, &CODE));
         // A lone load, or a pair running off the section.
-        assert!(!in_relaxable_pair(&Relocations::Full(&pair[1..]), 0, &CODE));
-        assert!(!in_relaxable_pair(&Relocations::Full(&pair), 0, &CODE[..6]));
+        assert!(!accepted(&Relocations::Full(&pair[1..]), 0, &CODE));
+        assert!(!accepted(&Relocations::Full(&pair), 0, &CODE[..6]));
     }
 
     #[test]
@@ -209,7 +226,11 @@ mod tests {
     #[test]
     fn add_keeps_the_register_and_takes_the_low_twelve_bits() {
         // ldr x3, [x3, #8] becomes add x3, x3, #0x234.
-        assert_eq!(add_replacing(0xf940_0463, 0x1234), 0x9108_d063);
+        let rows = [rela(0, R_AARCH64_ADR_GOT_PAGE, 7, 0), rela(4, R_AARCH64_LD64_GOT_LO12_NC, 7, 0)];
+        let mut original = CODE;
+        original[5] = 4;
+        let pair = adr_pair::<true>(&Relocations::Full(&rows), 1, &original).unwrap();
+        assert_eq!(add_replacing(pair, 0x1234), 0x9108_d063);
     }
 }
 
@@ -242,7 +263,10 @@ mod adr_tests {
         let compact = records.map(|row| CompactRela::encode(row).unwrap());
         for relas in [Relocations::Full(records), Relocations::Compact(&compact)] {
             for index in 0..2 {
-                assert_eq!(adr_pair::<GOT>(&relas, index, bytes), expected.map(|register| (index == 0, register)));
+                assert_eq!(
+                    adr_pair::<GOT>(&relas, index, bytes).map(|p| (p.first, p.register.bits())),
+                    expected.map(|register| (index == 0, register))
+                );
             }
             assert_eq!(adr_pair::<GOT>(&relas, 2, bytes), None);
         }

@@ -96,6 +96,10 @@ pub fn gnu_definition_file(
     if internal.is_none() {
         return definition_file(name, exports, None);
     }
+    // GNU ld writes nothing, not even EXPORTS, for no name and no export.
+    if name.is_none() && exports.is_empty() {
+        return Vec::new();
+    }
     let header = name.map(|name| {
         let mut line = b"\"".to_vec();
         line.extend_from_slice(name);
@@ -107,7 +111,11 @@ pub fn gnu_definition_file(
 
 fn internal_name(symbol: &ExportSymbol, internal: Option<bool>) -> Option<&[u8]> {
     let i386 = internal?;
-    let local = symbol.symbol.as_deref()?;
+    // GNU --output-def retains the spelling before stdcall resolution.
+    let local = symbol
+        .mangled_from()
+        .map(|from| from.as_bytes())
+        .or_else(|| symbol.symbol.as_ref().map(|name| name.as_slice()))?;
     Some(if i386 { local.strip_prefix(b"_").unwrap_or(local) } else { local })
 }
 

@@ -113,6 +113,7 @@ fn control_scans_skip_every_declared_operand() {
         for (kind, name) in source.lines().filter(|row| !row.starts_with('#')).map(|row| row.split_once(' ').unwrap()) {
             let count = match kind.parse::<u8>().unwrap() {
                 0 if driver == Driver::Macho && name == "-source_version" => 1,
+                1 if driver == Driver::Gnu && name == "--export" => 0, // --export-dynamic
                 1 | 3 => 1,
                 n @ 6..=8 => usize::from(n - 4),
                 _ => 0,

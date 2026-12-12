@@ -368,7 +368,16 @@ mod whole_section_tests {
             (vec![(4, 4), (12, 4), (28, 4)], 20),
             (vec![(0, 0), (16, 0), (28, 4)], 28),
         ] {
-            deletions.insert(section, SectionDels::with_rebase(ranges, vec![(0, 1), (24, 2)]));
+            deletions.insert(
+                section,
+                SectionDels::with_rebase(
+                    ranges,
+                    vec![
+                        (0, bald_layout_placement::RebaseKind::RiscvGp),
+                        (24, bald_layout_placement::RebaseKind::RiscvTp),
+                    ],
+                ),
+            );
             let size = 32u64.saturating_sub(deletions.total(section));
             assert_eq!(size, expected);
             assert_eq!(size, deletions.remap_size(section, 0, 32));

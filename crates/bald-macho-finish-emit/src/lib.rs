@@ -876,6 +876,7 @@ mod tests {
     #[cfg(target_pointer_width = "64")]
     fn indirect_symbol_starts_reject_u32_overflow() {
         let mut sections = [OutSec {
+            private_tail: 0,
             segname: "__TEXT".to_string(),
             sectname: "__stubs".to_string(),
             flags: 0,

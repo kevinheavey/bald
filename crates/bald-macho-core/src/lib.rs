@@ -481,6 +481,13 @@ pub fn incremental_section(segname: &str, sectname: &str, flags: u32) -> bool {
                 || matches!(sectname, "__cfstring" | "__unwind_info" | "__const_objcinfo"))
 }
 
+/// A custom data section can be enumerated to its advertised end.
+pub fn exact_data(seg: &str, name: &str, flags: u32) -> bool {
+    matches!(seg, "__DATA" | "__DATA_CONST")
+        && matches!(flags & bald_macho_types::SECTION_TYPE, 0 | 1)
+        && !matches!(name, "__data" | "__bss" | "__common" | "__const")
+}
+
 /// The room an incremental image gives an atom of `size` bytes from a
 /// section with these names and `flags`, the input's: code its `slack`
 /// level's; DWARF frames up to a quarter; a large atom in a section a patch may write, as a C or C++
@@ -499,7 +506,7 @@ pub fn incremental_atom_slot(segname: &str, sectname: &str, flags: u32, size: u6
         return if frames_slack == 0 { size } else { (size + size * frames_slack / 1000 + 32).next_multiple_of(8) };
     }
     let plain = matches!(flags & bald_macho_types::SECTION_TYPE, 0 | 1);
-    if size >= 4096 && plain && incremental_section(segname, sectname, flags) {
+    if size >= 4096 && plain && !exact_data(segname, sectname, flags) && incremental_section(segname, sectname, flags) {
         (size + size / 8).next_multiple_of(16)
     } else {
         size
@@ -537,6 +544,7 @@ pub fn add_incremental_sections(sections: &mut Vec<OutSec>) {
         let routed = |seg: &str| seg == segname || segname == "__DATA" && seg == "__DATA_CONST";
         if !(sections.iter()).any(|section| routed(&section.segname) && section.sectname == sectname) {
             sections.push(OutSec {
+                private_tail: 0,
                 segname: segname.into(),
                 sectname: sectname.into(),
                 flags,
@@ -625,6 +633,8 @@ pub struct OutSec {
     pub reserved2: u32,
     /// (object index, input section index, offset within this out section).
     pub parts: Vec<(AtomId, u64)>,
+    /// Reserved bytes beyond the end reported in section_64.
+    pub private_tail: u64,
 }
 
 impl OutSec {

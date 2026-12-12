@@ -29,14 +29,13 @@ use bald_elf_loongarch::{
 use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION, STT_TLS};
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SymbolId};
+use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_apply_util::read32;
 use bald_reloc_records::Relocations;
-use bald_reloc_scan_loongarch64::{
-    REBASE_GOT_TO_ADDI, TlsDescForm, got_load_low_index, pcrel_linktime_const, tlsdesc_form,
-};
+use bald_reloc_scan_loongarch64::{TlsDescForm, got_load_low_index, pcrel_linktime_const, tlsdesc_form};
 use bald_resolve_types::{Definition, Resolution};
 
 #[inline(always)]
@@ -263,9 +262,9 @@ pub fn apply_section<'link>(
             let alignment =
                 if rela.sym() != 0 { 1u64 << (rela.r_addend & 63) } else { (rela.r_addend as u64).wrapping_add(4) };
             let padded = rela.r_offset + alignment.saturating_sub(4);
-            let end = dels.map_or(padded, |d| d.remap(padded));
+            let end = dels.map_or(padded, |d| d.remap(padded.into()).get());
             // Past a maximum skip (above the low byte) no padding is kept.
-            let start = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset));
+            let start = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset.into()).get());
             let skip = job.addr.wrapping_add(start).wrapping_neg() & (alignment.max(1) - 1);
             let max_skip = if rela.sym() != 0 { rela.r_addend as u64 >> 8 } else { 0 };
             if max_skip != 0 && skip > max_skip {
@@ -288,16 +287,18 @@ pub fn apply_section<'link>(
         if sym >= values.len() {
             bail!("{}: relocation references bad symbol index {sym}", obj.name);
         }
-        let (mapped, removed) = remapper.as_mut().map_or((site.r_offset, false), |r| r.remap_deleted(site.r_offset));
+        let (mapped, removed) = remapper
+            .as_mut()
+            .map_or((RelaxedOffset(site.r_offset), false), |r| r.remap_deleted(InputOffset(site.r_offset)));
         let rebased = dels.and_then(|d| d.rebased(rela.r_offset));
-        let off = mapped as usize;
+        let off = mapped.0 as usize;
         let lld_got_low = (layout.lld
             && rtype == R_LARCH_GOT_PC_HI20
             && !interposable(sym)
             && pcrel_linktime_const(layout.files, obj, file, resolution, None, sym))
         .then(|| got_load_low_index(relas, i - 1, input))
         .flatten();
-        let rebase_got = rebased == Some(REBASE_GOT_TO_ADDI) || lld_got_low.is_some();
+        let rebase_got = rebased == Some(RebaseKind::LoongArchGotToAddi) || lld_got_low.is_some();
         // Every field is at most 8 bytes: only near the end does its
         // width matter.
         if dst.len() < off.saturating_add(8)
@@ -311,7 +312,7 @@ pub fn apply_section<'link>(
         {
             continue;
         }
-        let p = job.addr.wrapping_add(mapped);
+        let p = job.addr.wrapping_add(mapped.0);
         let esym = &obj.symbols[sym];
         let weak_undef =
             || layout.undefined_weak(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(rela.sym())));
@@ -542,7 +543,7 @@ pub fn apply_section<'link>(
                     R_LARCH_TLS_GD_PCADD_HI20 => slot(sym, GotEntry::TlsIndex)?.wrapping_add_signed(a),
                     _ => sa,
                 };
-                let high_offset = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset));
+                let high_offset = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset.into()).get());
                 let delta = target.wrapping_sub(job.addr.wrapping_add(high_offset));
                 let delta = if obj.elf32 { delta as i32 as i64 } else { delta as i64 };
                 if !obj.elf32 && !fits::<32>(delta.wrapping_add(0x800)) {

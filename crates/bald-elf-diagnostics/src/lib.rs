@@ -188,6 +188,7 @@ pub fn check<'link>(
         layout.dynamic,
         post_layout.symbol_uses,
         post_layout.shared_objects.ld_lld,
+        post_layout.shared_objects.wrap,
     );
     print_memory_usage(layout.script_regions, post_layout.print_memory_usage);
     check_exec_stack(files, layout.stack_exec, post_layout.exec_stack, diagnostics)?;
@@ -303,6 +304,7 @@ fn report_requested_symbol_uses(
     dynamic: Option<&DynInfo>,
     options: SymbolUseOptions<'_>,
     lld: bool,
+    wrap: &[String],
 ) -> Vec<u8> {
     if options.trace.is_empty() && !options.cross_reference {
         return Vec::new();
@@ -327,6 +329,7 @@ fn report_requested_symbol_uses(
         options.cross_reference,
         lld,
         options.demangle,
+        wrap,
     );
     for dso in dsos {
         for name in options.trace {

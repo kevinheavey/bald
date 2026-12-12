@@ -1,5 +1,6 @@
 //! Companion files for full-LTO inputs and skipped distributed ThinLTO inputs.
 use anyhow::{Context, Result};
+use bald_llvm_lto_types::TaskId;
 use bald_lto_request::{EMIT_IMPORTS, EMIT_INDEXES, decode::Request};
 use std::{
     collections::BTreeSet,
@@ -83,8 +84,8 @@ pub fn linked_file(name: &[u8]) -> Result<Option<fs::File>> {
 /// distinguishes lld-link's explicit prelink request from generic save-temps.
 pub fn save_prelink(
     request: &Request<'_>,
-    tasks: &std::collections::BTreeMap<u32, Vec<u8>>,
-    names: &std::collections::BTreeMap<u32, Vec<u8>>,
+    tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>,
+    names: &std::collections::BTreeMap<TaskId, Vec<u8>>,
 ) -> Result<()> {
     if request.strings[0].is_empty()
         || !request.strings[9].split(|&byte| byte == b',').any(|stage| stage == b"prelink")
@@ -102,15 +103,15 @@ pub fn save_prelink(
 }
 
 /// Mach-O saves each native LTO task next to the requested image.
-pub fn save_macho_objects(request: &Request<'_>, tasks: &std::collections::BTreeMap<u32, Vec<u8>>) -> Result<()> {
+pub fn save_macho_objects(request: &Request<'_>, tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>) -> Result<()> {
     if request.settings[0] & bald_lto_request::SAVE_MACHO_OBJECTS == 0 {
         return Ok(());
     }
     let output = path(request.strings[0])?;
     for (&task, bytes) in tasks {
         let mut name = output.as_os_str().to_os_string();
-        if task != 0 {
-            name.push(task.to_string());
+        if task != TaskId::REGULAR {
+            name.push(task.0.to_string());
         }
         name.push(".lto.o");
         write(Path::new(&name), bytes)?;
@@ -121,8 +122,8 @@ pub fn save_macho_objects(request: &Request<'_>, tasks: &std::collections::BTree
 /// wasm-ld retains the native tasks as well as the saved bitcode stages.
 pub fn save_wasm_objects(
     request: &Request<'_>,
-    tasks: &std::collections::BTreeMap<u32, Vec<u8>>,
-    names: &std::collections::BTreeMap<u32, Vec<u8>>,
+    tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>,
+    names: &std::collections::BTreeMap<TaskId, Vec<u8>>,
 ) -> Result<()> {
     if request.strings[0].is_empty() {
         return Ok(());
@@ -158,9 +159,9 @@ pub fn save_wasm_objects(
 }
 
 /// COFF /lto-obj-path retains the regular native task during an index-only stage.
-pub fn save_index_object(request: &Request<'_>, tasks: &std::collections::BTreeMap<u32, Vec<u8>>) -> Result<()> {
+pub fn save_index_object(request: &Request<'_>, tasks: &std::collections::BTreeMap<TaskId, Vec<u8>>) -> Result<()> {
     if request.settings[0] & bald_lto_request::INDEX_ONLY != 0 && !request.strings[12].is_empty() {
-        let object = tasks.get(&0).context("missing regular LTO native object")?;
+        let object = tasks.get(&TaskId::REGULAR).context("missing regular LTO native object")?;
         write(&path(request.strings[12])?, object)?;
     }
     Ok(())

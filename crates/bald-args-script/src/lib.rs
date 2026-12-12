@@ -1,3 +1,5 @@
+mod configured;
+use configured::Configured;
 pub struct LinkConfiguration<'view, 'arg> {
     pub common: &'view bald_args_common::CommonArgs<'arg>,
     pub elf: &'view mut bald_args_elf::ElfArgs,
@@ -625,8 +627,10 @@ pub fn apply_implicit_scripts(
     mut scripts: Vec<bald_input_script::ImplicitScript>,
 ) -> Result<()> {
     scripts.sort_by_key(|script| script.position);
+    let entry_position =
+        elf.script.cli_script_order.as_ref().and_then(|order| order.entry_position).unwrap_or_default();
     let ordered = bald_args_defsym_order::implicit::prepare(elf, &scripts)?;
-    bald_args_implicit_directives::capture_entry(common, elf, &scripts);
+    bald_args_implicit_directives::select_entry(common, elf, &mut scripts, entry_position);
     let mut provides = (!elf.linking.ld_lld).then(bald_input_script::provide::Capture::default);
     let mut assigns = Vec::new();
     let mut literal_bindings = None;
@@ -656,14 +660,6 @@ pub fn apply_implicit_scripts(
         {
             capture.pending(assigns.len(), &script);
         }
-        // Implicit scripts load after every `-T`; LLD keeps the first entry.
-        let keep = bald_script_clause_policy::Repeated::Entry.keep(elf.linking.ld_lld);
-        if let Some(entry) = script.entry
-            && !common.entry.explicit()
-            && (keep == bald_script_clause_policy::Keep::Last || !common.entry.from_script())
-        {
-            common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
-        }
         if elf.linking.ld_lld {
             elf.dynamic.undefined.extend(script.externs);
         }
@@ -692,42 +688,32 @@ pub fn apply_implicit_scripts(
             }
         }
     }
-    let mut sections = elf.script.script_sections.take().map(std::sync::Arc::unwrap_or_clone);
     if let Some(capture) = &mut provides {
-        capture.before_append(sections.as_ref());
+        capture.before_append(elf.script.script_sections.as_deref());
     }
-    if append_assignments(&mut sections, assigns) {
-        elf.script.defsyms_only = true;
-        let starts = &elf.layout.section_start;
-        set_address_overrides(sections.as_mut().unwrap(), starts, common.image_base, &elf.layout.control);
-    }
-    let aliases = bald_args_script_aliases::implicit_assignments(sections.as_ref(), &mut elf.dynamic.defsym_aliases);
-    append_assignments(&mut sections, aliases);
-    if let Some(layout) = sections.as_mut() {
-        layout.lld = elf.linking.ld_lld;
-        if layout.lld && elf.script.defsyms_only {
-            let end = layout.commands().len();
-            for insert in layout.inserts.iter_mut().filter(|insert| insert.section.is_empty()) {
-                insert.end = end;
+    let missing = elf.script.script_sections.is_none();
+    if !missing || !assigns.is_empty() || ordered.is_some() {
+        let synthetic = missing && assigns.is_empty();
+        elf.script.defsyms_only |= missing;
+        let defsyms_only = elf.script.defsyms_only;
+        let shared = elf.output_kind.is_shared();
+        Configured::replay(elf, common.image_base, |layout, dynamic, order| {
+            bald_args_defsym_order::append_to(layout, assigns);
+            let aliases = bald_args_script_aliases::implicit_assignments(Some(layout), &mut dynamic.defsym_aliases);
+            bald_args_defsym_order::append_to(layout, aliases);
+            if layout.lld && defsyms_only {
+                let end = layout.commands().len();
+                for insert in layout.inserts.iter_mut().filter(|insert| insert.section.is_empty()) {
+                    insert.end = end;
+                }
             }
-        }
-        layout.default_bounds_provided = elf.output_kind.is_shared();
-        // Assignments-only positional scripts precede the built-in definitions.
-        layout.default_precedes |= elf.script.defsyms_only && !layout.lld;
-    }
-    elf.script.script_sections = sections.map(std::sync::Arc::new);
-    let synthetic = elf.script.script_sections.is_none();
-    bald_args_defsym_order::implicit::finish(elf, ordered);
-    // A layout made only now for the ordered defsyms misses what the
-    // options gave the parsed one: `-T*` segment starts, page sizes, -z.
-    if synthetic && let Some(layout) = elf.script.script_sections.as_mut().map(std::sync::Arc::make_mut) {
-        layout.noinhibit_exec = elf.linking.noinhibit_exec;
-        let compact = elf.linking.ld_lld && elf.layout.magic != bald_args_elf::Magic::Normal;
-        if let Some(size) = if compact { Some(1) } else { elf.linking.z_flags.common_page_size } {
-            layout.set_common_page_size(size);
-        }
-        layout.z = bald_script_relro_types::ZRelro::new(elf.layout.relro && !compact, elf.layout.now);
-        set_address_overrides(layout, &elf.layout.section_start, common.image_base, &elf.layout.control);
+            layout.default_bounds_provided = shared;
+            layout.default_precedes |= defsyms_only && !layout.lld;
+            if let Some(ordered) = ordered {
+                bald_args_defsym_order::implicit::finish(layout, dynamic, order, ordered, synthetic);
+            }
+        })
+        .install(elf);
     }
     if let Some(capture) = provides {
         // Replay assigned final IDs; INSERT may now prune inactive duplicates.
@@ -781,7 +767,9 @@ fn replace_layout(
             if gnu_prefix && let Some(first) = layout.inserts.first_mut() {
                 first.start = 0;
             }
-            if full {
+            // Appending another implicit GNU script must keep the empty
+            // insert that anchors all of them after the built-in layout.
+            if full && !layout.default_precedes {
                 layout.pending_inserts = true;
             }
         } else {
@@ -793,9 +781,7 @@ fn replace_layout(
                     Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
                 })
                 .collect();
-            let mut wrapped = Some(layout);
-            append_assignments(&mut wrapped, assigns);
-            layout = wrapped.unwrap_or_else(|| unreachable!());
+            bald_args_defsym_order::append_to(&mut layout, assigns);
         }
     }
     elf.script.defsyms_only = false;
@@ -811,8 +797,6 @@ fn replace_layout(
             end: layout.commands().len(),
         });
     }
-    let (starts, control) = (&elf.layout.section_start, &elf.layout.control);
-    set_address_overrides(&mut layout, starts, common.image_base, control);
     if elf.linking.orphan_handling == bald_args_elf::OrphanHandling::Discard {
         layout.set_discard_orphans();
     }
@@ -823,7 +807,7 @@ fn replace_layout(
     {
         bald_script_sort_section::apply(&mut layout, *order == bald_args_elf::SectionOrder::SortByAlignment);
     }
-    elf.script.script_sections = Some(std::sync::Arc::new(layout));
+    Configured::new(layout, elf, common.image_base).install(elf);
     Ok(())
 }
 /// Load the files the `-T` script's input descriptions name literally.
@@ -852,7 +836,6 @@ pub fn load_script_named_files(state: &mut bald_args_state::ParseState<'_>) -> R
 /// The whole command line's addresses, for the script it ended with.
 pub fn apply_address_overrides(state: &mut bald_args_state::ParseState<'_>) {
     if let Some(sections) = state.script.script_sections.as_mut() {
-        sections.noinhibit_exec = state.elf_link.unresolved_diagnostics.retains_output();
         if state.common.mode.lld() && state.script.defsyms_only {
             let end = sections.commands().len();
             if let [insert] = sections.inserts.as_mut_slice()
@@ -861,14 +844,7 @@ pub fn apply_address_overrides(state: &mut bald_args_state::ParseState<'_>) {
                 insert.end = end;
             }
         }
-        let starts = &state.elf_layout.section_start;
-        let control = &state.elf_layout.control;
-        sections.z = bald_script_relro_types::ZRelro::new(
-            state.elf_link.z.relro
-                && !(state.common.mode.lld() && state.elf_layout.magic != bald_args_elf::Magic::Normal),
-            state.elf_link.z.now,
-        );
-        set_address_overrides(sections, starts, state.common.image_base, control);
+        configured::apply_parsed(sections, &state.elf_link, &state.elf_layout, &state.common);
     }
 }
 /// `-Ttext=` and its kin place their section in a script's layout too, as
@@ -903,26 +879,12 @@ fn set_address_overrides(
         segments,
     });
 }
-pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>, lld: bool) {
+pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>) {
     for input in inputs {
         if let InputKind::File(path) = &mut input.kind
             && (path.starts_with('=') || path.starts_with("$SYSROOT") || path.starts_with("${SYSROOT}"))
         {
-            let value = if lld && path.starts_with('=') {
-                let mut value = sysroot.unwrap_or(Path::new("")).as_os_str().to_os_string();
-                value.push("/");
-                value.push(path.strip_prefix('=').unwrap());
-                PathBuf::from(value)
-            } else if sysroot.is_some() {
-                bald_args_values::expand_sysroot_path(Path::new(path.as_ref()), sysroot)
-            } else {
-                std::path::PathBuf::from(
-                    path.strip_prefix('=')
-                        .or_else(|| path.strip_prefix("$SYSROOT"))
-                        .or_else(|| path.strip_prefix("${SYSROOT}"))
-                        .unwrap(),
-                )
-            };
+            let value = bald_args_values::expand_sysroot_path(Path::new(path.as_ref()), sysroot);
             *path = value.to_string_lossy().into_owned().into();
         }
     }

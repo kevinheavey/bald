@@ -15,4 +15,5 @@ mod output_interrupt_registration;
 mod output_path_is_a_directory;
 mod quick_exit_mapped_inputs;
 mod symlinked_input_named_as_output;
+mod unseekable_inputs;
 mod verbose_open_order_is_stable;

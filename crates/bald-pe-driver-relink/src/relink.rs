@@ -1,9 +1,11 @@
+use bald_fast_relink_plan::pe::{InPlacePermit, PatchPermission};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_state::{CacheCommit, veto_null};
 use bald_input_load::InputContext;
 use bald_pe_driver_types::{GnuBuildId, LinkRequest};
 use bald_pe_incr_files::{grow_reserve, mark_hot, patch_path, state_check_path, state_path, uses_paths};
+use bald_pe_incremental::incremental;
 use bald_pe_relink_artifact::{Proof, Update};
 use bald_pe_relink_input::InputBytes;
 use std::path::Path;
@@ -124,16 +126,7 @@ fn attempt(
                 && bald_pe_incr_files::churn_hash(cache.read())
                     .is_some_and(|hash| hash == args.churn_args_hash().to_le_bytes())
         });
-    let patchable = churned_manifest
-        || matches!(
-            verdict,
-            FastVerdict::Full(
-                FastRelinkMiss::PatchProofFailed
-                    | FastRelinkMiss::CommandChanged
-                    | FastRelinkMiss::InspectionBytePolicy { .. }
-                    | FastRelinkMiss::InspectionFilePolicy { .. }
-            )
-        );
+    let permission = verdict.pe_patch_permission(churned_manifest);
     if maps && matches!(verdict, FastVerdict::Full(FastRelinkMiss::CommandChanged)) {
         if stats {
             eprintln!("bald: incremental patch skipped: a link map was requested");
@@ -147,14 +140,14 @@ fn attempt(
     // Stripped companions and IFC type remapping both require a full PDB rebuild.
     // Exact null links still use the input and side-output proofs.
     if (request.options.pdb_stripped.is_some() || request.options.ifc_debug_records && request.options.pdb.is_some())
-        && (patchable || matches!(verdict, FastVerdict::Patch(_)))
+        && (permission.is_some() || matches!(verdict, FastVerdict::Patch(_)))
     {
         if performance {
             bald_input_cache_state::veto_replan(context.cache_read());
         }
         return None;
     }
-    if patchable {
+    if let Some(permission) = permission {
         if !request.section_starts.is_empty() {
             if performance {
                 bald_input_cache_state::veto_replan(context.cache_read());
@@ -166,7 +159,7 @@ fn attempt(
             Some(Err(why)) => return stats.then(|| eprintln!("bald: incremental patch skipped: {why}")).and(None),
             spaced => spaced.and_then(Result::ok),
         };
-        match patch(par, context, cache, request, timer, stats, &warned, selected) {
+        match patch(par, context, cache, request, timer, stats, &warned, (selected, permission)) {
             Ok(result) => {
                 spaced.into_iter().for_each(|spaced| spaced.ended(result.is_ok()));
                 return Some(result);
@@ -222,16 +215,17 @@ fn attempt(
         timer,
     );
     if relinked && matches!(result, Some(Ok(()))) {
-        let replay = proof.stage(par, request).and_then(|()| request.output_transaction.publish(par));
-        if let Err(error) = replay {
-            result = Some(Err(error));
-        } else {
-            let (finished, payload) = proof.finish(cache.read(), request, update);
-            if !finished {
-                veto_null(context.cache_recorder());
-            }
-            if let Some(payload) = payload {
-                context.defer_before_cache(move |par, context| payload.save(par, context.cache_read()));
+        let replay = proof.stage(par, request).and_then(|staged| staged.publish(par));
+        match replay {
+            Err(error) => result = Some(Err(error)),
+            Ok(published) => {
+                let (finished, payload) = published.finish(cache.read(), update);
+                if !finished {
+                    veto_null(context.cache_recorder());
+                }
+                if let Some(payload) = payload {
+                    context.defer_before_cache(move |par, context| payload.save(par, context.cache_read()));
+                }
             }
         }
     }
@@ -259,11 +253,10 @@ fn patch(
     timer: &mut bald_timing::Timer,
     stats: bool,
     warned: &[bald_pe_warning::Warning],
-    selected: Option<bald_pe_incr_selection::Selected>,
+    (selected, permission): (Option<bald_pe_incr_selection::Selected>, PatchPermission),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     use bald_input_cache_io::read_stable_patch_candidate;
     use bald_input_cache_notes::{DecodedCacheNotes, note_stamp_field_offset};
-    use bald_pe_incremental::incremental;
     use std::collections::BTreeMap;
     const CACHE: &str = "the relink cache is unreadable";
     // These links record no patch state (see bald-pe-driver-finish): a patch
@@ -648,6 +641,7 @@ fn patch(
         }
         return Err(replace_miss);
     }
+    let PatchPermission::InPlaceAllowed(permit) = permission else { return Err(replace_miss) };
     if stats {
         eprintln!("bald: incremental patch tries in place: {}", replace_miss.reason);
     }
@@ -683,11 +677,7 @@ fn patch(
         // checked; the copy below is read and checked again before use.
         .and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok())
     {
-        let proof = if preserve_geometry {
-            incremental::prepare_fixed_geometry(par, encoded, &changed, &mapped)
-        } else {
-            incremental::prepare(par, encoded, &changed, &mapped)
-        };
+        let proof = prepare_in_place(par, &permit, encoded, &changed, &mapped, preserve_geometry);
         proof.map_err(both)?;
     }
     let (mut image, _) = request
@@ -696,12 +686,7 @@ fn patch(
         .and_then(|path| read_stable_patch_candidate(path, identity, 4u64 << 30))
         .ok_or_else(|| both(unreadable.into()))?;
     timer.phase("pe-patch-load");
-    let mut plan = if preserve_geometry {
-        incremental::prepare_fixed_geometry(par, encoded, &changed, &image)
-    } else {
-        incremental::prepare(par, encoded, &changed, &image)
-    }
-    .map_err(both)?;
+    let mut plan = prepare_in_place(par, &permit, encoded, &changed, &image, preserve_geometry).map_err(both)?;
     timer.phase("pe-patch-image");
     let pdb = if let Some(path) = &request.options.pdb {
         let unreadable = "the PDB is missing, larger than 4 GiB or changing";
@@ -1008,4 +993,19 @@ fn replace(
         bald_pe_incr_files::note_patch(c.context.cache_read(), changed.len(), micros);
     }
     committed
+}
+
+fn prepare_in_place(
+    par: &bald_par::Par,
+    _: &InPlacePermit,
+    encoded: &[u8],
+    changed: &std::collections::BTreeMap<String, InputBytes>,
+    image: &[u8],
+    fixed: bool,
+) -> Result<incremental::Plan, incremental::Miss> {
+    if fixed {
+        incremental::prepare_fixed_geometry(par, encoded, changed, image)
+    } else {
+        incremental::prepare(par, encoded, changed, image)
+    }
 }

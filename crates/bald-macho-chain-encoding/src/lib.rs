@@ -124,6 +124,27 @@ pub struct Import {
     pub weak: bool,
 }
 
+const NEXT_SHIFT: u32 = 51;
+
+/// Largest stride count a chain pointer can carry.
+#[inline]
+pub const fn next_max(arm64e: bool) -> u64 {
+    if arm64e { 0x7ff } else { 0xfff }
+}
+
+/// Separate the existing pointer payload and link when rebuilding a page.
+#[inline]
+pub const fn split_link(word: u64, arm64e: bool) -> (u64, u64) {
+    let mask = next_max(arm64e) << NEXT_SHIFT;
+    (word & !mask, (word & mask) >> NEXT_SHIFT)
+}
+
+/// Attach a checked stride count to a payload with its link cleared.
+#[inline]
+pub const fn join_link(payload: u64, next: u64) -> u64 {
+    payload | (next << NEXT_SHIFT)
+}
+
 /// Pack a fixup into its 64-bit slot value. `next` is a 4-byte stride.
 ///
 /// ```text

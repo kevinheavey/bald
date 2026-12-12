@@ -6,16 +6,33 @@
 pub mod selection;
 use bald_pe_incr_state::state::name_key;
 
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MemberKey(u64);
+
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ArchiveOffset(pub u64);
+
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct NameShare(pub u64);
+
+/// Decode the key only after removing the order header from the wire index.
+pub fn rows(members: &Members) -> impl Iterator<Item = (MemberKey, u64)> + '_ {
+    members.iter().map(|&(key, sum)| (MemberKey(key), sum))
+}
+
 /// A member's key in a recorded index: a hash of its stable name.
-pub fn member_key(name: &str) -> u64 {
-    twox_hash::XxHash3_128::oneshot(name.as_bytes()) as u64
+pub fn member_key(name: &str) -> MemberKey {
+    MemberKey(twox_hash::XxHash3_128::oneshot(name.as_bytes()) as u64)
 }
 
 /// A name's share of its member's index digest, the wrapping sum of its
 /// names' shares: a patch works out which names a member gained or lost
 /// by adding and taking away shares (`bald_pe_incr_expand`).
-pub fn name_share(name: &[u8]) -> u64 {
-    twox_hash::XxHash3_128::oneshot_with_seed(0x6d65_6d62_6572, name) as u64
+pub fn name_share(name: &[u8]) -> NameShare {
+    NameShare(twox_hash::XxHash3_128::oneshot_with_seed(0x6d65_6d62_6572, name) as u64)
 }
 
 /// An archive's opaque imports/bitcode digest and a versioned index containing
@@ -100,7 +117,7 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
         }
         if let Some(by_member) = &mut by_member {
             let names = by_member[at].get_or_insert(0);
-            *names = names.wrapping_add(name_share(symbol));
+            *names = names.wrapping_add(name_share(symbol).0);
         }
     }
     // What a link reads of members it has no object for: import records
@@ -128,7 +145,7 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
         let mut members: Vec<(u64, u64)> = by_member
             .iter()
             .enumerate()
-            .filter_map(|(at, names)| Some((member_key(&archive.names[at]), (*names)?)))
+            .filter_map(|(at, names)| Some((member_key(&archive.names[at]).0, (*names)?)))
             .collect();
         selection::prepend_order(&mut members, order.finish_128(), thin);
         (rest.finish_128().to_le_bytes(), members)
@@ -370,8 +387,8 @@ mod tests {
         let mut members: Vec<(u64, u64)> = entries
             .chunk_by(|a, b| a.0 == b.0)
             .map(|group| {
-                let sum = group.iter().fold(0u64, |sum, (_, name)| sum.wrapping_add(super::name_share(name)));
-                (member_key(&archive.names[group[0].0]), sum)
+                let sum = group.iter().fold(0u64, |sum, (_, name)| sum.wrapping_add(super::name_share(name).0));
+                (member_key(&archive.names[group[0].0]).0, sum)
             })
             .collect();
         super::selection::prepend_order(

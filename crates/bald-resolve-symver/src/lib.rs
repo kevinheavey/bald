@@ -16,6 +16,25 @@ use bald_resolve_types::{
 };
 use bald_version_script::VersionScript;
 
+// A file alone cannot order two spellings in the same object.
+mod position {
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub(super) struct SymbolPosition((usize, usize));
+    impl SymbolPosition {
+        pub(super) fn new(file: usize, symbol: usize) -> Self {
+            Self((file, symbol))
+        }
+        pub(super) fn same_file(self, other: Self) -> bool {
+            self.0.0 == other.0.0
+        }
+        pub(super) fn file_name<'a>(self, files: &[super::FileRef<'a>]) -> &'a str {
+            files[self.0.0].name
+        }
+    }
+}
+use position::SymbolPosition;
+
 const STV_HIDDEN: u8 = 2;
 
 pub struct SymverInputs<'a, 'link> {
@@ -34,20 +53,17 @@ pub struct SymverInputs<'a, 'link> {
     pub duplicate_warnings: Option<&'a bald_args_diagnostics::Diagnostics>,
     /// Apply LLD's duplicate-definition diagnostics and default spelling policy.
     pub lld_duplicates: bool,
-    /// `--defsym alias=target` pairs: an alias names its own definition,
-    /// which no `alias@@V` stands for.
+    /// A default version cannot stand in for a --defsym alias.
     pub defsym_aliases: &'a [(String, String)],
     pub defsyms: &'a [(String, u64)],
     pub tls_candidates: &'a mut Vec<GlobalId>,
     pub positional_history: &'a mut Vec<PositionalHistory>,
 }
 
-/// A versioned definition: its global, name, the `@`'s offset, and what
-/// it is defined as.
+/// Global, spelling, version separator and definition.
 type Versioned<'link> = (GlobalId, &'link [u8], usize, Definition, SymbolValue, u8);
 
-/// Point every reference to a name a versioned definition stands for at
-/// that definition, and refuse two default versions of one name.
+/// Fold version aliases and reject conflicting defaults.
 pub fn fold_versions<'link>(
     par: &bald_par::Par,
     (globals, values): (&mut [Global<'link>], &mut GlobalValues),
@@ -78,13 +94,10 @@ pub fn fold_versions<'link>(
         .iter(&*globals)
         .enumerate()
         .filter_map(|(index, global)| {
-            // Only a definition can be a version; skip scanning the names of
-            // the rest.
             if global.rank == RANK_UNDEF {
                 return None;
             }
-            // Parsing noted which objects have `@` in any global name, so
-            // most definitions need no scan of their (cold) names.
+            // Skip cold names in files without versioned globals.
             if let Definition::Section(section) = global.def
                 && !files[section.file.index()].versioned_globals
             {
@@ -122,9 +135,7 @@ pub fn fold_versions<'link>(
             .chain(defsym_aliases.iter().map(|(name, _)| name.as_bytes()))
             .collect()
     };
-    // DSO-only version requests are not necessarily regular-input globals.
-    // Intern only demanded aliases, avoiding a second key for every default
-    // version in shared libraries that have no such references.
+    // Intern only demanded DSO aliases, which can be absent from regular inputs.
     let mut dso_versions: FxHashSet<&[u8]> = FxHashSet::default();
     if !defaults.is_empty() {
         dso_versions.extend(
@@ -155,12 +166,10 @@ pub fn fold_versions<'link>(
         }
         _ => false,
     };
-    // Input order, for "the first of two weak definitions wins".
-    // A tentative definition never ties with a versioned one (it beats a
-    // weak definition and loses to a strong one), so its place is moot.
+    // Earlier weak definitions win. COMMON never ties with a versioned definition.
     let order = |def: Definition| match def {
-        Definition::Section(r) => Some((r.file.index(), r.sym.index())),
-        Definition::Common { .. } => Some((usize::MAX, usize::MAX)),
+        Definition::Section(r) => Some(SymbolPosition::new(r.file.index(), r.sym.index())),
+        Definition::Common { .. } => Some(SymbolPosition::new(usize::MAX, usize::MAX)),
         Definition::LinkerDefined
         | Definition::Absolute { .. }
         | Definition::WeakUndef
@@ -172,17 +181,15 @@ pub fn fold_versions<'link>(
         defaults.sort_by_key(|entry| (std::cmp::Reverse(entry.5), order(entry.3)));
     }
     if lld_duplicates && defaults.len() > 1 {
-        // LLD chooses the last default spelling, independently of the body.
-        // Fold only that spelling so an earlier explicit @VER reference does
-        // not accidentally acquire a definition from a discarded default.
-        let mut occurrences: FxHashMap<GlobalId, (usize, usize)> = FxHashMap::default();
+        // LLD folds only the last default spelling to preserve explicit @VER references.
+        let mut occurrences: FxHashMap<GlobalId, SymbolPosition> = FxHashMap::default();
         for (file_index, file) in files.iter().enumerate() {
             if !file.versioned_globals {
                 continue;
             }
             for (symbol_index, &id) in file_globals[file_index].iter().enumerate() {
                 if !file.symbols[file.first_global + symbol_index].is_undef() {
-                    occurrences.insert(id, (file_index, symbol_index));
+                    occurrences.insert(id, SymbolPosition::new(file_index, symbol_index));
                 }
             }
         }
@@ -209,11 +216,9 @@ pub fn fold_versions<'link>(
         }
         defaults = merged;
     }
-    // GNU decides whether to split the lookup key when the default is read,
-    // before a later strong plain definition can replace the earlier weak one.
-    // It compares symbols, not files: `as` writes `foo@@V` after the plain
-    // names of the same object.
-    let mut plain_positions: FxHashMap<GlobalId, (usize, usize)> = FxHashMap::default();
+    // GNU decides at the default symbol, before later strong definitions can replace a weak plain one.
+    // In one object, as emits plain names before foo@@V.
+    let mut plain_positions: FxHashMap<GlobalId, SymbolPosition> = FxHashMap::default();
     if !lld_duplicates && version_script.is_some() && !defaults.is_empty() {
         for &(_, name, at, ..) in &defaults {
             if let Some(id) = lookup_gidx(shards, name_hash_keys, &name[..at])
@@ -226,13 +231,11 @@ pub fn fold_versions<'link>(
             if let PositionalHistory::WeakDefinition { global, file } = *event
                 && let Some(before) = plain_positions.get_mut(&global)
             {
-                *before = (*before).min((file.index(), 0));
+                *before = (*before).min(SymbolPosition::new(file.index(), 0));
             }
         }
     }
-    // A default-version definition also satisfies unversioned references and
-    // explicit requests for that same version. Preserve the definition's own
-    // spelling for dynamic version metadata.
+    // Keep the default spelling for dynamic metadata while satisfying plain and explicit references.
     for (canonical, name, at, mut def, mut value, mut rank) in defaults {
         let plain = lookup_gidx(shards, name_hash_keys, &name[..at]);
         let mut own_node = false;
@@ -247,9 +250,7 @@ pub fn fold_versions<'link>(
                     && rank != RANK_STRONG
                     && matches!(global.def, Definition::Section(_))
                     && definition_tls(global, files) == definition_tls(&globals[canonical.index()], files);
-                // The plain name of foo@@V's own definition is foo@@V,
-                // whatever node the script names it in: one name has one
-                // default version (GNU ld PRs 33665 and 34550).
+                // A default definition owns its plain spelling across nodes (GNU ld PRs 33665 and 34550).
                 earlier
                     && !same_symbol(global.def, def)
                     && version_script.is_some_and(|script| match script.classify(&name[..at]) {
@@ -306,8 +307,7 @@ pub fn fold_versions<'link>(
             }
             continue;
         }
-        // Most versions meet only missing names or undefined references.
-        // They need no definition-order or competing-body bookkeeping.
+        // Skip competing-body bookkeeping for missing and undefined references.
         if explicit_names.is_empty()
             && plain.is_none_or(|index| globals[index.index()].rank == RANK_UNDEF)
             && explicit.is_none_or(|index| globals[index.index()].rank == RANK_UNDEF)
@@ -334,9 +334,8 @@ pub fn fold_versions<'link>(
             continue;
         }
         let original_order = order(def);
+        // Earlier weak explicit versions stay independent. Later ones follow a weak default (GNU ld).
         // A prior plain winner can keep a strong explicit version separate.
-        // Weak versions installed after a weak default follow that default;
-        // earlier weak explicit versions stay independent (GNU ld).
         let prior_plain = plain.is_some_and(|index| {
             let global = &globals[index.index()];
             global.rank >= rank
@@ -435,7 +434,7 @@ pub fn fold_versions<'link>(
                             // checks no file against itself). Other plain
                             // versions resolve under the default's lookup key
                             // without that check.
-                            allow_multiple_definitions || plain.0 == versioned.0 || !version_script.is_some_and(|script| {
+                            allow_multiple_definitions || plain.same_file(versioned) || !version_script.is_some_and(|script| {
                                 matches!(script.classify(alias), Some(bald_version_script::ExportVersion::Node(node))
                                         if script.nodes[node].name().is_some_and(|bound| bound == &name[at + 2..]))
                             }),
@@ -472,8 +471,8 @@ pub fn fold_versions<'link>(
                             format!(
                                 "duplicate symbol: {} defined in both {} and {}",
                                 String::from_utf8_lossy(name),
-                                files[plain.0].name,
-                                files[versioned.0].name
+                                plain.file_name(files),
+                                versioned.file_name(files)
                             ),
                             lld_duplicates,
                         );
@@ -712,9 +711,7 @@ fn fold_undefined_versions<'link>(
     dynamic_defaults
 }
 
-/// Capture constraints before overwriting a losing definition or hiding its
-/// redundant spelling. The artificial HIDDEN on that spelling must not hide
-/// the winner; the original ELF visibility must constrain it in either direction.
+/// Preserve original visibility constraints before hiding the redundant spelling.
 #[derive(Default)]
 struct Aliases {
     targets: FxHashMap<GlobalId, GlobalId>,
@@ -830,9 +827,7 @@ impl Aliases {
             return;
         }
         let global = &globals[source.index()];
-        // Keep ordinary function versions on the original compact-map path.
-        // Only a TLS competitor needs the original definition's addressing
-        // model: the shard fast path omits non-TLS definitions' plain bit.
+        // Only TLS competitors need the original model. The shard fast path omits the non-TLS plain bit.
         let tls = if (global.tls | globals[target.index()].tls) & TLS_REFERENCE != 0 {
             global.tls | definition_tls(global, files)
         } else {

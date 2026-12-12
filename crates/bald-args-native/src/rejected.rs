@@ -1,8 +1,8 @@
 //! Retain the input-reading phase of an ELF LLD invocation rejected during parsing.
+use bald_args_common::lld_directory;
 use bald_args_state::{ParseState, PrintRequest};
 use bald_args_values::expand_sysroot_path;
 use bald_input_format::InputFormat;
-use std::path::PathBuf;
 
 /// LLD reads inputs after option-value diagnostics and before output-mode diagnostics.
 pub enum RejectedElfInputs<'arg> {
@@ -77,20 +77,38 @@ pub fn format_to_check<'a>(state: &'a ParseState<'_>, pe_gnu: bool) -> Option<&'
 }
 
 pub fn normalize_input_paths(state: &mut ParseState<'_>) {
-    bald_args_script::expand_sysroot_inputs(
-        &mut state.input.inputs,
-        state.elf_link.sysroot.as_deref(),
-        state.common.mode.lld(),
-    );
+    // Resolve explicit SDK inputs before format detection opens them.
+    // Both ordinary paths and -force_load use the same positional input.
+    if !state.macho.syslibroot.is_empty() {
+        use bald_args_common::InputKind;
+        for input in &mut state.input.inputs {
+            let path = match &input.kind {
+                InputKind::File(file) => std::path::Path::new(file.as_ref()),
+                InputKind::NativeFile(file) => file.as_path(),
+                InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => continue,
+            };
+            if path.extension().is_none_or(|ext| ext != "o")
+                && let Ok(relative) = path.strip_prefix("/")
+                && let Some(found) = state.macho.syslibroot.iter().map(|root| root.join(relative)).find(|p| p.exists())
+            {
+                input.kind = match found.into_os_string().into_string() {
+                    Ok(text) => InputKind::File(text.into()),
+                    Err(native) => InputKind::NativeFile(native.into()),
+                };
+            }
+        }
+    }
+    // `=` and `$SYSROOT` are ELF sysroot prefixes; ld64 takes the path as written.
+    if state.macho.ld64_syntax {
+        return;
+    }
+    if !state.common.mode.lld() {
+        bald_args_script::expand_sysroot_inputs(&mut state.input.inputs, state.elf_link.sysroot.as_deref());
+    }
     for directory in &mut state.input.lib_dirs {
         if state.common.mode.lld() {
-            if directory.as_os_str().as_encoded_bytes().starts_with(b"=")
-                && let Some(tail) = directory.to_str().and_then(|path| path.strip_prefix('='))
-            {
-                *directory = match state.elf_link.sysroot.as_deref().filter(|root| !root.as_os_str().is_empty()) {
-                    Some(root) => root.join(tail.trim_start_matches('/')),
-                    None => PathBuf::from(tail),
-                };
+            if let Some(tail) = directory.to_str().and_then(|path| path.strip_prefix('=')) {
+                *directory = lld_directory(tail, state.elf_link.sysroot.as_deref());
             }
         } else {
             *directory = expand_sysroot_path(directory, state.elf_link.sysroot.as_deref());

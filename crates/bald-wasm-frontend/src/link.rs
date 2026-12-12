@@ -353,6 +353,7 @@ fn link_impl<'a>(
                 runtime_exports,
                 section_bounds,
                 signature_stubs,
+                heap_referenced,
                 synthetic_object,
                 table64,
                 want_ctors,
@@ -471,6 +472,7 @@ fn link_impl<'a>(
         tls_id,
         weak_start,
     } = bald_wasm_memory_values::assign(bald_wasm_memory_layout::layout(bald_wasm_memory_types::MemoryInputs {
+        heap_referenced,
         active,
         address_limit,
         archive_pool,

@@ -26,8 +26,7 @@ fn main() {
                     name,
                     addr: 0x4000 + i as u64 * 16,
                     weak: i % 3 == 0,
-                    thread_local: false,
-                    absolute: false,
+                    kind: bald_macho_dyld::ExportKind::Regular,
                     reexport: None,
                 })
                 .collect(),

@@ -70,14 +70,25 @@ pub fn place_with_roots<'a>(
     if merge::apply(par, objects, &mut plan, default_merges, attributes)? {
         // Each key reads a placement anywhere in memory: read once each, in
         // parallel (serially, 24 ms of Chromium's millions of contributions).
+        // Sorted beside their keys, stably, rather than by cached key: that
+        // applies its permutation serially, 19 ms of Godot's 520,000.
         let placements = &plan.placements;
-        par.sort_by_cached_key(&mut plan.contribution_order, |&(input, previous, _)| {
-            let out = placements[input.object().index()][input.section().index()].out;
-            (out, previous != out)
-        });
-        par.iter_mut(&mut plan.contribution_order).for_each(|(input, out, _)| {
-            *out = placements[input.object().index()][input.section().index()].out;
-        });
+        let mut keyed: Vec<_> = par
+            .into_iter(std::mem::take(&mut plan.contribution_order))
+            .map(|contribution| {
+                let input = contribution.0;
+                let out = placements[input.object().index()][input.section().index()].out;
+                (out, contribution.1 != out, contribution)
+            })
+            .collect();
+        par.sort_by(&mut keyed, |a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        plan.contribution_order = par
+            .into_iter(keyed)
+            .map(|(out, _, mut contribution)| {
+                contribution.1 = out;
+                contribution
+            })
+            .collect();
     }
     // GNU's default PE scripts align the lookup table to the target word
     // after the descriptor terminator, even when dlltool declares ALIGN(4).

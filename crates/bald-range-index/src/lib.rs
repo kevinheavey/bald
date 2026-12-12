@@ -127,3 +127,6 @@ mod tests {
         assert_eq!(Index::new([(0..4, 3), (2..9, 3), (1..7, 1)]).overlapping(2..3), vec![1, 3]);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

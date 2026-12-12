@@ -16,7 +16,10 @@ pub fn value(
     if obj.sections[section].sh_flags & SHF_ALLOC != 0
         || !layout.lld && !gnu_ignored(obj.section_name(&obj.sections[section]))
     {
-        return Ok(if check(obj, job, layout, symbol, offset)? { 0 } else { addend as u64 });
+        return Ok(match check(obj, job, layout, symbol, offset)? {
+            DiscardedRelocationAction::ZeroAddend => 0,
+            DiscardedRelocationAction::KeepAddend => addend as u64,
+        });
     }
     let Some(value) = tombstone(obj, section, layout.dead_reloc, layout.lld) else {
         return Ok(addend as u64);
@@ -76,13 +79,18 @@ pub fn gnu_ignored(name: &[u8]) -> bool {
     bald_layout_bin_names::gnu_debugging_section(name)
         || matches!(name, b".eh_frame" | b".gcc_except_table" | b".sframe")
 }
+pub enum DiscardedRelocationAction {
+    KeepAddend,
+    ZeroAddend,
+}
+
 pub fn check(
     obj: &ObjectFile<'_>,
     job: &Job,
     layout: &RelocationLayout<'_, '_>,
     symbol: usize,
     offset: u64,
-) -> Result<bool> {
+) -> Result<DiscardedRelocationAction> {
     let section = job.section.section().index();
     let name = obj.section_name(&obj.sections[section]);
     let ignored = gnu_ignored(name);
@@ -115,9 +123,16 @@ pub fn check(
             return Err(error);
         }
     }
-    Ok(crate::opd_tombstone(obj, section)
-        || dead_call_sites
-        || !layout.lld && (ignored || recovered && symbol < obj.first_global))
+    Ok(
+        if crate::opd_tombstone(obj, section)
+            || dead_call_sites
+            || !layout.lld && (ignored || recovered && symbol < obj.first_global)
+        {
+            DiscardedRelocationAction::ZeroAddend
+        } else {
+            DiscardedRelocationAction::KeepAddend
+        },
+    )
 }
 /// After absolute/DTPREL tombstone stores, LLD evaluates other fields with S=0.
 #[cold]

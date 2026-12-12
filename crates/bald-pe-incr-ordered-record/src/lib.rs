@@ -60,8 +60,8 @@ pub fn record(
                 if !bald_coff_types::SyntheticObject::Incremental.is(&object.name)
                     && let Some(id) = tracked_group(name, registries)
                 {
-                    present |= 1 << id;
-                    capture.rows[id].push(Row {
+                    present |= id.bit();
+                    capture.rows[id.index()].push(Row {
                         owner: oi as u32,
                         ordinal: si as u32,
                         output: placement.out.index() as u32,
@@ -115,8 +115,8 @@ pub fn record(
                 for (si, header) in object.sections.iter().enumerate() {
                     let name = object.section_name_at(si);
                     if let Some(id) = tracked_group(name, registries) {
-                        raw_groups |= 1 << id;
-                        bald_cache_codec::write_blob(&mut bytes[id], name);
+                        raw_groups |= id.bit();
+                        bald_cache_codec::write_blob(&mut bytes[id.index()], name);
                         let ordinal = if bald_pe_incr_model::keys::numbered(prepared.comdats[oi][si]) {
                             let next = ordinals.entry(name).or_default();
                             let value = *next;
@@ -127,12 +127,12 @@ pub fn record(
                         };
                         let key =
                             bald_pe_incr_model::keys::section_key(par, object, &prepared.comdats[oi], si, ordinal);
-                        bald_cache_codec::write_blob(&mut bytes[id], &key);
+                        bald_cache_codec::write_blob(&mut bytes[id.index()], &key);
                         if let Some((id, at)) = targets[si] {
                             capture.rows[id][at].key = key;
                         }
                         for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
-                            bytes[id].extend_from_slice(&value.to_le_bytes());
+                            bytes[id.index()].extend_from_slice(&value.to_le_bytes());
                         }
                     }
                 }

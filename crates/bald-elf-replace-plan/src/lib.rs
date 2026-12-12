@@ -1,3 +1,4 @@
+use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -117,6 +118,7 @@ pub struct Options<'a> {
     /// Names at addresses folding made other sections' too whose
     /// definitions are known to differ from what is there: they move.
     pub unfold: FxHashSet<Vec<u8>>,
+    pub order: &'a (dyn Fn(ObjectIndex) -> Option<LinkOrder> + Sync),
     pub promotions: &'a [Vec<u8>],
     /// Set to lay the thread-local template out afresh: each object's place
     /// in the link's order, for those that have thread-local data. Every
@@ -242,24 +244,39 @@ pub fn plan(
     imports.extend(options.imports.iter().cloned());
     let owned = Spans::new((objects.iter()).flat_map(|(_, old)| &old.ranges).map(|&(start, size, _)| (start, size)));
     let in_old = |address: u64| owned.contains(address);
-    // Each kept group's signature, so that another object's copy is discarded.
-    // The object whose copy the image has keeps it (it defined a global of
-    // the group's there): with many laid out again, not the first to come.
-    let mut kept_groups: FxHashMap<&[u8], usize> = FxHashMap::default();
+    // Start with the image's winners, independent of adoption order.
+    let mut kept_groups: FxHashMap<&[u8], ObjectIndex> = FxHashMap::default();
+    // Adopt competing owners and users together. Identical leaf copies
+    // keep using the old address without opening the other inputs.
+    let mut competing = Vec::new();
     for (k, (object, old)) in objects.iter().enumerate() {
-        let mut held = vec![false; object.elf.sections.len()];
-        for (i, symbol) in object.symbols.iter().enumerate() {
-            if symbol.binding() != bald_elf_types::STB_LOCAL
-                && symbol.in_section()
-                && old.globals.contains_key(object.symbol_name(i))
-                && let Some(held) = held.get_mut(symbol.shndx as usize)
+        let candidate = |name: &[u8], section, symbol: &bald_elf_replace_elf::Symbol| {
+            if old.was.is_none()
+                && old.present.is_none()
+                && let Some(other) = image_globals.get(name)
+                && other.binding() == STB_WEAK
+                && !in_old(other.value)
+                && !bald_elf_replace_copies::identical(par, object, section, symbol, other, &image.elf)
             {
-                *held = true;
+                competing.push(name.to_vec());
             }
+        };
+        bald_elf_replace_copies::record_groups(object, &old.globals, ObjectIndex(k), &mut kept_groups, candidate);
+    }
+    if !competing.is_empty() {
+        return Err(Refused::Moves(Movement::Addresses(competing)));
+    }
+    // An earlier copy takes precedence over the old owner.
+    for (k, (object, old)) in objects.iter().enumerate() {
+        if old.was.is_some() || old.present.is_some() {
+            continue;
         }
-        for group in object.groups.iter().filter(|group| group.comdat) {
-            if group.members.iter().any(|&member| held[member]) {
-                kept_groups.entry(group.signature).or_insert(k);
+        for group in object.groups.iter().filter(|g| g.comdat) {
+            if let Some(owner) = kept_groups.get_mut(group.signature)
+                && let Some((here, there)) = (options.order)(ObjectIndex(k)).zip((options.order)(*owner))
+                && here < there
+            {
+                *owner = ObjectIndex(k);
             }
         }
     }
@@ -287,7 +304,7 @@ pub fn plan(
             let elsewhere = !old.globals.contains_key(group.signature)
                 && image_globals.get(group.signature).is_some_and(|symbol| !in_old(symbol.value));
             let lost = group.members.iter().any(|&member| dropped(member));
-            if lost || elsewhere || *kept_groups.entry(group.signature).or_insert(k) != k {
+            if lost || elsewhere || *kept_groups.entry(group.signature).or_insert(ObjectIndex(k)) != ObjectIndex(k) {
                 for &member in &group.members {
                     discarded[member] = true;
                 }
@@ -349,33 +366,34 @@ pub fn plan(
         .collect();
     // A name keeps its address whichever changed object defines it now.
     let mut pinned: FxHashMap<Vec<u8>, Pinned> = FxHashMap::default();
-    let mut owner: FxHashMap<&[u8], usize> = FxHashMap::default();
+    let mut owner: FxHashMap<&[u8], ObjectIndex> = FxHashMap::default();
     for (k, (_, old)) in objects.iter().enumerate() {
         for (name, &at) in &old.globals {
             pinned.entry(name.clone()).or_insert(at);
-            owner.entry(name.as_slice()).or_insert(k);
+            owner.entry(name.as_slice()).or_insert(ObjectIndex(k));
         }
     }
-    // What nothing uses any more keeps no address, as in a full link.
     pinned.retain(|name, _| !options.unused.contains(name));
     for name in options.promotions {
         let original = owner.get_mut(name.as_slice()).ok_or("missing original weak definition")?;
-        if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {
+        if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[original.0].contains(name.as_slice()) {
             return Err("the original weak function is no longer independently placed".into());
         }
-        *original = {
-            bald_elf_replace_copies::strong_owner(
-                par,
-                name,
-                objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
-            )
-        }?;
-        if !defines[*original].contains(name.as_slice()) {
+        *original = ObjectIndex(bald_elf_replace_copies::strong_owner(
+            par,
+            name,
+            objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
+        )?);
+        if !defines[original.0].contains(name.as_slice()) {
             return Err("the strong function would be discarded".into());
         }
         pinned.remove(name);
     }
     let made: FxHashSet<&[u8]> = defines.iter().flatten().copied().collect();
+    let competing = options.gc && made.len() < defines.iter().map(FxHashSet::len).sum::<usize>();
+    if competing {
+        bald_elf_replace_copies::elect(objects.iter().map(|p| p.0), &defines, &mut owner, options.order)?;
+    }
     for name in pinned.keys() {
         if !made.contains(name.as_slice()) && !options.unused.contains(name) {
             return Err(format!("a changed object no longer defines {}", String::from_utf8_lossy(name)).into());
@@ -410,9 +428,13 @@ pub fn plan(
     let mut claimed = FxHashSet::default();
     for (k, ((object, _), discarded)) in objects.iter().zip(&discarded_sections).enumerate() {
         // A name the object that had it still defines stays that object's.
-        let elsewhere = |name: &[u8]| owner.get(name).is_some_and(|&o| o != k && defines[o].contains(name));
-        // A section folded into another's is where that one is, as one
-        // the image has of an unchanged object is.
+        let elsewhere = |name: &[u8]| {
+            owner
+                .get(name)
+                .filter(|o| o.0 != k && defines[o.0].contains(name))
+                .map_or(Incumbent::Absent, |o| Incumbent::of(objects[o.0].1.globals.get(name)))
+        };
+        // Folded sections keep the address of their twin.
         let old = objects[k].1;
         let present = old.present.as_ref().or(Some(&old.folded).filter(|folded| !folded.is_empty()));
         definitions.push(definitions_of(
@@ -456,11 +478,9 @@ pub fn plan(
     if plan.retemplate {
         return Ok(plan);
     }
-    plan.shared_ownership = plan
-        .defined
-        .iter()
-        .enumerate()
-        .any(|(k, names)| names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != k)));
+    plan.shared_ownership = plan.defined.iter().enumerate().any(|(k, names)| {
+        names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != ObjectIndex(k)))
+    });
     let reused = reused.holds();
     for (_, old) in objects {
         for &(start, size, executable) in old.replaced() {
@@ -541,7 +561,7 @@ fn definitions_of<'o>(
     (object, present): (&Object<'o>, Option<&FxHashMap<usize, u64>>),
     discarded: &[bool],
     pinned: &FxHashMap<Vec<u8>, Pinned>,
-    elsewhere: &dyn Fn(&[u8]) -> bool,
+    elsewhere: &dyn Fn(&[u8]) -> Incumbent,
     claimed: &mut FxHashSet<&'o [u8]>,
     (image_globals, imports, output): ImageNames<'_>,
     in_old: &dyn Fn(u64) -> bool,
@@ -576,17 +596,10 @@ fn definitions_of<'o>(
             }
             continue;
         }
-        // Another changed object's copy, or an earlier one's, wins; input
-        // order, which a patch does not know, picks between weak ones.
-        let weak_owner = elsewhere(name) && pinned.get(name).is_some_and(|pinned| pinned.weak);
-        if elsewhere(name) || !claimed.insert(name) {
-            if symbol.binding() != STB_WEAK || weak_owner {
-                let why = if weak_owner {
-                    "has weak definitions in two changed objects"
-                } else {
-                    "is defined by two changed objects"
-                };
-                return Err(format!("{} {why}", String::from_utf8_lossy(name)).into());
+        let incumbent = elsewhere(name);
+        if incumbent != Incumbent::Absent || !claimed.insert(name) {
+            if symbol.binding() != STB_WEAK || incumbent == Incumbent::WeakPin {
+                return Err(format!("{} is defined by two changed objects", String::from_utf8_lossy(name)).into());
             }
             continue;
         }

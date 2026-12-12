@@ -15,6 +15,7 @@ use bald_output_apply_types::{Job, JobSpan, OutputRange};
 use bald_par::Par;
 use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
+use std::num::{NonZeroU32, NonZeroU64};
 /// Compressed contents and the output section that owns them.
 pub struct DebugBlob {
     pub section: OutputSectionId,
@@ -49,6 +50,26 @@ impl<'a, 'link> JobLayout<'a, 'link> {
             linker_contents: &layout.sections.linker_contents,
             script_writes: if layout.target.lld { &[] } else { &layout.script.script_writes },
             only: None,
+        }
+    }
+}
+
+/// A queued copy always writes bytes. The largest inline value means
+/// recompute from the same section and deletion table during scatter.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct CopyLength(NonZeroU32);
+
+impl CopyLength {
+    fn new(size: NonZeroU64) -> Self {
+        Self(NonZeroU32::try_from(size).unwrap_or(NonZeroU32::MAX))
+    }
+
+    fn resolve(self, recompute: impl FnOnce() -> u64) -> NonZeroU64 {
+        if self.0 == NonZeroU32::MAX {
+            NonZeroU64::new(recompute()).expect("a staged copy cannot lose its bytes during scatter")
+        } else {
+            self.0.into()
         }
     }
 }
@@ -106,7 +127,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
     struct StagedJob {
         shndx: SectionId,
         out_off: InlineU32,
-        size: InlineU32,
+        size: CopyLength,
         outsec: OutputSectionId,
     }
     const _: [(); 16] = [(); std::mem::size_of::<StagedJob>()];
@@ -176,7 +197,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
             // with whatever the table places next, which may come earlier
             // in this file's order than it: copy jobs must be in output
             // order, so it gets none. Its record still notes the placement.
-            if size != 0 {
+            if let Some(size) = NonZeroU64::new(size) {
                 out.push(StagedJob {
                     shndx: SectionId::from_usize_unchecked(shndx),
                     // The routed outputs are below 4 GiB. Preserve the
@@ -186,7 +207,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
                     // Preserve support for enormous ELF sections without
                     // making every ordinary staged job carry eight-byte size.
                     // The sentinel is recomputed once during scatter.
-                    size: InlineU32::new(size),
+                    size: CopyLength::new(size),
                     outsec: output_section,
                 });
                 counts[output_section.index()] += 1;
@@ -366,7 +387,7 @@ fn build_sparse_jobs(
                 let offset = output.offset + placement.offset;
                 let size = object.section_geometry(si).0 - layout.deletions.total(input);
                 // As in the dense path: wholly deleted bytes get no job.
-                if size != 0 {
+                if let Some(size) = NonZeroU64::new(size) {
                     jobs.push((
                         output_id,
                         Job {
@@ -427,7 +448,8 @@ struct ValidatedJobInputs;
 
 impl ValidatedJobInputs {
     #[inline]
-    fn output_range(self, start: u64, len: u64) -> OutputRange {
+    fn output_range(self, start: u64, len: NonZeroU64) -> OutputRange {
+        let len = len.get();
         let end = start + len;
         debug_assert!(usize::try_from(start).is_ok());
         debug_assert!(usize::try_from(end).is_ok());
@@ -551,5 +573,23 @@ pub fn record_folded_comdats(
     let sections = folded_comdats(file_index, object, folded);
     if !sections.is_empty() {
         cache.record_opaque(object.cache_record, sections);
+    }
+}
+
+#[test]
+fn staged_length_only_recomputes_large_copies() {
+    for size in [1, u64::from(u32::MAX) - 1, u64::from(u32::MAX), 1 << 33] {
+        let staged = CopyLength::new(NonZeroU64::new(size).unwrap());
+        let mut called = false;
+        assert_eq!(
+            staged
+                .resolve(|| {
+                    called = true;
+                    size
+                })
+                .get(),
+            size
+        );
+        assert_eq!(called, size >= u64::from(u32::MAX));
     }
 }

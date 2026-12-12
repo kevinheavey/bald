@@ -217,11 +217,11 @@ fn link_inner(
         && !why_load
         && macho_args.why_live.is_empty()
     {
-        // A patch of an incremental image reads the previous output's
-        // link-edit data and unwind tables: have the system fetch them
-        // while the inputs are checked.
+        // An attempt counts from here (`Record::refused_as`), and its patch reads the
+        // old link-edit and unwind tables: have the system fetch them meanwhile.
         #[cfg(unix)]
         if incremental {
+            let _ = bald_elf_replace_spaced::begin();
             bald_macho_incr::patch::read_tables_ahead(output);
         }
         // Read before this link's record of its arguments replaces it.
@@ -516,6 +516,21 @@ fn link_inner(
         diagnostics,
         &mut |phase| timer.phase(phase),
     )?;
+    for (path, bytes) in &lto_objects {
+        // Refuse an input alias before opening the side output for writing.
+        if let Ok(existing) = std::fs::canonicalize(path) {
+            anyhow::ensure!(
+                !paths.iter().any(|input| std::fs::canonicalize(input).ok().as_ref() == Some(&existing)),
+                "-object_path_lto must not overwrite an input"
+            );
+        }
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating LTO object directory {}", parent.display()))?;
+        }
+        write_artifact(par, path, bytes, output_transaction)
+            .with_context(|| format!("cannot write -object_path_lto {}", path.display()))?;
+    }
     // As ld64.lld: the index files, or the bitcode, are the output.
     if index_only {
         return Ok(());
@@ -540,21 +555,6 @@ fn link_inner(
         &objects,
     )?;
     bald_macho_driver_ld64::warn_hidden_exports(diagnostics, macho_args, &objects);
-    for (path, bytes) in &lto_objects {
-        // Refuse an input alias before opening the side output for writing.
-        if let Ok(existing) = std::fs::canonicalize(path) {
-            anyhow::ensure!(
-                !paths.iter().any(|input| std::fs::canonicalize(input).ok().as_ref() == Some(&existing)),
-                "-object_path_lto must not overwrite an input"
-            );
-        }
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating LTO object directory {}", parent.display()))?;
-        }
-        write_artifact(par, path, bytes, output_transaction)
-            .with_context(|| format!("cannot write -object_path_lto {}", path.display()))?;
-    }
     let image_info_segment = (!relocatable).then(|| {
         if macho_args
             .data_const
@@ -588,7 +588,7 @@ fn link_inner(
             input_context.cache_read(),
             bald_relink_reuse::ReuseStore::MachoPartial,
         );
-        let platform_version = match macho_args.explicit_platform_version {
+        let platform_version = match macho_args.has_platform_version() {
             true => macho_args.platform_version,
             false => objects
                 .iter()

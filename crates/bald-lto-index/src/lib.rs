@@ -12,7 +12,9 @@ mod remote;
 pub mod skipped;
 use anyhow::{Context, Result, bail, ensure};
 use bald_error::implementation::{integer_context as int_context, io_context as io_lit};
+use bald_llvm_lto_types::{TaskId, temporary_path};
 use bald_lto::{InputFdPolicy, LtoPlugin};
+use bald_lto_assembly::combined;
 use bald_lto_control::Control;
 use std::ffi::c_int;
 use std::io::Write;
@@ -94,13 +96,9 @@ impl<'link> Plan<'link> {
         }
         let mut worker_options = options.clone();
         if assembly {
-            worker_options.retain(|s| !s.starts_with("obj-path=") && !s.starts_with("thinlto-index-only"));
-            if !llvm {
-                worker_options.push("emit-asm".to_owned());
-            }
-            options.retain(|s| !s.starts_with("obj-path="));
-            if !llvm {
-                options.push("emit-asm".to_owned());
+            for args in [&mut worker_options, &mut *options] {
+                args.retain(|s| !s.starts_with("obj-path=") && !index_only(s) && !raw_output(s));
+                args.push(if llvm { "emit-llvm" } else { "emit-asm" }.to_owned());
             }
         } else if emit && !only && !direct {
             worker_options.push("thinlto-index-only".to_owned());
@@ -144,6 +142,17 @@ impl<'link> Plan<'link> {
         if self.compilation {
             return Ok(false);
         }
+        if self.assembly && !self.inputs.is_empty() && self.options.iter().any(|option| option == "save-temps") {
+            if self.wrap.is_empty()
+                && combined::emit(&self.plugin, &self.options, &self.output, self.kind, &self.inputs, resolutions)?
+            {
+                if let Some(dir) = &self.staging {
+                    std::fs::remove_dir(dir.path())?;
+                }
+                return Ok(true);
+            }
+            compile::save_stages(self, resolutions)?;
+        }
         if let Some(directory) = self.staging.as_ref().filter(|_| self.assembly) {
             let publication = bald_lto_assembly::Publication {
                 directory: directory.path().to_owned(),
@@ -160,16 +169,10 @@ impl<'link> Plan<'link> {
         let output =
             if self.assembly { directory.path().join("assembly").display().to_string() } else { self.output.clone() };
         let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
-        compile::request(self, resolutions, &output, &mut file)?;
+        compile::request(self, resolutions, &output, &self.options, &mut file)?;
         file.flush()?;
         drop(file);
-        let status = std::process::Command::new(std::env::current_exe()?)
-            .env_remove("BALD_INTERNAL_VERIFY_OUTPUT")
-            .arg(WORKER)
-            .arg(&path)
-            .status()
-            .map_err(|error| io_lit(error, "starting ThinLTO index backend"))?;
-        ensure!(status.success(), "ThinLTO index backend failed: {status}");
+        run_worker(&path)?;
         if self.assembly {
             self.finish_assembly(&output)?;
         }
@@ -234,9 +237,10 @@ impl<'link> Plan<'link> {
                     last += 1;
                 }
             }
-            ensure!(last > partitions, "missing ThinLTO module for LLVM output");
             let mut source = prefix.as_os_str().to_owned();
-            source.push((last - 1).to_string());
+            if last > partitions {
+                source.push((last - 1).to_string());
+            }
             return Ok(vec![(PathBuf::from(source), PathBuf::from(&self.output))]);
         }
         let mut files = Vec::new();
@@ -245,7 +249,7 @@ impl<'link> Plan<'link> {
             if task != 0 {
                 source.push(task.to_string());
             }
-            let target = bald_llvm_lto_types::temporary_path(Path::new(&self.output), module, task, "s");
+            let target = temporary_path(Path::new(&self.output), module, TaskId(task), "s");
             files.push((PathBuf::from(source), target));
         };
         for task in 0..partitions {
@@ -303,6 +307,16 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn run_worker(path: &Path) -> Result<()> {
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .env_remove("BALD_INTERNAL_VERIFY_OUTPUT")
+        .arg(WORKER)
+        .arg(path)
+        .status()
+        .map_err(|error| io_lit(error, "starting ThinLTO index backend"))?;
+    ensure!(status.success(), "ThinLTO index backend failed: {status}");
+    Ok(())
+}
 fn worker(path: &Path) -> Result<()> {
     let data = std::fs::read(path).map_err(|error| io_lit(error, "reading ThinLTO index request"))?;
     let mut request = Reader(&data);
@@ -328,6 +342,9 @@ fn worker(path: &Path) -> Result<()> {
     ensure!(request.0.is_empty(), "trailing ThinLTO index request data");
     let generated = plugin.finish(resolutions)?;
     if let Some(path) = result_path {
+        if path.as_os_str().is_empty() {
+            return Ok(());
+        }
         return compile::publish(&path, generated);
     }
     // LLVMgold can return after emission when saving ThinLTO temporaries.

@@ -32,31 +32,12 @@ fn executable_identity_and_configured_width_select_the_parser_personality() {
 }
 
 #[cfg(kani)]
-fn parser_mode() -> ParserDriver {
-    match kani::any::<u8>() % 8 {
-        0 => ParserDriver::Native,
-        1 => ParserDriver::Gnu,
-        2 => ParserDriver::Ld,
-        3 => ParserDriver::GnuPe(match kani::any::<u8>() % 3 {
-            0 => GnuPeTable::Unspecified,
-            1 => GnuPeTable::I386,
-            _ => GnuPeTable::Amd64,
-        }),
-        4 => ParserDriver::Elf { bfd_semantics: kani::any() },
-        5 => ParserDriver::Macho { pe_emulation: kani::any() },
-        6 => ParserDriver::Coff { pe_emulation: kani::any() },
-        _ => ParserDriver::Mingw,
-    }
-}
-
-#[cfg(kani)]
 #[kani::proof]
 fn distinct_native_parser_modes_preserve_their_distinguishing_choices() {
     let view = |mode: ParserDriver| {
         (mode.grammar(), mode.is_pe(), mode.elf_lld_syntax(), mode.lld_semantics(), mode.gnu_pe_i386())
     };
-    let first = parser_mode();
-    let second = parser_mode();
+    let (first, second): (ParserDriver, ParserDriver) = kani::any();
     assert_eq!(first == second, view(first) == view(second));
     let (grammar, pe, syntax, lld, width) = view(first);
     assert_eq!(syntax, matches!(grammar, Driver::Elf | Driver::Mingw));
@@ -101,7 +82,7 @@ fn automatic_parser_keeps_the_configured_gnu_option_table() {
 #[kani::unwind(4)]
 fn only_llvm_style_script_search_can_see_later_directories() {
     use bald_args_pe_gnu::ScriptSearch;
-    let mode = parser_mode();
+    let mode: ParserDriver = kani::any();
     let policy = mode.script_search();
     assert_eq!(policy == ScriptSearch::BeforeParsing, mode.elf_lld_syntax());
     assert_eq!(policy == ScriptSearch::AtExplicitScript, !mode.elf_lld_syntax() && mode.lld_semantics());

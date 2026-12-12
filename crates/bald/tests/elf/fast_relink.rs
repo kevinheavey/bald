@@ -60,7 +60,7 @@ fn fast_relink_null_and_touch() {
     let (exe, out) = t.link(&["--no-fork", "--stats"]);
     assert_verdict(&out, Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(0x2a));
-    let cache = t.path("out.bald-cache.d/out.bald-cache");
+    let cache = t.path(".out.bald-cache.d/out.bald-cache");
     assert_eq!(std::fs::read(&cache).unwrap()[102], 0, "full link armed hint");
 
     // Unchanged relink: null.
@@ -159,7 +159,7 @@ fn an_input_rewritten_while_the_cache_is_written_still_relinks() {
     link();
     set_marker(2);
     // Let the teardown child finish writing the cache.
-    let cache = t.path("out.bald-cache.d/out.bald-cache");
+    let cache = t.path(".out.bald-cache.d/out.bald-cache");
     for _ in 0..100 {
         if cache.exists() {
             break;
@@ -768,7 +768,7 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
         assert_eq!(run(&exe).status.code(), Some(value));
     }
     // An output no link found deleted keeps no copy beside its cache.
-    assert!(t.path("out.bald-cache.d").is_dir() && !t.path("out.bald-cache.d/out.bald-cache.output").exists());
+    assert!(t.path(".out.bald-cache.d").is_dir() && !t.path(".out.bald-cache.d/out.bald-cache.output").exists());
     let image = std::fs::read(t.path("out")).unwrap();
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
@@ -1073,7 +1073,7 @@ msg: .byte 1
     assert_eq!(run(&exe).status.code(), Some(0x2a));
     assert_fresh_image(&t, &exe, &["--no-fork", "--incremental"]);
     // A full link over the patched output writes the same bytes again.
-    std::fs::remove_file(t.path("out.bald-cache.d/out.bald-cache")).unwrap();
+    std::fs::remove_file(t.path(".out.bald-cache.d/out.bald-cache")).unwrap();
     let (exe, out) = t.link(&args);
     assert_verdict(&out, Verdict::Full);
     assert_fresh_image(&t, &exe, &["--no-fork", "--incremental"]);
@@ -1267,7 +1267,7 @@ fn corrupted_cache_never_changes_output() {
     let reference = std::fs::read(&exe).unwrap();
     assert_eq!(run(&exe).status.code(), Some(46));
     let cache_path = std::path::PathBuf::from(format!(
-        "{0}.bald-cache.d/{1}.bald-cache",
+        ".{0}.bald-cache.d/{1}.bald-cache",
         exe.display(),
         exe.file_name().unwrap().to_string_lossy()
     ));

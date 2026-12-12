@@ -8,7 +8,7 @@ use bald_macho_incr_linkedit::linkedit::SymbolOptions;
 use bald_macho_incr_place::place::Split;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
 use bald_macho_incr_state::StateView;
-use bald_macho_patch_snapshot::{MemberKind, Snapshot};
+use bald_macho_patch_snapshot::Snapshot;
 use bald_output_io::OutputTransaction;
 use std::path::Path;
 
@@ -776,14 +776,8 @@ pub fn patch(
     let new_uuid: [u8; 16] = OutputImage::read_at(file, image.uuid_field as u64, 16)
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or("the new UUID cannot be read")?;
-    // General placement can move even unchanged dependency objects. The old
-    // plain-byte atom coordinates are no longer a proof of this layout.
-    for member in snapshot.files.iter_mut().flat_map(|file| &mut file.members) {
-        if let MemberKind::Linked(object) = &mut member.kind {
-            object.structure = None;
-        }
-    }
     bald_macho_incr_churn::update_snapshot(&mut snapshot, changes, &archives, &renamed);
+    bald_macho_incr_next::replace_placed_records(&mut snapshot, &mini);
     snapshot.uuid = new_uuid;
     // The next state is built after the link: it copies every name.
     let (retained_output, retained_cache) = (request.output.to_owned(), cache_path.to_owned());

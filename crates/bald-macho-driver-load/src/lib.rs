@@ -221,7 +221,7 @@ pub fn load<'link>(
         bald_macho_eh_prune::implicit::validate_frame_targets(object)
     };
     let personality_failure = par.iter(&state.objects).position_first(|object| frame_check(object).is_err());
-    let platform_version = match request.options.explicit_platform_version {
+    let platform_version = match request.options.has_platform_version() {
         true => request.options.platform_version,
         false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
             .unwrap_or(request.options.platform_version),
@@ -752,52 +752,56 @@ fn add_autolinked_libraries<'link>(
     while !wanted.is_empty() && !request.options.ignore_auto_link {
         let (objects, members) = (state.objects.len(), state.archive_members.len());
         for option in std::mem::take(&mut wanted) {
-            // `-framework Name` or `-lname`; --ignore-auto-link-option names
-            // either by its bare name, as lld matches it.
-            let (name, framework) = match option.split_first() {
-                Some((flag, rest)) if flag == "-framework" => match rest.first() {
-                    Some(name) => (name.as_str(), true),
-                    None => continue,
-                },
-                Some((flag, _)) if flag.starts_with("-l") => (&flag[2..], false),
-                _ => continue,
-            };
-            if skip(name) {
-                continue;
+            let mut words = option.iter();
+            while let Some(flag) = words.next() {
+                let (name, framework) = if flag == "-framework" {
+                    let Some(name) = words.next() else { break };
+                    (name.as_str(), true)
+                } else if let Some(name) = flag.strip_prefix("-l") {
+                    (name, false)
+                } else {
+                    continue;
+                };
+                if skip(name) {
+                    continue;
+                }
+                let resolved = if framework {
+                    let dirs = &request.options.framework_dirs;
+                    find_framework(input_context, name, dirs, &search(request))
+                } else {
+                    find_lib(input_context, name, request.lib_dirs, &search(request))
+                };
+                let Some(path) = resolved else {
+                    let spelled = if framework { "framework" } else { "library" };
+                    missing.push(format!(
+                        "auto-linked {spelled} not found for {}",
+                        if framework { format!("-framework {name}") } else { flag.clone() }
+                    ));
+                    continue;
+                };
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                // -force_load_swift_libs: lld loads `-lswift*` archives whole.
+                let whole = !framework && request.options.force_load_swift_libs && name.starts_with("swift");
+                let fatal = request.options.arch_errors_fatal;
+                let loaded = load_resolved_input(
+                    par,
+                    input_context,
+                    &path,
+                    (ArchiveLoad::First { whole }, false),
+                    target,
+                    (false, fatal),
+                    diagnostics,
+                )?;
+                if static_output(request) && !keep_static_input(&loaded, diagnostics) {
+                    continue;
+                }
+                if matches!(&loaded, LoadedInput::Dylib(..)) {
+                    dylib_options.insert(path, (!framework, name.to_owned()));
+                }
+                add_loaded_input(state, loaded);
             }
-            let resolved = if framework {
-                let dirs = &request.options.framework_dirs;
-                find_framework(input_context, name, dirs, &search(request))
-            } else {
-                find_lib(input_context, name, request.lib_dirs, &search(request))
-            };
-            let Some(path) = resolved else {
-                let spelled = if framework { "framework" } else { "library" };
-                missing.push(format!("auto-linked {spelled} not found for {}", option.join(" ")));
-                continue;
-            };
-            if !seen.insert(path.clone()) {
-                continue;
-            }
-            // -force_load_swift_libs: lld loads `-lswift*` archives whole.
-            let whole = !framework && request.options.force_load_swift_libs && name.starts_with("swift");
-            let fatal = request.options.arch_errors_fatal;
-            let loaded = load_resolved_input(
-                par,
-                input_context,
-                &path,
-                (ArchiveLoad::First { whole }, false),
-                target,
-                (false, fatal),
-                diagnostics,
-            )?;
-            if static_output(request) && !keep_static_input(&loaded, diagnostics) {
-                continue;
-            }
-            if matches!(&loaded, LoadedInput::Dylib(..)) {
-                dylib_options.insert(path, (!framework, name.to_owned()));
-            }
-            add_loaded_input(state, loaded);
         }
         wanted = options(&state.objects[objects..], &state.archive_members[members..]);
     }

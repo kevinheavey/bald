@@ -204,10 +204,11 @@ fn load_plugin<'link>(
     if config.lld
         && !gcc
         && options.iter().any(|option| option == "emit-llvm")
-        && raw.iter().any(|input| {
-            matches!(input, RawInput::Lto(unit)
+        && (config.save_temps
+            || raw.iter().any(|input| {
+                matches!(input, RawInput::Lto(unit)
             if bald_llvm_irsymtab::bitstream::is_thin(unit.data).is_ok_and(|thin| thin))
-        })
+            }))
     {
         options.push(Control::EmitLlvm.to_string());
     }

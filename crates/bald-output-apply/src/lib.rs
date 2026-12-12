@@ -626,8 +626,9 @@ fn apply_relocations_loop<
                         }
                     }
                 } else {
-                    if discarded::check(obj, job, layout, sym_idx, rela.r_offset)? {
-                        a = 0;
+                    match discarded::check(obj, job, layout, sym_idx, rela.r_offset)? {
+                        discarded::DiscardedRelocationAction::ZeroAddend => a = 0,
+                        discarded::DiscardedRelocationAction::KeepAddend => {}
                     }
                 }
             } else if bald_output_apply_routing::forced_import_field(obj, resolution, layout, job, sym_idx, rtype) {

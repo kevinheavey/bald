@@ -13,3 +13,13 @@ pub struct Args<'arg> {
     pub macho: MachoArgs,
     pub pe: PeArgs,
 }
+
+impl Args<'_> {
+    /// The name of a PE image the automatic driver found from its inputs:
+    /// lld's default, `a.exe` or `a.dll`, not `a.out`. lld-link command lines
+    /// already name theirs after the first input.
+    pub fn detected_image(&self, coff: bool) -> Option<&'static str> {
+        let dll = self.elf.output_kind.is_shared() || self.pe.gnu_dll;
+        (coff && !self.common.output_explicit && !self.pe.lld_link).then_some(if dll { "a.dll" } else { "a.exe" })
+    }
+}

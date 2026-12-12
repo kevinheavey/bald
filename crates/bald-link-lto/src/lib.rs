@@ -12,7 +12,7 @@ use bald_link_lto_plugin::generated::{Metadata, Objects};
 use bald_link_lto_plugin::runtime::ArchiveSelection;
 use bald_link_lto_plugin::{BackendShape, PluginOptions, PluginSetup, Plugins, finish_plugin, load_plugins};
 use bald_lto::GeneratedInputs;
-use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF};
+use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY_EXP};
 use bald_lto_comdat::Selection;
 use bald_lto_extraction_history::versions::version_definitions as claimed_versions;
 use bald_lto_rescan::{generated::retain_shared, reload::record_shared};
@@ -315,7 +315,8 @@ fn claim_inputs<'link: 'names, 'names>(
         };
         if native.references.contains(name.as_bytes())
             || ir_reference(name.as_bytes())
-            || gnu && (native.references.contains(real) || ir_reference(real))
+            || (gnu || plugins.iter().any(|plugin| plugin.gcc))
+                && (native.references.contains(real) || ir_reference(real))
         {
             native.references.insert(wrapper);
         }
@@ -726,7 +727,16 @@ pub fn run<'link: 'options, 'options>(
         bald_link_lto_generated::sections::apply(&mut plugins, &native, &claimed)?;
     }
     let mut by_plugin: Vec<Vec<(usize, Vec<c_int>)>> = (0..count).map(|_| Vec::new()).collect();
-    for (handle, values) in resolutions.values {
+    // Keep implicit shared exports visible without blocking devirtualization.
+    let whole_program = options.plugin.lld
+        && matches!(options.plugin.kind, bald_link_lto_plugin::OutputKind::Shared)
+        && options.plugin.arguments.iter().any(|arg| arg == "whole-program-visibility");
+    for (handle, mut values) in resolutions.values {
+        if whole_program && !plugins[handle % count].gcc {
+            for value in values.iter_mut().filter(|v| **v == LDPR_PREVAILING_DEF_IRONLY_EXP) {
+                *value = LDPR_PREVAILING_DEF;
+            }
+        }
         by_plugin[handle % count].push((handle / count, values));
     }
     for (setup, values) in plugins.iter_mut().zip(by_plugin) {

@@ -254,10 +254,11 @@ fn once<'d, D: AsRef<[u8]>>(
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
     let (mut given_up, mut comdats) = pull::given_up(par, &state, &objects);
-    let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
+    let (cold_comdats, cold_plain) = pull::split_comdats(par, &state, &objects, cold_given_up);
     comdats.extend(cold_comdats);
-    if let Err(reason) = pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()) {
-        return Err(Miss::proof(reason, cold));
+    match pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()) {
+        Ok(verified) => verified.install(),
+        Err(reason) => return Err(Miss::proof(reason, cold)),
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
     let new_references = pull::new_references(par, &state, &objects);
@@ -368,7 +369,7 @@ fn once<'d, D: AsRef<[u8]>>(
     let headers = new_headers.as_ref().unwrap_or(headers);
     let ordered_headers = bald_pe_incr_ordered::project(par, &mut state, &objects, headers, &mut image)?;
     let headers = ordered_headers.as_ref().unwrap_or(headers);
-    let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active & 1 != 0) {
+    let tls_headers = if state.ordered.as_ref().is_some_and(|g| g.active.tls()) {
         None
     } else {
         bald_pe_incr_metadata::template::prepare(par, &mut state, headers, &objects, &mut image)?
@@ -507,6 +508,7 @@ fn finish(
     bald_pe_incr_root_patch::private::sync(&mut state, &objects, &mut layouts)?;
     phase("pe-replace-bindings");
     policy::check(&mut state, &objects, &layouts, tables.headers, &mut image)?;
+    let moved = bald_pe_incr_ordered::moved::Moved::read(&state, tables.headers, &image)?;
     bald_pe_incr_ordered::content::aggregate(&state, tables.headers, &mut image)?;
     bald_pe_incr_ordered::clear(&state, tables.headers, &mut image)?;
     let synthetic_outputs = bald_pe_incr_pseudo_live::definitions::live_outputs(&state);
@@ -520,6 +522,7 @@ fn finish(
                     (start, start + p.capacity)
                 }))
             })
+            .chain(moved.ranges())
             .collect(),
     );
     phase("pe-replace-checks");
@@ -661,6 +664,10 @@ fn finish(
     }
     for layout in &layouts {
         emit::jumps(&state, layout, &mut image)?;
+    }
+    moved.write(&state, &mut image, &mut bases)?;
+    if !moved.is_empty() {
+        phase("pe-replace-moved");
     }
     if let Some(plan) = pseudo {
         bald_pe_incr_pseudo_live::write(&mut state, plan, &mut image)?;

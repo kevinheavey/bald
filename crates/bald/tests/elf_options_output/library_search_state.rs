@@ -220,9 +220,8 @@ fn dependent_libraries_use_the_final_search_state() {
     }
 }
 
-/// With an empty `--sysroot=`, `=` paths stay absolute, in `-L=`, as a
-/// positional input and in a script's `INPUT`. LLVM 23 lacks GNU's
-/// positional `=...` spelling, so GNU ld stays its reference.
+/// Both linkers expand `=` in -L and script INPUT. Only GNU expands a
+/// positional path. Give its literal spelling a distinct implementation.
 #[test]
 fn empty_sysroot_keeps_equals_paths_absolute() {
     let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
@@ -231,6 +230,7 @@ fn empty_sysroot_keeps_equals_paths_absolute() {
     t.write("inputs.ld", &format!("INPUT(={library})\n"));
     let directory = format!("-L={}", Path::new(&library).parent().unwrap().display());
     let positional = format!("={library}");
+    archive(&t, &positional, 43);
     let cases: [&[&str]; 3] = [
         &[main.as_str(), "--sysroot=", directory.as_str(), "-lfoo"],
         &[main.as_str(), positional.as_str(), "--sysroot="],
@@ -238,10 +238,10 @@ fn empty_sysroot_keeps_equals_paths_absolute() {
     ];
     for mode in ["bald", "ld.lld"] {
         for args in cases {
-            let oracle = if args.contains(&positional.as_str()) { "bald" } else { mode };
-            reference(&t, oracle, args, true);
+            let expected = if mode == "ld.lld" && args.contains(&positional.as_str()) { Some(43) } else { Some(42) };
+            reference(&t, mode, args, true);
             compare(&t, mode, args, true);
-            assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(42), Some(42)), "{mode} {args:?}");
+            assert_eq!((t.exit_code("reference"), t.exit_code("out")), (expected, expected), "{mode} {args:?}");
         }
     }
 }

@@ -8,21 +8,15 @@ use std::mem::MaybeUninit;
 /// falls back to a COMPLETE original decode, including all trailing validation.
 pub(crate) fn retained<'link>(
     storage: &'link LinkStorage,
-    bytes: &[u8],
-    count: usize,
+    table: bald_elf_crel::CrelTable<'_>,
 ) -> Result<(Relocations<'link>, u32)> {
-    let compact = storage.with_arena(|arena| arena.slice_uninit::<CompactRela>(count));
-    if let Some(maximum) = bald_elf_crel::try_decode_compact_into(bytes, compact)? {
-        // SAFETY: success initialized all `count` rows in correctly aligned
-        // link storage; CompactRela is Copy and has no element destructor.
-        let rows = unsafe { &*(compact as *mut [MaybeUninit<CompactRela>] as *const [CompactRela]) };
-        return Ok((Relocations::Compact(rows), maximum));
+    let compact = storage.with_arena(|arena| arena.slice_uninit::<CompactRela>(table.count()));
+    if let bald_elf_crel::CompactDecode::Complete(decoded) = table.compact(compact)? {
+        return Ok((Relocations::Compact(decoded.rows), decoded.maximum));
     }
-    let full = storage.with_arena(|arena| arena.slice_uninit::<Rela>(count));
-    let maximum = bald_elf_crel::decode_into(bytes, full)?;
-    // SAFETY: complete successful original decoding initialized every row.
-    let rows = unsafe { &*(full as *mut [MaybeUninit<Rela>] as *const [Rela]) };
-    Ok((Relocations::Full(rows), maximum))
+    let full = storage.with_arena(|arena| arena.slice_uninit::<Rela>(table.count()));
+    let decoded = table.full(full)?;
+    Ok((Relocations::Full(decoded.rows), decoded.maximum))
 }
 /// ELF32 deltas wrap at 32 bits before widening to the internal records.
 pub(crate) fn retained32<'link>(storage: &'link LinkStorage, bytes: &[u8]) -> Result<(Relocations<'link>, u32)> {
@@ -193,12 +187,12 @@ mod tests {
             let storage = LinkStorage::new();
             let bytes = table(row);
             let expected_compact = bald_reloc_records::CompactRela::encode(row).is_some();
-            let (view, maximum) = retained(&storage, &bytes, 1).unwrap();
+            let (view, maximum) = retained(&storage, bald_elf_crel::CrelTable::parse(&bytes).unwrap()).unwrap();
             assert_eq!(maximum, row.sym());
             assert_eq!(view.is_compact(), expected_compact);
-            assert_eq!(view.storage_bytes(), if expected_compact { 16 } else { 24 });
+            assert_eq!(view.storage_bytes(), if expected_compact { 12 } else { 24 });
             assert_eq!(fields(view.at(0)), fields(row));
-            let lazy = LazyRelocations::new(1, &bytes, 1);
+            let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(&bytes).unwrap());
             for _ in 0..2 {
                 let scratch = lazy.scratch().unwrap();
                 assert_eq!(scratch.view().is_compact(), expected_compact);
@@ -219,10 +213,10 @@ mod tests {
         let mut later = table(row);
         later[0] = 20; // Two records; the later symbol delta is truncated.
         later.extend_from_slice(&[1, 128]);
-        for (bytes, count) in [(&trailing, 1), (&later, 2)] {
+        for bytes in [&trailing, &later] {
             let storage = LinkStorage::new();
-            assert!(retained(&storage, bytes, count).is_err());
-            let lazy = LazyRelocations::new(1, bytes, count);
+            assert!(retained(&storage, bald_elf_crel::CrelTable::parse(bytes).unwrap()).is_err());
+            let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(bytes).unwrap());
             assert!(lazy.scratch().is_err());
             assert!(lazy.decoded(&storage).is_err());
             assert!(lazy.scratch().is_err());
@@ -232,7 +226,7 @@ mod tests {
     fn concurrent_first_retained_users_publish_one_stable_arena_view() {
         let storage = LinkStorage::new();
         let bytes = table(Rela { r_offset: 123, r_info: 42, r_addend: -8 });
-        let lazy = LazyRelocations::new(1, &bytes, 1);
+        let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(&bytes).unwrap());
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..8)
                 .map(|_| {

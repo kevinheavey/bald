@@ -579,7 +579,7 @@ def resolved_input_manifest(wl: Workload) -> dict:
         trace = OUTD / f"manifest.{wl.name}.{linker}.strace"
         for path in (out, cache, trace):
             path.unlink(missing_ok=True)
-        shutil.rmtree(f"{out}.bald-cache.d", ignore_errors=True)
+        shutil.rmtree(out.with_name(f".{out.name}.bald-cache.d"), ignore_errors=True)
         traced_argv = command(linker, wl, out, None)
         try:
             returncode, stderr, paths = bench_manifest.trace_command_inputs(
@@ -612,7 +612,7 @@ def resolved_input_manifest(wl: Workload) -> dict:
         }
         for path in (out, cache, trace):
             path.unlink(missing_ok=True)
-        shutil.rmtree(f"{out}.bald-cache.d", ignore_errors=True)
+        shutil.rmtree(out.with_name(f".{out.name}.bald-cache.d"), ignore_errors=True)
     combined = hashlib.sha256()
     combined.update(b"bald.scorecard-input-arms\0")
     for linker in LINKERS:

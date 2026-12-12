@@ -29,7 +29,7 @@ fn section_relative(arm64: bool, rtype: u16) -> bool {
     }
 }
 use bald_pe_incr_model::Resolved;
-use bald_pe_incr_place::place::Layout;
+use bald_pe_incr_place::place::{FileBacked, Layout};
 use bald_pe_incr_state::state::State;
 use bald_pe_write_plan::NO_RVA;
 use bald_pe_write_reloc::{RelocInput, apply_reloc_with_weak};
@@ -374,7 +374,7 @@ pub fn emit(
     let mut named = vec![None; object.symbols.len()];
     for p in &layout.placed {
         let o = &state.outputs[p.out as usize];
-        if object.sections[p.section].characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+        let Some(file) = p.file_backed() else {
             if o.file_off != 0 {
                 let size =
                     u64::from(object.sections[p.section].size_of_raw_data.max(object.sections[p.section].virtual_size));
@@ -384,11 +384,10 @@ pub fn emit(
                 }
             }
             continue;
-        }
-        let mut bytes =
+        };
+        let bytes =
             relocate(state, numbers, object, layout, layouts, p.section, o.rva + p.off, (&mut emitted, &mut named))?;
-        pad(&mut bytes, p.capacity as usize, p.off, p.code, state.arm64());
-        image.write((o.file_off + p.off) as usize, &bytes)?;
+        write_initialized(image, file, o, bytes, state.arm64())?;
     }
     for &si in &layout.pdata {
         let bases = emitted.bases.len();
@@ -412,6 +411,18 @@ pub fn jumps(state: &State, layout: &Layout, image: &mut bald_pe_incr_image::ima
 }
 
 /// Keep retained slot tails identical to the full image's instruction fill.
+fn write_initialized(
+    image: &mut bald_pe_incr_image::image::Image<'_>,
+    file: FileBacked<'_>,
+    output: &bald_pe_incr_model::OutputState,
+    mut bytes: Vec<u8>,
+    arm64: bool,
+) -> Result<(), String> {
+    let (capacity, off, code) = file.padding(output.raw);
+    pad(&mut bytes, capacity, off, code, arm64);
+    image.write((output.file_off + off) as usize, &bytes)
+}
+
 fn pad(bytes: &mut Vec<u8>, capacity: usize, offset: u64, code: bool, arm64: bool) {
     if code && arm64 {
         bytes.truncate(capacity);

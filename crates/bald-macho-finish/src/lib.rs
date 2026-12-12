@@ -195,8 +195,11 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
             name: bytes,
             addr: ordinal.raw() as u64,
             weak,
-            thread_local: reexport_tlv.contains(&context.link.names[target]),
-            absolute: false,
+            kind: if reexport_tlv.contains(&context.link.names[target]) {
+                bald_macho_dyld::ExportKind::ThreadLocal
+            } else {
+                bald_macho_dyld::ExportKind::Regular
+            },
             reexport: Some(if name == target { b"" } else { &context.link.names[target] }),
         });
     }

@@ -150,9 +150,17 @@ impl<'a> Definitions<'a> {
         if by_id.is_empty() {
             return names.filter_map(par, icf);
         }
-        let named = by_id.into_iter().flatten().chain(names.entries().map(|(name, &definition)| (name, definition)));
-        let pairs = named.filter_map(|(name, definition)| Some((name, icf(definition)?))).collect();
-        bald_pe_names::names::NameMap::from_groups(par, &[pairs], |_, _| {})
+        // In chunks, in ID order and then the names without one: the map
+        // hashes each group's names on a thread of its own, and one group
+        // left a million names to one thread (39 ms of Godot's link).
+        let mut groups: Vec<Vec<_>> = par
+            .chunks(&by_id, 1 << 8)
+            .map(|chunk| {
+                chunk.iter().flatten().filter_map(|&(name, definition)| Some((name, icf(definition)?))).collect()
+            })
+            .collect();
+        groups.push(names.entries().filter_map(|(name, &definition)| Some((name, icf(definition)?))).collect());
+        bald_pe_names::names::NameMap::from_groups(par, &groups, |_, _| {})
     }
 
     #[cfg(test)]

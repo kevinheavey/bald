@@ -578,7 +578,8 @@ pub fn gnu_abbreviation_iter<'a>(
 
 fn emulation_option(name: &str) -> Option<EmulationOptions> {
     match name {
-        "relax-gp" | "no-relax-gp" => Some(EmulationOptions::Riscv),
+        "relax-gp" | "no-relax-gp" | "check-uleb128" | "no-check-uleb128" => Some(EmulationOptions::Riscv),
+        "ld-generated-unwind-info" | "no-ld-generated-unwind-info" => Some(EmulationOptions::X86),
         "fix-cortex-a53-835769"
         | "fix-cortex-a53-843419"
         | "no-apply-dynamic-relocs"
@@ -598,8 +599,16 @@ pub enum EmulationOptions {
     Riscv,
     /// armelf.em and aarch64elf.em.
     Arm,
+    /// The x86 emulations (elf_x86_64.em, elf_i386.em).
+    X86,
     /// An emulation with none of these options.
     Other,
+}
+
+/// A spelling from another driver that GNU must expand before dispatch.
+pub fn gnu_prefix_collision(arg: &str) -> bool {
+    matches!(arg, "-U" | "--U" | "-Q" | "--Q" | "-export" | "--export" | "--dll" | "-dll" | "--map" | "--arch")
+        || arg.starts_with("--arch=")
 }
 
 /// Emulation-only options participate only in their emulation's prefix table.
@@ -612,11 +621,12 @@ pub fn gnu_abbreviation_target<'a>(
         return Ok(None);
     };
     let (name, value) = rest.split_once('=').map_or((rest, None), |(n, v)| (n, Some(v)));
+    let foreign = gnu_prefix_collision(arg);
     if name.is_empty()
-        || name.len() < 2 && value.is_none()
-        || (parsed_long_option(name) && !extras.clone().any(|option| option.starts_with(name)))
+        || !foreign && name.len() < 2 && value.is_none()
+        || (!foreign && parsed_long_option(name) && !extras.clone().any(|option| option.starts_with(name)))
         || extras.clone().any(|option| option == name)
-        || parsed_single_option(name)
+        || !foreign && parsed_single_option(name)
         || short_with_one_dash(name) && !arg.starts_with("--")
         || exact_gnu_long_option(name)
     {
@@ -633,7 +643,9 @@ pub fn gnu_abbreviation_target<'a>(
                 let full = &GNU_OPTION_NAMES[start..start + usize::from(len)];
                 (full.starts_with(name)
                     && emulation_option(full).is_none_or(|own| {
-                        own == emulation || own == EmulationOptions::Arm && emulation == EmulationOptions::Unknown
+                        own == emulation
+                            || matches!(own, EmulationOptions::Arm | EmulationOptions::X86)
+                                && emulation == EmulationOptions::Unknown
                     }))
                 .then_some((full, usize::from(identity)))
             })

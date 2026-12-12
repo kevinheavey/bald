@@ -67,15 +67,14 @@ fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Option<()> {
 }
 
 /// [`sweep_at`] for the default caches: each in a directory of its own
-/// beside its binary (`<name>-<hash>.bald-cache.d`), last written when its
+/// beside its binary (`.<name>-<hash>.bald-cache.d`), last written when its
 /// cache file was.
 fn sweep_directories(cache_directory: &Path, stem: &str, hash: &str, now: SystemTime) -> Option<()> {
     let directory = cache_directory.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let suffix = bald_default_cache::CACHE_DIRECTORY_SUFFIX;
-    let prefix = format!("{stem}-");
+    let prefix = format!(".{stem}-");
     let other = |entry: std::fs::DirEntry| {
         let entry = entry.file_name().into_string().ok()?;
-        let binary = entry.strip_suffix(suffix)?;
+        let binary = bald_default_cache::cache_directory_output(&entry)?;
         let (other_stem, other) = parts(binary)?;
         (other_stem == stem && other != hash).then_some(())?;
         let cache = directory.join(&entry).join(format!("{binary}.bald-cache"));
@@ -105,9 +104,9 @@ fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     for n in 1..=6 {
         let binary = format!("tool-{}", hash(n));
         std::fs::write(at(&binary), b"x").unwrap();
-        std::fs::create_dir(at(&format!("{binary}.bald-cache.d"))).unwrap();
+        std::fs::create_dir(at(&format!(".{binary}.bald-cache.d"))).unwrap();
         for side in ["", ".output"] {
-            let file = std::fs::File::create(at(&format!("{binary}.bald-cache.d/{binary}.bald-cache{side}"))).unwrap();
+            let file = std::fs::File::create(at(&format!(".{binary}.bald-cache.d/{binary}.bald-cache{side}"))).unwrap();
             file.set_modified(now - Duration::from_secs(3600 * u64::from(10 - n))).unwrap();
         }
     }
@@ -116,7 +115,7 @@ fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     sweep_at(&output, &cache, now);
     for n in 1..=6 {
         assert!(at(&format!("tool-{}", hash(n))).exists());
-        assert_eq!(at(&format!("tool-{}.bald-cache.d", hash(n))).exists(), n > 3, "{n}");
+        assert_eq!(at(&format!(".tool-{}.bald-cache.d", hash(n))).exists(), n > 3, "{n}");
     }
 }
 

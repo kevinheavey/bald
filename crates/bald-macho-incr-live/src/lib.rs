@@ -48,7 +48,7 @@ pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize
     // Else its contents, which an edit elsewhere leaves alone, as it does
     // not the atom's rank; identical atoms may share one old slot or another.
     let bytes = object.section_bytes(section);
-    if bytes.is_empty() {
+    if bytes.is_empty() || bald_macho_core::exact_data(&section.segname, &section.sectname, section.flags) {
         return key(format!("#{},{}#{rank}", section.segname, section.sectname).as_bytes());
     }
     let prefix = format!("#{},{}#", section.segname, section.sectname);

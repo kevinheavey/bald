@@ -32,7 +32,7 @@ pub fn slot(arg: &str, grammar: Grammar) -> Option<&'static str> {
         return Some("O");
     }
     let name = arg.trim_start_matches('-');
-    if name.starts_with("lto-O") {
+    if name.starts_with("lto-O") && (grammar == Grammar::MingwLld || arg.starts_with("--")) {
         return Some("lto-O");
     }
     let name = name.split_once('=').map_or(name, |(name, _)| name);

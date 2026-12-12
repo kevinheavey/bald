@@ -45,10 +45,8 @@ pub fn patch(output: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'
             if section.is_nobits() {
                 continue;
             }
-            let offset = layout
-                .relocations
-                .deletions
-                .remap(InputSectionId::new(FileId::from_usize_unchecked(fi), site.section()), relocation.r_offset);
+            let id = InputSectionId::new(FileId::from_usize_unchecked(fi), site.section());
+            let offset = layout.relocations.deletions.remap(id, relocation.r_offset.into()).get();
             let offset = bald_layout_placement::legacy::offset(
                 file,
                 site.section().index(),

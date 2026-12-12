@@ -289,7 +289,7 @@ fn record_object(
         write_slot(out, &slot);
     }
     write_debug(out, &debug);
-    let broad = (!(options.gnu_ld && options.gc_sections) && inputs.1.is_none_or(|hot| hot.contains(&object.name)))
+    let broad = (!options.gc_sections && inputs.1.is_none_or(|hot| hot.contains(&object.name)))
         .then(|| {
             advanced::record(
                 oi,

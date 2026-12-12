@@ -95,3 +95,31 @@ fn lld_nonallocated_sections_keep_input_types() {
         }
     }
 }
+
+/// A writable LOAD on the entry page would replace the executable mapping.
+#[test]
+fn ppc32_got2_orphan_shares_the_data_load() {
+    use bald_test_support_base::elf_tools::{available, clang_object, tools_available};
+
+    if !tools_available(&["clang", "readelf"]) {
+        return;
+    }
+    let mut t = TestDir::new();
+    let obj = clang_object(
+        &t.path("start.s"),
+        ".globl _start\n_start:\n li 3,42\n li 0,1\n sc\n.section .got2,\"aw\",@progbits\n.long 1\n.data\n.long 2\n",
+        &["--target=powerpc-linux-gnu"],
+    );
+    t.objects.push(obj);
+    let script = t.path("layout.ld");
+    std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x48000; .data : { *(.data) } }")
+        .unwrap();
+    let file = t.link_ok(&["-flavor", "ld.lld", "-static", "-T", script.to_str().unwrap()]);
+    let headers = readelf_stdout(&["-lW"], &file);
+    assert!(headers.contains(".data .got2"), "{headers}");
+    assert!(!headers.contains("GNU_RELRO"), "{headers}");
+    if available("qemu-ppc") {
+        let status = std::process::Command::new("qemu-ppc").arg(file).status().unwrap();
+        assert_eq!(status.code(), Some(42));
+    }
+}

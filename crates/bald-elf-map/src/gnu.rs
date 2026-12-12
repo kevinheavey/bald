@@ -38,6 +38,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             }
         }
     }
+    // Sort once per output in the same file/section order as inputs above.
     let mut symbols = vec![Vec::new(); layout.outsecs.len()];
     for (index, global) in resolution.globals.iter().enumerate() {
         let Definition::Section(origin) = global.def else {
@@ -47,7 +48,8 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             continue;
         };
         let id = InputSectionId::new(origin.file, section);
-        let output = contribution(files, layout, id)
+        let placed = contribution(files, layout, id);
+        let output = placed
             .map(|v| v.0)
             .or_else(|| layout.placements[origin.file.index()][section.index()].out_sec.output_section());
         let Some(output) = output else { continue };
@@ -60,7 +62,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             // maps retain the Thumb function-pointer bit. Data is unchanged.
             address &= !1;
         }
-        symbols[output.index()].push((address, global.name()));
+        symbols[output.index()].push((placed.map(|_| id), address, global.name()));
     }
     for list in &mut symbols {
         list.sort_unstable();
@@ -81,6 +83,17 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             let _ = write!(out, " load address {:#0width$x}", section.lma.get());
         }
         out.push(b'\n');
+        let list = &symbols[id.index()];
+        let (unplaced, mut remaining) = list.split_at(list.partition_point(|entry| entry.0.is_none()));
+        let print_symbols = |out: &mut Vec<u8>, list: &[(Option<InputSectionId>, u64, &[u8])]| {
+            for &(_, address, name) in list {
+                let _ = writeln!(
+                    out,
+                    "                {address:#0width$x}                {}",
+                    String::from_utf8_lossy(&symbol_name::<false>(name, demangle))
+                );
+            }
+        };
         for &input in &inputs[id.index()] {
             let fi = input.file().index();
             let si = input.section().index();
@@ -96,14 +109,11 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             let _ = write!(out, "{:#0width$x} {:#10x} ", section.addr + offset, size);
             object.origin.source(object.name).with_gnu_display_bytes(|name| out.extend_from_slice(name));
             out.push(b'\n');
+            let count = remaining.iter().take_while(|entry| entry.0 == Some(input)).count();
+            print_symbols(&mut out, &remaining[..count]);
+            remaining = &remaining[count..];
         }
-        for &(address, name) in &symbols[id.index()] {
-            let _ = writeln!(
-                out,
-                "                {address:#0width$x}                {}",
-                String::from_utf8_lossy(&symbol_name::<false>(name, demangle))
-            );
-        }
+        print_symbols(&mut out, unplaced);
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == id) {
             let _ = writeln!(out, " {:14} {address:#0width$x} {size:#10x} linker stubs", format!("{name}.stub"));
         }

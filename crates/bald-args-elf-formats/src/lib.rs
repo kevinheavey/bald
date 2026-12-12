@@ -178,3 +178,34 @@ pub enum BuildIdHash {
     Sha1 = 20,
     Sha256 = 32,
 }
+
+/// GNU ld accepts a complete base-zero integer as a fallback entry address.
+/// Use the same grammar when deciding whether to introduce an undefined symbol.
+pub fn gnu_entry_address(text: &str) -> Option<u64> {
+    if text.is_empty() {
+        return Some(0);
+    }
+    let body = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+    let (negative, body) = if let Some(body) = body.strip_prefix('-') {
+        (true, body)
+    } else {
+        (false, body.strip_prefix('+').unwrap_or(body))
+    };
+    let (radix, digits) = if let Some(bits) = body.strip_prefix("0b").or_else(|| body.strip_prefix("0B")) {
+        (2, bits)
+    } else if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
+        (16, hex)
+    } else if body.starts_with('0') {
+        (8, body)
+    } else {
+        (10, body)
+    };
+    if digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
+        return None;
+    }
+    Some(match u64::from_str_radix(digits, radix) {
+        Ok(value) if negative => value.wrapping_neg(),
+        Ok(value) => value,
+        Err(_) => u64::MAX,
+    })
+}

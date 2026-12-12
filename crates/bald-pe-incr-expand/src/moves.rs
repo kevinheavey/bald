@@ -5,6 +5,24 @@
 //! only for names something refers to undefined or roots, so moving names
 //! nothing does (`inert`) between members it links selects alike.
 use bald_coff::CoffObject;
+use bald_pe_incr_archive::{ArchiveOffset, MemberKey, NameShare, rows};
+
+#[derive(Clone, Copy)]
+enum IndexChange {
+    Gained,
+    Lost,
+}
+
+impl IndexChange {
+    /// Undo this change to recover the recorded digest.
+    fn undo(self, sum: u64, share: NameShare) -> u64 {
+        match self {
+            Self::Gained => sum.wrapping_sub(share.0),
+            Self::Lost => sum.wrapping_add(share.0),
+        }
+    }
+}
+
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -68,25 +86,26 @@ pub fn explain(
     state: &State,
     (path, archive): (&str, &bald_coff_archive::Archive<'_>),
     (old, new): (&bald_pe_incr_archive::Members, &bald_pe_incr_archive::Members),
-    unpatched: &FxHashSet<u64>,
+    unpatched: &FxHashSet<MemberKey>,
     changed: &Changed,
-) -> Option<(FxHashSet<u64>, Vec<u128>)> {
-    let old: FxHashMap<u64, u64> = old.iter().copied().collect();
-    let new: FxHashMap<u64, u64> = new.iter().copied().collect();
+) -> Option<(FxHashSet<MemberKey>, Vec<u128>)> {
+    let old: FxHashMap<MemberKey, u64> = rows(old).collect();
+    let new: FxHashMap<MemberKey, u64> = rows(new).collect();
     let linked: FxHashMap<&str, usize> =
         state.objects.iter().enumerate().map(|(index, object)| (object.name.as_str(), index)).collect();
     // The changed objects that are this archive's members, by offset: their
     // object index and what they define now.
-    let mut patched: FxHashMap<u64, (u32, &FxHashSet<u128>)> = FxHashMap::default();
+    let mut patched: FxHashMap<ArchiveOffset, (u32, &FxHashSet<u128>)> = FxHashMap::default();
     for (index, defined) in &changed.defined {
         let member = state.objects[*index].name.strip_prefix(path).and_then(|m| m.strip_prefix('('));
         let Some(member) = member.and_then(|m| m.strip_suffix(')')) else {
             continue;
         };
         let at = archive.names.iter().position(|name| name.as_ref() == member)?;
-        patched.insert(archive.members[at].0, (u32::try_from(*index).ok()?, defined));
+        patched.insert(ArchiveOffset(archive.members[at].0), (u32::try_from(*index).ok()?, defined));
     }
-    let provider: FxHashMap<&[u8], u64> = archive.index.iter().map(|&(name, offset)| (name, offset)).collect();
+    let provider: FxHashMap<&[u8], ArchiveOffset> =
+        archive.index.iter().map(|&(name, offset)| (name, ArchiveOffset(offset))).collect();
     let mut explained = FxHashSet::default();
     let mut moved = Vec::new();
     for ((offset, member), name) in archive.members.iter().zip(&archive.names) {
@@ -103,9 +122,9 @@ pub fn explain(
         let object = CoffObject::parse(name.to_string(), body).ok()?;
         let entries: FxHashSet<&[u8]> =
             archive.index.iter().filter(|&&(_, at)| at == *offset).map(|&(name, _)| name).collect();
-        // (share, key, lost): names whose last definer a changed member's
+        // (share, key, change): names whose last definer a changed member's
         // new definitions may have changed.
-        let mut candidates: Vec<(u64, u128, bool)> = Vec::new();
+        let mut candidates: Vec<(NameShare, u128, IndexChange)> = Vec::new();
         for symbol in &object.symbols {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 continue;
@@ -121,8 +140,10 @@ pub fn explain(
                 && patched.values().any(|&(oi, defined)| {
                     !defined.contains(&k) && bald_pe_incr_live_users::uses(state, k, oi) == Some(true)
                 });
-            if lost || gained {
-                candidates.push((share, k, lost));
+            if lost {
+                candidates.push((share, k, IndexChange::Lost));
+            } else if gained {
+                candidates.push((share, k, IndexChange::Gained));
             }
         }
         candidates.dedup_by_key(|c| c.1);
@@ -132,10 +153,9 @@ pub fn explain(
         // The combination whose shares take the digest back to the old one.
         let wanted = was.wrapping_sub(now);
         let subset = (0u32..1 << candidates.len()).find(|&subset| {
-            let sum = (candidates.iter().enumerate()).filter(|(bit, _)| subset >> bit & 1 != 0).fold(
-                0u64,
-                |sum, (_, &(share, _, lost))| if lost { sum.wrapping_add(share) } else { sum.wrapping_sub(share) },
-            );
+            let sum = (candidates.iter().enumerate())
+                .filter(|(bit, _)| subset >> bit & 1 != 0)
+                .fold(0u64, |sum, (_, &(share, _, change))| change.undo(sum, share));
             sum == wanted
         })?;
         let names: Vec<u128> =
@@ -147,4 +167,11 @@ pub fn explain(
         moved.extend(names);
     }
     Some((explained, moved))
+}
+
+#[test]
+fn digest_changes_are_inverse_even_across_wraparound() {
+    let share = NameShare(12);
+    assert_eq!(IndexChange::Lost.undo(IndexChange::Gained.undo(3, share), share), 3);
+    assert_eq!(IndexChange::Lost.undo(0, share), 12);
 }

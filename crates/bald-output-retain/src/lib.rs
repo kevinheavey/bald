@@ -230,15 +230,17 @@ pub fn restore(par: &bald_par::Par, output: &Path, cache: &Path, expected: bald_
         && put_back(par, &kept, output)
 }
 
-/// `restore` (or `bald_output_renamed`'s), remembered in `link` for `restored`.
+/// Record a verified restore so subsequent proofs can reuse it.
 pub fn restore_in_link(
     par: &bald_par::Par,
     link: CacheRead<'_>,
     output: &Path,
     cache: &Path,
-    expected: bald_input_name::MetadataIdentity,
+    recorded: CacheOutputIdentity,
 ) -> bool {
-    let restored = restore(par, output, cache, expected) || bald_output_renamed::restore(output, expected);
+    let digests = bald_input_cache_state::output_digests(link);
+    let restored = restore(par, output, cache, recorded.identity())
+        || bald_output_renamed::checked(par, output, recorded, digests);
     if restored {
         mark_output_restored(link);
     }

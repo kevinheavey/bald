@@ -221,7 +221,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             rela.r_offset
                         };
                         let r_offset = match sec_dels {
-                            Some(sd) => sd.remap(rela.r_offset),
+                            Some(sd) => sd.remap(rela.r_offset.into()).get(),
                             None => mapped,
                         };
                         let mut r_offset = legacy.as_ref().map_or(r_offset, |array| array.offset(r_offset));
@@ -541,7 +541,9 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                             (
                                                 section_sym[tp.out_sec.output_index()],
                                                 (tp.offset as i64)
-                                                    .wrapping_add(deletions.remap(input, local.st_value) as i64)
+                                                    .wrapping_add(
+                                                        deletions.remap(input, local.st_value.into()).get() as i64
+                                                    )
                                                     .wrapping_add(addend)
                                                     .wrapping_sub(rela.r_addend),
                                             )
@@ -569,13 +571,15 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                         Some(tp) => (
                                             section_sym[tp.out_sec.output_index()],
                                             (tp.offset
-                                                + deletions.remap(
-                                                    InputSectionId::from_usize_unchecked(
-                                                        fi,
-                                                        obj.sym_shndx(si) as usize,
-                                                    ),
-                                                    local.st_value,
-                                                )) as i64,
+                                                + deletions
+                                                    .remap(
+                                                        InputSectionId::from_usize_unchecked(
+                                                            fi,
+                                                            obj.sym_shndx(si) as usize,
+                                                        ),
+                                                        local.st_value.into(),
+                                                    )
+                                                    .get()) as i64,
                                         ),
                                         None => (0, 0),
                                     },

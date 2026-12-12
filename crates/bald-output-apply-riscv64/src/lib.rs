@@ -30,6 +30,7 @@ use bald_elf_types::{
 };
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId, SymbolValue};
+use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_apply_util::read32;
@@ -319,7 +320,7 @@ pub fn apply_section<'link, const BE: bool>(
     // Where an initial-exec rewrite put its auipc, for the load that follows.
     let mut initial_exec_base: FxHashMap<u64, i64> = FxHashMap::default();
     for rela in relas.iter().filter(|rela| rela.rtype() == R_RISCV_TLSDESC_HI20) {
-        let mapped = sec_dels.map_or(rela.r_offset, |section| section.remap(rela.r_offset));
+        let mapped = sec_dels.map_or(rela.r_offset, |section| section.remap(rela.r_offset.into()).get());
         let p = (job.addr + mapped) as i64;
         let target = InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym()));
         // The scan refuses a library's descriptor with an addend.
@@ -342,9 +343,10 @@ pub fn apply_section<'link, const BE: bool>(
         if !is_pcrel_hi20(rela.rtype()) {
             continue;
         }
-        let (mapped, deleted) =
-            remapper.as_mut().map_or((rela.r_offset, false), |cursor| cursor.remap_deleted(rela.r_offset));
-        let p = (job.addr + mapped) as i64;
+        let (mapped, deleted) = remapper
+            .as_mut()
+            .map_or((RelaxedOffset(rela.r_offset), false), |cursor| cursor.remap_deleted(InputOffset(rela.r_offset)));
+        let p = (job.addr + mapped.0) as i64;
         let v = match rela.rtype() {
             // A deleted `auipc` means the planner made this pair
             // gp-relative; the low part reads its value from here, so this
@@ -399,7 +401,7 @@ pub fn apply_section<'link, const BE: bool>(
                     anyhow::anyhow!("{}: R_RISCV_ALIGN at {:#x} has invalid padding", obj.name, { rela.r_offset })
                 })?
             };
-            let end = sec_dels.map_or(rela.r_offset + n, |d| d.remap_boundary(rela.r_offset + n));
+            let end = sec_dels.map_or(rela.r_offset + n, |d| d.remap_boundary((rela.r_offset + n).into()).get());
             if (job.addr + end) & (align - 1) != 0 {
                 bail!(
                     "{}: R_RISCV_ALIGN at {:#x} does not align after relaxation: its \
@@ -412,7 +414,7 @@ pub fn apply_section<'link, const BE: bool>(
             // relaxation kept can end inside an instruction. Write fresh
             // ones, as lld and mold do.
             if let Some(d) = sec_dels {
-                let (start, end) = (d.remap_boundary(rela.r_offset) as usize, end as usize);
+                let (start, end) = (d.remap_boundary(rela.r_offset.into()).get() as usize, end as usize);
                 if end - start < n as usize {
                     let mut at = start;
                     while at + 4 <= end {
@@ -427,8 +429,10 @@ pub fn apply_section<'link, const BE: bool>(
             continue;
         }
         let (mapped, deleted, rebased) =
-            remapper.as_mut().map_or((rela.r_offset, false, None), |cursor| cursor.relocation(rela.r_offset));
-        let off = mapped as usize;
+            remapper.as_mut().map_or((RelaxedOffset(rela.r_offset), false, None), |cursor| {
+                cursor.relocation(InputOffset(rela.r_offset))
+            });
+        let off = mapped.0 as usize;
         // Every field is at most 8 bytes: only near the end does its width
         // matter.
         if dst.len() < off.saturating_add(8)
@@ -462,7 +466,7 @@ pub fn apply_section<'link, const BE: bool>(
                 continue;
             }
         }
-        let p = (job.addr + mapped) as i64;
+        let p = (job.addr + mapped.0) as i64;
         let err = |what: &str| {
             anyhow::anyhow!(
                 "{}: riscv relocation {} against `{}` {}",
@@ -563,7 +567,14 @@ pub fn apply_section<'link, const BE: bool>(
                     if !(-2048..2048).contains(&v) {
                         return Err(err(&format!("is out of {base} range after relaxation")));
                     }
-                    insn = set_rs1(insn, reg);
+                    insn = set_rs1(
+                        insn,
+                        match reg {
+                            RebaseKind::RiscvGp => 3,
+                            RebaseKind::RiscvTp => 4,
+                            RebaseKind::LoongArchGotToAddi => return Err(err("has a foreign rebase")),
+                        },
+                    );
                 }
                 let insn = if matches!(rtype, R_RISCV_LO12_I | R_RISCV_PCREL_LO12_I | R_RISCV_TPREL_LO12_I) {
                     set_lo12_i(insn, v)
@@ -798,7 +809,7 @@ pub fn apply_section<'link, const BE: bool>(
                             base
                         } else {
                             recover_tlsdesc_bases(obj, shndx, values, symbol_flags, &mut initial_exec_base, |add| {
-                                (job.addr + sec_dels.map_or(add, |d| d.remap(add))) as i64
+                                (job.addr + sec_dels.map_or(add, |d| d.remap(add.into()).get())) as i64
                             })?;
                             *initial_exec_base.get(&label).ok_or_else(|| err("has no matching TLSDESC_ADD_LO12"))?
                         };

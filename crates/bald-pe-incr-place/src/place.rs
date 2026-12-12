@@ -12,12 +12,60 @@ use bald_pe_write_plan::NO_RVA;
 use rustc_hash::FxHashMap;
 
 /// A placed section of the changed object.
-pub struct Placed {
+#[repr(transparent)]
+pub struct Placed(Placement);
+
+/// Read-only coordinates. A boundary can move only by giving up its bytes.
+pub struct Placement {
     pub section: usize,
     pub out: u32,
     pub off: u64,
     pub capacity: u64,
-    pub code: bool,
+    backing: Backing,
+}
+
+impl std::ops::Deref for Placed {
+    type Target = Placement;
+
+    fn deref(&self) -> &Placement {
+        &self.0
+    }
+}
+
+enum Backing {
+    ZeroFill { code: bool },
+    Initialized { code: bool },
+}
+
+/// Only initialized placements can supply bytes to the image writer.
+pub struct FileBacked<'a>(&'a Placed);
+
+impl Placed {
+    pub fn move_boundary(&mut self, off: u64) {
+        self.0.off = off;
+        self.0.capacity = 0;
+    }
+
+    pub fn file_backed(&self) -> Option<FileBacked<'_>> {
+        match self.backing {
+            Backing::ZeroFill { .. } => None,
+            Backing::Initialized { .. } => Some(FileBacked(self)),
+        }
+    }
+
+    fn code(&self) -> bool {
+        match self.backing {
+            Backing::Initialized { code } | Backing::ZeroFill { code } => code,
+        }
+    }
+}
+
+impl FileBacked<'_> {
+    pub fn padding(&self, raw: u64) -> (usize, u64, bool) {
+        // A reused gap may extend into the loader's zero-filled tail.
+        let p = self.0;
+        (p.capacity.min(raw.saturating_sub(p.off)) as usize, p.off, p.code())
+    }
 }
 
 pub struct Layout {
@@ -447,7 +495,7 @@ pub fn place(
         let size = if bss { u64::from(header.virtual_size).max(len) } else { len };
         // Initialized contents must end within the file bytes: an old `.bss`
         // slot or a freed gap past them does not hold them, the reserve does.
-        let in_file = |off: u64| bss || off + size <= state.outputs[out as usize].raw;
+        let in_file = |off: u64| bss || off.checked_add(size).is_some_and(|end| end <= state.outputs[out as usize].raw);
         // An output section no input filled in the full link is not in the
         // image: it has no address, so only empty sections may join it.
         if size != 0 && state.outputs[out as usize].rva == 0 {
@@ -591,7 +639,11 @@ pub fn place(
         // The loader zero-fills a section past its file bytes: initialized
         // contents there, such as a `.bss` slot whose input gained an
         // initializer, would read as zero.
-        if !bss && size != 0 && off + size > state.outputs[out as usize].raw {
+        let backing = if bss {
+            Backing::ZeroFill { code }
+        } else if size == 0 || in_file(off) {
+            Backing::Initialized { code }
+        } else {
             return Err(bald_relink_reason::Decline::new(
                 bald_relink_reason::Kind::Capacity,
                 format!(
@@ -602,9 +654,9 @@ pub fn place(
                 ),
             )
             .into());
-        }
+        };
         sections.push(SectionState { key: keys[si].clone(), out, off, len, capacity });
-        placed.push(Placed { section: si, out, off, capacity, code: header.characteristics & IMAGE_SCN_CNT_CODE != 0 });
+        placed.push(Placed(Placement { section: si, out, off, capacity, backing }));
     }
     sections.extend(gaps.rest(|key| reused.contains(key)));
     for (output, cursor) in state.outputs.iter_mut().zip(cursors) {
@@ -675,7 +727,7 @@ pub fn place(
         match pinned.get(&name_key) {
             Some(pin) => {
                 if pin.rva != actual[i] {
-                    if !at[&si].code
+                    if !at[&si].code()
                         || pin.thunk_room < jump_len
                         || symbol.value == 0
                             && !pin.rva.is_multiple_of(align_of_characteristics(object.sections[si].characteristics))
@@ -831,7 +883,7 @@ pub fn place(
             let p = at[&si];
             let thunk_room = match pin {
                 Some(pin) if pin.rva != rva => pin.thunk_room,
-                _ if !p.code => 0,
+                _ if !p.code() => 0,
                 _ => {
                     let end = state.outputs[p.out as usize].rva + p.off + p.capacity;
                     let next = externals.get(n + 1).filter(|next| next.0 == si).map_or(end, |next| next.1);
@@ -893,4 +945,15 @@ pub fn place(
         gone_names,
         comdats,
     })
+}
+
+#[test]
+fn padding_stops_at_the_file_boundary() {
+    let mut p =
+        Placed(Placement { section: 0, out: 0, off: 8, capacity: 16, backing: Backing::Initialized { code: false } });
+    assert_eq!(p.file_backed().unwrap().padding(12), (4, 8, false));
+    p.move_boundary(2);
+    assert_eq!(p.file_backed().unwrap().padding(12), (0, 2, false));
+    p.0.backing = Backing::ZeroFill { code: false };
+    assert!(p.file_backed().is_none());
 }

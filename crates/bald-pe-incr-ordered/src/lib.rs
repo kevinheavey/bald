@@ -2,10 +2,13 @@
 use bald_pe_incr_sections::backing;
 mod bounds;
 pub mod content;
+pub mod moved;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
 use bald_pe_incr_model::{SectionState, keys::section_keys};
-use bald_pe_incr_ordered_state::{CALLBACKS, Owner, Row, TLS, group, namespace, tracked_group};
+use bald_pe_incr_ordered_state::{
+    ActiveGroups, CALLBACKS, MovableOwners, OrderedGroup, Owner, Row, TLS, group, namespace, tracked_group,
+};
 use bald_pe_incr_state::state::State;
 use bald_relink_reason::{Decline, Kind};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -16,11 +19,11 @@ fn geometry(oi: usize, object: &CoffObject<'_>, keys: &[Vec<u8>], registries: &[
     for (si, header) in object.sections.iter().enumerate() {
         let name = object.section_name_at(si);
         if let Some(id) = tracked_group(name, registries) {
-            groups |= 1 << id;
-            bald_cache_codec::write_blob(&mut bytes[id], name);
-            bald_cache_codec::write_blob(&mut bytes[id], &keys[si]);
+            groups |= id.bit();
+            bald_cache_codec::write_blob(&mut bytes[id.index()], name);
+            bald_cache_codec::write_blob(&mut bytes[id.index()], &keys[si]);
             for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
-                bytes[id].extend_from_slice(&value.to_le_bytes());
+                bytes[id.index()].extend_from_slice(&value.to_le_bytes());
             }
         }
     }
@@ -59,18 +62,36 @@ pub fn affected(
     state: &mut State,
     objects: &[(usize, CoffObject<'_>)],
 ) -> Result<Vec<u32>, Decline> {
+    // Include namespaces introduced by the edit in the existing geometry
+    // probe. Ordinary sections need neither a lookup nor an owner record.
+    let mut tracked = false;
+    for (_, object) in objects {
+        for (si, header) in object.sections.iter().enumerate() {
+            let name = object.section_name_at(si);
+            if group(name).is_none() {
+                continue;
+            }
+            if tracked_group(name, &state.groups).is_some() {
+                tracked = true;
+            } else if header.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT == 0
+                && !bald_coff_types::section_family::is_pdata(name)
+            {
+                let prefix = namespace(name);
+                let at = state.groups.partition_point(|g| g.as_slice() < prefix);
+                state.groups.insert(at, prefix.to_vec());
+                tracked = true;
+            }
+        }
+    }
     if state.ordered.is_none() {
-        if !objects
-            .iter()
-            .any(|(_, o)| (0..o.sections.len()).any(|si| tracked_group(o.section_name_at(si), &state.groups).is_some()))
-        {
+        if !tracked {
             return Ok(Vec::new());
         }
         state.ordered =
             Some(Box::new(bald_pe_incr_ordered_state::Groups::new(bald_pe_incr_ordered_state::Proof::default())));
     }
     let groups = state.ordered.as_ref().unwrap();
-    let mut active = 0;
+    let mut active = ActiveGroups::default();
     for (oi, object) in objects {
         let old = groups.owner(*oi as u32).ok_or("ordered owner proof is unreadable")?;
         if old.is_none() && !(0..object.sections.len()).any(|si| group(object.section_name_at(si)).is_some()) {
@@ -90,16 +111,16 @@ pub fn affected(
         }
         let keys = state.section_keys.get(*oi, object.data, || section_keys(par, object, &roles));
         let now = geometry(*oi, object, &keys, &state.groups);
-        for id in 0..2 {
-            if old.map_or([0; 16], |o| o.shapes[id]) != now.shapes[id] {
-                active |= 1 << id;
+        for id in OrderedGroup::ALL {
+            if old.map_or([0; 16], |o| o.shapes[id.index()]) != now.shapes[id.index()] {
+                active.insert(id);
             }
         }
     }
     // GNU's CRT markers are linker-script symbols whose users may be in cold
     // objects. Body edits retain their coordinates; changing table geometry
     // needs the full script-symbol replay before those users can be rebound.
-    if active & (1 << CALLBACKS) != 0
+    if active.contains(CALLBACKS)
         && state.symtab_policy.first().copied().unwrap_or(0) & 8 != 0
         && state.merges.iter().any(|(name, out)| name == b".CRT" && state.outputs[*out as usize].name == b".rdata")
     {
@@ -108,18 +129,19 @@ pub fn affected(
     let cold_ordered = objects
         .iter()
         .any(|(oi, _)| state.objects[*oi].detail.is_none() && groups.owner(*oi as u32).flatten().is_some());
-    if active == 0 && !cold_ordered {
+    if active.is_empty() && !cold_ordered {
         return Ok(Vec::new());
     }
     let participants =
-        groups.participants(active, state.objects.len()).ok_or("ordered participant proof is unreadable")?;
-    let missing: Vec<_> = participants.into_iter().filter(|oi| !state.in_patch.contains(&(*oi as usize))).collect();
-    if !missing.is_empty() {
+        groups.participants(active.mask(), state.objects.len()).ok_or("ordered participant proof is unreadable")?;
+    let mut missing: Vec<_> = participants.into_iter().filter(|oi| !state.in_patch.contains(&(*oi as usize))).collect();
+    if !missing.is_empty() && !active.callbacks_only() {
+        missing.sort_unstable();
         return Ok(missing);
     }
     let mut previous = Vec::new();
-    for id in 0..2 {
-        let mut rows = if active & (1 << id) != 0 {
+    for id in OrderedGroup::ALL {
+        let mut rows = if active.contains(id) {
             groups.proof.rows(id).ok_or("ordered placement proof is unreadable")?
         } else {
             let mut rows = Vec::new();
@@ -132,13 +154,13 @@ pub fn affected(
         };
         rows.retain(|row| !groups.updates.contains_key(&row.owner));
         for rows_by_group in groups.changed_rows.values() {
-            rows.extend(rows_by_group[id].iter().cloned());
+            rows.extend(rows_by_group[id.index()].iter().cloned());
         }
         if rows.iter().any(|r| r.owner as usize >= state.objects.len() || r.output as usize >= state.outputs.len()) {
             return Err("ordered contribution has invalid ownership".into());
         }
         rows.retain(|row| {
-            active & (1 << id) != 0
+            active.contains(id)
                 || state.in_patch.contains(&(row.owner as usize)) && state.objects[row.owner as usize].detail.is_none()
         });
         for row in &mut rows {
@@ -156,9 +178,18 @@ pub fn affected(
         }
         previous.extend(rows);
     }
+    // Unchanged owners of CRT entries only keep out of the patch, their
+    // entries moved (`moved`), once their names' users are in it.
+    let movable =
+        match MovableOwners::prove(active, &previous, missing, |rows, owners| moved::users(state, rows, owners)) {
+            Ok(proof) => proof,
+            Err(replay) => return Ok(replay),
+        };
     let groups = state.ordered.as_mut().unwrap();
     groups.active = active;
     groups.previous = previous;
+    groups.moved = movable;
+    groups.moves.clear();
     Ok(Vec::new())
 }
 
@@ -171,7 +202,7 @@ pub fn project(
     headers: &bald_pe_incr_tables::headers::Headers,
     image: &mut bald_pe_incr_image::image::Image<'_>,
 ) -> Result<Option<bald_pe_incr_tables::headers::Headers>, Decline> {
-    let Some(groups) = state.ordered.as_ref().filter(|g| g.active != 0) else {
+    let Some(groups) = state.ordered.as_ref().filter(|g| !g.active.is_empty()) else {
         return Ok(None);
     };
     let active = groups.active;
@@ -202,8 +233,8 @@ pub fn project(
             } else {
                 header.size_of_raw_data
             };
-            targets[si] = Some((id, rows[id].len()));
-            rows[id].push(Row {
+            targets[si] = Some((id, rows[id.index()].len()));
+            rows[id.index()].push(Row {
                 owner: *oi as u32,
                 ordinal: si as u32,
                 output: 0,
@@ -220,12 +251,14 @@ pub fn project(
                 && symbol.section_number > 0
                 && let Some((id, at)) = targets[symbol.section_number as usize - 1]
             {
-                rows[id][at]
+                rows[id.index()][at]
                     .definitions
                     .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)), symbol.value));
             }
         }
     }
+    let moved = |row: &&Row| groups.moved.contains(row.owner);
+    rows[CALLBACKS.index()].extend(groups.previous.iter().filter(moved).cloned());
     for row in rows.iter_mut().flatten() {
         row.definitions.sort_unstable_by_key(|d| d.0);
         row.definitions.dedup_by_key(|d| d.0);
@@ -233,12 +266,12 @@ pub fn project(
     let mut extents = groups.extents;
     let mut named_extents = groups.named_extents.clone();
     let mut updated = None;
-    for id in 0..2 {
-        if active & (1 << id) == 0 {
+    for id in OrderedGroup::ALL {
+        if !active.contains(id) {
             continue;
         }
         let mut tables: std::collections::BTreeMap<Vec<u8>, (Vec<Row>, Vec<&Row>)> = Default::default();
-        for row in std::mem::take(&mut rows[id]) {
+        for row in std::mem::take(&mut rows[id.index()]) {
             tables.entry(namespace(&row.name).to_vec()).or_default().0.push(row);
         }
         for row in groups.previous.iter().filter(|r| group(&r.name) == Some(id)) {
@@ -265,6 +298,14 @@ pub fn project(
                 return Err("ordered group has an overlapping foreign contribution".into());
             }
             let out = &mut state.outputs[output as usize];
+            // Losing a private code contribution can invalidate a retained
+            // COMDAT pointer. Public-definition replay cannot prove it safe.
+            if out.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 && !old.is_empty() {
+                let current: FxHashSet<_> = table_rows.iter().map(|r| (r.owner, &r.key)).collect();
+                if old.iter().any(|r| r.definitions.is_empty() && !current.contains(&(r.owner, &r.key))) {
+                    return Err("an ordered private code contribution disappeared".into());
+                }
+            }
             let (start, old_end) = match extent {
                 Some((saved_output, start, capacity)) if saved_output == output => (start, start + capacity),
                 Some(_) => return Err("ordered storage changed output section".into()),
@@ -293,13 +334,14 @@ pub fn project(
                     .iter()
                     .position(|h| u64::from(h.rva) == out.rva)
                     .ok_or("callback output header is absent")?;
-                let initialized = objects.iter().any(|(_, object)| {
-                    object.sections.iter().enumerate().any(|(si, h)| {
-                        namespace(object.section_name_at(si)) == table.as_slice()
-                            && h.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-                            && h.size_of_raw_data != 0
-                    })
-                });
+                let initialized = old.iter().any(|r| moved(r) && r.len != 0)
+                    || objects.iter().any(|(_, object)| {
+                        object.sections.iter().enumerate().any(|(si, h)| {
+                            namespace(object.section_name_at(si)) == table.as_slice()
+                                && h.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
+                                && h.size_of_raw_data != 0
+                        })
+                    });
                 if let Some(backed) = backing::ensure(out, current, number, end, initialized, image)? {
                     updated = Some(backed);
                 }
@@ -409,7 +451,7 @@ pub fn project(
             } else if let Some(extent) = extent {
                 named_extents.insert(table, extent);
             }
-            rows[id].extend(table_rows);
+            rows[id.index()].extend(table_rows);
         }
     }
     let groups = state.ordered.as_mut().unwrap();
@@ -427,8 +469,13 @@ pub fn project(
     }
     groups.extents = extents;
     groups.named_extents = named_extents;
-    groups.projected =
-        rows.into_iter().enumerate().filter(|(id, _)| active & (1 << id) != 0).flat_map(|(_, rows)| rows).collect();
+    groups.projected = OrderedGroup::ALL
+        .into_iter()
+        .zip(rows)
+        .filter(|(id, _)| active.contains(*id))
+        .flat_map(|(_, rows)| rows)
+        .collect();
+    moved::commit(state)?;
     Ok(updated)
 }
 
@@ -442,8 +489,8 @@ pub fn clear(
     let Some(groups) = &state.ordered else {
         return Ok(());
     };
-    for id in 0..2 {
-        if groups.active & (1 << id) == 0 {
+    for id in OrderedGroup::ALL {
+        if !groups.active.contains(id) {
             continue;
         }
         for rows in [&groups.previous, &groups.projected] {

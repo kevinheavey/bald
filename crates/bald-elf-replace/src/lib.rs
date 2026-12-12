@@ -46,6 +46,7 @@ pub struct Options<'a> {
     /// among the changed ones.
     pub movable: &'a rustc_hash::FxHashSet<Vec<u8>>,
     /// Closed function names whose original weak provider is being superseded.
+    pub order: &'a rustc_hash::FxHashMap<String, usize>,
     pub promotions: &'a [Vec<u8>],
     /// The room the full link left: what the loader protects after
     /// relocation, and after the unwind records.
@@ -65,7 +66,7 @@ pub struct Options<'a> {
     /// its imports are those of the sections such a link would keep.
     pub kept: Option<Kept<'a>>,
     /// Where the image's link sent branches on to (`--branch-to-branch`).
-    pub routes: Option<&'a bald_elf_replace_routes::Routes>,
+    pub routes: &'a bald_elf_replace_routes::ValidatedBranchRoutes,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -220,6 +221,7 @@ pub fn patch(
         unused: options.unused.clone(),
         unfold: movable.clone(),
         promotions: options.promotions,
+        order: &|k| options.order.get(&changed[k.0].key).copied().map(bald_elf_replace_copies::LinkOrder),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
     };
     let shared = options.shared.is_some();
@@ -232,7 +234,7 @@ pub fn patch(
     }
     // A call the link sent on to code here goes to this address still: a
     // function that moves leaves a jump to where it goes, or the link runs.
-    if let Some(routes) = routes {
+    if let Some(routes) = routes.destinations() {
         let replaced = changed.iter().flat_map(|c| c.old.replaced());
         let sent = replaced.flat_map(|&(start, size, _)| routes.within(start, size));
         if sent.copied().any(|to| !plan.thunks.iter().any(|&(at, _)| at == to)) {

@@ -61,7 +61,17 @@ pub fn displaced(
                 }
                 // A difference's field mixes both operands and an addend;
                 // conservatively keep either public operand at its body.
-                if paired || difference || has_addend(arm, r, addend, bytes) {
+                // A direct load or address computation can read bytes
+                // even in __text. An entry jump only serves a call.
+                let direct = if arm {
+                    matches!(r.r_type(), ARM64_RELOC_PAGE21 | ARM64_RELOC_PAGEOFF12)
+                } else {
+                    matches!(
+                        r.r_type(),
+                        X86_64_RELOC_SIGNED | X86_64_RELOC_SIGNED_1 | X86_64_RELOC_SIGNED_2 | X86_64_RELOC_SIGNED_4
+                    )
+                };
+                if paired || difference || direct || has_addend(arm, r, addend, bytes) {
                     result.insert(names.get(InputSymbolId::from_indices_unchecked(oi, r.symbolnum() as usize)));
                 }
             }

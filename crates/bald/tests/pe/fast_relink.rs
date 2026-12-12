@@ -88,7 +88,7 @@ fn pdb_len(t: &P) -> u64 {
 }
 
 fn drop_cache(t: &P) {
-    fs::remove_file(t.path("app.exe.bald-cache.d/app.exe.bald-cache")).unwrap();
+    fs::remove_file(t.path(".app.exe.bald-cache.d/app.exe.bald-cache")).unwrap();
 }
 
 fn set_mtime(path: &Path, time: SystemTime) {
@@ -141,8 +141,8 @@ fn null_touch_changed_input_and_side_output_recovery() {
     for name in [
         "app.pdb",
         "app.exe",
-        "app.exe.bald-cache.d/app.exe.bald-cache",
-        "app.exe.bald-cache.d/app.exe.bald-cache.pe-outputs",
+        ".app.exe.bald-cache.d/app.exe.bald-cache",
+        ".app.exe.bald-cache.d/app.exe.bald-cache.pe-outputs",
     ] {
         fs::remove_file(t.path(name)).unwrap();
         // Windows restores a deleted image or PDB from the copy kept beside
@@ -289,7 +289,7 @@ fn fifos_beside_the_cache_hold_no_relink_state() {
     for suffix in [".pe-churn", ".pe-incr", ".pe-outputs", ".pe-patch", ".pe-hot", ".pe-warnings"] {
         let o = t.cc("entry.c", &format!("int entry(void){{return {value};}}"));
         link(&t, &o, &[]);
-        let fifo = t.path(&format!("app.exe.bald-cache.d/app.exe.bald-cache{suffix}"));
+        let fifo = t.path(&format!(".app.exe.bald-cache.d/app.exe.bald-cache{suffix}"));
         let _ = fs::remove_file(&fifo);
         if !Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()) {
             return;
@@ -368,7 +368,7 @@ fn corrupted_patch_and_replaced_pdb_force_safe_full_link() {
     set_mtime(&path, mtime);
     assert!(!null(&link(&t, &o, &[])));
     for broken in [vec![], b"notstate".to_vec(), vec![0xff; 300]] {
-        fs::write(t.path("app.exe.bald-cache.d/app.exe.bald-cache.pe-patch"), broken).unwrap();
+        fs::write(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-patch"), broken).unwrap();
         t.cc("entry.c", "int entry(void){return 43;}");
         assert!(!patched(&link(&t, &o, &[])));
         drop_cache(&t);
@@ -1901,6 +1901,87 @@ fn a_string_literal_another_object_keeps_using_patches() {
     assert_exit(&t, 104);
 }
 
+/// As above, then the object the kept literal stands for changes, still
+/// with its copy: a literal's name spells its contents, so its copy is the
+/// image's, which stays.
+#[test]
+fn a_kept_string_literal_survives_its_providers_edit() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let literal = |text: &str| {
+        format!(
+            ".section .rdata,\"dr\",discard,\"??_C@_05{text}@\"\n.globl \"??_C@_05{text}@\"\n\"??_C@_05{text}@\":\n.asciz \"{text}\"\n"
+        )
+    };
+    let first = |text: &str| t.cc("first.s", &format!(".text\n.globl first\nfirst: retq\n{}", literal(text)));
+    let user = |pad: u32| {
+        t.cc(
+            "user.s",
+            &format!(
+                ".text\n.globl entry\nentry: {}leaq \"??_C@_05hello@\"(%rip),%rax\nmovzbl (%rax),%eax\nretq\n{}",
+                "nop\n".repeat(pad as usize),
+                literal("hello")
+            ),
+        )
+    };
+    let o = first("hello");
+    let u = user(0);
+    let u = u.to_str().unwrap().to_owned();
+    link_replacing(&t, &o, &[&u]);
+    assert_exit(&t, 104);
+    first("world");
+    assert_patched(&link_replacing(&t, &o, &[&u]), "a renamed literal another object uses");
+    assert_exit(&t, 104);
+    user(3);
+    assert_patched(&link_replacing(&t, &o, &[&u]), "the kept literal's provider changed");
+    assert_exit(&t, 104);
+}
+
+/// Godot's version bump: archive members' first edits. One renames the
+/// literal whose copy the image has; another, which still has its own copy,
+/// changes in the same link, and an unchanged object uses the literal too.
+/// The changed member's copy takes the name over, as a full link's would.
+#[test]
+fn a_literal_a_changed_member_still_uses_patches() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let literal = |text: &str| {
+        format!(
+            ".section .rdata,\"dr\",discard,\"??_C@_05{text}@\"\n.globl \"??_C@_05{text}@\"\n\
+             \"??_C@_05{text}@\":\n.asciz \"{text}\"\n"
+        )
+    };
+    let first = |text: &str| {
+        let body = format!(".text\n.globl first\nfirst: leaq \"??_C@_05{text}@\"(%rip),%rax\nretq\n{}", literal(text));
+        t.llvm_ar("first.lib", &[&t.cc("first.s", &body)])
+    };
+    let user = |pad: usize| {
+        let body = format!(
+            ".text\n.globl user\nuser: {}leaq \"??_C@_05hello@\"(%rip),%rax\nretq\n{}",
+            "nop\n".repeat(pad),
+            literal("hello")
+        );
+        t.llvm_ar("user.lib", &[&t.cc("user.s", &body)])
+    };
+    let main = t.cc(
+        "main.s",
+        ".text\n.globl entry\nentry: subq $40,%rsp\ncall first\ncall user\n\
+         leaq \"??_C@_05hello@\"(%rip),%rax\nmovzbl (%rax),%eax\naddq $40,%rsp\nretq\n",
+    );
+    let (a, b) = (first("hello"), user(0));
+    let extra = [a.to_str().unwrap(), b.to_str().unwrap()];
+    link_replacing(&t, &main, &extra);
+    assert_exit(&t, 104);
+    first("world");
+    user(1);
+    assert_patched(&link_replacing(&t, &main, &extra), "a renamed literal a changed member has");
+    assert_exit(&t, 104);
+}
+
 /// A large table no external name pins (a `static` array: Godot's
 /// translations) grows into the room the full link left past it, in place:
 /// no reserve holds it.
@@ -2100,7 +2181,8 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");
     link_replacing(&t, &o, &[]);
-    for name in ["app.exe.bald-cache.d/app.exe.bald-cache.pe-patch", "app.exe.bald-cache.d/app.exe.bald-cache.pe-incr"]
+    for name in
+        [".app.exe.bald-cache.d/app.exe.bald-cache.pe-patch", ".app.exe.bald-cache.d/app.exe.bald-cache.pe-incr"]
     {
         fs::write(t.path(name), [0xff; 64]).unwrap();
     }
@@ -2854,7 +2936,7 @@ fn reserves_that_run_out_grow() {
     let out = link_nopdb(&t, &[&entry, &helper(60000)]);
     assert_full(&out, "reserve run out");
     assert!(stderr(&out).contains("the reserve of .text is full"), "{}", stderr(&out));
-    let scales = fs::read_to_string(t.path("app.exe.bald-cache.d/app.exe.bald-cache.pe-reserve")).unwrap();
+    let scales = fs::read_to_string(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-reserve")).unwrap();
     assert!(scales.contains(".text 2"), "{scales}");
     let text_size = |exe: &Path| {
         let sections = readobj(&["--sections"], exe);
@@ -3344,6 +3426,41 @@ fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
     }
 }
 
+/// Bald run as MinGW's `ld.lld` keeps `--gc-sections` with `--incremental`:
+/// a COMDAT section nothing references is discarded, as with
+/// `--no-incremental`.
+#[test]
+fn ld_lld_gc_sections_discards_unreferenced_sections_with_incremental() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    // Bald run as MinGW's ld.lld: a symlink, or a copy where there are none.
+    let ld_lld = t.path(&format!("ld.lld{}", std::env::consts::EXE_SUFFIX));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(bald_executable(), &ld_lld).unwrap();
+    #[cfg(not(unix))]
+    fs::copy(bald_executable(), &ld_lld).unwrap();
+    let input = t.assemble(
+        "gc",
+        "x86_64-w64-windows-gnu",
+        ".text\n.globl _start\n_start: mov $42, %eax\nret\n\
+         .section .text$gc_unused,\"xr\",discard,gc_unused\n.globl gc_unused\ngc_unused: ret\n",
+    );
+    for mode in ["--no-incremental", "--incremental"] {
+        let image = t.path(&format!("gc{mode}.exe"));
+        let output = Command::new(&ld_lld)
+            .args(["--no-fork", "-m", "i386pep", "-e", "_start", "--gc-sections", mode, "-o"])
+            .arg(&image)
+            .arg(&input)
+            .env_remove("BALD_CACHE")
+            .output()
+            .unwrap();
+        assert_ok(&output);
+        assert!(!readobj(&["--symbols"], &image).contains("Name: gc_unused"), "{mode} retained unused code");
+    }
+}
+
 /// Data that only objects of the same patch use may move: they are all
 /// relocated against its new place.
 #[test]
@@ -3533,7 +3650,7 @@ fn link_maps_patch_only_with_fixed_contribution_and_symbol_geometry() {
         assert!(null(&link_replacing(&t, &object, &flags)));
         scratch();
         assert_full(&link_replacing(&t, &object, &flags), "scratch replaced PDB");
-        let cache = t.path("app.exe.bald-cache.d/app.exe.bald-cache");
+        let cache = t.path(".app.exe.bald-cache.d/app.exe.bald-cache");
         let retained = PathBuf::from(format!("{}.relink-map", cache.display()));
         let original = fs::read(&retained).unwrap();
         let mut broken = original.clone();
@@ -3569,7 +3686,7 @@ fn map_recovery_preserves_other_side_guards_and_binds_destination_paths() {
     fs::write(t.path("app.pdb"), pdb).unwrap();
     fs::remove_file(t.path("first.map")).unwrap();
     assert_full(&link_replacing(&t, &object, &[&first, "/export:entry"]), "PDB edit alongside missing map");
-    let artifact = t.path("app.exe.bald-cache.d/app.exe.bald-cache.relink-map");
+    let artifact = t.path(".app.exe.bald-cache.d/app.exe.bald-cache.relink-map");
     let old_destination = fs::read(&artifact).unwrap();
     let image = read(&t, "app.exe");
     assert_full(&link_replacing(&t, &object, &[&second, "/export:entry"]), "new map destination");

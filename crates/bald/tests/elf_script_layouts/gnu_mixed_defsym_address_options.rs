@@ -31,3 +31,23 @@ fn ordered_defsyms_see_the_address_options() {
         }
     }
 }
+
+#[test]
+fn positional_layouts_inherit_the_same_page_size_as_ordered_defsyms() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    t.compile("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    for (name, script) in [
+        ("assign.ld", "pages = CONSTANT(COMMONPAGESIZE);"),
+        ("sections.ld", "SECTIONS { pages = CONSTANT(COMMONPAGESIZE); .text : { *(.text) } }"),
+    ] {
+        let path = t.path(name);
+        std::fs::write(&path, script).unwrap();
+        let exe = t.link_ok(&["-flavor", "ld.bfd", "-zcommon-page-size=0x2000", path.to_str().unwrap()]);
+        let symbols = readelf_stdout(&["-sW"], &exe);
+        let line = symbols.lines().find(|line| line.ends_with(" pages")).unwrap_or_else(|| panic!("{symbols}"));
+        assert_eq!(u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap(), 0x2000, "{name}");
+    }
+}

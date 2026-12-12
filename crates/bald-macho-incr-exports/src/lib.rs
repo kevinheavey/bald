@@ -5,15 +5,13 @@
 
 use bald_binary_read::leb128::read_uleb128;
 use bald_macho_core::OutputMode;
-use bald_macho_dyld::Export;
+use bald_macho_dyld::{Export, ExportKind};
 use bald_macho_exports::ExportInputs;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-const KIND_THREAD_LOCAL: u64 = 0x01;
-const KIND_ABSOLUTE: u64 = 0x02;
 const WEAK_DEFINITION: u64 = 0x04;
 
 pub struct Request<'a> {
@@ -30,6 +28,48 @@ pub struct Request<'a> {
 
 /// An entry's flags and value.
 type Terminal = (u64, u64);
+
+#[derive(Clone, Copy)]
+enum ExportBinding {
+    Absent,
+    Strong,
+    Weak,
+}
+
+impl ExportBinding {
+    fn of(entry: Option<Terminal>) -> Self {
+        match entry {
+            None => Self::Absent,
+            Some((flags, _)) if flags & WEAK_DEFINITION != 0 => Self::Weak,
+            Some(_) => Self::Strong,
+        }
+    }
+
+    fn check(
+        self,
+        next: Self,
+        name: &[u8],
+        weak_defines: bool,
+        local_got: impl FnOnce() -> bool,
+    ) -> Result<(), String> {
+        match (self, next) {
+            (Self::Weak, Self::Absent) => Err(format!("{} loses its weak export", String::from_utf8_lossy(name))),
+            (Self::Absent | Self::Strong | Self::Weak, Self::Weak) if !weak_defines => {
+                Err(format!("{} becomes the image's first weak export", String::from_utf8_lossy(name)))
+            }
+            // Direct callers of a formerly strong definition lack dyld bindings.
+            (Self::Absent | Self::Strong, Self::Weak) => {
+                Err("a new weak export needs fresh dyld coalescing bindings".into())
+            }
+            (Self::Weak, Self::Strong) if local_got() => {
+                Err("a former weak export needs fresh dyld coalescing bindings".into())
+            }
+            (Self::Weak, Self::Weak | Self::Strong) | (Self::Absent | Self::Strong, Self::Absent | Self::Strong) => {
+                Ok(())
+            }
+        }
+    }
+}
 
 /// The new trie, or `None` when every entry the patch could touch is
 /// already as the full link would write it.
@@ -82,24 +122,10 @@ pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<
     for &name in &touched {
         let old = lookup(request.trie, name).ok_or("the export trie cannot be read")?;
         let new = wanted.get(name).copied();
-        match (old, new) {
-            // A weak copy elsewhere may now be the one to export; this
-            // patch does not know where it is.
-            (Some((flags, _)), None) if flags & WEAK_DEFINITION != 0 => {
-                return Err(format!("{} loses its weak export", String::from_utf8_lossy(name)));
-            }
-            (_, Some((flags, _))) if flags & WEAK_DEFINITION != 0 && !request.weak_defines => {
-                return Err(format!("{} becomes the image's first weak export", String::from_utf8_lossy(name)));
-            }
-            (Some((old_flags, _)), Some((new_flags, _)))
-                if old_flags & WEAK_DEFINITION != 0
-                    && new_flags & WEAK_DEFINITION == 0
-                    && request.state.local_got().any(|(used, _)| used.as_bytes() == name) =>
-            {
-                return Err("a former weak export needs fresh dyld coalescing bindings".into());
-            }
-            _ => same &= old == new,
-        }
+        ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
+            request.state.local_got().any(|(used, _)| used.as_bytes() == name)
+        })?;
+        same &= old == new;
     }
     if same {
         return Ok(None);
@@ -114,8 +140,11 @@ pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<
             name,
             addr: *addr,
             weak: flags & WEAK_DEFINITION != 0,
-            thread_local: flags & 3 == KIND_THREAD_LOCAL,
-            absolute: flags & 3 == KIND_ABSOLUTE,
+            kind: match flags & 3 {
+                1 => ExportKind::ThreadLocal,
+                2 => ExportKind::Absolute,
+                _ => ExportKind::Regular,
+            },
             reexport: None,
         })
         .collect();
@@ -149,13 +178,7 @@ pub fn flags(trie: &[u8], name: &[u8]) -> Result<Option<u64>, String> {
 }
 
 fn terminal(export: &Export<'_>) -> Terminal {
-    let kind = if export.thread_local {
-        KIND_THREAD_LOCAL
-    } else if export.absolute {
-        KIND_ABSOLUTE
-    } else {
-        0
-    };
+    let kind = export.kind as u64;
     let weak = if export.weak { WEAK_DEFINITION } else { 0 };
     (kind | weak, export.addr)
 }
@@ -173,12 +196,30 @@ fn node(trie: &[u8], at: usize) -> Option<(Option<Terminal>, usize)> {
     if size == 0 {
         return Some((None, edges));
     }
-    let flags = uleb(trie, &mut cursor)?;
-    if flags & !(3 | WEAK_DEFINITION) != 0 {
-        return None;
+    let terminal = TerminalBytes(trie.get(cursor..edges)?);
+    Some((Some(terminal.decode()?), edges))
+}
+
+struct TerminalBytes<'a>(&'a [u8]);
+
+impl TerminalBytes<'_> {
+    fn decode(self) -> Option<Terminal> {
+        let mut cursor = 0;
+        let flags = uleb(self.0, &mut cursor)?;
+        if flags & !(3 | WEAK_DEFINITION) != 0 || flags & 3 == 3 {
+            return None;
+        }
+        let value = uleb(self.0, &mut cursor)?;
+        (cursor == self.0.len()).then_some((flags, value))
     }
-    let value = uleb(trie, &mut cursor)?;
-    Some((Some((flags, value)), edges))
+}
+
+#[test]
+fn terminal_is_bounded_and_has_a_known_kind() {
+    assert_eq!(node(&[2, 3, 0, 0], 0), None);
+    assert_eq!(node(&[1, 0, 0], 0), None);
+    assert_eq!(node(&[2, 0, 128, 0], 0), None);
+    assert_eq!(node(&[2, 6, 7, 0], 0), Some((Some((6, 7)), 3)));
 }
 
 /// Each edge of the node whose edges start at `at`: its label and child.
@@ -264,3 +305,15 @@ fn decode(trie: &[u8]) -> Option<Vec<(Vec<u8>, Terminal)>> {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn coalescing_transitions() {
+    use ExportBinding::{Absent, Strong, Weak};
+    for (old, allowed) in [(Absent, [true, true, false]), (Strong, [true, true, false]), (Weak, [false, true, true])] {
+        for (new, ok) in [Absent, Strong, Weak].into_iter().zip(allowed) {
+            assert_eq!(old.check(new, b"x", true, || false).is_ok(), ok);
+        }
+        assert!(old.check(Weak, b"x", false, || unreachable!()).is_err());
+    }
+    assert!(Weak.check(Strong, b"x", true, || true).is_err());
+}

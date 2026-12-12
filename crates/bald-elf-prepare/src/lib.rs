@@ -672,8 +672,8 @@ fn extraction_roots(args: &LinkArgs<'_, '_>) -> (Vec<bald_script_name::Name>, bo
     if let Some(entry) =
         args.elf.script.cli_script_order.as_ref().and_then(|o| o.opening.as_ref()).and_then(|o| o.entry.as_ref())
     {
-        roots.extend(entry.iter().cloned());
-        return (roots, entry.is_some());
+        roots.extend(entry.0.iter().cloned());
+        return (roots, entry.0.is_some());
     }
     let common = &args.common;
     let script = args.elf.script.script_sections.as_deref();

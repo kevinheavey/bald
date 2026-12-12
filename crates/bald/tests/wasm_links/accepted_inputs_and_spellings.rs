@@ -392,7 +392,7 @@ fn wasm_dependency_file_tracks_thin_archive_members_and_replays() {
     assert!(std::fs::read(dir.join("out file.wasm")).unwrap().starts_with(b"\0asm"));
     let cache_collision = run_with_cache(
         None,
-        &["--dependency-file=default.wasm.bald-cache.d/default.wasm.bald-cache.d", "-o", "default.wasm"],
+        &["--dependency-file=.default.wasm.bald-cache.d/default.wasm.bald-cache.d", "-o", "default.wasm"],
     );
     assert!(!cache_collision.status.success());
     assert!(String::from_utf8_lossy(&cache_collision.stderr).contains("BALD_CACHE namespace conflicts"));

@@ -460,6 +460,31 @@ int main(void) { return middle(); }",
     assert!(lines[2].starts_with("    _main from "));
 }
 
+/// ld64.lld explains why a file-local (static) symbol is live, as it does
+/// for an external one (`_sfn from main.o`, then the chain up to `_main`).
+/// Bald matched only external symbols and printed nothing.
+#[test]
+fn why_live_reports_static_symbols() {
+    let Some(sdk) = tools_and_sdk() else {
+        return;
+    };
+    let t = Md::new();
+    let object = t.cc(
+        "main.c",
+        "int d1 = 1;
+static int sfn(void) { return d1; }
+int f1(void) { return sfn(); }
+int main(void) { return f1(); }",
+    );
+    let flags = [&base(&sdk)[..], &["-dead_strip", "-why_live", "_sfn"]].concat();
+    let (_, output) = t.link(&[&object], &flags);
+    assert!(output.status.success());
+    let report = String::from_utf8_lossy(&output.stderr);
+    let first = report.lines().next().unwrap_or_default();
+    assert!(first.starts_with("_sfn from ") && first.ends_with("main.o"), "{report}");
+    assert!(report.lines().any(|line| line.trim_start().starts_with("_main from ")), "{report}");
+}
+
 /// `-no_compact_unwind` leaves out __unwind_info.
 #[test]
 fn no_unwind_info() {
@@ -2281,4 +2306,60 @@ fn unknown_undefined_treatment_falls_back_to_error() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{error}");
     assert!(error.contains("defaulting to 'error'") && error.contains("_foo"), "{error}");
+}
+
+/// ld64 and ld64.lld look for an absolute input that is not a `.o` under
+/// each `-syslibroot` in turn and take the first that exists, as a plain
+/// input or a `-force_load` value; Bald opened the path as written ("cannot
+/// open /bald-reroot/libfoo.a").
+#[test]
+fn absolute_inputs_are_found_under_syslibroot() {
+    let Some(sdk) = tools_and_sdk() else { return };
+    let t = Md::new();
+    let main = t.cc("main.c", "int foo(void); int main(void) { return foo(); }");
+    let foo = t.cc("foo.c", "int foo(void) { return 42; }");
+    std::fs::create_dir_all(t.path("root/bald-reroot")).unwrap();
+    t.archive("root/bald-reroot/libfoo.a", &[&foo]);
+    let root = t.path("root");
+    let root = root.to_str().unwrap();
+    for input in [&["/bald-reroot/libfoo.a"][..], &["-force_load", "/bald-reroot/libfoo.a"]] {
+        let flags = [&base(&sdk)[..], &["-syslibroot", root], input].concat();
+        t.link_to_ok("a.out", &[&main], &flags);
+    }
+}
+
+/// With `--thinlto-index-only` and `-object_path_lto`, ld64.lld still
+/// compiles the full-LTO modules and writes their native object under the
+/// object path, so a distributed ThinLTO build keeps their code. Bald wrote
+/// nothing there.
+#[test]
+fn index_only_writes_the_full_lto_object() {
+    if !have_tools() {
+        eprintln!("skipping: no arm64 clang or LLVM tools");
+        return;
+    }
+    let t = Md::new();
+    let a = t.cc_with("a.c", "int bar(int);\nint foo(int x) { return bar(x) + 1; }\n", &["-O2", "-flto=thin"]);
+    let b = t.cc_with("b.c", "int bar(int x) { return x * 3 + 1; }\n", &["-O2", "-flto=full"]);
+    let dir = t.path("");
+    let out = Command::new(bald_test_support_base::bald_as(&dir, "ld64.lld"))
+        .current_dir(&dir)
+        .args([
+            "-arch",
+            "arm64",
+            "-platform_version",
+            "macos",
+            "11.0",
+            "11.0",
+            "-dylib",
+            "-undefined",
+            "dynamic_lookup",
+        ])
+        .args(["-o", "out.dylib", "--thinlto-index-only=lst", "-object_path_lto", "op"])
+        .arg(&a)
+        .arg(&b)
+        .output()
+        .unwrap();
+    assert_success(&out, "ld64.lld --thinlto-index-only");
+    assert!(t.path("op").exists(), "nothing written at the -object_path_lto path");
 }

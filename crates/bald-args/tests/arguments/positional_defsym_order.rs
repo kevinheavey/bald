@@ -27,7 +27,7 @@ fn parsed<'a>(program: &str, options: &'a [&'a str]) -> Args<'a> {
 fn script(position: usize, text: &[u8]) -> ImplicitScript {
     let mut parsed = bald_input_script::parse_for(text, None, true).unwrap().unwrap();
     let mut script = bald_input_script::directives(&format!("positional-{position}.ld"), &mut parsed).unwrap();
-    script.position = position;
+    script.position = position.into();
     script
 }
 
@@ -190,13 +190,13 @@ fn positional_providers_bind_final_ids_across_interleaved_layouts() {
     let options = ["first.ld", "last.ld", "layout.ld", "second-layout.ld", "a.o"];
     let mut args = parsed("ld.bfd", &options);
     let mut first = script(0, b"PROVIDE(p = 1); q = 9; PROVIDE(p = 2);");
-    first.load_position = 3;
+    first.load_position.0 = 3;
     let mut last = script(1, b"PROVIDE(p = 5);");
-    last.load_position = 7;
+    last.load_position.0 = 7;
     let mut layout = script(2, b"SECTIONS { .foo : { PROVIDE(p = 3); *(.foo) } }");
-    layout.load_position = 13;
+    layout.load_position.0 = 13;
     let mut second = script(3, b"SECTIONS { .bar : { PROVIDE(p = 4); *(.bar) } }");
-    second.load_position = 17;
+    second.load_position.0 = 17;
     bald_args_script::apply_implicit_scripts(&mut args.common, &mut args.elf, vec![first, last, layout, second])
         .unwrap();
     let sections = args.elf.script.script_sections.as_ref().unwrap();
@@ -309,7 +309,7 @@ fn gnu_positional_layout_keeps_default_with_interleaved_assignments() {
                 // GNU parsing carries the default-layout policy into replay.
                 let mut parsed = bald_input_script::parse_for(text, None, false).unwrap().unwrap();
                 let mut input = bald_input_script::directives(name, &mut parsed).unwrap();
-                input.position = position;
+                input.position = position.into();
                 input
             })
             .collect();

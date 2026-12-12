@@ -36,6 +36,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_layout.dynamic_linker = s["-dynamic-linker=".len()..].to_string();
             state.elf_layout.dynamic_linker_given = true;
         }
+        s if state.common.gold_or_mold && s.starts_with("-output=") => {
+            state.common.output = state.input.native_argv.output(&s[8..]).map_err(anyhow::Error::msg)?;
+            state.common.output_explicit = true;
+        }
         s if s.starts_with("-o") && s.len() > 2 => {
             state.common.output =
                 state.input.native_argv.output(&s[2..]).map_err(bald_error::implementation::message)?;
@@ -171,15 +175,17 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // GNU ld's addresses for the read-only data segment and the x86-64
         // large-data segment. Matched before `-T<script>`, which would
         // otherwise read them as a script named `rodata-segment=...`.
-        "-Trodata-segment" | "-Tldata-segment" if !state.common.mode.lld() => {
-            let addr = parse_section_address(next(arg)?, state.common.mode.lld())
-                .map_err(|_| anyhow::anyhow!("invalid address for {arg}"))?;
+        "-Trodata-segment" | "-Tldata-segment" if !state.common.mode.lld() || state.common.gold_or_mold => {
+            let addr =
+                parse_section_address(next(arg)?, false).map_err(|_| anyhow::anyhow!("invalid address for {arg}"))?;
             segment_address(state.elf_layout, arg, addr);
         }
-        s if !state.common.mode.lld() && (s.starts_with("-Trodata-segment=") || s.starts_with("-Tldata-segment=")) => {
+        s if (!state.common.mode.lld() || state.common.gold_or_mold)
+            && (s.starts_with("-Trodata-segment=") || s.starts_with("-Tldata-segment=")) =>
+        {
             let (name, value) = s.split_once('=').unwrap();
-            let addr = parse_section_address(value, state.common.mode.lld())
-                .map_err(|_| anyhow::anyhow!("invalid address for {name}"))?;
+            let addr =
+                parse_section_address(value, false).map_err(|_| anyhow::anyhow!("invalid address for {name}"))?;
             segment_address(state.elf_layout, name, addr);
         }
         // -T <script> / --script <script>: a linker script. Everything
@@ -232,7 +238,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 }
             }
         }
-        s if s.starts_with("-f") && s.len() > 2 && !state.common.mode.lld() => {
+        s if s.starts_with("-f") && s.len() > 2 && (!state.common.mode.lld() || state.common.gold_or_mold) => {
             state.elf_dynamic.auxiliary.push(s[2..].to_string())
         }
         s if s.starts_with("-u") && s.len() > 2 => state.elf_dynamic.undefined.push(s[2..].into()),

@@ -2,7 +2,13 @@
 //! short option with a joined value.
 use anyhow::{Result, bail};
 
-pub fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
+/// The flags of a cluster, and where a valued option's joined tail starts.
+pub type Cluster = (Vec<&'static str>, Option<usize>);
+
+/// Expand a cluster. GNU refuses a valued letter in one ("unable to
+/// disambiguate") only while warnings are on; after `-w` it takes the rest
+/// of the word as that option's value: `-wefoo` is `-w -e foo`.
+pub fn expand(arg: &str, silenced: bool) -> Result<Option<Cluster>> {
     const FLAGS: &[&str] = &[
         "-d", "-E", "-g", "-i", "-M", "-n", "-N", "-q", "-r", "-s", "-S", "-t", "-v", "-V", "-w", "-x", "-X", "-(",
         "-)",
@@ -15,6 +21,7 @@ pub fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
     {
         return Ok(None);
     }
+    let mut silenced = silenced;
     let mut flags = Vec::with_capacity(bytes.len() - 1);
     for (index, &byte) in bytes.iter().enumerate().skip(1) {
         if let Some(&flag) = FLAGS.iter().find(|flag| flag.as_bytes()[1] == byte) {
@@ -23,15 +30,19 @@ pub fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
             if matches!(byte, b'i' | b'r') && index + 1 < bytes.len() {
                 bail!("unrecognised option: {arg}");
             }
+            silenced |= byte == b'w';
             flags.push(flag);
         } else if b"aAbcefFGhIlLmOoRTuYyz".contains(&byte) {
+            if silenced {
+                return Ok(Some((flags, Some(index))));
+            }
             // GNU 2.42 lex sup rejects valued cluster tails as ambiguous.
             bail!("unable to disambiguate: {arg} (did you mean -{arg} ?)");
         } else {
             return Ok(None);
         }
     }
-    Ok(Some(flags))
+    Ok(Some((flags, None)))
 }
 
 /// A long option GNU ld reads with one dash as a short option and its joined

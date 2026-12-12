@@ -11,9 +11,9 @@ fn request(name: String) -> ExportRequest {
     ExportRequest {
         target: name.clone().into(),
         name: name.into(),
-        ordinal: None,
+        numbering: bald_pe_export_request::ExportNumbering::Auto,
         forwarder: false,
-        noname: false,
+
         data: false,
         private: false,
         constant: false,

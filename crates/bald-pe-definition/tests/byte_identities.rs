@@ -10,7 +10,7 @@ fn structured_exports_preserve_delimiters_and_byte_identities() {
                 let request = &definition.exports[0];
                 assert_eq!(request.name.as_slice(), public);
                 assert_eq!(request.target.as_slice(), target);
-                assert_eq!(request.ordinal, Some(17));
+                assert_eq!(request.ordinal(), Some(17));
                 assert!(request.data && request.private);
                 assert!(!request.forwarder);
             }
@@ -54,7 +54,7 @@ fn literal_renames_and_forwarders_keep_their_structured_roles() {
     let request = &definition.exports[0];
     assert!(request.forwarder);
     assert_eq!(request.table_name(), b"x\xff=y");
-    assert_eq!(request.ordinal, Some(9));
+    assert_eq!(request.ordinal(), Some(9));
     let definition = parse_module_definition("bytes.def", b"EXPORTS foo == \"a,b\"\n", false).unwrap();
     assert_eq!(definition.exports[0].import_name().unwrap(), b"a,b");
 }
