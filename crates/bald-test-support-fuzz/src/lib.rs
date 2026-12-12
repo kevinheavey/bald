@@ -262,9 +262,28 @@ fn campaign(
     label: &str,
     tools: &[&str],
     selection: Selection,
+    action: impl FnMut(&Case, &mut Rng) -> Result<()>,
+) -> Result<()> {
+    let opts = options(selection, tools)?;
+    execute(label, tools, selection, opts, action)
+}
+
+fn round_pair(pairs: &mut [(Target, &'static str)], schedule: &mut Rng, index: usize) -> (Target, &'static str) {
+    let pos = index % pairs.len();
+    if pos == 0 {
+        schedule.shuffle(pairs);
+    }
+    pairs[pos]
+}
+
+fn execute(
+    label: &str,
+    tools: &[&str],
+    selection: Selection,
+    opts: Options,
     mut action: impl FnMut(&Case, &mut Rng) -> Result<()>,
 ) -> Result<()> {
-    let Options { targets, modes, budget, seed, bald } = options(selection, tools)?;
+    let Options { targets, modes, budget, seed, bald } = opts;
     if targets.is_empty() || modes.is_empty() {
         println!("skipping {label}: missing compatible toolchain ({})", tools.join(", "));
         return Ok(());
@@ -282,12 +301,7 @@ fn campaign(
             if selection == Selection::Sequential { seed.wrapping_add(index as u64) } else { seeds.bits(64) };
         let mut rng = Rng::new(case_seed);
         let (target, mode) = match selection {
-            Selection::Rounds | Selection::Sequential => {
-                if index % pairs.len() == 0 {
-                    schedule.shuffle(&mut pairs);
-                }
-                pairs[index % pairs.len()]
-            }
+            Selection::Rounds | Selection::Sequential => round_pair(&mut pairs, &mut schedule, index),
             Selection::Random => (rng.choice(&targets), rng.choice(&modes)),
             Selection::NativeRandom => (targets[0], rng.choice(&modes)),
             Selection::Native => pairs[0],
@@ -356,3 +370,6 @@ pub fn semantic_random(
 pub fn semantic_sequential(label: &str, tools: &[&str], action: impl FnMut(&Case, &mut Rng) -> Result<()>) {
     launch(campaign(label, tools, Selection::Sequential, action))
 }
+
+#[cfg(test)]
+mod tests;

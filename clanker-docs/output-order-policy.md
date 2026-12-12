@@ -126,9 +126,9 @@ remains available where a faster order needs it, with the same members.
   relinked with `--emit-relocs` (member placement moves code); failing
   that, one that loads the same members (`--why-extract`), for changes to
   member load order under requirement 1.
-- PE: `scripts/fuzz-unwind-semantic-pe.py --native` (weekly on Windows,
+- PE: `target/ci-test/examples/fuzz-unwind-semantic-pe --native` (weekly on Windows,
   `deep-pe-native.yml`) links against the real MSVC static runtime and compares
-  only the case's own functions; `fuzz-tls-semantic-pe.py` takes the
+  only the case's own functions; `fuzz-tls-semantic-pe` takes the
   reference's order of archive members' TLS callbacks. Checked 2026-12-08
   against lld-link with `/map`: on a C++ exception program, the same 250
   runtime members loaded, in a different order.
