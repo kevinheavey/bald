@@ -182,7 +182,6 @@ fn replacement_route_and_null_history_are_preserved() {
 from pathlib import Path
 import contextlib, io
 from unittest.mock import patch
-fuzzer = load_script("fuzz-incremental.py")
 soak = load_script("soak-incremental.py")
 with patch.object(soak, "ROOT", data["root"]):
     target = soak.Target("target", 0)
@@ -203,11 +202,10 @@ with patch.object(soak, "run", side_effect=unexpected_output), contextlib.redire
         target.relink(["bald"])
     except SystemExit as error:
         failure = error.code
-result = [fuzzer.verdict(b"bald: replace-link: 0.1 ms"), history, failure]
+result = [history, failure]
 "#,
         json!({"root": temp.path(), "routes": routes}),
     );
-    assert_eq!(report[0], "replace");
-    assert_eq!(report[1], json!([false, false, false, true, true, true, true, false, false, false, true, false]));
-    assert_ne!(report[2], Value::Null, "null link changed the retained image");
+    assert_eq!(report[0], json!([false, false, false, true, true, true, true, false, false, false, true, false]));
+    assert_ne!(report[1], Value::Null, "null link changed the retained image");
 }

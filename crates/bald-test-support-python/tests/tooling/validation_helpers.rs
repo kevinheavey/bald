@@ -165,28 +165,6 @@ result = [first, second, str(python)]
 
 #[test]
 #[ignore = "requires managed Python"]
-fn probe_comparison_detects_missing_words_and_abnormal_exits() {
-    let result = evaluate(
-        r#"
-from subprocess import CompletedProcess
-from fuzz_probes import compare, failure
-def failed(code, message=""):
-    return failure(CompletedProcess([], code, stderr=message))
-short, long = {0: ["g0"]}, {0: ["g0", "g1"]}
-result = [bool(compare(a, b, [0], lambda *_: True)) for a, b in
-          [(short, long), (long, short), (long, long), (failed(1), failed(1, "other"))]]
-for code, message in [(101, ""), (-11, ""), (139, ""), (1, "panicked"), (124, "")]:
-    bad = failed(code, message)
-    result.extend(bool(compare(a, b, [0])) for a, b in [(bad, failed(1)), (failed(1), bad), (bad, bad)])
-"#,
-        json!({}),
-    );
-    assert_eq!(&result.as_array().unwrap()[..4], &[json!(true), json!(true), json!(false), json!(false)]);
-    assert!(result.as_array().unwrap()[4..].iter().all(|entry| entry == true));
-}
-
-#[test]
-#[ignore = "requires managed Python"]
 fn mutation_cleanup_keeps_distinct_timeouts_and_replayable_commands() {
     let temp = tempfile::tempdir().unwrap();
     let result = evaluate(

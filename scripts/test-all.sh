@@ -221,6 +221,7 @@ echo
 start_release_section "native fuzz harness check"
 # The cargo-fuzz package is outside the workspace, so check it here.
 cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked || exit 1
+cargo test --locked -p bald-test-support-fuzz --lib --examples --test runner || exit 1
 cargo test --manifest-path fuzz/Cargo.toml --test codec_contracts --test wasm_input --locked || exit 1
 echo
 
