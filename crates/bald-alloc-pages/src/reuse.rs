@@ -10,7 +10,8 @@
 //! fill only where the caller asked for zeroes. Without large pages it made
 //! links 2-5% faster (Godot 1.05 to 0.99 s, Clang 0.94 to 0.90), for up to
 //! [`BUDGET`] more peak commit. With large pages a fresh buffer is cheap and
-//! the fill is not: reuse made links 1-2% slower, so they do not use it.
+//! the fill is not: reuse made links 1-2% slower, so they do not use it until
+//! large pages prove too slow or fail.
 //!
 //! Holds at most [`SLOTS`] buffers and [`BUDGET`] bytes; past either, freed
 //! buffers go back to the OS as before. Nothing here allocates: the global
