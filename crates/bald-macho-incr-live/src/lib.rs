@@ -82,7 +82,7 @@ pub fn live_atoms(
     dropped: &FxHashSet<(usize, usize)>,
     holds: &(dyn Fn(NameId) -> bool + Sync),
     state: &StateView<'_>,
-    old: &[usize],
+    old: &crate::ObjectMap,
     dead_strip: bool,
     keep_all_globals: bool,
     (exported, unexported): (Option<&[BytePattern]>, Option<&[BytePattern]>),
@@ -109,7 +109,8 @@ pub fn live_atoms(
         .enumerate()
         .map(|(oi, object)| {
             let mut roots = Vec::new();
-            let old_keys: FxHashSet<u64> = state.atoms(old[oi]).map(|atom| atom.key).collect();
+            let old_keys: FxHashSet<u64> =
+                old.recorded_owner(oi).map(|id| state.atoms(id).map(|atom| atom.key).collect()).unwrap_or_default();
             for ai in 0..object.sections.len() {
                 let held = symbols_by_atom[oi][ai].iter().any(|&si| {
                     let symbol = &object.symbols[si];
@@ -152,4 +153,42 @@ pub fn live_atoms(
             (0..object.sections.len()).map(|ai| live.sections[oi][ai] && !dropped.contains(&(oi, ai))).collect()
         })
         .collect()
+}
+
+/// Indexed by mini-link object. New owners follow the snapshot in the next state.
+pub struct ObjectMap {
+    owners: Vec<usize>,
+    prior: usize,
+}
+impl ObjectMap {
+    pub fn new(owners: Vec<usize>, state: &bald_macho_incr_state::StateView<'_>) -> Self {
+        Self { owners, prior: state.object_count() }
+    }
+    pub fn owners(&self) -> &[usize] {
+        &self.owners
+    }
+    pub fn recorded_owner(&self, mini: usize) -> Option<usize> {
+        let owner = self.owner(mini);
+        (owner < self.prior).then_some(owner)
+    }
+
+    pub fn owner(&self, mini: usize) -> usize {
+        self.owners[mini]
+    }
+    pub fn previous(&self) -> impl Iterator<Item = Option<usize>> + '_ {
+        self.owners.iter().map(|&i| (i < self.prior).then_some(i))
+    }
+    pub fn recorded(&self) -> impl Iterator<Item = &usize> {
+        self.owners.iter().filter(|&&i| i < self.prior)
+    }
+    pub fn contains(&self, old: &usize) -> bool {
+        *old < self.prior && self.owners.contains(old)
+    }
+}
+#[test]
+fn new_owners_have_no_previous_snapshot() {
+    let map = ObjectMap { owners: vec![1, 3, 4, 0], prior: 3 };
+    assert_eq!(map.previous().collect::<Vec<_>>(), [Some(1), None, None, Some(0)]);
+    assert_eq!(map.recorded().copied().collect::<Vec<_>>(), [1, 0]);
+    assert_eq!(map.owner(2), 4);
 }
