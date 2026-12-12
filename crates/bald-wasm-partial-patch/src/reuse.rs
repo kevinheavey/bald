@@ -157,3 +157,6 @@ pub(super) fn decode(bytes: &[u8]) -> Option<(Vec<u8>, Vec<Reloc>)> {
     }
     Some((body, relocs))
 }
+
+#[cfg(kani)]
+mod proofs;

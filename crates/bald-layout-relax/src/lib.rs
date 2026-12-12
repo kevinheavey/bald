@@ -66,6 +66,19 @@ impl<T> Default for LabelIndex<T> {
         Self::Sparse(FxHashMap::default())
     }
 }
+#[inline(always)]
+fn halfword(offset: u64) -> Option<u64> {
+    offset.is_multiple_of(2).then_some(offset / 2)
+}
+#[inline(always)]
+fn insert_halfword<T>(entries: &mut DenseRange<T>, offset: u64, low: T) -> bool {
+    let key = offset / 2;
+    if entries.get(key).is_some() {
+        return false;
+    }
+    entries.insert(key, low);
+    true
+}
 impl<T: Copy> LabelIndex<T> {
     fn with_bounds(first: u64, last: u64, aligned: bool, count: usize) -> Self {
         // Bound direct storage by membership, even for arbitrary input offsets.
@@ -76,15 +89,7 @@ impl<T: Copy> LabelIndex<T> {
     }
     fn insert_first(&mut self, offset: u64, low: T) -> bool {
         match self {
-            Self::Dense(entries) => {
-                let key = offset / 2;
-                if entries.get(key).is_some() {
-                    false
-                } else {
-                    entries.insert(key, low);
-                    true
-                }
-            }
+            Self::Dense(entries) => insert_halfword(entries, offset, low),
             Self::Sparse(entries) => match entries.entry(offset) {
                 Entry::Vacant(entry) => {
                     entry.insert(low);
@@ -97,17 +102,17 @@ impl<T: Copy> LabelIndex<T> {
     #[inline]
     fn get(&self, offset: u64) -> Option<T> {
         match self {
-            Self::Dense(entries) if offset.is_multiple_of(2) => entries.get(offset / 2).copied(),
-            Self::Dense(_) => None,
+            Self::Dense(entries) => halfword(offset).and_then(|key| entries.get(key)).copied(),
             Self::Sparse(entries) => entries.get(&offset).copied(),
         }
     }
     fn remove(&mut self, offset: u64) {
         match self {
-            Self::Dense(entries) if offset.is_multiple_of(2) => {
-                entries.remove(offset / 2);
+            Self::Dense(entries) => {
+                if let Some(key) = halfword(offset) {
+                    entries.remove(key);
+                }
             }
-            Self::Dense(_) => {}
             Self::Sparse(entries) => {
                 entries.remove(&offset);
             }
@@ -986,4 +991,9 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/proofs/lib.rs");
 }

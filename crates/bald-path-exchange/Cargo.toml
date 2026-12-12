@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [lints]

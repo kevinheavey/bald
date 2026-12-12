@@ -2033,3 +2033,276 @@ fn an_import_nothing_uses_any_more_goes() {
     let b2 = "int h(void) { return 7; }\nint bf(void) { return h(); }\n";
     relinks_as_scratch(&["--allow-undefined"], &[("a", a, a), ("b", b1, b2)], None);
 }
+
+/// Link `units` (name, source before, source after; compiled with `cflags`
+/// in this order) with `flags`, edit every unit whose source changes and
+/// relink into `out.wasm`, which must re-place; then link the edited inputs
+/// to `scratch/out.wasm`. Returns the inputs and the relink's log.
+#[track_caller]
+fn re_placed(flags: &[&str], cflags: &[&str], units: &[(&str, &str, &str)]) -> (Relink, String) {
+    let mut t = Relink::new(&[&["--incremental"], flags].concat());
+    let build = |t: &mut Relink, after: bool| {
+        t.inputs = (units.iter())
+            .map(|&(name, before, edited)| {
+                if let Some(parent) = Path::new(name).parent() {
+                    std::fs::create_dir_all(t.path(&parent.to_string_lossy())).unwrap();
+                }
+                t.compile(name, if after { edited } else { before }, cflags).to_string_lossy().into_owned()
+            })
+            .collect();
+    };
+    build(&mut t, false);
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    build(&mut t, true);
+    let relinked = t.link("out.wasm", &[]);
+    let log = String::from_utf8_lossy(&relinked.stderr).into_owned();
+    assert_eq!(verdict(&relinked), Verdict::Replace, "{log}");
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    (t, log)
+}
+
+/// [`re_placed`], then the relinked module must behave as the scratch link.
+#[track_caller]
+fn re_places_behave_as_scratch(flags: &[&str], cflags: &[&str], units: &[(&str, &str, &str)]) {
+    let (t, log) = re_placed(flags, cflags, units);
+    let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) else {
+        return;
+    };
+    assert_eq!(ran, fresh, "the re-placed module behaves unlike a scratch link: {log}");
+}
+
+/// A unit with a static constructor `init`, setting `v<name>` to `value`.
+fn ctor_unit(name: &str, value: i32, extra: &str) -> String {
+    format!(
+        "int v{name};\n__attribute__((noinline)) int get{name}(int x) {{ volatile int v = x; return v; }}\n\
+         __attribute__((constructor)) static void init(void) {{ v{name} = get{name}({value}); }}\n\
+         __attribute__((export_name(\"t_{name}\"))) int t_{name}(void) {{ return v{name}; }}\n{extra}"
+    )
+}
+
+/// Each re-placed unit's static constructor is the one the constructors
+/// call, even where two units' constructors share a local name.
+#[test]
+fn re_placed_constructors_of_one_local_name_run_their_new_bodies() {
+    if skip() {
+        return;
+    }
+    let (a1, a2) = (ctor_unit("a", 10, ""), ctor_unit("a", 11, "int spare_a(int x) { return x * 3; }\n"));
+    let (b1, b2) = (ctor_unit("b", 20, ""), ctor_unit("b", 21, "int spare_b(int x) { return x * 5; }\n"));
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", &a1, &a2), ("b.rcgu.c", &b1, &b2)]);
+}
+
+/// C++ dynamic initialisers of two units with one file name share the
+/// local name `_GLOBAL__sub_I_<file>`; each re-placed unit's initialiser
+/// is the one the constructors call.
+#[test]
+fn re_placed_cxx_initialisers_of_one_file_name_run_their_new_bodies() {
+    if skip() {
+        return;
+    }
+    let unit = |name: &str, value: i32, extra: &str| {
+        format!(
+            "extern \"C\" __attribute__((noinline)) int get_{name}(int x) {{ volatile int v = x; return v; }}\n\
+             struct S{name} {{ int v; S{name}() : v(get_{name}({value})) {{}} }};\nS{name} s{name};\n\
+             extern \"C\" __attribute__((export_name(\"t_{name}\"))) int t_{name}() {{ return s{name}.v; }}\n{extra}"
+        )
+    };
+    let (x1, x2) = (unit("x", 10, ""), unit("x", 11, "extern \"C\" int spare_x(int a) { return a * 3; }\n"));
+    let (y1, y2) = (unit("y", 20, ""), unit("y", 21, "extern \"C\" int spare_y(int a) { return a * 5; }\n"));
+    re_places_behave_as_scratch(
+        &[],
+        &["-O1", "-fno-exceptions"],
+        &[("x/util.rcgu.cpp", &x1, &x2), ("y/util.rcgu.cpp", &y1, &y2)],
+    );
+}
+
+/// A constructor whose type an edit changes is still the one the
+/// constructors call.
+#[test]
+fn a_re_placed_constructor_changing_type_runs_its_new_body() {
+    if skip() {
+        return;
+    }
+    let unit = |ty: &str, value: i32, tail: &str| {
+        format!(
+            "int va;\n__attribute__((noinline)) int geta(int x) {{ volatile int v = x; return v; }}\n\
+             __attribute__((constructor)) static {ty} init(void) {{ va = geta({value}); {tail} }}\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) {{ return va; }}\n"
+        )
+    };
+    let (a1, a2) = (unit("int", 10, "return 0;"), unit("void", 11, ""));
+    let b = "__attribute__((export_name(\"t_other\"))) int t_other(void) { return 4; }\n";
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", &a1, &a2), ("b.rcgu.c", b, b)]);
+}
+
+/// A static function an edit adds with the local name of a later unit's
+/// constructor is not called as that constructor.
+#[test]
+fn a_new_function_named_as_another_units_constructor_is_not_run_as_it() {
+    if skip() {
+        return;
+    }
+    let z = |value: i32| {
+        format!(
+            "int va, hits;\n__attribute__((noinline)) int geta(int x) {{ volatile int v = x; return v; }}\n\
+             __attribute__((constructor)) static void init(void) {{ va = geta({value}); }}\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) {{ return va * 1000 + hits; }}\n"
+        )
+    };
+    let b1 = "extern int hits;\n__attribute__((export_name(\"t_b\"))) int t_b(void) { return 5; }\n";
+    let b2 = "extern int hits;\n__attribute__((noinline)) static void init(void) { hits += 7; }\n\
+              __attribute__((export_name(\"t_b\"))) int t_b(void) { init(); return 5; }\n";
+    let (z1, z2) = (z(10), z(11));
+    re_places_behave_as_scratch(&[], &["-O1"], &[("b.rcgu.c", b1, b2), ("z.rcgu.c", &z1, &z2)]);
+}
+
+/// In a module with constructors an export runs through a wrapper that
+/// calls them first; an exported function whose type an edit changes is
+/// exported with its new type and body.
+#[test]
+fn an_export_changing_type_beside_constructors_runs_its_new_body() {
+    if skip() {
+        return;
+    }
+    let a = "int counter;\n__attribute__((noinline)) int get(int x) { volatile int v = x; return v; }\n\
+             __attribute__((constructor)) static void init(void) { counter = get(10); }\n";
+    let b1 = "extern int counter;\n__attribute__((export_name(\"t_run\"))) int run(void) { return counter + 1; }\n";
+    let b2 = "extern int counter;\n\
+              __attribute__((export_name(\"t_run\"))) long long run(void) { return counter + 2; }\n";
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", a, a), ("b.rcgu.c", b1, b2)]);
+}
+
+/// Each re-placed unit's exported static function is the one exported,
+/// even where two units' functions share a local name.
+#[test]
+fn re_placed_static_exports_of_one_local_name_export_their_new_bodies() {
+    if skip() {
+        return;
+    }
+    let unit = |name: &str, value: i32, extra: &str| {
+        format!("__attribute__((export_name(\"t_{name}\"))) static int helper(void) {{ return {value}; }}\n{extra}")
+    };
+    let (a1, a2) = (unit("a", 10, ""), unit("a", 11, "int spare_a(int x) { return x * 3; }\n"));
+    let (b1, b2) = (unit("b", 20, ""), unit("b", 21, "int spare_b(int x) { return x * 5; }\n"));
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", &a1, &a2), ("b.rcgu.c", &b1, &b2)]);
+}
+
+const DEBUG_RUN_C: &str =
+    "int helper(int *x);\n__attribute__((export_name(\"run\"))) int run(void) { int v = 5; return helper(&v); }\n";
+const DEBUG_HELPER_C: &str = "int helper(int *x) { return *x + 1; }\n";
+const DEBUG_HELPER_EXTRA_C: &str = "int helper(int *x) { return *x + 1; }\nint extra(int z) { return z * 7; }\n";
+
+/// The `DW_AT_frame_base` lines llvm-dwarfdump prints for the module at
+/// `path`, when it is available.
+fn frame_bases(path: &Path) -> Option<Vec<String>> {
+    let out = ["llvm-dwarfdump-22", "llvm-dwarfdump"].iter().find_map(|tool| {
+        let out = Command::new(tool).arg("--debug-info").arg(path).output().ok()?;
+        out.status.success().then_some(out)
+    })?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.lines().filter(|line| line.contains("DW_AT_frame_base")).map(|line| line.trim().to_owned()).collect())
+}
+
+/// A re-placed function's frame base names the stack pointer global, as a
+/// full link's does.
+#[test]
+fn re_placed_frame_bases_name_the_stack_pointer() {
+    if skip() {
+        return;
+    }
+    let (t, log) = re_placed(
+        &["--stack-first"],
+        &["-O1", "-g"],
+        &[("a.rcgu.c", DEBUG_RUN_C, DEBUG_RUN_C), ("b.rcgu.c", DEBUG_HELPER_C, DEBUG_HELPER_EXTRA_C)],
+    );
+    let (Some(ran), Some(fresh)) = (frame_bases(&t.path("out.wasm")), frame_bases(&t.path("scratch/out.wasm"))) else {
+        eprintln!("skipping: llvm-dwarfdump unavailable");
+        return;
+    };
+    assert!(!fresh.is_empty());
+    assert!(!ran.iter().any(|line| line.contains("0xffffffff")), "{ran:#?}\n{log}");
+    assert_eq!(ran, fresh, "{log}");
+}
+
+/// The names of the custom sections of the module at `path`.
+fn custom_sections(path: &Path) -> Vec<String> {
+    use bald_wasm_binary::binary::Reader;
+    let bytes = std::fs::read(path).unwrap();
+    let mut input = Reader::new(&bytes[8..]);
+    let mut names = Vec::new();
+    while !input.done() {
+        let kind = input.byte().unwrap();
+        let payload = input.blob().unwrap();
+        if kind == 0 {
+            names.push(Reader::new(payload).name_ref().unwrap().to_owned());
+        }
+    }
+    names
+}
+
+/// `--strip-debug` keeps debug sections out of a re-placed module.
+#[test]
+fn re_places_with_strip_debug_add_no_debug_sections() {
+    if skip() {
+        return;
+    }
+    let (t, log) = re_placed(
+        &["--stack-first", "--strip-debug"],
+        &["-O1", "-g"],
+        &[("a.rcgu.c", DEBUG_RUN_C, DEBUG_RUN_C), ("b.rcgu.c", DEBUG_HELPER_C, DEBUG_HELPER_EXTRA_C)],
+    );
+    assert!(!custom_sections(&t.path("scratch/out.wasm")).iter().any(|name| name.starts_with(".debug")));
+    let sections = custom_sections(&t.path("out.wasm"));
+    assert!(!sections.iter().any(|name| name.starts_with(".debug")), "{sections:?}\n{log}");
+}
+
+/// The `target_features` entries (prefix and name) of the module at
+/// `path`, sorted.
+fn target_features(path: &Path) -> Vec<String> {
+    use bald_wasm_binary::binary::Reader;
+    let bytes = std::fs::read(path).unwrap();
+    let mut input = Reader::new(&bytes[8..]);
+    while !input.done() {
+        let kind = input.byte().unwrap();
+        let payload = input.blob().unwrap();
+        let mut custom = Reader::new(payload);
+        if kind != 0 || custom.name_ref().unwrap() != "target_features" {
+            continue;
+        }
+        let mut features: Vec<_> = (0..custom.u32().unwrap())
+            .map(|_| {
+                let prefix = custom.byte().unwrap() as char;
+                format!("{prefix}{}", custom.name_ref().unwrap())
+            })
+            .collect();
+        features.sort();
+        return features;
+    }
+    Vec::new()
+}
+
+/// A re-placed unit's target features join the module's, as in a full link.
+#[test]
+fn re_placed_units_add_their_target_features() {
+    if skip() {
+        return;
+    }
+    let a = "int k = 3;\n__attribute__((export_name(\"run\"))) int run(void) { return k; }\n";
+    let b1 = "int b(int x) { return x + 1; }\n";
+    let b2 = "typedef int v4 __attribute__((vector_size(16)));\nv4 V = {1, 2, 3, 4};\n\
+              int b(int x) { v4 w = V * x; return w[0] + w[3]; }\n";
+    let mut t = Relink::new(&["--incremental", "--stack-first", "--export=b"]);
+    t.inputs = vec![
+        t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned(),
+        t.compile("b.rcgu.c", b1, &["-O1"]).to_string_lossy().into_owned(),
+    ];
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    t.compile("b.rcgu.c", b2, &["-O1", "-msimd128"]);
+    let relinked = t.link("out.wasm", &[]);
+    let log = String::from_utf8_lossy(&relinked.stderr);
+    assert_eq!(verdict(&relinked), Verdict::Replace, "{log}");
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    let fresh = target_features(&t.path("scratch/out.wasm"));
+    assert!(fresh.contains(&"+simd128".to_owned()), "{fresh:?}");
+    assert_eq!(target_features(&t.path("out.wasm")), fresh, "{log}");
+}

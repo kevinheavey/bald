@@ -2,6 +2,8 @@
 //! functions and data, as the state and image record them.
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
+pub mod calls;
+pub mod features;
 use hashbrown::{HashMap, HashSet};
 
 /// Where the inputs a patch replaces had their functions and data, and the
@@ -17,7 +19,7 @@ pub struct Old<'s> {
     pub owned: HashMap<&'s str, u32>,
     pub owned_data: HashMap<&'s str, u64>,
     /// Local functions of the replaced inputs, by name.
-    pub locals: HashMap<&'s str, Option<u32>>,
+    pub locals: HashMap<(&'s str, &'s str), Option<u32>>,
     /// Local data of the replaced inputs, by name.
     pub local_data: HashMap<&'s str, Option<u64>>,
     /// Read-only constants of the replaced inputs, by their bytes.
@@ -73,7 +75,7 @@ impl<'s> Old<'s> {
                         old.owned.entry(f.name.as_str()).or_insert(f.body);
                     }
                 } else if replacing {
-                    bald_wasm_replace_image::unique(&mut old.locals, f.name.as_str(), f.body);
+                    bald_wasm_replace_image::unique(&mut old.locals, (object.name.as_str(), f.name.as_str()), f.body);
                 }
             }
             for d in &object.data {

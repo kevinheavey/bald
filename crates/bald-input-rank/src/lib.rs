@@ -198,3 +198,6 @@ mod tests {
         assert_eq!(Renumber::default().place(u32::MAX, 0), None);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

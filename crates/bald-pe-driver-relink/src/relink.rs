@@ -562,6 +562,13 @@ fn patch(
     let snapshot_path = patch_path(context.cache_read()).ok_or(CACHE)?;
     let (encoded, recorded) = bald_pe_incr_files::load(context.cache_read());
     timer.phase("pe-relink-load");
+    if encoded.is_none() && recorded.is_none() {
+        return Err(bald_relink_reason::Decline::new(
+            bald_relink_reason::Kind::State,
+            "no readable patch state is available from the previous PE link",
+        )
+        .into());
+    }
     if loaded.code_root == [0; 16]
         || !(recorded.as_deref().and_then(bald_pe_incr_state::state::State::recorded_revision)
             == Some(loaded.code_root)

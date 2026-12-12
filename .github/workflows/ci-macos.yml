@@ -41,6 +41,9 @@ jobs:
   # Run the independent ThinLTO links concurrently, as on Linux. Only the
   # universal builder saves the shared compiler cache.
   build-release:
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:

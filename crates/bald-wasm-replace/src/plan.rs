@@ -70,6 +70,7 @@ pub fn plan<'a>(
     let mut claimed = bald_wasm_replace_check::indices::Claimed::default();
     for placing in &mut placings {
         let object = &placing.object;
+        let unit = bald_input_name::stable_input_name(&object.name);
         for s in object.symbols.iter().filter(|s| !s.undefined() && !s.name.is_empty()) {
             match s.kind {
                 0 => {
@@ -77,7 +78,7 @@ pub fn plan<'a>(
                     // A name an unchanged input defines too is the same item:
                     // this copy goes last, references keep the one they have.
                     let slot = match s.local() {
-                        true => old.locals.get(s.name).copied().flatten(),
+                        true => old.locals.get(&(unit.as_ref(), s.name)).copied().flatten(),
                         false => old.owned.get(s.name).copied(),
                     };
                     // A slot keeps its type: a function of another, as a
@@ -267,14 +268,20 @@ pub fn plan<'a>(
     // An export or a table entry names a function by its index.
     let (owned, locals) = (&old.owned, &old.locals);
     let moves = placings.iter().flat_map(|p| {
+        let unit = bald_input_name::stable_input_name(&p.object.name);
         let named = p.object.symbols.iter().filter(|s| s.kind == 0 && !s.undefined() && !s.name.is_empty());
         named.map(move |s| {
-            let was = if s.local() { locals.get(s.name).copied().flatten() } else { owned.get(s.name).copied() };
+            let was = if s.local() {
+                locals.get(&(unit.as_ref(), s.name)).copied().flatten()
+            } else {
+                owned.get(s.name).copied()
+            };
             let ci = (s.index as usize).checked_sub(p.object.imports.len());
             (s.name, was, ci.and_then(|ci| p.bodies.get(ci).copied().flatten()).map(|b| b.index().0))
         })
     });
-    bald_wasm_replace_check::moved(&image.exports, &image.table, image.import_count, state, &old.replaced, moves)?;
+    let moved =
+        bald_wasm_replace_check::moved(&image.exports, &image.table, image.import_count, state, &old.replaced, moves)?;
     for placing in &placings {
         let object = &placing.object;
         for s in object.symbols.iter().filter(|s| !s.undefined() && !s.local() && !s.name.is_empty()) {
@@ -358,6 +365,13 @@ pub fn plan<'a>(
         }
     }
     new_bodies.sort_by_key(|(body, ..)| *body);
+    let wrappers = bald_wasm_replace_old::calls::patch(&image, bytes, state, &moved, &mut writes, |body| {
+        let index = body as usize - image.body_count();
+        let (oi, ci) = *appended.get(index).ok_or("missing moved function")?;
+        let obj = &placings[oi].object;
+        let ty = obj.type_info.function(obj.functions[ci]).map_err(|e| e.to_string())?;
+        Ok((new_bodies[index].2, ty.params().len(), ty.results().len()))
+    })?;
     let mut segments = Vec::new();
     // Kept data takes its new bytes where it lies.
     for (oi, placing) in placings.iter().take(replacing).enumerate() {
@@ -396,28 +410,29 @@ pub fn plan<'a>(
         let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
         Some((at - code_payload) as u64)
     };
-    let debug_writes = writes.len();
-    let (customs, made) = crate::dwarf::plan(
+    let (size, features_end) = bald_wasm_replace_old::features::merge(
         &image,
         bytes,
-        state,
-        replaced,
-        &placings[..replacing],
-        &mut resolver,
-        &offset,
         &mut writes,
+        (size, names_end),
+        placings.iter().map(|p| &p.object),
+        opts.keep_metadata("target_features") && opts.features.is_none(),
     )?;
+    let debug_writes = writes.len();
+    let (customs, made) = if opts.sections.strips_debug() {
+        (vec![Vec::new(); replacing], Vec::new())
+    } else {
+        crate::dwarf::plan(&image, bytes, state, replaced, &placings[..replacing], &mut resolver, &offset, &mut writes)?
+    };
     // A rewritten name section moves what follows it, the sections a
     // patch appended among them: their writes go where they went.
-    bald_wasm_replace_image::shifted(&mut writes[debug_writes..], names_end, size.wrapping_sub(bytes.len() as u64));
+    for (end, shift) in features_end {
+        bald_wasm_replace_image::shifted(&mut writes[debug_writes..], end, shift);
+    }
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
-    bald_wasm_replace_image::edit::prefix(
-        &image,
-        bytes,
-        (&resolver.new_types, &functions, &resolver.new_table),
-        &mut writes,
-    )?;
+    let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
+    bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs);
     state.memory.0 = free;
     Ok(Plan { writes, size, state })
@@ -444,25 +459,14 @@ fn updated(
     // A pulled input's record gains what the patch placed of it.
     for placing in &placings[inputs.len()..] {
         let Some(pull) = &placing.pulled else { continue };
-        let at = match objects.iter().position(|r| r.name == pull.name) {
-            Some(at) => at,
-            None => {
-                let name = pull.name.clone();
-                let all = |n: usize| (0..n as u32).collect();
-                let unplaced = (all(placing.object.code.len()), all(placing.object.data.len()));
-                let (interface, uses) = bald_wasm_replace_check::link_facts(&placing.object);
-                objects.push(Record { name, unplaced, interface, uses, ..Default::default() });
-                objects.len() - 1
-            }
-        };
-        let record = &mut objects[at];
-        (record.functions, record.data) =
-            bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &placing.segments);
-        let now: HashSet<&str> = record.functions.iter().map(|f| f.name.as_str()).collect();
-        let now_data: HashSet<&str> = record.data.iter().map(|d| d.name.as_str()).collect();
-        record.dead.retain(|n| !now.contains(n.as_str()) && !now_data.contains(n.as_str()));
-        record.unplaced.0.retain(|&c| !placing.want.0[c as usize]);
-        record.unplaced.1.retain(|&c| !placing.want.1[c as usize]);
+        bald_wasm_replace_check::update_pull(
+            &mut objects,
+            &pull.name,
+            &placing.object,
+            &placing.bodies,
+            &placing.segments,
+            &placing.want,
+        );
     }
     State { output: state.output, memory: state.memory, replaced: true, objects }
 }

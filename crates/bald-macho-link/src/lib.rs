@@ -198,8 +198,7 @@ pub fn link<'link>(
         mut local_got,
         pers_names,
         pers_idx,
-        cu_entry_count,
-        cu_lsda_count,
+        unwind,
         undefined_personality,
         tlvp_names,
         tlvp_local,
@@ -219,7 +218,8 @@ pub fn link<'link>(
             flat_ok,
             weak_defs: &weak_defs,
         },
-    );
+    )
+    .map_err(anyhow::Error::msg)?;
     if opts.header.objc_stubs_small
         && arch == Arch::Arm64
         && !objc_stub_names.is_empty()
@@ -373,7 +373,7 @@ pub fn link<'link>(
         commons: &commons,
         stub_size,
         arch,
-        unwind: bald_macho_link_synthetics::UnwindCounts::new(cu_entry_count, cu_lsda_count)?,
+        unwind,
         got_const: opts.header.data_const != Some(false),
         header: &opts.header,
         personality_count: pers_names.len(),

@@ -342,9 +342,10 @@ fn once<'d, D: AsRef<[u8]>>(
         }
         phase("pe-replace-pull");
     }
-    if let Some(reason) =
-        pull::drop::dropped(par, &state, &objects, |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key))
-    {
+    let mut retiring = rustc_hash::FxHashSet::default();
+    if let Some(reason) = pull::drop::dropped(par, &state, &objects, &mut retiring, |key| {
+        bald_pe_incr_pseudo_live::lifecycle::managed(&state, key)
+    }) {
         return Err(Miss::proof(reason, cold));
     }
     state.vacated = pull::vacated(&state, &objects, &given_up);
@@ -425,6 +426,7 @@ fn once<'d, D: AsRef<[u8]>>(
         headers,
         chunks,
         retired,
+        retiring,
     };
     finish(par, state, objects, tables, image, source.append_import_dlls, pdb, phase)
         .map(|mut patched| {
@@ -449,6 +451,7 @@ struct Tables<'a, 'cache> {
     absolute: bald_pe_incr_absolute::Prepared,
     headers: &'a Headers,
     chunks: &'a [u128],
+    retiring: rustc_hash::FxHashSet<u32>,
     retired: rustc_hash::FxHashSet<u128>,
 }
 /// Lay the changed objects out, emit them, and rebuild the image's tables
@@ -466,6 +469,8 @@ fn finish(
 ) -> Result<Patched, Miss> {
     // What the changed objects refer to is used from now on, by them. A
     // definition only objects of this patch refer to may move freely.
+    let alias_names =
+        if pdb.is_some() { bald_pe_incr_pdb::alias_edits(&state, &objects, &mut tables.retired) } else { Vec::new() };
     let auto_scope_changes = bald_pe_incr_pseudo_live::scope::refer(par, &mut state, &objects)?;
     let auto_definitions = bald_pe_incr_pseudo_live::definitions::prepare(
         &mut state,
@@ -575,7 +580,7 @@ fn finish(
     let directory = |image: &image::Image<'_>| image.read(at, 8).map(|d| d.into_owned());
     let before = directory(&image);
     let mut bases = Vec::new();
-    let auto_lifecycle = bald_pe_incr_pseudo_live::lifecycle::prepare(
+    let mut auto_lifecycle = bald_pe_incr_pseudo_live::lifecycle::prepare(
         &mut state,
         auto_scope_changes.into_iter().chain(auto_definitions.keys()),
         tables.cache,
@@ -586,6 +591,23 @@ fn finish(
             })
         },
     )?;
+    if !tables.retiring.is_empty() {
+        // Invalidate both the thunk and cell bindings. Only the cells
+        // have entries in the loader's import table.
+        let mut gone = Vec::new();
+        for &(key, entry) in &state.importable.names {
+            if tables.retiring.contains(&(entry >> 1))
+                && let Some(Resolved::Address(rva)) = state.resolve_key(key)
+            {
+                if entry & 1 == 0 {
+                    auto_lifecycle.retired_slots.push((key, rva));
+                }
+                tables.retired.insert(key);
+                gone.push((key, Resolved::Gone));
+            }
+        }
+        state.add_all(gone);
+    }
     bald_pe_incr_directories::retire::imports(&mut state, tables.headers, &mut image, &auto_lifecycle.retired_slots)?;
     tables.retired.extend(auto_lifecycle.retired_slots.iter().map(|&(key, _)| key));
     tables.retired.extend(auto_lifecycle.changed.iter().copied());
@@ -764,7 +786,11 @@ fn finish(
                 &pdb,
                 sections.as_deref(),
                 &tables.retired,
-                bald_pe_incr_pdb::Bindings { publics: &debug_bindings, common: &tables.absolute.common_changes },
+                bald_pe_incr_pdb::Bindings {
+                    aliases: &alias_names,
+                    publics: &debug_bindings,
+                    common: &tables.absolute.common_changes,
+                },
                 phase,
             )
         })

@@ -332,7 +332,7 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
     let shared = SharedMut::new(&mut first);
     par.into_iter(0..SHARDS).for_each(|index| {
         let mut seen: HashTable<u32> = HashTable::new();
-        for &i in buckets.iter().flat_map(|part| &part[index]) {
+        visit_shard(&buckets, index, |i| {
             let (hash, bytes) = candidates[i as usize];
             let owner = match seen.find(hash, |&j| candidates[j as usize].1 == bytes) {
                 Some(&j) => j,
@@ -340,7 +340,7 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
             };
             // SAFETY: every candidate index belongs to exactly one shard.
             unsafe { shared.write(i as usize, owner) };
-        }
+        });
     });
     first
 }
@@ -619,6 +619,13 @@ pub fn procedure_patches<'a>(old: &'a [u8], old_size: u32, new: &[u8], new_size:
     Ok(patches)
 }
 
+#[inline(always)]
+fn visit_shard(buckets: &[Vec<Vec<u32>>], index: usize, mut visit: impl FnMut(u32)) {
+    for &i in buckets.iter().flat_map(|part| &part[index]) {
+        visit(i);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,3 +811,6 @@ mod tests {
         assert_eq!(compare("\u{00c4}".as_bytes(), "\u{00e4}".as_bytes(), false), Ordering::Less);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

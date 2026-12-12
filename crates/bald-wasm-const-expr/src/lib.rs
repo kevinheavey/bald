@@ -144,15 +144,16 @@ impl Expression {
         let mut copied = 0;
         for reference in &decoded.references {
             out.extend_from_slice(&decoded.bytes[copied..reference.start]);
-            let index = if reference.kind.code() == 6 {
-                *types.get(reference.index as usize).context("invalid element type index")?
-            } else {
-                symbol(reference.index)?
-            };
-            if reference.kind == Operand::SignedHeapType {
-                bald_binary_write::write_sleb128(out, i64::from(index));
-            } else {
-                uint(out, index);
+            match reference.kind {
+                Operand::Function | Operand::Global => uint(out, symbol(reference.index)?),
+                Operand::TypeIndex | Operand::SignedHeapType => {
+                    let index = *types.get(reference.index as usize).context("invalid element type index")?;
+                    if reference.kind == Operand::SignedHeapType {
+                        bald_binary_write::write_sleb128(out, i64::from(index));
+                    } else {
+                        uint(out, index);
+                    }
+                }
             }
             copied = reference.end;
         }

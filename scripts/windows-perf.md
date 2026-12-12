@@ -329,6 +329,43 @@ with `--order-offset 0` to `4` (each arm then takes the fresh link first
 once) and combine their `replay.json` reports with
 `summarize-incremental-windows.py`. Reboot first.
 
+### Commit series and two Balds
+
+Real commits say more than synthetic edits about whether `/INCREMENTAL`
+pays. `--series NAME` replays a pinned range of first-parent commits from
+`scripts/incremental_series.py` (base, head and commit count, fetched into
+a shallow checkout when missing, refused if the count differs); `--commits
+BASE..HEAD` replays any other range.
+
+`--baseline <bald.exe>` adds a `baseline-*` twin of each Bald arm, linked by
+the second binary from the same inputs in rotated order, and ends the
+replay with `PAIRED` lines: both totals, their ratio and the median step
+ratio. That is how to compare two Bald commits on one series:
+
+```powershell
+uv run --script scripts/bench-incremental-windows.py --root C:\bald-workloads --series llvm-22.1 `
+  --arms bald-incremental bald-full --bald <candidate.exe> --baseline <previous.exe>
+uv run --script scripts/bench-incremental-windows-apps.py --series godot-4.4 --validate `
+  --arms bald-incremental bald-full --bald <candidate.exe> --baseline <previous.exe>
+```
+
+`bench-incremental-windows-apps.py` replays edits or series through an
+application's own build: Blender, O3DE and Godot as captured, CMake's MSVC
+Debug build (`cmake-debug`) and ruff's Cargo dev build (`ruff`; prepare both
+with `prepare-windows-quick-apps.py --only ruff cmake-debug`). For ruff each
+arm runs `cargo build` in its own target directory with its Bald as rustc's
+linker; `time-link.py` times the link, and the totals also give the whole
+`cargo build` time a developer waits for. Its edits are Rust statements at
+the top of a function, in the same kinds as the C++ edits.
+
+| Series | App | Commits |
+| --- | --- | --- |
+| `llvm-22.1` | Debug `clang.exe` | LLVM release/22.x, 22.1.1 to 22.1.8 |
+| `godot-4.4` | Godot editor | the 4.4 branch after 4.4.1-stable |
+| `blender-4.5` | Blender | the 4.5 release branch after 4.5.3 |
+| `cmake-debug-3.31` | CMake Debug | 3.31.10 to the captured 3.31.12 |
+| `ruff-0.14.9` | ruff dev | the 30 commits before the captured 0.14.9 |
+
 Read a Bald link's outcome from its `--stats` log (`link-<step>.log` in the
 arm's output directory): `patch-link` patched, otherwise the `declined:`
 lines say why it linked in full. A `print` edit first declines with

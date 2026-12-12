@@ -124,8 +124,17 @@ fn gnu_digits(text: &[u8], radix: u32) -> Result<u64, String> {
 
 /// The value of `text`'s digits in `radix`; zero for none.
 fn digits(text: &[u8], radix: u32) -> Result<u64, String> {
-    checked_digits(text, radix)?
-        .ok_or_else(|| format!("number `{}` does not fit in 64 bits", String::from_utf8_lossy(text)))
+    checked_digits(text, radix)?.ok_or_else(|| overflow(text))
+}
+
+#[inline(always)]
+fn overflow(text: &[u8]) -> String {
+    format!("number `{}` does not fit in 64 bits", String::from_utf8_lossy(text))
+}
+
+#[inline(always)]
+fn malformed(text: &str) -> String {
+    format!("malformed number `{text}`")
 }
 
 /// None when the digits overflow 64 bits.
@@ -135,7 +144,7 @@ fn checked_digits(text: &[u8], radix: u32) -> Result<Option<u64>, String> {
         return Ok(Some(0));
     }
     if !text.bytes().all(|b| is_digit(b, radix)) {
-        return Err(format!("malformed number `{text}`"));
+        return Err(malformed(text));
     }
     Ok(u64::from_str_radix(text, radix).ok())
 }
@@ -175,6 +184,18 @@ mod tests {
     }
 
     #[test]
+    fn lld_consumes_the_token_and_checks_overflow_before_scaling() {
+        use super::scan_lld;
+        assert_eq!(scan_lld(b"0x3f+"), Ok(Some((63, 4))));
+        assert_eq!(scan_lld(b"3fH;"), Ok(Some((63, 3))));
+        assert_eq!(scan_lld(b"09K+"), Ok(Some((9 << 10, 3))));
+        assert_eq!(scan_lld(b"12m)"), Ok(Some((12 << 20, 3))));
+        assert_eq!(scan_lld(b"18446744073709551615"), Ok(Some((u64::MAX, 20))));
+        assert!(scan_lld(b"18446744073709551616K").is_err());
+        assert_eq!(scan(b"18446744073709551616"), Ok(Some((u64::MAX, 20))));
+    }
+
+    #[test]
     fn longer_readings_win() {
         // `0x` is a suffix-form token, but `0x10` is longer.
         assert_eq!(value("0x10h"), Some((0x10, 4)));
@@ -192,3 +213,6 @@ mod tests {
         assert!(super::scan_for(b"0x10000000000000000", super::Dialect::Lld).is_err());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -357,6 +357,35 @@ branch, compared against wrong output.
 
 ### PE/COFF (Windows)
 
+All sixteen captured applications, 2026-12-12, Bald c0eb7831db, AMD EPYC 9254
+(24 cores, 48 threads, Windows Server 2025): `scripts/bench-windows-apps.py
+--include-lld --rounds 8`, fresh full links with full PDBs, `BALD_CACHE=0`,
+warm inputs, position- and predecessor-balanced order; paired median ratios
+over Bald with 95% bootstrap intervals. All 576 samples (every arm's
+outputs) passed the runtime and LLDB checks.
+
+| Program | Bald | RAD/Bald | RAD large pages/Bald | LLD/Bald |
+|---|---:|---:|---:|---:|
+| SQLite 3.50.4 | 27.4 ms | 2.82 [2.78, 2.84] | 3.42 [3.38, 3.49] | 2.98 [2.89, 3.01] |
+| ripgrep 15.1.0 | 71.3 ms | 2.32 [2.29, 2.37] | 2.40 [2.37, 2.42] | 2.99 [2.96, 3.01] |
+| Godot 4.4.1 | 0.595 s | 2.28 [2.26, 2.33] | 2.01 [2.00, 2.08] | 4.65 [4.63, 4.72] |
+| Clang 22.1.8 | 0.545 s | 2.70 [2.67, 2.72] | 2.44 [2.41, 2.47] | 4.56 [4.50, 4.61] |
+| LLD 22.1.8 | 0.343 s | 2.62 [2.58, 2.72] | 2.37 [2.32, 2.44] | 4.33 [4.26, 4.51] |
+| Blender 4.5.3 | 0.857 s | 3.05 [3.01, 3.10] | 2.79 [2.77, 2.81] | 4.61 [4.60, 4.65] |
+| O3DE | 1.548 s | 2.65 [2.61, 2.69] | 2.38 [2.36, 2.40] | 5.90 [5.85, 5.94] |
+| zstd 1.5.7 | 34.3 ms | 2.47 [2.44, 2.50] | 2.59 [2.52, 2.62] | 3.68 [3.63, 3.74] |
+| CPython 3.13.18 (`python313.dll`) | 59.6 ms | 1.70 [1.69, 1.71] | 1.73 [1.71, 1.75] | 3.21 [3.19, 3.24] |
+| curl 8.23.0 (`libcurl.dll`) | 32.5 ms | 1.99 [1.97, 2.03] | 2.64 [2.61, 2.74] | 2.62 [2.62, 2.65] |
+| uv 0.13.13 | 0.761 s | 2.37 [2.36, 2.43] | 2.22 [2.17, 2.23] | 3.90 [3.87, 3.99] |
+| CMake 3.31.12 (MSVC) | 0.341 s | 2.15 [2.02, 2.19] | 1.99 [1.88, 2.06] | 3.53 [3.41, 3.61] |
+| DuckDB 1.5.6 (MSVC) | 0.623 s | 1.66 [1.63, 1.69] | 1.51 [1.47, 1.54] | 3.01 [2.98, 3.06] |
+| rust-analyzer 2026-12-07 | 0.365 s | 2.86 [2.84, 2.88] | 4.24 [2.65, 5.20] | 4.95 [4.91, 4.99] |
+| protoc 33.6 (MSVC) | 0.241 s | 2.05 [2.01, 2.11] | 1.94 [1.86, 2.09] | 3.19 [3.11, 3.24] |
+| Ninja 1.13.2 (MSVC) | 64.5 ms | 2.01 [2.01, 2.02] | 2.39 [2.26, 2.92] | 2.99 [2.98, 3.04] |
+
+Geometric means: RAD 2.32, RAD with large pages 2.37, the faster RAD mode of
+each program 2.21, LLD 3.72. Earlier snapshots follow.
+
 Native Windows links of public applications replayed with
 `scripts/bench-windows-apps.py --bald-no-large-pages`: fresh full links
 with a full PDB, `BALD_CACHE=0`, warm inputs; every output passed runtime
@@ -591,6 +620,17 @@ stay on full links; the measurement that decided it (the layout made
 rebuilds after an edit faster, but scratch builds slower and larger) is in
 the performance notes. Scripts and findings are in
 [performance notes](performance-notes.md#windows-developer-edit-loops-ryzen-7700x-2026-12-12).
+
+Same host and day, Bald 9227c91d48. On a quiet machine, rust-analyzer's
+`dev-rel` final link (1.77 GB of inputs, `/OPT:REF,ICF`, `/DEBUG`) replayed
+cold 5 times each: Bald 0.572 s, RAD 0.864, LLD 1.567, `link.exe` 2.276.
+Inside a busy build Bald trails LLD. Relinking ruff's 87 workspace test
+executables while Cargo recompiles 42 crates at `-j 16` took 21.3 s with
+Bald, 18.5 with LLD, 23.5 with RAD and 23.0-23.3 with `link.exe`; Bald's
+build used about 50 s more CPU than LLD's. At `-j 1` the summed link times
+were 43.4 s for Bald (one worker under the jobserver; 15.4 s with it
+hidden), 49.0 for LLD, 24.7 for RAD and 65.5 for `link.exe`. Analysis is in
+the [performance notes](performance-notes.md#links-inside-a-busy-cargo-build-bald-trails-lld).
 
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster
