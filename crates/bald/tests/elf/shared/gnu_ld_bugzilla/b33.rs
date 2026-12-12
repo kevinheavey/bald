@@ -33,17 +33,10 @@ fn b33_annotated_targets(disassembly: &str, symbol: &str) -> Vec<u64> {
 /// The (name, Characteristics) of each section header of a PE image.
 fn b33_pe_sections(image: &Path) -> Vec<(String, u32)> {
     let data = std::fs::read(image).unwrap();
-    let u16_at = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]) as usize;
-    let u32_at = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
-    let pe = u32_at(0x3c) as usize;
-    assert_eq!(&data[pe..pe + 4], b"PE\0\0");
-    let count = u16_at(pe + 6);
-    let headers = pe + 24 + u16_at(pe + 20);
-    (0..count)
-        .map(|i| {
-            let header = headers + 40 * i;
+    pe_headers(&data)
+        .map(|header| {
             let name = String::from_utf8_lossy(&data[header..header + 8]).trim_end_matches('\0').to_owned();
-            (name, u32_at(header + 36))
+            (name, read_field(&data, header + 36, 4, true) as u32)
         })
         .collect()
 }

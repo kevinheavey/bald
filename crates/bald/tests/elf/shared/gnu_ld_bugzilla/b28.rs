@@ -2,24 +2,10 @@
 
 use super::*;
 
-/// Write `bytes` to `name` in the temp dir.
-fn b28_file(t: &TestDir, name: &str, bytes: &str) -> PathBuf {
-    t.write(name, bytes)
-}
-
 /// `(vaddr, memsz)` of every program header of `kind` in `readelf -lW`.
 fn b28_segments(headers: &str, kind: &str) -> Vec<(u64, u64)> {
-    headers
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            if fields.first() != Some(&kind) || fields.len() < 6 {
-                return None;
-            }
-            let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok();
-            Some((hex(fields[2])?, hex(fields[5])?))
-        })
-        .collect()
+    let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+    segment_rows(headers, kind).filter(|f| f.len() >= 6).filter_map(|f| Some((hex(f[2])?, hex(f[5])?))).collect()
 }
 
 /// Every PT_PHDR of `exe` lies inside one PT_LOAD.
@@ -39,9 +25,7 @@ fn b28_assert_phdr_covered(exe: &Path) {
 fn b28_symbol(tool: &str, image: &Path, symbol: &str) -> Option<u64> {
     let out = Command::new(tool).arg(image).output().unwrap();
     assert!(out.status.success(), "{tool}: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
+    field_line(&String::from_utf8_lossy(&out.stdout), 2, symbol)
         .and_then(|line| u64::from_str_radix(line.split_whitespace().next()?, 16).ok())
 }
 
@@ -54,7 +38,7 @@ fn b28_symbol(tool: &str, image: &Path, symbol: &str) -> Option<u64> {
 #[test]
 fn pr_24156_omagic_program_headers_are_loaded_or_refused() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let source = b28_file(&t, "t.c", "void _start(void) { for (;;) ; }\n");
+    let source = t.write("t.c", "void _start(void) { for (;;) ; }\n");
     let source = source.to_str().unwrap();
     let pie = t.path("t-pie");
     let out = driver(&t, "gcc").args(["-pie", "-fPIE", "-N", "-nostdlib", source, "-o"]).arg(&pie).output().unwrap();
@@ -98,13 +82,12 @@ fn pr_24302_aarch64_bind_now_omits_lazy_tlsdesc_tags() {
 #[test]
 fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
-    b28_file(&t, "data.bin", "hello");
+    t.write("data.bin", "hello");
     let blob = t.path("blob.o");
     let mut command = gnu();
     command.current_dir(t.dir.path()).args(["-m", "elf64lriscv", "-r", "-b", "binary", "data.bin", "-o"]).arg(&blob);
     command.checked_output();
-    let main = b28_file(
-        &t,
+    let main = t.write(
         "m.c",
         "#include <stdio.h>\nextern const char _binary_data_bin_start[], _binary_data_bin_end[];\n\
          int main(void) {\n  printf(\"%.*s\\n\", (int)(_binary_data_bin_end - _binary_data_bin_start),\n\
@@ -123,8 +106,7 @@ fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
 fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let real = gcc_with(&t, &["-O2", "-fno-lto"], "b.c", "int cook(void) { return -1; }\n");
-    let main = b28_file(
-        &t,
+    let main = t.write(
         "a.c",
         "#include <stdio.h>\nextern int cook(void);\n\
          int __wrap_cook(void) { puts(\"PASS\"); return 0; }\n\
@@ -144,8 +126,7 @@ fn pr_24406_lto_wrap_redirects_call_to_regular_definition() {
 fn pr_24411_memory_length_accepts_division() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = native_asm(&t, "t.s", "\t.text\n\t.globl entry\nentry:\n\tret\n");
-    let script = b28_file(
-        &t,
+    let script = t.write(
         "t.ld",
         "MEMORY {\n  ROM (rx) : ORIGIN = 0, LENGTH = ((2*1024*1024)/2) + 0x1000\n\
          RAM (rw) : ORIGIN = 0x20000000, LENGTH = 0x40000 / 4\n}\n\
@@ -174,11 +155,10 @@ fn pr_24426_riscv_script_without_global_pointer() {
          register long a7 __asm__(\"a7\") = 93;\n\
          __asm__ volatile(\"ecall\" :: \"r\"(a0), \"r\"(a7));\n  for (;;) ;\n}\n",
     );
-    let empty = b28_file(&t, "empty.ld", "");
+    let empty = t.write("empty.ld", "");
     let out = ld(&["-m", "elf64lriscv", "-static", "-T", empty.to_str().unwrap()], &[&object], &t.path("e"));
     assert_success(&out);
-    let script = b28_file(
-        &t,
+    let script = t.write(
         "s.ld",
         "ENTRY(_start)\nSECTIONS {\n  . = 0x10000;\n  .text : { *(.text*) }\n  . = ALIGN(0x1000);\n\
          .data : { *(.data* .sdata* .sbss* .bss*) }\n}\n",
@@ -195,10 +175,9 @@ fn pr_24426_riscv_script_without_global_pointer() {
 #[test]
 fn pr_24486_lto_does_not_report_library_weak_undefined() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let weak =
-        b28_file(&t, "b.c", "extern void bar(void) __attribute__((weak));\nvoid foo(void) { if (bar) bar(); }\n");
+    let weak = t.write("b.c", "extern void bar(void) __attribute__((weak));\nvoid foo(void) { if (bar) bar(); }\n");
     driver_link(&t, "gcc", &["-shared", "-fpic", "-O2", weak.to_str().unwrap()], "libb.so");
-    let flags = b28_file(&t, "c.c", "int FLAGS_verbose;\n");
+    let flags = t.write("c.c", "int FLAGS_verbose;\n");
     let libb = t.path("libb.so");
     let args = ["-shared", "-fpic", "-O2", flags.to_str().unwrap(), "-Wl,--no-as-needed", libb.to_str().unwrap()];
     let libc_ = driver_link(&t, "gcc", &args, "libc_.so");
@@ -360,7 +339,7 @@ fn pr_24673_riscv_local_tls_gd_has_no_spurious_dynamic_relocs() {
 #[test]
 fn pr_24676_riscv_gd_to_executable_thread_local_needs_no_dynamic_reloc() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
-    let lib_src = b28_file(&t, "lib.c", "__thread int b = 7;\n");
+    let lib_src = t.write("lib.c", "__thread int b = 7;\n");
     let lib_args = ["-fPIC", "-shared", "-Wl,-soname,libb.so", lib_src.to_str().unwrap()];
     let library = driver_link(&t, "riscv64-linux-gnu-gcc", &lib_args, "libb.so");
     let object = cc(
@@ -423,8 +402,8 @@ fn pr_24683_riscv_call_reloc_goes_through_plt_in_shared_library() {
 #[test]
 fn pr_24523_m68k_binary_input_relocatable_link() {
     let Some(t) = fixture(&["m68k-linux-gnu-gcc", "qemu-m68k-static"]) else { return };
-    b28_file(&t, "empty.bin", "");
-    b28_file(&t, "data.bin", "hello");
+    t.write("empty.bin", "");
+    t.write("data.bin", "hello");
     for name in ["empty", "data"] {
         let blob = t.path(&format!("{name}.o"));
         let input = format!("{name}.bin");
@@ -432,8 +411,7 @@ fn pr_24523_m68k_binary_input_relocatable_link() {
         command.current_dir(t.dir.path()).args(["-m", "m68kelf", "-r", "-b", "binary", &input, "-o"]).arg(&blob);
         command.checked_output();
     }
-    let main = b28_file(
-        &t,
+    let main = t.write(
         "m.c",
         "#include <stdio.h>\nextern const char _binary_data_bin_start[], _binary_data_bin_end[];\n\
          int main(void) {\n  printf(\"%.*s\\n\", (int)(_binary_data_bin_end - _binary_data_bin_start),\n\

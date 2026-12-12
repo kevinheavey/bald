@@ -5,19 +5,9 @@ use super::*;
 /// `(value, section index column)` of the `.symtab` symbol `name` in
 /// `readelf -sW` output.
 fn b05_symbol(symbols: &str, name: &str) -> (u64, String) {
-    let fields: Vec<_> = symbols
-        .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>())
-        .find(|f| f.len() >= 8 && f[7] == name)
-        .unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
+    let line = field_line(symbols, 7, name).unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
+    let fields: Vec<_> = line.split_whitespace().collect();
     (u64::from_str_radix(fields[1], 16).unwrap(), fields[6].to_owned())
-}
-
-/// The hex value after `key` in `objdump -p` output.
-fn b05_pe_field(header: &str, key: &str) -> u64 {
-    let line = header.lines().find(|l| l.split_whitespace().next() == Some(key));
-    let line = line.unwrap_or_else(|| panic!("no {key} in:\n{header}"));
-    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
 }
 
 /// PR ld/3206: with unwind tables, an ARM kernel-style script that discards
@@ -311,8 +301,8 @@ fn pr_4210_pe_size_of_image_covers_section_gaps() {
         &[&object],
     );
     let header = objdump(&["-p"], &exe);
-    let (base, align) = (b05_pe_field(&header, "ImageBase"), b05_pe_field(&header, "SectionAlignment"));
-    let size_of_image = b05_pe_field(&header, "SizeOfImage");
+    let (base, align) = (required_pe_field(&header, "ImageBase"), required_pe_field(&header, "SectionAlignment"));
+    let size_of_image = required_pe_field(&header, "SizeOfImage");
     let sections = objdump(&["-h"], &exe);
     let end = sections
         .lines()

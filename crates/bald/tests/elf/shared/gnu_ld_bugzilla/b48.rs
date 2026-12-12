@@ -16,64 +16,29 @@ fn b48_class(data: &[u8]) -> (bool, bool) {
     (data[4] == 2, data[5] == 1)
 }
 
-fn b48_rd(data: &[u8], off: usize, width: usize, le: bool) -> u64 {
-    let bytes = &data[off..off + width];
-    let mut value = 0u64;
-    for i in 0..width {
-        let byte = if le { bytes[width - 1 - i] } else { bytes[i] };
-        value = (value << 8) | u64::from(byte);
-    }
-    value
-}
-
-fn b48_wr(data: &mut [u8], off: usize, width: usize, le: bool, value: u64) {
-    for i in 0..width {
-        let byte = (value >> (8 * i)) as u8;
-        let at = if le { off + i } else { off + width - 1 - i };
-        data[at] = byte;
-    }
-}
-
 /// The section header named `name`.
 fn b48_section(data: &[u8], name: &str) -> B48Section {
-    let (c64, le) = b48_class(data);
-    let (shoff, shentsize, shnum, shstrndx) = if c64 {
-        (b48_rd(data, 0x28, 8, le), b48_rd(data, 0x3a, 2, le), b48_rd(data, 0x3c, 2, le), b48_rd(data, 0x3e, 2, le))
-    } else {
-        (b48_rd(data, 0x20, 4, le), b48_rd(data, 0x2e, 2, le), b48_rd(data, 0x30, 2, le), b48_rd(data, 0x32, 2, le))
-    };
-    let header = |i: u64| (shoff + i * shentsize) as usize;
-    // (offset, size, link) field positions and the width of offset/size.
-    let (off_at, size_at, link_at, w) = if c64 { (24, 32, 40, 8) } else { (16, 20, 24, 4) };
-    let strtab = header(shstrndx);
-    let strtab_off = b48_rd(data, strtab + off_at, w, le) as usize;
-    for i in 0..shnum {
-        let h = header(i);
-        let name_off = strtab_off + b48_rd(data, h, 4, le) as usize;
-        let end = data[name_off..].iter().position(|&b| b == 0).unwrap();
-        if &data[name_off..name_off + end] == name.as_bytes() {
-            return B48Section {
-                header: h,
-                offset: b48_rd(data, h + off_at, w, le) as usize,
-                size: b48_rd(data, h + size_at, w, le) as usize,
-                link: b48_rd(data, h + link_at, 4, le) as usize,
-            };
-        }
+    let (wide, little) = b48_class(data);
+    let sections = ElfSections { data, wide, little };
+    let header = sections.find(name).unwrap_or_else(|| panic!("no section {name}"));
+    B48Section {
+        header,
+        offset: sections.offset(header) as usize,
+        size: sections.size(header) as usize,
+        link: sections.read(header + if wide { 40 } else { 24 }, 4) as usize,
     }
-    panic!("no section {name}");
 }
 
 /// File offset of the ELF64 `.symtab` entry named `name`.
 fn b48_symbol64(data: &[u8], name: &str) -> usize {
     let symtab = b48_section(data, ".symtab");
     let (_, le) = b48_class(data);
-    let shoff = b48_rd(data, 0x28, 8, le) as usize;
-    let shentsize = b48_rd(data, 0x3a, 2, le) as usize;
-    let strtab_off = b48_rd(data, shoff + symtab.link * shentsize + 24, 8, le) as usize;
+    let shoff = read_field(data, 0x28, 8, le) as usize;
+    let shentsize = read_field(data, 0x3a, 2, le) as usize;
+    let strtab_off = read_field(data, shoff + symtab.link * shentsize + 24, 8, le) as usize;
     for entry in (symtab.offset..symtab.offset + symtab.size).step_by(24) {
-        let name_off = strtab_off + b48_rd(data, entry, 4, le) as usize;
-        let end = data[name_off..].iter().position(|&b| b == 0).unwrap();
-        if &data[name_off..name_off + end] == name.as_bytes() {
+        let name_off = strtab_off + read_field(data, entry, 4, le) as usize;
+        if c_string(data, name_off) == name.as_bytes() {
             return entry;
         }
     }
@@ -142,7 +107,7 @@ fn pr_34869_mutated_elf_ident_in_pie_link() {
 fn pr_34870_et_dyn_input_without_program_headers() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj = native_asm(&t, "u.s", ".globl _start\n_start: ret\n");
-    let dyn_input = b48_patched(&t, &obj, "dyn.o", |data| b48_wr(data, 16, 2, true, 3));
+    let dyn_input = b48_patched(&t, &obj, "dyn.o", |data| put_field(data, 16, 2, true, 3));
     no_crash(&ld(&[], &[&dyn_input], &t.path("out")));
 }
 
@@ -155,7 +120,7 @@ fn pr_34871_relocation_section_shorter_than_one_entry() {
     let obj = native_asm(&t, "u.s", ".globl _start\n_start: call ext\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let rela = b48_section(data, ".rela.text");
-        b48_wr(data, rela.header + 32, 8, true, 8);
+        put_field(data, rela.header + 32, 8, true, 8);
     });
     rejected(&ld(&["-r"], &[&bad], &t.path("out.o")));
 }
@@ -204,7 +169,7 @@ fn pr_34893_relc_symbol_with_bad_length() {
         let rela = b48_section(data, ".rela.data");
         for (i, sym) in [first, second].into_iter().enumerate() {
             let index = ((sym - symtab.offset) / 24) as u64;
-            b48_wr(data, rela.offset + i * 24 + 8, 8, true, index << 32 | 1);
+            put_field(data, rela.offset + i * 24 + 8, 8, true, index << 32 | 1);
         }
     });
     assert_eq!(b48_section(&std::fs::read(&bad).unwrap(), ".rela.data").size, 48, "expected two relocations");
@@ -223,7 +188,7 @@ fn pr_34894_i386_relocatable_reloc_offset_outside_section() {
     for offset in [0x4000u64, 0x100000] {
         let bad = b48_patched(&t, &base, &format!("bad{offset:x}.o"), |data| {
             let rel = b48_section(data, ".rel.data");
-            b48_wr(data, rel.offset, 4, true, offset);
+            put_field(data, rel.offset, 4, true, offset);
         });
         rejected(&ld(&["-m", "elf_i386", "-r"], &[&prefix, &bad], &t.path("out.o")));
     }
@@ -238,10 +203,10 @@ fn pr_34895_relr_relocation_against_null_symbol() {
     let obj = native_asm(&t, "z.s", ".data\n.p2align 3\nd: .quad 0\n.quad d\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let symtab = b48_section(data, ".symtab");
-        b48_wr(data, symtab.header + 32, 8, true, 24);
-        b48_wr(data, symtab.header + 44, 4, true, 1);
+        put_field(data, symtab.header + 32, 8, true, 24);
+        put_field(data, symtab.header + 44, 4, true, 1);
         let rela = b48_section(data, ".rela.data");
-        b48_wr(data, rela.offset + 8, 8, true, 1);
+        put_field(data, rela.offset + 8, 8, true, 1);
     });
     no_crash(&ld(&["-shared", "-z", "pack-relative-relocs"], &[&bad], &t.path("out.so")));
 }
@@ -259,12 +224,12 @@ fn pr_34896_pe_drectve_without_terminator() {
         let obj = mingw64_asm(&t, &format!("d{i}.s"), &src);
         let bad = b48_patched(&t, &obj, &format!("bad{i}.o"), |data| {
             // Trim the section to the directive's bytes (no padding NUL).
-            let sections = b48_rd(data, 2, 2, true) as usize;
-            let optional = b48_rd(data, 16, 2, true) as usize;
+            let sections = read_field(data, 2, 2, true) as usize;
+            let optional = read_field(data, 16, 2, true) as usize;
             for s in 0..sections {
                 let h = 20 + optional + 40 * s;
                 if data[h..h + 8].starts_with(b".drectve") {
-                    b48_wr(data, h + 16, 4, true, len);
+                    put_field(data, h + 16, 4, true, len);
                 }
             }
         });
@@ -529,8 +494,8 @@ fn pr_34998_ifunc_reference_from_custom_nonalloc_section() {
     let exe = linked(t.path("out"), &[], &[&obj]);
     let data = std::fs::read(&exe).unwrap();
     let foo = b48_section(&data, ".foo");
-    assert_eq!(b48_rd(&data, foo.offset, 8, true), nm_address(&exe, "f"));
-    assert_eq!(b48_rd(&data, foo.offset + 8, 8, true), nm_address(&exe, "lf"));
+    assert_eq!(read_field(&data, foo.offset, 8, true), nm_address(&exe, "f"));
+    assert_eq!(read_field(&data, foo.offset + 8, 8, true), nm_address(&exe, "lf"));
 }
 
 /// PR ld/34999: a symbol with STB_WEAK binding and SHN_COMMON made
@@ -574,7 +539,7 @@ fn pr_35006_loongarch_rodata_pointer_to_library_function() {
     assert!(!dynamic.contains("TEXTREL"), "{dynamic}");
     let data = std::fs::read(&exe).unwrap();
     let rodata = b48_section(&data, ".rodata");
-    let words = [b48_rd(&data, rodata.offset, 8, true), b48_rd(&data, rodata.offset + 8, 8, true)];
+    let words = [read_field(&data, rodata.offset, 8, true), read_field(&data, rodata.offset + 8, 8, true)];
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     for (word, name) in words.into_iter().zip(["libf", "libg"]) {
         let line =
@@ -680,7 +645,7 @@ fn pr_35079_tlsdesc_call_with_wrapping_offset() {
     );
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let rela = b48_section(data, ".rela.debug_info");
-        b48_wr(data, rela.offset, 8, true, u64::MAX);
+        put_field(data, rela.offset, 8, true, u64::MAX);
     });
     rejected(&ld(&[], &[&bad], &t.path("out")));
     rejected(&ld(&["-pie"], &[&bad], &t.path("out.pie")));
@@ -793,7 +758,7 @@ fn pr_35097_coff_object_with_zero_symbol_count() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let obj = mingw64_asm(&t, "c.s", ".text\n.globl start\nstart: lea data(%rip), %rax\nret\n.data\ndata: .quad 1\n");
     assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&obj], &t.path("ok.exe")));
-    let bad = b48_patched(&t, &obj, "bad.o", |data| b48_wr(data, 12, 4, true, 0));
+    let bad = b48_patched(&t, &obj, "bad.o", |data| put_field(data, 12, 4, true, 0));
     no_crash(&ld(&["-m", "i386pep", "-e", "start"], &[&bad], &t.path("out.exe")));
 }
 
@@ -904,7 +869,7 @@ fn pr_34996_common_symbol_alignment_with_high_bits() {
     let obj = native_asm(&t, "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let sym = b48_symbol64(data, "cm");
-        b48_wr(data, sym + 8, 8, true, 0xffff_ff00_0000_ffff);
+        put_field(data, sym + 8, 8, true, 0xffff_ff00_0000_ffff);
     });
     let exe = t.path("out");
     let out = ld(&[], &[&bad], &exe);

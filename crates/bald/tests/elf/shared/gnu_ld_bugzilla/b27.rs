@@ -5,7 +5,7 @@ use super::*;
 /// The value `nm` gives `symbol` in `image`, if listed.
 fn b27_symbol(image: &Path, symbol: &str) -> Option<u64> {
     let symbols = nm(&[], image);
-    let line = symbols.lines().find(|line| line.split_whitespace().nth(2) == Some(symbol))?;
+    let line = field_line(&symbols, 2, symbol)?;
     u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).ok()
 }
 

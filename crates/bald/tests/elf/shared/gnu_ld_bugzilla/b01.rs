@@ -4,12 +4,7 @@ use super::*;
 
 /// `(address, file offset)` of section `name` in `readelf -SW` output.
 fn b01_section(sections: &str, name: &str) -> (u64, usize) {
-    let line = sections
-        .lines()
-        .filter_map(|l| l.split_once(']').map(|(_, rest)| rest))
-        .find(|rest| rest.split_whitespace().next() == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in:\n{sections}"));
-    let fields: Vec<_> = line.split_whitespace().collect();
+    let fields = named_section(sections, name);
     (u64::from_str_radix(fields[2], 16).unwrap(), usize::from_str_radix(fields[3], 16).unwrap())
 }
 

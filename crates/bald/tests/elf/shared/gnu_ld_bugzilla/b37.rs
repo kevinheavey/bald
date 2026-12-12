@@ -215,9 +215,7 @@ fn pr_30877_riscv_relro_covers_the_got() {
             let Some(line) = sections.lines().find(|line| line.contains(&format!(" {name} "))) else {
                 continue;
             };
-            let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
-            let address = u64::from_str_radix(fields[2], 16).unwrap();
-            let size = u64::from_str_radix(fields[4], 16).unwrap();
+            let (address, size) = section_range(line);
             assert!(
                 start <= address && address + size <= end,
                 "{binding}: {name} at {address:#x}+{size:#x} outside RELRO {start:#x}..{end:#x}\n{sections}"

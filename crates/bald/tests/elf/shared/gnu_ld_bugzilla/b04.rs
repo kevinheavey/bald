@@ -7,10 +7,7 @@ use super::*;
 #[track_caller]
 fn b04_symtab_row(file: &Path, name: &str) -> Vec<String> {
     let symbols = readelf_stdout(&["-sW"], file);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(7) == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in\n{symbols}"));
+    let line = field_line(&symbols, 7, name).unwrap_or_else(|| panic!("no {name} in\n{symbols}"));
     line.split_whitespace().map(str::to_owned).collect()
 }
 

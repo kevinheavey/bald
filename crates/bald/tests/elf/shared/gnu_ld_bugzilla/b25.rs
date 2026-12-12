@@ -478,14 +478,8 @@ fn pr_22756_riscv_relaxation_adjusts_aliased_symbols_once() {
 
 /// `(offset, vaddr, memsz, align)` of every PT_LOAD in `readelf -lW`.
 fn b25_loads(headers: &str) -> Vec<(u64, u64, u64, u64)> {
-    headers
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.first() == Some(&"LOAD")).then(|| {
-                (parse_hex(fields[1]), parse_hex(fields[2]), parse_hex(fields[5]), parse_hex(fields.last().unwrap()))
-            })
-        })
+    segment_rows(headers, "LOAD")
+        .map(|f| (parse_hex(f[1]), parse_hex(f[2]), parse_hex(f[5]), parse_hex(f.last().unwrap())))
         .collect()
 }
 

@@ -23,17 +23,12 @@ impl B47Elf {
     }
 
     fn get(&self, offset: usize, size: usize) -> u64 {
-        let bytes = &self.data[offset..offset + size];
-        let fold = |value: u64, byte: &u8| value << 8 | u64::from(*byte);
-        if self.data[5] == 1 { bytes.iter().rev().fold(0, fold) } else { bytes.iter().fold(0, fold) }
+        read_field(&self.data, offset, size, self.data[5] == 1)
     }
 
     fn put(&mut self, offset: usize, size: usize, value: u64) {
         let little = self.data[5] == 1;
-        for i in 0..size {
-            let shift = if little { i } else { size - 1 - i };
-            self.data[offset + i] = (value >> (8 * shift)) as u8;
-        }
+        put_field(&mut self.data, offset, size, little, value);
     }
 
     /// (offset in the header, size) of a section header field.
@@ -46,9 +41,7 @@ impl B47Elf {
     }
 
     fn shdr(&self, index: usize) -> usize {
-        let (shoff, entsize) =
-            if self.is64() { (self.get(0x28, 8), self.get(0x3a, 2)) } else { (self.get(0x20, 4), self.get(0x2e, 2)) };
-        shoff as usize + index * entsize as usize
+        ElfSections::new(&self.data).header(index)
     }
 
     fn sh(&self, index: usize, field: &str) -> u64 {
@@ -57,22 +50,15 @@ impl B47Elf {
     }
 
     fn sh_offset(&self, index: usize) -> usize {
-        let base = self.shdr(index);
-        if self.is64() { self.get(base + 24, 8) as usize } else { self.get(base + 16, 4) as usize }
-    }
-
-    fn cstr(&self, offset: usize) -> &[u8] {
-        let end = self.data[offset..].iter().position(|&b| b == 0).unwrap();
-        &self.data[offset..offset + end]
+        let sections = ElfSections::new(&self.data);
+        sections.offset(sections.header(index)) as usize
     }
 
     /// The index of the first section called `name`.
     fn section(&self, name: &str) -> usize {
-        let (shnum, shstrndx) =
-            if self.is64() { (self.get(0x3c, 2), self.get(0x3e, 2)) } else { (self.get(0x30, 2), self.get(0x32, 2)) };
-        let names = self.sh_offset(shstrndx as usize);
-        (0..shnum as usize)
-            .find(|&i| self.cstr(names + self.get(self.shdr(i), 4) as usize) == name.as_bytes())
+        ElfSections::new(&self.data)
+            .named()
+            .position(|(_, n)| n == name.as_bytes())
             .unwrap_or_else(|| panic!("no section {name} in {}", self.path.display()))
     }
 
@@ -92,7 +78,7 @@ impl B47Elf {
         let strings = self.sh_offset(self.sh(symtab, "link") as usize);
         let count = self.sh(symtab, "size") as usize / if self.is64() { 24 } else { 16 };
         (0..count)
-            .find(|&i| self.cstr(strings + self.get(self.symbol(i), 4) as usize) == name.as_bytes())
+            .find(|&i| c_string(&self.data, strings + self.get(self.symbol(i), 4) as usize) == name.as_bytes())
             .unwrap_or_else(|| panic!("no symbol {name} in {}", self.path.display()))
     }
 
@@ -159,10 +145,8 @@ fn b47_ld_within(seconds: u64, args: &[&str], inputs: &[&Path], out: &Path) -> O
 
 /// The value of `symbol` in `image`'s `.symtab`.
 fn b47_symbol(image: &Path, symbol: &str) -> Option<u64> {
-    readelf_ok(&["-sW"], image).lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() >= 8 && fields[7] == symbol).then(|| u64::from_str_radix(fields[1], 16).unwrap())
-    })
+    field_line(&readelf_ok(&["-sW"], image), 7, symbol)
+        .map(|line| u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap())
 }
 
 /// PR ld/34797: GNU ld sorted an empty output relocation section through a
@@ -654,11 +638,9 @@ fn pr_34854_s390x_static_pltoff() {
 
 /// The address and flags of output section `name` in `image`.
 fn b47_section(image: &Path, name: &str) -> Option<(u64, String)> {
-    readelf_ok(&["-SW"], image).lines().find_map(|line| {
-        let rest = line.split_once(']')?.1;
-        let fields: Vec<&str> = rest.split_whitespace().collect();
-        (fields.first() == Some(&name)).then(|| (u64::from_str_radix(fields[2], 16).unwrap(), fields[6].to_owned()))
-    })
+    section_rows(&readelf_ok(&["-SW"], image), "]")
+        .find(|fields| fields.first() == Some(&name))
+        .map(|fields| (u64::from_str_radix(fields[2], 16).unwrap(), fields[6].to_owned()))
 }
 /// `sym - _GLOBAL_OFFSET_TABLE_` for an s390x image. The GOT base is the
 /// start of `.got`; a link that never names the symbol need not define it.

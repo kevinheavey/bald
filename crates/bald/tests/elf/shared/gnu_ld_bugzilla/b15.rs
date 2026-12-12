@@ -12,15 +12,9 @@ struct B15Section {
 /// The section `name` of `file`, from `readelf -SW`.
 fn b15_section(file: &Path, name: &str) -> Option<B15Section> {
     let listing = tool_stdout("readelf", &["-SW"], file);
-    listing.lines().find_map(|line| {
-        let (_, rest) = line.split_once(']')?;
-        let words: Vec<&str> = rest.split_whitespace().collect();
-        if words.first() != Some(&name) || words.len() < 9 {
-            return None;
-        }
-        let hex = |word: &str| u64::from_str_radix(word, 16).unwrap();
-        Some(B15Section { addr: hex(words[2]), offset: hex(words[3]), size: hex(words[4]) })
-    })
+    let words = section_rows(&listing, "]").find(|f| f.len() >= 9 && f[0] == name)?;
+    let hex = |word: &str| u64::from_str_radix(word, 16).unwrap();
+    Some(B15Section { addr: hex(words[2]), offset: hex(words[3]), size: hex(words[4]) })
 }
 
 /// [`b15_section`], which must exist.
@@ -32,10 +26,7 @@ fn b15_section_ok(file: &Path, name: &str) -> B15Section {
 /// The `(VirtAddr, MemSiz)` of the program header of type `kind`, from
 /// `readelf -lW`.
 fn b15_segment(listing: &str, kind: &str) -> Option<(u64, u64)> {
-    let line = listing.lines().find(|l| l.split_whitespace().next() == Some(kind))?;
-    let words: Vec<&str> = line.split_whitespace().collect();
-
-    Some((parse_hex(words[2]), parse_hex(words[5])))
+    segment_rows(listing, kind).next().map(|f| (parse_hex(f[2]), parse_hex(f[5])))
 }
 
 /// The value of dynamic tag `tag` (e.g. `(JMPREL)`) from `readelf -dW`.

@@ -34,29 +34,16 @@ fn b19_read_elf(path: &Path) -> B19Elf {
     let bytes = std::fs::read(path).unwrap();
     assert_eq!(&bytes[..4], b"\x7fELF", "{}", path.display());
     assert_eq!(bytes[5], 1, "{}: expected a little-endian ELF file", path.display());
-    let wide = bytes[4] == 2;
-    let num = |at: usize, len: usize| bytes[at..at + len].iter().rev().fold(0u64, |v, b| v << 8 | u64::from(*b));
-    let (shoff, entsize, count, strndx) = if wide {
-        (num(0x28, 8), num(0x3a, 2), num(0x3c, 2), num(0x3e, 2))
-    } else {
-        (num(0x20, 4), num(0x2e, 2), num(0x30, 2), num(0x32, 2))
-    };
-    let header = |index: u64| {
-        let at = (shoff + index * entsize) as usize;
-        let (addr, offset, size) = if wide {
-            (num(at + 16, 8), num(at + 24, 8), num(at + 32, 8))
-        } else {
-            (num(at + 12, 4), num(at + 16, 4), num(at + 20, 4))
-        };
-        (num(at, 4) as usize, num(at + 4, 4) as u32, addr, offset, size)
-    };
-    let strtab = header(strndx).3 as usize;
-    let sections = (0..count)
-        .map(|index| {
-            let (name, kind, addr, offset, size) = header(index);
-            let start = strtab + name;
-            let end = start + bytes[start..].iter().position(|b| *b == 0).unwrap();
-            B19Section { name: String::from_utf8_lossy(&bytes[start..end]).into_owned(), kind, addr, offset, size }
+    let table = ElfSections::new(&bytes);
+    let shoff = table.shoff();
+    let sections = table
+        .named()
+        .map(|(header, name)| B19Section {
+            name: String::from_utf8_lossy(name).into_owned(),
+            kind: table.read(header + 4, 4) as u32,
+            addr: table.address(header),
+            offset: table.offset(header),
+            size: table.size(header),
         })
         .collect();
     B19Elf { bytes, shoff, sections }

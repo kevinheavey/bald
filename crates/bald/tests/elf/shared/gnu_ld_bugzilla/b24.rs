@@ -4,12 +4,9 @@ use super::*;
 
 /// Address and size of section `name` from `readelf -SW`.
 fn b24_section(image: &Path, name: &str) -> Option<(u64, u64)> {
-    let headers = readelf_ok(&["-SW"], image);
-    headers.lines().find_map(|line| {
-        let rest = &line[line.find("] ")? + 2..];
-        let fields: Vec<&str> = rest.split_whitespace().collect();
-        (fields.len() >= 5 && fields[0] == name).then(|| (parse_hex(fields[2]), parse_hex(fields[4])))
-    })
+    section_rows(&readelf_ok(&["-SW"], image), "] ")
+        .find(|f| f.len() >= 5 && f[0] == name)
+        .map(|f| (parse_hex(f[2]), parse_hex(f[4])))
 }
 
 /// The `pc=start..end` ranges of the FDEs `readelf -wf` lists.
@@ -758,9 +755,7 @@ fn b24_section_bytes(image: &Path, section: &str) -> Vec<u8> {
         let Some((_, rest)) = line.trim_start().split_once(' ') else { continue };
         let hex = rest.split("  ").next().unwrap();
         for group in hex.split_whitespace() {
-            for pair in group.as_bytes().chunks(2) {
-                bytes.push(u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
-            }
+            append_hex(&mut bytes, group);
         }
     }
     bytes

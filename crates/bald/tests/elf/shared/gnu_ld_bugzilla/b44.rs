@@ -1,26 +1,27 @@
 //! Batch b44: GNU ld PRs 34003-34227.
 
 use super::*;
+
+/// Type, address, offset, size, entry size, then flags for the named section.
+fn section_after_name<'a>(sections: &'a str, name: &str) -> Vec<&'a str> {
+    let line = sections
+        .lines()
+        .find(|line| line.split_whitespace().any(|word| word == name))
+        .unwrap_or_else(|| panic!("no section {name}:\n{sections}"));
+    line.split(name).nth(1).unwrap().split_whitespace().collect()
+}
 use bald_test_support_host_tools::skip_unless;
 
 /// The value of the symbol `name` in `readelf -sW` output.
 fn b44_symbol(image: &Path, name: &str) -> u64 {
     let symbols = readelf_stdout(&["-sW"], image);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().last() == Some(name))
-        .unwrap_or_else(|| panic!("no symbol {name}:\n{symbols}"));
-    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+    symbol_by_last_field(&symbols, name).unwrap_or_else(|| panic!("no symbol {name}:\n{symbols}"))
 }
 
 /// The address of section `name` in `readelf -SW` output.
 fn b44_section_addr(image: &Path, name: &str) -> u64 {
     let sections = readelf_stdout(&["-SW"], image);
-    let line = sections
-        .lines()
-        .find(|line| line.split_whitespace().any(|word| word == name))
-        .unwrap_or_else(|| panic!("no section {name}:\n{sections}"));
-    let fields: Vec<&str> = line.split(name).nth(1).unwrap().split_whitespace().collect();
+    let fields = section_after_name(&sections, name);
     u64::from_str_radix(fields[1], 16).unwrap()
 }
 
@@ -521,12 +522,6 @@ fn b44_loads(image: &Path) -> Vec<String> {
 /// The flags column of section `name` in `readelf -SW` output.
 fn b44_section_flags(image: &Path, name: &str) -> String {
     let sections = readelf_stdout(&["-SW"], image);
-    let line = sections
-        .lines()
-        .find(|line| line.split_whitespace().any(|word| word == name))
-        .unwrap_or_else(|| panic!("no section {name}:\n{sections}"));
-    let after_name = line.split(name).nth(1).unwrap();
-    // Type, address, offset, size, entsize, then the flags.
-    let fields: Vec<&str> = after_name.split_whitespace().collect();
+    let fields = section_after_name(&sections, name);
     if fields[5].chars().all(|c| c.is_ascii_digit()) { String::new() } else { fields[5].to_owned() }
 }

@@ -21,22 +21,11 @@ fn b06_section(image: &Path, name: &str) -> (String, u64, u64) {
 /// Program headers of type `kind` in `image` as
 /// `(offset, vaddr, filesz, memsz, flags, align)`, from `readelf -lW`.
 fn b06_segments(image: &Path, kind: &str) -> Vec<(u64, u64, u64, u64, String, u64)> {
-    let headers = readelf_stdout(&["-lW"], image);
-
-    headers
-        .lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>())
-        .filter(|fields| fields.len() >= 8 && fields[0] == kind)
-        .map(|fields| {
-            let flags = fields[6..fields.len() - 1].concat();
-            (
-                parse_hex(fields[1]),
-                parse_hex(fields[2]),
-                parse_hex(fields[4]),
-                parse_hex(fields[5]),
-                flags,
-                parse_hex(fields[fields.len() - 1]),
-            )
+    segment_rows(&readelf_stdout(&["-lW"], image), kind)
+        .filter(|f| f.len() >= 8)
+        .map(|f| {
+            let flags = f[6..f.len() - 1].concat();
+            (parse_hex(f[1]), parse_hex(f[2]), parse_hex(f[4]), parse_hex(f[5]), flags, parse_hex(f[f.len() - 1]))
         })
         .collect()
 }
@@ -44,14 +33,7 @@ fn b06_segments(image: &Path, kind: &str) -> Vec<(u64, u64, u64, u64, String, u6
 /// The contents of section `name` in `image`, read with `objdump -s -j`.
 fn b06_section_bytes(image: &Path, name: &str) -> Vec<u8> {
     let dump = objdump(&["-s", "-j", name], image);
-    let mut hex = String::new();
-    for line in dump.lines().filter(|line| line.starts_with(' ')) {
-        let columns = line.split("  ").next().unwrap_or("");
-        for group in columns.split_whitespace().skip(1) {
-            hex.push_str(group);
-        }
-    }
-    (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
+    dump_bytes(&dump)
 }
 
 fn b06_u32le(bytes: &[u8]) -> u32 {

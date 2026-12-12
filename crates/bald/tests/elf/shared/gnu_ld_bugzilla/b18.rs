@@ -13,9 +13,7 @@ fn b18_section(image: &Path, name: &str) -> (u64, Vec<u8>) {
         let Ok(address) = u64::from_str_radix(address, 16) else { continue };
         start.get_or_insert(address);
         let hex: String = rest.chars().take(35).filter(|c| !c.is_whitespace()).collect();
-        for pair in hex.as_bytes().chunks(2) {
-            bytes.push(u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
-        }
+        append_hex(&mut bytes, &hex);
     }
     (start.unwrap_or_else(|| panic!("no {name} in {}:\n{dump}", image.display())), bytes)
 }

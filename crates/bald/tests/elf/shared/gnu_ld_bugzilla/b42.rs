@@ -26,14 +26,7 @@ fn pr_33263_aarch64_bsymbolic_ifunc_through_got() {
         "m.c",
         "int call(void); int (*get(void))(void);\nint main(void) { return call() == 42 && get()() == 42 ? 0 : 1; }\n",
     );
-    let exe = t.path("m");
-    driver(&t, "aarch64-linux-gnu-gcc")
-        .arg("m.c")
-        .arg(&lib)
-        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-        .arg("-o")
-        .arg(&exe)
-        .checked_output();
+    let exe = link_with_rpath(&t, "aarch64-linux-gnu-gcc", "m.c", &lib, "m");
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert!(result.status.success(), "{result:?}");
 }
@@ -123,14 +116,7 @@ fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
     let lib = t.path("libaux.so");
     driver(&t, "arm-linux-gnueabihf-gcc").args(["-shared", "-Wl,-z,now"]).input_output(&object, &lib).checked_output();
     t.write("main.c", "int *f(void); int *g(void);\nint main(void) { return f() != g() ? 0 : 1; }\n");
-    let exe = t.path("main");
-    driver(&t, "arm-linux-gnueabihf-gcc")
-        .arg("main.c")
-        .arg(&lib)
-        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-        .arg("-o")
-        .arg(&exe)
-        .checked_output();
+    let exe = link_with_rpath(&t, "arm-linux-gnueabihf-gcc", "main.c", &lib, "main");
     let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert!(result.status.success(), "f() and g() returned the same address: {result:?}");
 }
