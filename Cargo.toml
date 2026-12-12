@@ -131,6 +131,7 @@ bald-bucket-sort = { path = "crates/bald-bucket-sort", version = "1.0.0" }
 bald-build-id-ledger = { path = "crates/bald-build-id-ledger", version = "1.0.0" }
 bald-build-runtime = { path = "crates/bald-build-runtime", version = "1.0.0" }
 bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.0.0" }
+bald-bumpalloc-classes = { path = "crates/bald-bumpalloc-classes", version = "1.0.0" }
 bald-byte-search = { path = "crates/bald-byte-search", version = "1.0.0" }
 bald-cache-codec = { path = "crates/bald-cache-codec", version = "2.0.0" }
 bald-cache-gc-codec = { path = "crates/bald-cache-gc-codec", version = "1.0.0" }
@@ -1043,6 +1044,7 @@ bald-pe-incr-ordered-state = { path = "crates/bald-pe-incr-ordered-state", versi
 bald-pe-incr-pdb = { path = "crates/bald-pe-incr-pdb", version = "1.0.0" }
 bald-pe-incr-placed = { path = "crates/bald-pe-incr-placed", version = "1.0.0" }
 bald-pe-incr-place = { path = "crates/bald-pe-incr-place", version = "1.0.0" }
+bald-pe-incr-place-aliases = { path = "crates/bald-pe-incr-place-aliases", version = "1.0.0" }
 bald-pe-incr-provider-facts = { path = "crates/bald-pe-incr-provider-facts", version = "1.0.0" }
 bald-pe-incr-pseudo-live = { path = "crates/bald-pe-incr-pseudo-live", version = "1.0.0" }
 bald-pe-incr-pseudo-patch = { path = "crates/bald-pe-incr-pseudo-patch", version = "1.0.0" }
@@ -1121,6 +1123,7 @@ bald-pe-write-exports = { path = "crates/bald-pe-write-exports", version = "2.0.
 bald-pe-write-headers = { path = "crates/bald-pe-write-headers", version = "2.0.0" }
 bald-pe-write-image = { path = "crates/bald-pe-write-image", version = "1.0.0" }
 bald-pe-write-link = { path = "crates/bald-pe-write-link", version = "1.0.0" }
+bald-pe-write-native-imports = { path = "crates/bald-pe-write-native-imports", version = "1.0.0" }
 bald-pe-write-plan = { path = "crates/bald-pe-write-plan", version = "2.0.0" }
 bald-pe-write-prepare = { path = "crates/bald-pe-write-prepare", version = "1.0.0" }
 bald-pe-write-reloc = { path = "crates/bald-pe-write-reloc", version = "1.0.0" }

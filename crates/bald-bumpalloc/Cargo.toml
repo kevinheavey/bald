@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-alloc-pages.workspace = true
+bald-bumpalloc-classes.workspace = true
 bald-par.workspace = true
 
 [target.'cfg(windows)'.dependencies]
