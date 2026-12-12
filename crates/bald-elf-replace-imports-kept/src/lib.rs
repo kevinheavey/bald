@@ -217,7 +217,7 @@ pub fn settle(
         return Ok(Settled { dead, lost: Vec::new(), used: used_by, relay: Default::default() });
     }
     let skip = whole.iter().map(|c| c.object.identity).collect();
-    let keys = whole.iter().map(|c| c.key.as_str()).collect();
+    let keys: FxHashSet<&str> = whole.iter().map(|c| c.key.as_str()).collect();
     let asked: FxHashSet<Vec<u8>> =
         with_spellings(&unsure, &versioned).into_iter().chain(defined.iter().chain(&own_defined).cloned()).collect();
     // An unchanged object's section counts for a use while the chain of references that kept it holds:
@@ -246,6 +246,9 @@ pub fn settle(
         std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Option<bald_elf_replace_drops::Facts>>::default());
     // Owners back to keys, for a chain that comes to a changed object.
     let keyed = std::cell::OnceCell::new();
+    // The unchanged objects that name each global name, by its key, once a chain needs them.
+    let naming = std::cell::OnceCell::new();
+    let name_key = key;
     let rescued = |owner: u32, section: usize| {
         let keyed = keyed.get_or_init(|| {
             let orders = orders.get_or_init(|| bald_elf_replace_old::orders(par, shelf.loaded));
@@ -259,29 +262,73 @@ pub fn settle(
         });
         let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return false };
         let mut facts = facts.borrow_mut();
-        let Some(facts) =
-            facts.entry(key.clone()).or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, key, image, used))
-        else {
-            return false;
-        };
-        // From the section, through those of the object that refer to it.
+        // From the section, through those that refer to it: of its object, and of the unchanged objects
+        // that name what it defines (`f12`, which another object's `f4` calls, outlives the chain through
+        // `f9` that first reached it).
         let changed = |other: u32| moved.contains(&other);
-        let (mut queue, mut seen) = (vec![section], FxHashSet::default());
-        while let Some(at) = queue.pop() {
-            if !seen.insert(at) {
+        let (mut queue, mut seen) = (vec![(key.clone(), owner, section)], FxHashSet::default());
+        while let Some((key, owner, at)) = queue.pop() {
+            if !seen.insert((owner, at)) {
                 continue;
             }
-            if seen.len() > 256 {
+            if seen.len() > 256 || facts.len() > 32 {
                 return false;
             }
-            if facts.defines.get(&at).is_some_and(|names| names.iter().any(|name| used.contains(name.as_slice()))) {
+            let Some(of) = facts
+                .entry(key.clone())
+                .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, &key, image, used))
+            else {
+                return false;
+            };
+            let defined = of.defines.get(&at).cloned().unwrap_or_default();
+            if defined.iter().any(|name| used.contains(name.as_slice())) {
                 return true;
             }
-            for &from in facts.referred.get(&at).into_iter().flatten() {
+            for &from in of.referred.get(&at).into_iter().flatten() {
                 if reach.holds(owner, from, &changed) {
                     return true;
                 }
-                queue.push(from);
+                queue.push((key.clone(), owner, from));
+            }
+            if defined.is_empty() {
+                continue;
+            }
+            let naming = naming.get_or_init(|| {
+                let mut naming = rustc_hash::FxHashMap::<Key, Vec<&str>>::default();
+                for (path, entry) in shelf.loaded.index.iter() {
+                    let Ok(path) = std::str::from_utf8(path) else { continue };
+                    if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
+                        continue;
+                    }
+                    for meta in entry.meta.iter().filter(|meta| meta.flags & 1 << 20 == 0) {
+                        naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
+                    }
+                }
+                naming
+            });
+            for name in &defined {
+                for &other in naming.get(&name_key(name)).into_iter().flatten() {
+                    let other_owner = recorded(other);
+                    if other_owner == u32::MAX || other == key {
+                        continue;
+                    }
+                    // A name many objects use is asked of in a few, each user's chain first.
+                    if facts.len() > 32 {
+                        return false;
+                    }
+                    let Some(of) = facts
+                        .entry(other.to_owned())
+                        .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, other, image, used))
+                    else {
+                        return false;
+                    };
+                    for &from in of.naming.get(name.as_slice()).into_iter().flatten() {
+                        if reach.holds(other_owner, from, &changed) {
+                            return true;
+                        }
+                        queue.push((other.to_owned(), other_owner, from));
+                    }
+                }
             }
         }
         false
