@@ -78,9 +78,12 @@ pub fn publish(temporary: tempfile::NamedTempFile, path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub enum Image {
+    Full(Vec<u8>),
+    Staged { prefix: Staged, remaining: Vec<u8> },
+}
 pub struct Linked {
-    pub bytes: Vec<u8>,
-    pub staged: Option<Staged>,
+    pub image: Image,
     /// Where each object's chunks went, when a later link may patch them.
     pub placed: Option<Vec<bald_wasm_incr_snapshot::record::Placed>>,
     /// Where the data ends in memory, for a re-placing patch.
@@ -89,6 +92,6 @@ pub struct Linked {
 
 impl Linked {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes, staged: None, placed: None, data_end: 0 }
+        Self { image: Image::Full(bytes), placed: None, data_end: 0 }
     }
 }

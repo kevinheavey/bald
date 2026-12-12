@@ -52,8 +52,8 @@ fn valid(order: &Order, input: &Input<'_>) -> bool {
         && order.bitcode_parse.iter().all(|&file| file < input.bitcode.file_count())
         && (input.bitcode.file_count() == 0 || permutation(&order.file_parse, objects + input.bitcode.file_count()))
         && order.shared_weak.iter().all(|&(oi, _)| oi < objects + input.bitcode.file_count())
-        && permutation(&order.list, objects)
-        && permutation(&order.parse, objects)
+        && permutation(order.list.layout(), objects)
+        && permutation(order.parse.comdats(), objects)
         && order
             .first_definitions
             .iter()

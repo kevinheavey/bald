@@ -111,7 +111,7 @@ fn native_only_replay_keeps_no_joint_chronology_allocation() {
         names: 1,
         libraries: &[],
     });
-    assert_eq!(result.parse, [0]);
+    assert_eq!(result.parse.comdats(), [0]);
     assert!(result.file_parse.is_empty());
     assert_eq!(result.file_parse.capacity(), 0);
 }

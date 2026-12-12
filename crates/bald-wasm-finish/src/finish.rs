@@ -362,5 +362,10 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
         }
         crate::reports::map(opts, &output, imports.len() as u32, global_imports.len() as u32, rows)?;
     }
-    Ok(Linked { bytes: output, staged, placed: None, data_end: 0 })
+    use bald_wasm_output::output::Image;
+    let image = match staged {
+        None => Image::Full(output),
+        Some(prefix) => Image::Staged { prefix, remaining: output },
+    };
+    Ok(Linked { image, placed: None, data_end: 0 })
 }

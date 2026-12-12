@@ -62,7 +62,41 @@ pub struct Reloc {
     pub index: u32,
     pub addend: i64,
 }
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TypeIndex(pub u32);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SymbolIndex(pub u32);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RelocIndex {
+    Type(TypeIndex),
+    Symbol(SymbolIndex),
+}
 impl Reloc {
+    #[inline]
+    pub fn target(&self) -> RelocIndex {
+        if self.kind == 6 {
+            RelocIndex::Type(TypeIndex(self.index))
+        } else {
+            RelocIndex::Symbol(SymbolIndex(self.index))
+        }
+    }
+    #[inline]
+    pub fn symbol_index(&self) -> Option<SymbolIndex> {
+        match self.target() {
+            RelocIndex::Symbol(index) => Some(index),
+            RelocIndex::Type(_) => None,
+        }
+    }
+    #[inline]
+    pub fn type_index(&self) -> Option<TypeIndex> {
+        match self.target() {
+            RelocIndex::Type(index) => Some(index),
+            RelocIndex::Symbol(_) => None,
+        }
+    }
+
     #[inline]
     pub fn index(&self) -> usize {
         self.index as usize
@@ -116,13 +150,25 @@ impl Reloc {
         matches!(self.kind, 1 | 4 | 6 | 11 | 12 | 15 | 17 | 18 | 21 | 24 | 25)
     }
 }
+#[repr(transparent)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct ChunkMeta(u8);
+impl ChunkMeta {
+    pub fn aligned(exponent: u32, memory64: bool) -> Result<Self> {
+        ensure!(exponent < if memory64 { 64 } else { 32 }, "invalid segment alignment");
+        Ok(Self(exponent as u8))
+    }
+    pub fn require_table_or_got(&mut self) {
+        self.0 |= 0x80;
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Chunk<'a> {
     pub bytes: &'a [u8],
     // Positions are relative to a section whose encoded size is ULEB32.
     // Alignment exponents are validated below the memory's 32/64-bit width.
     pub start: u32,
-    pub alignment_and_flags: u8,
+    pub alignment_and_flags: ChunkMeta,
     pub retain: bool,
     // Range in the owning object's immutable relocation array.
     pub relocs: std::ops::Range<usize>,
@@ -132,15 +178,23 @@ pub struct Chunk<'a> {
 impl<'a> Chunk<'a> {
     /// A live, unaligned chunk without relocations or segment flags.
     pub fn new(bytes: &'a [u8], start: u32) -> Self {
-        Self { bytes, start, alignment_and_flags: 0, retain: false, relocs: 0..0, discarded: false, tls: false }
+        Self {
+            bytes,
+            start,
+            alignment_and_flags: ChunkMeta::default(),
+            retain: false,
+            relocs: 0..0,
+            discarded: false,
+            tls: false,
+        }
     }
 
     pub fn alignment(&self) -> u32 {
-        u32::from(self.alignment_and_flags & 0x7f)
+        u32::from(self.alignment_and_flags.0 & 0x7f)
     }
 
     pub fn needs_table_or_got(&self) -> bool {
-        self.alignment_and_flags & 0x80 != 0
+        self.alignment_and_flags.0 & 0x80 != 0
     }
 }
 #[derive(Debug)]
@@ -458,4 +512,24 @@ impl GotModule {
             _ => None,
         }
     }
+}
+
+#[test]
+fn packed_metadata_and_zero_indices() {
+    for exponent in 0..64 {
+        let mut c = Chunk::new(&[], 0);
+        c.alignment_and_flags = ChunkMeta::aligned(exponent, true).unwrap();
+        assert!(!c.needs_table_or_got());
+        c.alignment_and_flags.require_table_or_got();
+        assert!(c.needs_table_or_got());
+        assert_eq!(c.alignment(), exponent);
+    }
+    assert!(ChunkMeta::aligned(32, false).is_err());
+    assert!(ChunkMeta::aligned(64, true).is_err());
+    let mut r = Reloc { kind: 6, index: 0, offset: 0, addend: 0 };
+    assert_eq!(r.type_index(), Some(TypeIndex(0)));
+    assert_eq!(r.symbol_index(), None);
+    r.kind = 9;
+    assert_eq!(r.symbol_index(), Some(SymbolIndex(0)));
+    assert_eq!(r.type_index(), None);
 }

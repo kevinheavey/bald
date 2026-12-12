@@ -8,10 +8,14 @@ use bald_wasm_sections::Sections;
 use bald_wasm_types::types::InputTypes;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportType {
+    Function(u32),
+    Global(u32),
+    Tag(u32),
+}
 pub struct Export {
-    pub kind: ExternalKind,
-    pub type_index: u32,
-    pub ty: u32,
+    pub kind: ExportType,
     pub flags: u32,
 }
 pub struct Library {
@@ -172,22 +176,17 @@ impl Library {
         let mut result = Self { name, memory64, exports: BTreeMap::new(), types };
         for export in exports {
             ensure!(export_names.insert(export.name), "duplicate shared-library export {}", export.name);
-            let mut item =
-                Export { kind: export.kind, type_index: 0, ty: 0, flags: flags.get(export.name).copied().unwrap_or(0) };
-            match export.kind {
+            let kind = match export.kind {
                 ExternalKind::FuncExact => bail!("exact function exports are unsupported"),
-                ExternalKind::Func => {
-                    item.type_index =
-                        *functions.get(export.index as usize).context("invalid shared-library function export index")?
-                }
-                ExternalKind::Global => {
-                    item.ty =
-                        *globals.get(export.index as usize).context("invalid shared-library global export index")?
-                }
-                ExternalKind::Tag => {
-                    item.type_index =
-                        *tags.get(export.index as usize).context("invalid shared-library tag export index")?
-                }
+                ExternalKind::Func => ExportType::Function(
+                    *functions.get(export.index as usize).context("invalid shared-library function export index")?,
+                ),
+                ExternalKind::Tag => ExportType::Tag(
+                    *tags.get(export.index as usize).context("invalid shared-library tag export index")?,
+                ),
+                ExternalKind::Global => ExportType::Global(
+                    *globals.get(export.index as usize).context("invalid shared-library global export index")?,
+                ),
                 ExternalKind::Table => {
                     ensure!((export.index as usize) < tables, "invalid shared-library table export index");
                     continue;
@@ -196,7 +195,8 @@ impl Library {
                     ensure!((export.index as usize) < memories, "invalid shared-library memory export index");
                     continue;
                 }
-            }
+            };
+            let item = Export { kind, flags: flags.get(export.name).copied().unwrap_or(0) };
             result.exports.insert(export.name.into(), item);
         }
         Ok(Some(result))
