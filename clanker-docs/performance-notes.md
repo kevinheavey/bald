@@ -1753,3 +1753,35 @@ gained. With free memory exhausted outright (standby cache filled to the
 last page), 4.3 against 3.9 s. One request at a time, given up early as
 too slow (50e858bd07), stays the better policy: on such a host the gap to
 large pages is not recoverable from inside the link.
+
+## PE archive extraction on Windows is bound by page faults (EPYC, 2026-12-12)
+
+O3DE's first `pe-archive-extract` (186-189 ms, 12% of its link) parses
+the 1,647 members selection reaches, at 8.6 busy CPUs, 64% of it in the
+kernel: 268,000 soft faults on the mapped archives, 31% of the samples in
+`MiAddWorkingSetEntries` alone. They come from reading the members'
+metadata: `memchr` over string tables for symbol names (55% of the kernel
+time), the symbol tables, and section headers. Selected members are most
+of each archive (O3DE 2.0 of 3.1 GB, Blender 3.3 of 3.6, Clang 2.0 of
+2.5), and O3DE's unity-built objects carry about 1 GB of that metadata.
+
+Faulting in a cached 504 MB archive mapping (microbenchmark) takes about
+1 us a page from one thread and scales poorly: 4 threads 0.43 us a page,
+8 threads 0.57, 48 threads 0.38. `PrefetchVirtualMemory` on the view
+first made it slower (it maps nothing), `VirtualLock` far slower
+(245 ms), and a hard or soft working-set minimum changed nothing.
+Reading the same file with `ReadFile` into a large-page buffer took
+41 ms from 8 threads (13 GB/s) against 74 ms faulting the mapping in.
+
+Reading selected members (or only their symbol and string tables) instead
+of mapping them was not attempted:
+- Symbols and names are read through the member's mapped bytes
+  (`CoffObject::data`) throughout the PE linker.
+- Whole members are 65-92% of the archives, which reading in whole made
+  links 12-16% slower.
+- After large pages trip, a copy's destination pages fault on first write
+  at the same cost.
+
+Besides extraction, loading's serial stretches are short: the largest
+archive index's tail (about 10 ms on O3DE) and about 20 ms of
+single-thread interning and default-library lookup before extraction.
