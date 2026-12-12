@@ -246,6 +246,7 @@ fn keep_unique(par: &bald_par::Par, objects: &[CoffObject<'_>], options: IcfOpti
 
 /// Safe ICF protects every significant address; All additionally folds code and vtables.
 pub fn constraints(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     roles: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>],
     kept: &[Vec<bool>],
@@ -263,17 +264,15 @@ pub fn constraints(
     {
         return Ok(None);
     }
-    bald_par::temp_root(|par| {
-        let mut unique = keep_unique(par, objects, options)?;
-        if !safe {
-            par.iter_mut(&mut unique).zip(objects).zip(roles).for_each(|((unique, object), roles)| {
-                for (si, role) in roles.iter().enumerate() {
-                    if bald_pe_icf_candidates::ignores_significance(object, si, role) {
-                        unique[si] = false;
-                    }
+    let mut unique = keep_unique(par, objects, options)?;
+    if !safe {
+        par.iter_mut(&mut unique).zip(objects).zip(roles).for_each(|((unique, object), roles)| {
+            for (si, role) in roles.iter().enumerate() {
+                if bald_pe_icf_candidates::ignores_significance(object, si, role) {
+                    unique[si] = false;
                 }
-            });
-        }
-        Ok(Some(unique))
-    })
+            }
+        });
+    }
+    Ok(Some(unique))
 }

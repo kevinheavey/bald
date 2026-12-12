@@ -13,7 +13,9 @@ pub enum Prepared<'a> {
     Complete(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>),
     Eager(Vec<ParsedCoff<'a>>),
 }
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the extraction inputs")]
 pub fn prepare<'a>(
+    par: &bald_par::Par,
     paths: &[std::path::PathBuf],
     datas: &[&'a [u8]],
     entry: &str,
@@ -57,22 +59,21 @@ pub fn prepare<'a>(
     let candidates: Vec<Option<usize>> = (*indexed_inputs..datas.len())
         .map(|i| Some(*first_of.entry((&paths[i], datas[i].len())).or_insert(i)).filter(|&first| first != i))
         .collect();
-    let (indexed, repeats): (Vec<_>, Vec<_>) = bald_par::temp_root(|par| {
-        par.iter(&datas[*indexed_inputs..])
-            .zip(&candidates)
-            .map_par(|par, (&data, &candidate)| {
-                if !coff_archive::is_archive(data) {
-                    return (None, None);
-                }
-                // A repeated path is usually mapped once: the same bytes, without
-                // comparing megabytes of them.
-                match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
-                    Some(first) => (None, Some(first)),
-                    None => (Some(index_archive(par, data, *rewrite_member)), None),
-                }
-            })
-            .unzip()
-    });
+    let (indexed, repeats): (Vec<_>, Vec<_>) = par
+        .iter(&datas[*indexed_inputs..])
+        .zip(&candidates)
+        .map_par(|par, (&data, &candidate)| {
+            if !coff_archive::is_archive(data) {
+                return (None, None);
+            }
+            // A repeated path is usually mapped once: the same bytes, without
+            // comparing megabytes of them.
+            match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
+                Some(first) => (None, Some(first)),
+                None => (Some(index_archive(par, data, *rewrite_member)), None),
+            }
+        })
+        .unzip();
     // A repeat shares its first occurrence's index, not a copy of it.
     let mut parsed: Vec<(usize, Shared<'a>, bool)> = Vec::new();
     // Each parsed archive's position in `parsed`, and the repeat's source.
@@ -99,7 +100,7 @@ pub fn prepare<'a>(
             let object = if coff::is_coff(d) {
                 Arc::new(coff::CoffObject::parse(name, d).map_err(bald_error_core::Error::into_anyhow)?)
             } else {
-                bald_par::temp_root(|par| lto.parse(par, name, d))?
+                lto.parse(par, name, d)?
             };
             let index = (object.symbols.iter().enumerate())
                 .filter(|(_, symbol)| {
@@ -133,7 +134,7 @@ pub fn prepare<'a>(
         .filter(|(_, repeat)| repeat.is_none())
         .flat_map(|((_, (index, ..), _), _)| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
-    let mut ids = bald_par::temp_root(|par| names.intern_all(par, batch)).into_iter();
+    let mut ids = names.intern_all(par, batch).into_iter();
     ar_index.resize(ar_index.len().max(names.symbol_count()), None);
     definer_ranks.resize(ar_index.len(), 0);
     let mut ids_of: Vec<Arc<Vec<usize>>> = Vec::with_capacity(parsed.len());
@@ -186,9 +187,7 @@ pub fn prepare<'a>(
     // libLTO's global context is serial; keep native COFF parsing parallel.
     for &i in bitcode_slots.iter() {
         if let std::collections::hash_map::Entry::Vacant(slot) = cached_objects.entry((i, u64::MAX)) {
-            slot.insert(bald_par::temp_root(|par| {
-                lto.parse(par, bald_input_file_name::of_path(&paths[i]).into_owned(), datas[i])
-            })?);
+            slot.insert(lto.parse(par, bald_input_file_name::of_path(&paths[i]).into_owned(), datas[i])?);
         }
     }
     if !same_bytes.is_empty() {
@@ -196,28 +195,26 @@ pub fn prepare<'a>(
     }
     // Indexed parallel collection preserves command-line order, which keeps
     // first-definition and section-layout semantics deterministic.
-    let mut objects: Vec<ParsedCoff> = bald_par::temp_root(|par| {
-        par_collect_ok(
-            par,
-            par.iter(object_slots).map(|&i| {
-                if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
-                    return Ok(object.clone());
-                }
-                // rustc's per-link symbols object keeps one name (and PDB module).
-                let name = bald_input_file_name::of_path(&paths[i]).into_owned();
-                let name = bald_input_name::stable_input_name(&name).into_owned();
-                coff::CoffObject::parse(name, datas[i])
-                    .map(|mut object| {
-                        object.origin = object
-                            .origin
-                            .with_rank(i as u32)
-                            .with_archive_name_len(cache.archive_origins.get(&paths[i]).copied().unwrap_or(0));
-                        Arc::new(object)
-                    })
-                    .map_err(bald_error_core::Error::into_anyhow)
-            }),
-        )
-    })?;
+    let mut objects: Vec<ParsedCoff> = par_collect_ok(
+        par,
+        par.iter(object_slots).map(|&i| {
+            if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
+                return Ok(object.clone());
+            }
+            // rustc's per-link symbols object keeps one name (and PDB module).
+            let name = bald_input_file_name::of_path(&paths[i]).into_owned();
+            let name = bald_input_name::stable_input_name(&name).into_owned();
+            coff::CoffObject::parse(name, datas[i])
+                .map(|mut object| {
+                    object.origin = object
+                        .origin
+                        .with_rank(i as u32)
+                        .with_archive_name_len(cache.archive_origins.get(&paths[i]).copied().unwrap_or(0));
+                    Arc::new(object)
+                })
+                .map_err(bald_error_core::Error::into_anyhow)
+        }),
+    )?;
     if let Some(aliases) = lto.wrapped_aliases() {
         for (&slot, object) in object_slots.iter().zip(&mut objects) {
             if aliases.restore(object) {

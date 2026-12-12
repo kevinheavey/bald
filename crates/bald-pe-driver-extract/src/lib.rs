@@ -76,7 +76,9 @@ pub fn extract_coff_inputs<'a>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
     let snapshot = fallbacks.gnu_resume.take();
-    let (objects, imports) = match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
+    let (objects, imports) = match bald_par::temp_root(|par| {
+        bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)
+    })? {
         bald_pe_extract_load::Prepared::Complete(objects, imports) => (objects, imports),
         bald_pe_extract_load::Prepared::Eager(objects) => {
             use bald_pe_extract_resume::Resumed;
@@ -214,7 +216,9 @@ pub fn add_eager_default_libraries<'a>(
     if cache.completed.is_some() {
         return Ok(false);
     }
-    let objects = match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
+    let objects = match bald_par::temp_root(|par| {
+        bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)
+    })? {
         bald_pe_extract_load::Prepared::Eager(objects) | bald_pe_extract_load::Prepared::Complete(objects, _) => {
             objects
         }

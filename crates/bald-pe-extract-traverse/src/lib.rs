@@ -297,7 +297,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         passes += 1;
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = bald_pe_extract_runtime::roots(paths, archives, names, ar_index, lto, &objects)?
+            && let Some(roots) = bald_par::temp_root(|par| {
+                bald_pe_extract_runtime::roots(par, paths, archives, names, ar_index, lto, &objects)
+            })?
         {
             runtime_checked = true;
             runtime_roots = roots;
@@ -442,7 +444,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         };
         let (_, mut live_state) = if let Some(gnu) = &gnu {
             let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-                let load = bald_pe_extract_member::load(&mut held, (&inputs, &mut caches), loc, *reason, frontier)?;
+                let load = bald_par::temp_root(|par| {
+                    bald_pe_extract_member::load(par, &mut held, (&inputs, &mut caches), loc, *reason, frontier)
+                })?;
                 Ok(load.symbols().clone())
             };
             bald_pe_extract_scan::walk::extend_with_retry(
@@ -481,7 +485,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             let mut taken = None;
             let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                 let step = (loc, *reason, frontier);
-                let (entry, new) = bald_pe_extract_member::queue_load(&mut held, (&inputs, &mut caches), parsed, step)?;
+                let (entry, new) = bald_par::temp_root(|par| {
+                    bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)
+                })?;
                 if first && new && entry.requests_unloaded && taken.is_none() {
                     let view = held.view((walk_base, import_base), requesters.len());
                     taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
@@ -495,7 +501,10 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 let mut fresh = before.walk();
                 let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                     let step = (loc, *reason, frontier);
-                    Ok(bald_pe_extract_member::queue_load(&mut fresh, (&inputs, &mut caches), parsed, step)?.0)
+                    Ok(bald_par::temp_root(|par| {
+                        bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)
+                    })?
+                    .0)
                 };
                 let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
                 let mut differs = held.differs(&fresh);
@@ -532,7 +541,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // its speculative roots before any LTO/code generation is allowed.
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = bald_pe_extract_runtime::roots(paths, archives, names, ar_index, lto, &objects)?
+            && let Some(roots) = bald_par::temp_root(|par| {
+                bald_pe_extract_runtime::roots(par, paths, archives, names, ar_index, lto, &objects)
+            })?
         {
             runtime_checked = true;
             runtime_roots = roots;

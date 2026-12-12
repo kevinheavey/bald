@@ -88,7 +88,7 @@ pub fn plan_with_security_timed<'a>(
         };
         phase("pe-gc");
         let folds = if icf.mode.enabled() {
-            let unique = addrsig::constraints(objects, &comdat_info, &comdat_kept, icf)?;
+            let unique = addrsig::constraints(par, objects, &comdat_info, &comdat_kept, icf)?;
             let key = icf.reuse.map(|_| {
                 bald_pe_section_reuse::key::<true>(
                     par,
@@ -100,7 +100,7 @@ pub fn plan_with_security_timed<'a>(
                 )
             });
             bald_pe_section_reuse::folds(icf.reuse, key.unwrap_or_default(), objects, || {
-                icf::fold_reusing(objects, &comdat_info, &comdat_kept, definitions, unique.as_deref(), phase, icf)
+                icf::fold_reusing(par, objects, &comdat_info, &comdat_kept, definitions, unique.as_deref(), phase, icf)
             })
         } else {
             drop(definitions);
