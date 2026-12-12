@@ -205,7 +205,8 @@ def main():
             **({"mold": (mold, None, wrapper)} if not triple else {}),
             "gnu": (gnu, "ld", None),
             "lld": (lld.resolve(), "ld.lld", None),
-            "bald-gnu": (bald, "ld", None),
+            # Run as plain `ld`, Bald follows LLD: its GNU ld mode is `ld.bfd`.
+            "bald-gnu": (bald, "ld.bfd", None),
             "bald-lld": (bald, "ld.lld", None),
         }
         for side, (linker, invoked_as, side_wrapper) in sides.items():
