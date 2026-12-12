@@ -133,3 +133,26 @@ fn a_weak_ir_reference_stays_weak_after_codegen() {
         assert!(row.iter().any(|f| f == "WEAK") && row.iter().any(|f| f == "UND"), "{missing:?}");
     }
 }
+
+/// GNU ld 2.44 counts a shared library's reference to an IR definition only
+/// when the definition is visible from outside (ld/plugin.c
+/// `is_visible_from_outside`). A hidden `foo` in IR that only `libLbar.so`
+/// references resolves `LDPR_PREVAILING_DEF_IRONLY`. GCC then internalizes it
+/// and `libLbar.so` binds to `libLfoo.so`'s `foo`, so the link does not fail
+/// "hidden symbol `foo' ... is referenced by DSO" (mold's
+/// no-allow-shlib-undefined-lto test). The libraries are not `--as-needed`.
+#[test]
+fn gnu_hidden_ir_definition_referenced_only_by_a_dso_stays_ir_only() {
+    let Some(case) = super::support::GnuCase::with_lto(&["gcc", "readelf"], &[]) else { return };
+    case.compile(&["-fPIC"], "foo.c", "#include <stdio.h>\nvoid foo(void) { puts(\"Lfoo\"); }\n");
+    case.shared("foo.o", "libLfoo.so");
+    case.compile(&["-fPIC"], "bar.c", "void foo(void);\nvoid bar(void) { foo(); }\n");
+    case.shared("bar.o", "libLbar.so");
+    case.compile(
+        &["-flto", "-fvisibility=hidden"],
+        "a.c",
+        "void foo(void) {}\nvoid bar(void);\nint main(void) { bar(); return 0; }\n",
+    );
+    let args = ["-flto", "a.o", "-Wl,--no-as-needed,--no-allow-shlib-undefined", "-L.", "-lLbar", "-lLfoo"];
+    case.check_needed(&args, "Lfoo\n", &["libLbar.so", "libLfoo.so"], "the hidden IR foo is internalized");
+}

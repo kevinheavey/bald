@@ -110,6 +110,7 @@ fn claim_inputs<'link: 'names, 'names>(
     let mut kept = Vec::with_capacity(raw_count - lto_count);
     let mut kept_positions = Vec::with_capacity(raw_count - lto_count);
     let mut native = NativeSymbols::default();
+    let mut dso_only = Vec::new();
     native.lld = symbol_options.extraction.ld_lld;
     native.after_plugin.extend(selection.into_iter().flat_map(|selection| &selection.after_plugin));
     native.references.extend(
@@ -265,9 +266,12 @@ fn claim_inputs<'link: 'names, 'names>(
                 kept.push(unit);
             }
             RawInput::Dso(dso) => {
-                if symbol_options.extraction.ld_lld || !dso.as_needed {
+                if symbol_options.extraction.ld_lld {
                     record_shared(par, &mut native, &dso);
                     native.references.extend(dso_references(&dso));
+                } else if !dso.as_needed {
+                    record_shared(par, &mut native, &dso);
+                    dso_only.extend(dso_references(&dso).filter(|&name| native.references.insert(name)));
                 } else {
                     for name in dso_references(&dso) {
                         let at = native.shared_references.entry(name).or_insert(index);
@@ -280,6 +284,7 @@ fn claim_inputs<'link: 'names, 'names>(
         }
     }
     let plugin_count = plugins.len();
+    forget_hidden_dso_references(&mut native, &claimed, dso_only);
     bald_lto_symbols::initial_bindings::prepare_commons(&claimed, &mut native);
     let comdats = bald_lto_symbols::groups::select(
         par,
@@ -910,4 +915,31 @@ pub fn run<'link: 'options, 'options>(
             })),
         },
     })
+}
+
+/// GNU ld counts a shared library's reference to an IR definition only when
+/// the definition is visible from outside (ld/plugin.c
+/// `is_visible_from_outside`): a hidden or internal one stays IR-only, so the
+/// plugin may internalize it and the library binds elsewhere. Forget those of
+/// `dso_only`, the names only shared libraries referenced so far (native
+/// objects record theirs later).
+fn forget_hidden_dso_references<'a>(
+    native: &mut NativeSymbols<'a>,
+    claimed: &[ClaimedFile<'_>],
+    dso_only: Vec<&'a [u8]>,
+) {
+    if dso_only.is_empty() {
+        return;
+    }
+    // Merged visibility is the most constraining one: any internal or hidden
+    // mention hides the name.
+    let hidden: FxHashSet<&[u8]> = (claimed.iter().filter(|file| !file.probed).flat_map(|file| &file.symbols))
+        .filter(|symbol| matches!(symbol.visibility, 1 | 2))
+        .map(|symbol| symbol.name.as_slice())
+        .collect();
+    for name in dso_only {
+        if hidden.contains(name) {
+            native.references.remove(name);
+        }
+    }
 }
