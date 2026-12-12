@@ -1699,6 +1699,17 @@ uff-patch-check.ps1` on
   rustc's next compile, so back-to-back edits patch too (1.27-1.30 s an
   edit with no pause between them).
 
+- rust-analyzer (271bcc0, rustc 1.100, cargo's newer build directory)
+  patched no edit until d82f8f9b38: rustc writes crates' Natvis files to
+  a new temporary directory each link (the arguments and the noted inputs
+  changed every time), petgraph's zero-sized `DUMMY` static was taken for
+  a private boundary of unknown placement in `.rdata`, and cargo 1.100
+  uplifts from `build/<package>/<hash>/out` under the binary's hyphenated
+  name. Since, edits patch from the second on: 2.4 s an edit against
+  3.2 s, the patch 94 ms, every patched binary parsing correctly. The
+  first edit after a fresh link still links in full: the edited crate's
+  rlib changed members, and its selection retry declines.
+
 Measuring here: other sessions run builds and test suites on this host;
 link at `HIGH_PRIORITY_CLASS` with interleaved arms and paired ratios, and
 find a profiled process by its ID (`BaldStacks.ThreadTime`), not by name.
