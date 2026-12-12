@@ -9,11 +9,8 @@ use std::path::Path;
 use bald_macho_discover::{Discovery, DiscoveryInputs, discover};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_exports::{WeakDefinitionInputs, interposable_definitions, weak_definitions};
-use bald_macho_finish::{
-    FinishConfig, FinishContext, FinishDynamic, FinishFixups, FinishImage, FinishInput, FinishLink, FinishPolicies,
-    finish,
-};
-use bald_macho_finish_emit::{EmitCommandOptions, EmitOptions, EmitSymbolOptions};
+use bald_macho_finish::{FinishContext, FinishDynamic, FinishFixups, FinishInput, finish};
+use bald_macho_finish_emit::{EmitCommandOptions, EmitConfig, EmitContext, EmitImage, EmitOptions, EmitSymbolOptions};
 use bald_macho_input::MachoObject;
 use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout as layout_image};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
@@ -569,39 +566,14 @@ pub fn link<'link>(
         FinishInput {
             context: FinishContext {
                 replan: opts.replan.as_deref(),
-                output,
                 early_output: opts.early_output,
                 phase,
-                link: FinishLink {
-                    objects: &objects,
-                    placements: &placements,
-                    folds: &folds,
-                    names: &names,
-                    object_names: &object_names,
-                    globals: &globals,
-                    hidden_weak: &hidden_weak,
-                },
-                dynamic: FinishDynamic {
-                    dylibs: &dylibs,
-                    native_weak_overrides: &native_weak_overrides,
-                    loader_weak_exports: opts.loader_weak_exports,
-                    imported_weak_defs: &imported_weak_defs,
-                    import_ordinal: &import_ordinal,
-                    weak_imports: &weak_imports,
-                    local_got_names: local_got.names(),
-                    tlvp_names: &tlvp_names,
-                    pers_idx: &pers_idx,
-                    stub_names: &stub_names,
-                    got_names: &got_names,
-                    weak_defs: &weak_defs,
-                    interposable: &interposable,
-                    reexports: &reexports,
-                    reexport_ordinals: reexport_ordinals.as_ref(),
-                },
-                policies: FinishPolicies {
-                    optimize_hints: opts.optimize_hints,
-                    demangle: opts.demangle,
-                    emit: EmitOptions {
+                folds: &folds,
+                optimize_hints: opts.optimize_hints,
+                demangle: opts.demangle,
+                link: EmitContext {
+                    output,
+                    options: EmitOptions {
                         symbols: EmitSymbolOptions {
                             folded: (!opts.header.keep_icf_stabs && !folds.is_empty()).then_some(&folds),
                             discard_locals: opts.discard_locals,
@@ -623,10 +595,35 @@ pub fn link<'link>(
                         map: opts.emit_map,
                         dead_strip: opts.dead_strip,
                     },
+                    objects: &objects,
+                    dylibs: &dylibs,
+                    placements: &placements,
+                    names: &names,
+                    object_names: &object_names,
+                    globals: &globals,
+                    hidden_weak: &hidden_weak,
+                },
+                dynamic: FinishDynamic {
+                    native_weak_overrides: &native_weak_overrides,
+                    loader_weak_exports: opts.loader_weak_exports,
+                    imported_weak_defs: &imported_weak_defs,
+                    import_ordinal: &import_ordinal,
+                    weak_imports: &weak_imports,
+                    local_got_names: local_got.names(),
+                    tlvp_names: &tlvp_names,
+                    pers_idx: &pers_idx,
+                    stub_names: &stub_names,
+                    got_names: &got_names,
+                    weak_defs: &weak_defs,
+                    interposable: &interposable,
+                    reexports: &reexports,
+                    reexport_ordinals: reexport_ordinals.as_ref(),
                 },
             },
-            config: FinishConfig { arch, mode, page, arm64e, chained, install_name, sizeofcmds, dylib_uses },
+            config: EmitConfig { arch, mode, page, chained, install_name, sizeofcmds, dylib_uses },
             fixups: FinishFixups {
+                arm64e,
+                data_fileoff,
                 imports,
                 common_syms: common_symbols,
                 local_got_rebases,
@@ -640,19 +637,18 @@ pub fn link<'link>(
                 tlvp_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.tlvp),
                 thunks,
             },
-            image: FinishImage {
-                out: image,
-                out_secs,
-                text_out,
-                sec_order: section_order,
+            image: EmitImage {
+                output: image,
+                sections: out_secs,
+                text_sections: text_out,
+                section_order,
                 entry_addr: entry,
                 init_routine,
                 text_filesize,
                 text_vmsize,
-                data_fileoff,
                 data_vmaddr,
                 data_vmsize,
-                data_segs,
+                data_segments: data_segs,
                 linkedit_fileoff,
             },
         },

@@ -1,48 +1,34 @@
 use anyhow::Result;
-use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, OutputMode, SegOut};
+use bald_macho_core::Imports;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_exports::{ExportInputs, Exports, collect as collect_exports};
 use bald_macho_finish_dyld::{DyldContext, DyldFixups, DyldImage, DyldInput, DyldMode, plan as plan_dyld};
-use bald_macho_finish_emit::{
-    EmitConfig, EmitContext, EmitImage, EmitInput, EmitOptions, EmitOutput, EmitSymbols, emit,
-};
+use bald_macho_finish_emit::{EmitConfig, EmitContext, EmitImage, EmitInput, EmitOutput, EmitSymbols, emit};
 use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate, write_unwind};
 use bald_macho_ids::{DylibOrdinal, OutputSectionId, PersonalityId, TlvpSlotId};
-use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
-use bald_macho_names::{NameId, NameTable, ObjectNames, SymbolKey};
+use bald_macho_names::{NameId, NameTable, SymbolKey};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::path::Path;
 
 pub struct FinishInput<'a> {
     pub context: FinishContext<'a>,
-    pub config: FinishConfig,
+    pub config: EmitConfig,
     pub fixups: FinishFixups,
-    pub image: FinishImage,
+    pub image: EmitImage,
 }
 
 pub struct FinishContext<'a> {
     pub replan: Option<&'a bald_relink_reuse::Session>,
-    pub output: &'a Path,
     pub early_output: Option<&'a std::fs::File>,
     pub phase: &'a mut dyn FnMut(&str),
-    pub link: FinishLink<'a>,
+    pub link: EmitContext<'a>,
     pub dynamic: FinishDynamic<'a>,
-    pub policies: FinishPolicies<'a>,
-}
-
-pub struct FinishLink<'a> {
-    pub objects: &'a [MachoObject<'a>],
-    pub placements: &'a MachoPlacements,
     pub folds: &'a bald_macho_atoms::Folds,
-    pub names: &'a NameTable<'a>,
-    pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
-    pub hidden_weak: &'a FxHashSet<NameId>,
+    pub optimize_hints: bool,
+    pub demangle: bool,
 }
 
 pub struct FinishDynamic<'a> {
-    pub dylibs: &'a [MachoDylib],
     pub native_weak_overrides: &'a FxHashSet<&'a [u8]>,
     pub loader_weak_exports: &'a [Vec<u8>],
     pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
@@ -65,24 +51,9 @@ pub struct FinishDynamic<'a> {
     pub reexport_ordinals: Option<&'a FxHashMap<NameId, DylibOrdinal>>,
 }
 
-pub struct FinishPolicies<'a> {
-    pub optimize_hints: bool,
-    pub demangle: bool,
-    pub emit: EmitOptions<'a>,
-}
-
-pub struct FinishConfig {
-    pub arch: Arch,
-    pub mode: OutputMode,
-    pub page: u64,
-    pub arm64e: bool,
-    pub chained: bool,
-    pub install_name: String,
-    pub sizeofcmds: u32,
-    pub dylib_uses: Vec<bald_macho_core::DylibUse>,
-}
-
 pub struct FinishFixups {
+    pub arm64e: bool,
+    pub data_fileoff: u64,
     pub imports: Imports,
     pub common_syms: Vec<CommonSymbol>,
     pub local_got_rebases: Vec<u64>,
@@ -95,22 +66,6 @@ pub struct FinishFixups {
     pub got_addr: u64,
     pub tlvp_addr: u64,
     pub thunks: bald_macho_thunks::BranchThunks,
-}
-
-pub struct FinishImage {
-    pub out: Vec<u8>,
-    pub out_secs: Vec<OutSec>,
-    pub text_out: Vec<OutputSectionId>,
-    pub sec_order: Vec<OutputSectionId>,
-    pub entry_addr: u64,
-    pub init_routine: Option<u64>,
-    pub text_filesize: u64,
-    pub text_vmsize: u64,
-    pub data_fileoff: u64,
-    pub data_vmaddr: u64,
-    pub data_vmsize: u64,
-    pub data_segs: Vec<SegOut>,
-    pub linkedit_fileoff: u64,
 }
 
 /// Resolve weakness before flat lookup replaces the chosen provider's ordinal.
@@ -143,34 +98,34 @@ pub fn imported_weak_definitions(
 
 pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput> {
     let FinishInput { context, config, fixups, mut image } = input;
-    let base = context.policies.emit.commands.header.base(config.mode);
+    let FinishContext { link, dynamic, replan, early_output, phase, folds, optimize_hints, demangle } = context;
+    let base = link.options.commands.header.base(config.mode);
 
-    let dylib_weak_exports: FxHashSet<&[u8]> = context
-        .dynamic
+    let dylib_weak_exports: FxHashSet<&[u8]> = link
         .dylibs
         .iter()
         .flat_map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice))
-        .chain(context.dynamic.loader_weak_exports.iter().map(Vec::as_slice))
-        .chain(context.dynamic.native_weak_overrides.iter().copied())
+        .chain(dynamic.loader_weak_exports.iter().map(Vec::as_slice))
+        .chain(dynamic.native_weak_overrides.iter().copied())
         .collect();
-    let imported_weak_defs = context.dynamic.imported_weak_defs;
+    let imported_weak_defs = dynamic.imported_weak_defs;
     // Addresses are final, so the exports are known now. Their trie is
     // mostly serial work, so it is encoded on its own thread while the
     // image is relocated and the other dyld blobs are built.
     let Exports { strong_overrides, mut exports, mut weak_exports } = collect_exports(
         par,
         &ExportInputs {
-            objects: context.link.objects,
-            placements: context.link.placements,
-            sections: &image.out_secs,
-            globals: context.link.globals,
-            hidden_weak: context.link.hidden_weak,
-            object_names: context.link.object_names,
+            objects: link.objects,
+            placements: link.placements,
+            sections: &image.sections,
+            globals: link.globals,
+            hidden_weak: link.hidden_weak,
+            object_names: link.object_names,
             common_symbols: &fixups.common_syms,
-            names: context.link.names,
-            aliases: context.policies.emit.symbols.aliases,
-            exported: context.policies.emit.symbols.exported,
-            unexported: context.policies.emit.symbols.unexported,
+            names: link.names,
+            aliases: link.options.symbols.aliases,
+            exported: link.options.symbols.exported,
+            unexported: link.options.symbols.unexported,
             dylib_weak_exports: &dylib_weak_exports,
             mode: config.mode,
             base,
@@ -178,36 +133,35 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     );
     // A re-export names its dylib by ordinal, and is weak if the dylib's
     // definition is, which makes the image MH_WEAK_DEFINES, as in ld64.
-    let reexport_tlv: FxHashSet<&[u8]> = if context.dynamic.reexports.is_empty() {
+    let reexport_tlv: FxHashSet<&[u8]> = if dynamic.reexports.is_empty() {
         FxHashSet::default()
     } else {
-        context.dynamic.dylibs.iter().flat_map(|d| d.thread_local_exports.iter().map(Vec::as_slice)).collect()
+        link.dylibs.iter().flat_map(|d| d.thread_local_exports.iter().map(Vec::as_slice)).collect()
     };
-    let reexport_ordinals = context.dynamic.reexport_ordinals.unwrap_or(context.dynamic.import_ordinal);
-    for &(name, target) in context.dynamic.reexports {
+    let reexport_ordinals = dynamic.reexport_ordinals.unwrap_or(dynamic.import_ordinal);
+    for &(name, target) in dynamic.reexports {
         let Some(ordinal) = reexport_ordinals.get(&target) else {
             continue;
         };
-        let bytes = &context.link.names[name];
+        let bytes = &link.names[name];
         let weak = imported_weak_defs.contains(&target);
         weak_exports |= weak;
         exports.push(bald_macho_dyld::Export {
             name: bytes,
             addr: ordinal.raw() as u64,
             weak,
-            kind: if reexport_tlv.contains(&context.link.names[target]) {
+            kind: if reexport_tlv.contains(&link.names[target]) {
                 bald_macho_dyld::ExportKind::ThreadLocal
             } else {
                 bald_macho_dyld::ExportKind::Regular
             },
-            reexport: Some(if name == target { b"" } else { &context.link.names[target] }),
+            reexport: Some(if name == target { b"" } else { &link.names[target] }),
         });
     }
     // A pool job, not a stage thread: the encoder's parallel calls would
     // otherwise start Rayon's global pool, a thread per CPU.
     let mut export = None;
     let dyld = par.in_place_scope(|par, scope| {
-        let replan = context.replan;
         let export = &mut export;
         scope.spawn(move |par, _| *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan)));
         (|| -> Result<_> {
@@ -219,18 +173,18 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                     relocate(
                         par,
                         RelocateInput {
-                            output: &mut image.out,
-                            sections: &image.out_secs,
-                            placements: context.link.placements,
-                            objects: context.link.objects,
-                            folds: context.link.folds,
-                            object_names: context.link.object_names,
-                            globals: context.link.globals,
+                            output: &mut image.output,
+                            sections: &image.sections,
+                            placements: link.placements,
+                            objects: link.objects,
+                            folds,
+                            object_names: link.object_names,
+                            globals: link.globals,
                             imports: &fixups.imports,
                             arch: config.arch,
-                            optimize_hints: context.policies.optimize_hints,
-                            demangle: context.policies.demangle,
-                            weak_defs: context.dynamic.weak_defs,
+                            optimize_hints,
+                            demangle,
+                            weak_defs: dynamic.weak_defs,
                             rebased_got: &fixups.local_got_rebases,
                             thunks: &fixups.thunks,
                         },
@@ -239,13 +193,13 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                         par,
                         UnwindInput {
                             arch: config.arch,
-                            output: &mut image.out,
-                            sections: &image.out_secs,
-                            placements: context.link.placements,
-                            objects: context.link.objects,
+                            output: &mut image.output,
+                            sections: &image.sections,
+                            placements: link.placements,
+                            objects: link.objects,
                             imports: &fixups.imports,
-                            object_names: context.link.object_names,
-                            personality_indices: context.dynamic.pers_idx,
+                            object_names: link.object_names,
+                            personality_indices: dynamic.pers_idx,
                             unwind_section: fixups.unwind_sec,
                             base,
                         },
@@ -256,25 +210,25 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                         par,
                         DyldInput {
                             context: DyldContext {
-                                objects: context.link.objects,
-                                placements: context.link.placements,
-                                names: context.link.names,
-                                object_names: context.link.object_names,
-                                globals: context.link.globals,
-                                import_ordinals: context.dynamic.import_ordinal,
-                                weak_imports: context.dynamic.weak_imports,
+                                objects: link.objects,
+                                placements: link.placements,
+                                names: link.names,
+                                object_names: link.object_names,
+                                globals: link.globals,
+                                import_ordinals: dynamic.import_ordinal,
+                                weak_imports: dynamic.weak_imports,
                                 imported_weak_defs,
-                                weak_defs: context.dynamic.weak_defs,
+                                weak_defs: dynamic.weak_defs,
                                 strong_overrides: &strong_overrides,
-                                interposable: context.dynamic.interposable,
+                                interposable: dynamic.interposable,
                             },
                             image: DyldImage {
-                                sections: &image.out_secs,
-                                data_segments: &image.data_segs,
+                                sections: &image.sections,
+                                data_segments: &image.data_segments,
                                 base,
                                 page: config.page,
                                 text_vmsize: image.text_vmsize,
-                                data_fileoff: image.data_fileoff,
+                                data_fileoff: fixups.data_fileoff,
                                 data_vmaddr: image.data_vmaddr,
                                 data_vmsize: image.data_vmsize,
                             },
@@ -283,7 +237,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                                 local_got_rebases: &fixups.local_got_rebases,
                                 tlvp_rebases: &fixups.tlvp_rebases,
                                 tlvp_imports: &fixups.tlvp_imports,
-                                got_names: context.dynamic.got_names,
+                                got_names: dynamic.got_names,
                                 got_addr: fixups.got_addr,
                                 tlvp_addr: fixups.tlvp_addr,
                             },
@@ -291,24 +245,24 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                                 output: config.mode,
                                 encoding: if config.chained {
                                     bald_macho_finish_dyld::Encoding::Chained {
-                                        arm64e: config.arm64e,
+                                        arm64e: fixups.arm64e,
                                         legacy_chained: !bald_macho_core::offset_chained_pointers(
-                                            context.policies.emit.commands.platform_version,
+                                            link.options.commands.platform_version,
                                         ),
                                     }
                                 } else {
                                     bald_macho_finish_dyld::Encoding::Classic
                                 },
-                                no_pie: context.policies.emit.commands.header.no_pie,
+                                no_pie: link.options.commands.header.no_pie,
                             },
                         },
                     )
                 },
             );
             written?;
-            (context.phase)("macho-relocate");
-            let dyld = plan?.apply(&mut image.out)?;
-            (context.phase)("macho-blobs");
+            phase("macho-relocate");
+            let dyld = plan?.apply(&mut image.output)?;
+            phase("macho-blobs");
             Ok(dyld)
         })()
     });
@@ -321,7 +275,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         let bound: FxHashSet<NameId> = dyld.import_symbols.iter().copied().collect();
         let mut unbound: Vec<NameId> =
             (fixups.imports.names.iter().copied()).filter(|name| !bound.contains(name)).collect();
-        let names = context.link.names;
+        let names = link.names;
         unbound.sort_unstable_by(|&left, &right| names[left].cmp(&names[right]));
         dyld.import_symbols.extend(unbound);
     }
@@ -329,60 +283,29 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     emit(
         par,
         EmitInput {
-            context: EmitContext {
-                output: context.output,
-                options: context.policies.emit,
-                objects: context.link.objects,
-                dylibs: context.dynamic.dylibs,
-                placements: context.link.placements,
-                names: context.link.names,
-                object_names: context.link.object_names,
-                globals: context.link.globals,
-                hidden_weak: context.link.hidden_weak,
-            },
+            context: link,
             symbols: EmitSymbols {
                 dyld,
                 export,
                 weak_defines: weak_exports || !strong_overrides.is_empty(),
                 weak_exports,
                 common: &fixups.common_syms,
-                local_got_names: context.dynamic.local_got_names,
-                tlvp_names: context.dynamic.tlvp_names,
+                local_got_names: dynamic.local_got_names,
+                tlvp_names: dynamic.tlvp_names,
                 tlvp_imports: &fixups.tlvp_imports,
-                stub_names: context.dynamic.stub_names,
-                got_names: context.dynamic.got_names,
-                weak_imports: context.dynamic.weak_imports,
+                stub_names: dynamic.stub_names,
+                got_names: dynamic.got_names,
+                weak_imports: dynamic.weak_imports,
                 weak_def_imports: imported_weak_defs,
                 objc_stubs: &fixups.imports.objc_stub,
                 tlvp_section: fixups.tlvp_sec,
                 stubs_section: fixups.stubs_sec,
                 got_section: fixups.got_sec,
             },
-            image: EmitImage {
-                output: image.out,
-                sections: image.out_secs,
-                text_sections: image.text_out,
-                section_order: image.sec_order,
-                data_segments: image.data_segs,
-                entry_addr: image.entry_addr,
-                init_routine: image.init_routine,
-                text_filesize: image.text_filesize,
-                text_vmsize: image.text_vmsize,
-                data_vmaddr: image.data_vmaddr,
-                data_vmsize: image.data_vmsize,
-                linkedit_fileoff: image.linkedit_fileoff,
-            },
-            config: EmitConfig {
-                arch: config.arch,
-                mode: config.mode,
-                page: config.page,
-                chained: config.chained,
-                install_name: config.install_name,
-                sizeofcmds: config.sizeofcmds,
-                dylib_uses: config.dylib_uses,
-            },
+            image,
+            config,
         },
-        context.early_output,
-        context.phase,
+        early_output,
+        phase,
     )
 }
