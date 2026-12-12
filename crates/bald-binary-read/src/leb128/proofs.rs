@@ -39,8 +39,8 @@ fn wide_digits_determine_value_error_and_consumption() {
     let mut s = 1;
     let unsigned = read_uleb128(bytes, &mut u).map(i128::from);
     let signed = read_sleb128(bytes, &mut s).map(i128::from);
-    assert_eq!((unsigned, u - 1), reference(&bytes[1..], false));
-    assert_eq!((signed, s - 1), reference(&bytes[1..], true));
+    assert!((unsigned, u - 1) == reference(&bytes[1..], false));
+    assert!((signed, s - 1) == reference(&bytes[1..], true));
     kani::cover!(u == 2 && unsigned.is_ok() && signed.is_ok(), "terminator at byte 1");
     kani::cover!(u == 3 && unsigned.is_ok() && signed.is_ok(), "terminator at byte 2");
     kani::cover!(u == 4 && unsigned.is_ok() && signed.is_ok(), "terminator at byte 3");
