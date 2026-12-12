@@ -152,7 +152,9 @@ jobs:
           archive="$(cygpath -u "$RUNNER_TEMP")/windows-build.tar.zst"
           mkdir -p /d/b target/tmp
           if [[ "$DOWNLOADED" == success ]]; then
-            if zstd -dc --long=27 "$archive" | tar --read-full-records --blocking-factor=2048 -xf - -C /d/b; then
+            # Consume trailing padding from snapshots written with larger
+            # tar records without forcing large reads through the MSYS pipe.
+            if zstd -dc --long=27 "$archive" | tar --ignore-zeros -xf - -C /d/b; then
               echo "restored=true" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::Incomplete Cargo build, compiling from scratch"
@@ -323,9 +325,7 @@ jobs:
           if [[ "$EXCLUDE" == true ]]; then
             options=(--anchored --no-wildcards --exclude-from="$temp/exclusions.txt")
           fi
-          # Feed the compressor in 1 MiB blocks instead of 10 KiB writes
-          # through the Git Bash pipe.
-          if tar -C /d/b --format=pax --blocking-factor=2048 "${options[@]}" -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
+          if tar -C /d/b --format=pax "${options[@]}" -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "$GITHUB_RUN_ID" > "$temp/windows-build-run"
           else
