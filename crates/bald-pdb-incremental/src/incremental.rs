@@ -9,10 +9,12 @@ use crate::{
     types::{self, FIRST, Index, Map, Space, u16_at, u32_at},
 };
 use anyhow::{Context, Result, ensure};
+use bald_pdb_globals::globals::PublicAliases;
 use bald_pdb_incremental_edits::edits::{retire_definitions, retire_source_lines, same_types, type_digest};
 use bald_pdb_incremental_state::state::{
     History, State, names, position, rebuild_graph, serialize_state, state, supersede,
 };
+use bald_pdb_model::PublicSymbol;
 use bald_pdb_msf::msf::Rewrite;
 use bald_pdb_uses::uses::Uses;
 use std::collections::BTreeMap;
@@ -73,11 +75,13 @@ pub fn prepare(
     replacing: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update, String> {
-    prepare_checked(par, pdb, guid, changes, sections, page_size, replacing, phase)
+    prepare_with_aliases(par, pdb, guid, changes, sections, page_size, replacing, None, phase)
         .map_err(|error| format!("{error:#}"))
 }
-#[expect(clippy::too_many_arguments, reason = "`prepare`'s arguments and its `Par`")]
-fn prepare_checked(
+
+/// As `prepare`, resolving aliases against the same public records the patch edits.
+#[expect(clippy::too_many_arguments, reason = "prepare with public alias bindings")]
+pub fn prepare_with_aliases(
     par: &bald_par::Par,
     (bytes, file): (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
@@ -85,6 +89,7 @@ fn prepare_checked(
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
     page_size: Option<u32>,
     Replacing { uses, linker: edits, moved, servers: changed_servers }: Replacing<'_>,
+    aliases: Option<PublicAliases<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update> {
     let reader = crate::msf::Reader::new(bytes)?;
@@ -641,8 +646,7 @@ fn prepare_checked(
         streams.insert(globals_hash_stream, hash.encode()?);
         phase("pe-patch-globals-hash");
     }
-    let publics: Vec<bald_pdb_model::PublicSymbol<'_>> =
-        changes.iter().flat_map(|c| c.publics.iter().cloned()).collect();
+    let mut publics: Vec<PublicSymbol<'_>> = changes.iter().flat_map(|c| c.publics.iter().cloned()).collect();
     // Each public's name is tested by each distinct test once: a patch's
     // changes usually share one, and testing it per change hashed every
     // name as many times.
@@ -653,12 +657,16 @@ fn prepare_checked(
         }
     }
     let retiring = !retirers.is_empty();
-    if !publics.is_empty() || retiring {
+    if !publics.is_empty() || aliases.is_some() || retiring {
         let retired = |name: &[u8]| retirers.iter().any(|f| f(name));
         let psi_stream = usize::from(u16_at(&dbi, 16)?);
+        let psi = stream(psi_stream)?;
+        if let Some(aliases) = aliases {
+            aliases.append(&mut publics, &psi, &global)?;
+        }
         let psi = bald_pdb_globals::globals::replace_publics(
             par,
-            &stream(psi_stream)?,
+            &psi,
             &mut global,
             &publics,
             retiring.then_some(&retired as bald_pdb_globals::globals::Retired<'_>),

@@ -115,14 +115,6 @@ pub fn update(
     phase: &mut dyn FnMut(&str),
 ) -> Result<PdbWrites, String> {
     let imported = bindings.publics;
-    let aliases: Vec<_> = bindings
-        .aliases
-        .iter()
-        .filter_map(|name| {
-            let Resolved::Defined { rva, out } = state.resolve(name)? else { return None };
-            Some((name.to_vec(), rva, out))
-        })
-        .collect();
     let pseudo = state.pseudo.as_deref().and_then(bald_pe_incr_pseudo_state::View::parse);
     let pdb = pdb_input.bytes;
     let guid_at =
@@ -135,6 +127,23 @@ pub fn update(
     }
     // Output sections in header order give the PDB's section numbers.
     let numbers = section_numbers(state, headers);
+    // A weak or /alternatename public inherits its terminal definition's
+    // COFF type. The address alone cannot distinguish co-located symbols.
+    let mut aliases = Vec::new();
+    if let Some(roots) = &state.roots {
+        for name in bindings.aliases {
+            let key = name_key(name);
+            let Some(Resolved::Defined { rva, out }) = state.resolve_key(key) else { continue };
+            let Some(&section) = numbers.get(out as usize).filter(|&&n| n != 0) else { continue };
+            let target = roots.for_key(key).find_map(|root| {
+                let bald_pe_incr_roots::Action::Alias(target) = root.action else { return None };
+                Some(target)
+            });
+            let offset = (rva - state.outputs[out as usize].rva) as u32;
+            let public = bald_pdb_model::PublicSymbol { name, section, offset, function: false };
+            aliases.push((public, target.ok_or("missing PDB alias provider")?));
+        }
+    }
     let outsecs: Vec<OutSec> = state
         .outputs
         .iter()
@@ -234,13 +243,12 @@ pub fn update(
         // Names the patch defines anew get public symbols, and the first
         // module takes the imports it bound, as the full link names them: a
         // jump in code is a function, an address slot is data.
-        let (imports, aliases): (&[_], &[_]) = if modules.is_empty() { (imported, &aliases) } else { (&[], &[]) };
-        let imported = imports.iter().chain(aliases);
+        let imports = if modules.is_empty() { imported } else { &[] };
         // GNU ld's `--pdb` takes a public's section rather than its type.
         let code = |out: u32| {
             (state.outputs.get(out as usize)).is_some_and(|o| o.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0)
         };
-        let imported = imported.map(|(name, rva, out)| {
+        let imported = imports.iter().map(|(name, rva, out)| {
             let key = name_key(name);
             // COMMONs and IAT slots remain data when merged into code. Only
             // an actual imported function thunk receives a function public.
@@ -331,7 +339,7 @@ pub fn update(
     };
     let sections =
         sections.map(|headers| bald_pdb_incremental_edits::sections::Sections { headers, names: &section_names });
-    let update = bald_pdb_incremental::incremental::prepare(
+    let update = bald_pdb_incremental::incremental::prepare_with_aliases(
         par,
         (pdb, pdb_input.file),
         guid,
@@ -339,9 +347,10 @@ pub fn update(
         sections,
         pdb_input.page_size,
         replacing,
+        (!aliases.is_empty()).then_some(bald_pdb_globals::globals::PublicAliases { symbols: aliases, name_key }),
         phase,
     )
-    .map_err(|e| format!("the PDB update is outside the recorded proof: {e}"))?;
+    .map_err(|e| format!("the PDB update is outside the recorded proof: {e:#}"))?;
     // Changed type graphs only append records, so no other module's type
     // proof moves.
     let mut new_states: rustc_hash::FxHashMap<usize, Vec<u8>> = update.states.into_iter().collect();
