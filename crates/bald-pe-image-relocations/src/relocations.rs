@@ -73,6 +73,19 @@ struct SectionJob {
     file: std::ops::Range<usize>,
     rva: u64,
 }
+
+/// Shared by all jobs in one pass. The deferred pass borrows the updated
+/// placements, symbols and section numbers after the debug tail moves.
+struct RelocationInputs<'a> {
+    objects: &'a [CoffObject<'a>],
+    opts: RelocationOptions<'a>,
+    pseudo_relocs: &'a bald_pe_pseudo_reloc::Table<'a>,
+    prepared: &'a Prepared<'a>,
+    symbols: &'a Symbols<'a>,
+    imports: &'a ImportAddresses,
+    section_numbers: &'a [u16],
+}
+
 #[expect(clippy::too_many_arguments, reason = "runtime-owned fields retain their reserved pseudo-relocation proof")]
 pub fn apply(
     par: &bald_par::Par,
@@ -86,34 +99,41 @@ pub fn apply(
     section_numbers: &[u16],
 ) -> Result<Applied> {
     // Small images retain section parallelism: discovery is cheap, even for one object.
-    if file.len() < 8 * 1024 * 1024 {
-        return apply_by_section(par, file, objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers);
-    }
+    let jobs = if file.len() < 8 * 1024 * 1024 {
+        let mut jobs = Vec::new();
+        for (object_index, object) in objects.iter().enumerate() {
+            object_jobs(object_index, object, prepared, file.len(), |job| {
+                jobs.push(job);
+                Ok(())
+            })?;
+        }
+        Some(jobs)
+    } else {
+        None
+    };
     let stage_debug = bald_pe_image_layout::layout::debug_tail(prepared, objects).is_some();
     let output = SharedMut::new(file);
-    let results: Vec<Result<Applied>> = par
-        .iter(objects)
-        .enumerate()
-        .map(|(object_index, object)| {
-            let mut applied = Applied::default();
-            object_jobs(object_index, object, prepared, output.len(), |job| {
-                apply_section(
-                    output,
-                    objects,
-                    opts,
-                    pseudo_relocs,
-                    prepared,
-                    symbols,
-                    imports,
-                    section_numbers,
-                    &job,
-                    &mut applied,
-                    stage_debug,
-                )
-            })?;
-            Ok(applied)
-        })
-        .collect();
+    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers };
+    let results = if let Some(jobs) = jobs {
+        par.iter(&jobs)
+            .map(|job| {
+                let mut applied = Applied::default();
+                apply_section(output, &inputs, job, &mut applied, stage_debug)?;
+                Ok(applied)
+            })
+            .collect()
+    } else {
+        par.iter(objects)
+            .enumerate()
+            .map(|(object_index, object)| {
+                let mut applied = Applied::default();
+                object_jobs(object_index, object, prepared, output.len(), |job| {
+                    apply_section(output, &inputs, &job, &mut applied, stage_debug)
+                })?;
+                Ok(applied)
+            })
+            .collect()
+    };
     concat(results)
 }
 fn concat(results: Vec<Result<Applied>>) -> Result<Applied> {
@@ -148,20 +168,14 @@ fn object_jobs(
     }
     Ok(())
 }
-#[expect(clippy::too_many_arguments, reason = "the relocation job keeps its immutable link contexts explicit")]
 fn apply_section(
     output: SharedMut<'_, u8>,
-    objects: &[CoffObject<'_>],
-    opts: RelocationOptions<'_>,
-    pseudo_relocs: &bald_pe_pseudo_reloc::Table<'_>,
-    prepared: &Prepared<'_>,
-    symbols: &Symbols<'_>,
-    imports: &ImportAddresses,
-    section_numbers: &[u16],
+    inputs: &RelocationInputs<'_>,
     job: &SectionJob,
     applied: &mut Applied,
     stage_debug: bool,
 ) -> Result<()> {
+    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports, section_numbers } = *inputs;
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
@@ -284,13 +298,11 @@ fn apply_section(
             let out = placements[si].out;
             bald_pe_gnu_reach::bind_unresolved(&mut target, (prepared.outsecs[out.index()].rva, out))
         };
-        let defers = stage_debug
-            && target
-                .out()
-                .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
-        let code = target
-            .out()
-            .is_some_and(|out| prepared.outsecs[out.index()].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
+        let output_section = target.out().map(|out| &prepared.outsecs[out.index()]);
+        let targets_dwarf =
+            || output_section.is_some_and(|section| bald_coff_types::section_family::is_dwarf(&section.name));
+        let defers = stage_debug && targets_dwarf();
+        let code = output_section.is_some_and(|section| section.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
         let gnu_section_relative = opts.gnu
             && (target.absolute() || gnu_unresolved)
             && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
@@ -329,9 +341,7 @@ fn apply_section(
                     bald_coff_types::IMAGE_REL_ARM64_ADDR32 | bald_coff_types::IMAGE_REL_ARM64_ADDR64
                 ) | (bald_coff_types::IMAGE_FILE_MACHINE_I386, bald_coff_types::IMAGE_REL_I386_DIR32)
             )
-            && target
-                .out()
-                .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
+            && targets_dwarf();
         let routed_absolute = target.absolute() && !gnu_section_relative;
         let fast = if gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
             Fast::No
@@ -473,21 +483,9 @@ fn apply_section(
         let target_absolute = target_absolute && !gnu_section_relative;
         let (target_rva, target_absolute) =
             if debug_target { (target_section_offset.unwrap_or(0), true) } else { (target_rva, target_absolute) };
-        if opts.gnu
-            && !gnu_unresolved
-            && !debug_target
-            && bald_pe_gnu_reach::checked(opts.machine, reloc.rtype, target_absolute)
-            && !matches!(
-                reloc.rtype,
-                bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR32NB
-            )
-        {
-            if !target_absolute
-                && opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
-                && bald_pe_gnu_reach::apply_relative(file, reloc, (target_rva, site_rva))
-            {
-                continue;
-            }
+        let writer_checks_range =
+            matches!(reloc.rtype, bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR32NB);
+        let check_range = |file: &[u8]| {
             bald_pe_gnu_reach::check(
                 file,
                 object,
@@ -498,7 +496,21 @@ fn apply_section(
                 site_rva,
                 target_rva,
                 target_absolute,
-            )?;
+            )
+        };
+        if opts.gnu
+            && !gnu_unresolved
+            && !debug_target
+            && bald_pe_gnu_reach::checked(opts.machine, reloc.rtype, target_absolute)
+            && !writer_checks_range
+        {
+            if !target_absolute
+                && opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+                && bald_pe_gnu_reach::apply_relative(file, reloc, (target_rva, site_rva))
+            {
+                continue;
+            }
+            check_range(file)?;
         }
         // Applied directly: a retained memo per field made cached links
         // many times slower.
@@ -539,23 +551,8 @@ fn apply_section(
             }
             // The shared writer checks addresses and RVAs. Preserve GNU's detailed
             // diagnostic on failure without checking every valid field twice.
-            if opts.gnu
-                && matches!(
-                    reloc.rtype,
-                    bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR32NB
-                )
-            {
-                bald_pe_gnu_reach::check(
-                    file,
-                    object,
-                    si,
-                    reloc,
-                    symbol,
-                    (opts.machine, opts.image_base),
-                    site_rva,
-                    target_rva,
-                    target_absolute,
-                )?;
+            if opts.gnu && writer_checks_range {
+                check_range(file)?;
             }
             return Err(error);
         }
@@ -623,49 +620,6 @@ fn apply_fast(
     }
     false
 }
-#[expect(clippy::too_many_arguments, reason = "section dispatch carries the reserved runtime ownership proof")]
-fn apply_by_section(
-    par: &bald_par::Par,
-    file: &mut [u8],
-    objects: &[CoffObject<'_>],
-    opts: RelocationOptions<'_>,
-    pseudo_relocs: &bald_pe_pseudo_reloc::Table<'_>,
-    prepared: &Prepared<'_>,
-    symbols: &Symbols<'_>,
-    imports: &ImportAddresses,
-    section_numbers: &[u16],
-) -> Result<Applied> {
-    let mut jobs = Vec::new();
-    for (object_index, object) in objects.iter().enumerate() {
-        object_jobs(object_index, object, prepared, file.len(), |job| {
-            jobs.push(job);
-            Ok(())
-        })?;
-    }
-    let stage_debug = bald_pe_image_layout::layout::debug_tail(prepared, objects).is_some();
-    let output = SharedMut::new(file);
-    let results: Vec<Result<Applied>> = par
-        .iter(&jobs)
-        .map(|job| {
-            let mut applied = Applied::default();
-            apply_section(
-                output,
-                objects,
-                opts,
-                pseudo_relocs,
-                prepared,
-                symbols,
-                imports,
-                section_numbers,
-                job,
-                &mut applied,
-                stage_debug,
-            )?;
-            Ok(applied)
-        })
-        .collect();
-    concat(results)
-}
 #[inline]
 fn section_job(
     object_index: usize,
@@ -726,6 +680,7 @@ pub fn finish_deferred(
         return Ok(());
     }
     let output = SharedMut::new(file);
+    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers };
     let results: Vec<Result<Option<std::ops::Range<usize>>>> = par
         .iter(&deferred)
         .map(|&input| {
@@ -733,19 +688,7 @@ pub fn finish_deferred(
             let mut result = Applied::default();
             let job = section_job(oi, si, &objects[oi], prepared.placements[oi][si], prepared, output.len())?;
             if let Some(job) = &job {
-                apply_section(
-                    output,
-                    objects,
-                    opts,
-                    pseudo_relocs,
-                    prepared,
-                    symbols,
-                    imports,
-                    section_numbers,
-                    job,
-                    &mut result,
-                    false,
-                )?;
+                apply_section(output, &inputs, job, &mut result, false)?;
             }
             Ok(job.map(|job| job.file))
         })
