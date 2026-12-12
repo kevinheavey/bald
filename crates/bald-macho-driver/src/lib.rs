@@ -942,8 +942,13 @@ fn link_inner(
         patch.as_mut().map(|source| &mut source.unsigned_hashes),
     )?;
     #[cfg(not(unix))]
-    let uuid =
-        write_signed(output, linked, output_transaction, patch.as_mut().map(|source| &mut source.unsigned_hashes))?;
+    let uuid = write_signed(
+        par,
+        output,
+        linked,
+        output_transaction,
+        patch.as_mut().map(|source| &mut source.unsigned_hashes),
+    )?;
     if let Some(map) = map_file {
         bald_relink_artifact::after_publish(input_context.cache_read(), output, map, output_transaction);
     }
