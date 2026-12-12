@@ -19,6 +19,7 @@ fn proof(input: &Input<'_>) -> Option<[u8; 16]> {
         serde_json::to_vec(input.roots).ok()?,
         serde_json::to_vec(input.generated).ok()?,
         serde_json::to_vec(input.active).ok()?,
+        serde_json::to_vec(input.variants).ok()?,
     ] {
         key.bytes(&bytes);
     }

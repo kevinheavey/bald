@@ -17,6 +17,8 @@
 //! a name is its first provider, so a reference extracts that provider when
 //! it has been offered, and otherwise marks it to check its names when it is.
 
+use bald_wasm_signature_variants::{Variant, Variants};
+
 /// What the replay knows of a name so far.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Name {
@@ -139,6 +141,8 @@ pub struct Input<'x> {
     pub names: usize,
     /// Each shared library, in input order.
     pub libraries: &'x [Library],
+    /// Function symbols of names defined with more than one signature.
+    pub variants: &'x [Variant],
 }
 
 /// How many command-line objects, lazy members and command-line bitcode
@@ -250,6 +254,8 @@ struct Replay<'x, const TRACE: bool> {
     /// Names in Order::contested.
     contested: Vec<bool>,
     next_symbol_rank: usize,
+    /// wasm-ld's variants of names in Input::variants.
+    variants: std::collections::HashMap<usize, Variants>,
     order: Order,
 }
 
@@ -307,12 +313,20 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                 self.stack.pop();
                 continue;
             };
+            let position = *next as u32;
             *next += 1;
             let file = *file;
             if TRACE {
                 self.order.trace.push(Trace::Symbols(file, index as usize + 1));
             }
             self.note_symbol(id as usize);
+            if !self.input.variants.is_empty() && file < objects {
+                let key = (file as u32, position);
+                if let Ok(found) = self.input.variants.binary_search_by_key(&key, |v| (v.file, v.position)) {
+                    let Variant { class, called, .. } = self.input.variants[found];
+                    self.variants.entry(id as usize).or_default().add(class, called, definition, weak);
+                }
+            }
             if definition {
                 let id = id as usize;
                 if weak && self.state[id] == Name::Provided {
@@ -380,8 +394,15 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
 
     fn offer(&mut self, member: usize) {
         self.offered = member + 1;
-        let trigger = self.pending[member]
-            .then(|| self.input.definitions[member].iter().position(|&id| self.state[id] == Name::Undefined))
+        let pending = self.pending[member];
+        let trigger = (pending || !self.variants.is_empty())
+            .then(|| {
+                self.input.definitions[member].iter().position(|&id| {
+                    (pending && self.state[id] == Name::Undefined)
+                        || (matches!(self.state[id], Name::Defined(_))
+                            && self.variants.get(&id).is_some_and(Variants::undefined))
+                })
+            })
             .flatten();
         for (index, &id) in self.input.definitions[member].iter().enumerate() {
             self.note_symbol(id);
@@ -414,6 +435,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
         progress: vec![Parse::Unplaced; objects],
         contested: vec![false; input.names],
         next_symbol_rank: 0,
+        variants: std::collections::HashMap::new(),
         order: Order {
             symbol_ranks: vec![usize::MAX; input.names],
             object_end_ranks: vec![usize::MAX; objects],
@@ -647,6 +669,7 @@ mod tests {
             active: &[true; 4],
             names: 4,
             libraries: &[],
+            variants: &[],
         };
         let order = order(&input);
         assert_eq!(order.parse.0, [0, 3, 2, 1]);
@@ -679,6 +702,7 @@ mod tests {
             active: &[true; 2],
             names: 1,
             libraries: &[],
+            variants: &[],
         };
         assert_eq!(order(&input).unselected, [(0, 0)]);
     }
@@ -706,6 +730,7 @@ mod tests {
             active: &[true; 3],
             names: 2,
             libraries: &[],
+            variants: &[],
         };
         let order = order(&input);
         assert_eq!(order.unreached, [0]);
@@ -744,6 +769,7 @@ mod tests {
             active: &[true; 5],
             names: 5,
             libraries: &[],
+            variants: &[],
         };
         assert_eq!(order(&input).unreached, [0, 1]);
     }
@@ -771,6 +797,7 @@ mod tests {
             active: &[true; 2],
             names: 2,
             libraries: &[],
+            variants: &[],
         };
         assert_eq!(order(&input).list.0, [1, 0]);
     }
@@ -801,6 +828,7 @@ mod tests {
                 active: &[true],
                 names: 1,
                 libraries: &[(library, vec![0])],
+                variants: &[],
             })
             .unselected
         };
@@ -810,6 +838,55 @@ mod tests {
         // object, library, archive; library, object, archive.
         assert_eq!(unselected(1, (1, 0, 0)), []);
         assert_eq!(unselected(1, (0, 0, 0)), []);
+    }
+
+    #[test]
+    fn a_weak_definition_meeting_another_variant_leaves_the_name_undefined() {
+        // Name 0 has signatures A (class 0) and B (class 1). Object 0 calls
+        // it as A. Member 0 (object 1, selected for it) defines it weakly as
+        // B and needs name 1; member 1 (object 2, selected for name 1)
+        // defines name 1, then name 0 weakly as A, which does not fill the
+        // A variant because the B definition holds the table. Member 2,
+        // offered after them, defines name 0 and is extracted although the
+        // link did not select it.
+        // Name 0's definitions are weak.
+        let strong = table(&[&[(0, false)], &[(0, true), (1, false)], &[(1, true), (0, true)]]);
+        let mut symbols = Symbols::default();
+        for file in 0..3 {
+            let mut recorded = symbols.start(file);
+            strong.get(file).iter().for_each(|&s| recorded.push(s.with_weak(s.definition && s.id == 0)));
+        }
+        let definitions: [&[usize]; 3] = [&[0], &[1, 0], &[0]];
+        let variants = [(0, 0, 0, true), (1, 0, 1, false), (2, 1, 0, false)]
+            .map(|(file, position, class, called)| Variant { file, position, class, called });
+        let unselected = |variants: &[Variant]| {
+            order(&Input {
+                trace: false,
+                eager: 1,
+                positions: &[1, 1, 1],
+                definitions: &definitions,
+                provider: &|id| Some(id),
+                members: &[Some(1), Some(2), None],
+                symbols: &symbols,
+                bitcode: &Symbols::default(),
+                bitcode_positions: &[],
+                bitcode_members: &[None; 3],
+                selected_for: &[Some(0), Some(1), None],
+                roots: &[],
+                generated: &[],
+                active: &[true; 3],
+                names: 2,
+                libraries: &[],
+                variants,
+            })
+            .unselected
+        };
+        assert_eq!(unselected(&[]), []);
+        // Had member 1's definition been B too, it would have stayed defined.
+        let mut same = variants;
+        same[2].class = 1;
+        assert_eq!(unselected(&same), []);
+        assert_eq!(unselected(&variants), [(2, 0)]);
     }
 
     #[test]

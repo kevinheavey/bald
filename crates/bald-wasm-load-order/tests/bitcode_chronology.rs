@@ -33,6 +33,7 @@ fn extracted_bitcode_joins_before_the_later_eager_bitcode() {
         active: &[true],
         names: 2,
         libraries: &[],
+        variants: &[],
     });
     assert_eq!(result.bitcode_parse, [1, 0]);
     assert_eq!(result.file_parse, [0, 2, 1]);
@@ -83,6 +84,7 @@ fn file_claims_groups_before_extracting_a_member_of_either_format() {
             active: &active,
             names: 2,
             libraries: &[],
+            variants: &[],
         });
         assert_eq!(result.bitcode_parse, [0]);
         assert_eq!(result.file_parse, if bitcode_member { [0, 1] } else { [1, 0] });
@@ -110,6 +112,7 @@ fn native_only_replay_keeps_no_joint_chronology_allocation() {
         active: &[true],
         names: 1,
         libraries: &[],
+        variants: &[],
     });
     assert_eq!(result.parse.comdats(), [0]);
     assert!(result.file_parse.is_empty());
@@ -143,6 +146,7 @@ fn preselected_runtime_bitcode_completes_the_replayed_prefix_in_original_order()
             active: &[true],
             names: 3,
             libraries: &[],
+            variants: &[],
         });
         // The extracted module precedes the eager IR; the unused runtime
         // provider is retained, with its original (non-tail) input index.
