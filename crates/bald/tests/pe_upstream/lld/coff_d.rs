@@ -44,15 +44,7 @@ fn test_debug_fastlink_test() {
 fn test_debug_reloc_s() {
     let Some(mut test) = Case::start("COFF/debug-reloc.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&[
-        "-lldmingw",
-        "-debug:dwarf",
-        "-build-id",
-        "-out:%t.exe",
-        "-entry:mainfunc",
-        "-subsystem:console",
-        "%t.obj",
-    ]);
+    test.link_mingw(&["-debug:dwarf", "-build-id", "-out:%t.exe", "-entry:mainfunc", "-subsystem:console", "%t.obj"]);
     test.readobj(&["--sections", "%t.exe"], &["%s", "-check-prefix", "SECTIONS"]);
     test.readobj(&["--coff-basereloc", "%t.exe"], &["%s", "-check-prefix", "RELOCS"]);
     test.readobj(&["--file-headers", "%t.exe"], &["%s", "-check-prefix", "HEADERS"]);
@@ -106,22 +98,13 @@ fn test_def_export_stdcall_s() {
     test.run(&[
         cmd(&["echo", "-e", "LIBRARY foo\\nEXPORTS\\n  stdcall@8\\n  @fastcall@8\\n  vectorcall@@8"]).output("%t.def")
     ]);
-    test.link(&["-lldmingw", "-entry:dllmain", "-dll", "-def:%t.def", "%t.obj", "-out:%t.dll", "-implib:%t.lib"]);
+    test.link_mingw(&["-entry:dllmain", "-dll", "-def:%t.def", "%t.obj", "-out:%t.dll", "-implib:%t.lib"]);
     test.readobj(&["%t.lib"], &["-check-prefix", "DECORATED-MINGW-IMPLIB", "%s"]);
     test.readobj(&["--coff-exports", "%t.dll"], &["-check-prefix", "DECORATED-MINGW-EXPORTS", "%s"]);
-    test.link(&[
-        "-lldmingw",
-        "-kill-at",
-        "-entry:dllmain",
-        "-dll",
-        "-def:%t.def",
-        "%t.obj",
-        "-out:%t.dll",
-        "-implib:%t.lib",
-    ]);
+    test.link_mingw(&["-kill-at", "-entry:dllmain", "-dll", "-def:%t.def", "%t.obj", "-out:%t.dll", "-implib:%t.lib"]);
     test.readobj(&["%t.lib"], &["-check-prefix", "MINGW-KILL-AT-IMPLIB", "%s"]);
     test.readobj(&["--coff-exports", "%t.dll"], &["-check-prefix", "MINGW-KILL-AT-EXPORTS", "%s"]);
-    test.link(&["-lldmingw", "-kill-at", "-entry:dllmain", "-dll", "%t.obj", "-out:%t.dll", "-implib:%t.lib"]);
+    test.link_mingw(&["-kill-at", "-entry:dllmain", "-dll", "%t.obj", "-out:%t.dll", "-implib:%t.lib"]);
     test.readobj(&["%t.lib"], &["-check-prefix", "MINGW-KILL-AT-IMPLIB", "%s"]);
     test.readobj(&["--coff-exports", "%t.dll"], &["-check-prefix", "MINGW-KILL-AT-EXPORTS", "%s"]);
 }
@@ -292,14 +275,7 @@ fn test_delayimporttables_yaml() {
 #[ignore = "Step 15: expected success, got exit status: 1; FileCheck FAIL-NOARG at fixture line 34"]
 fn test_dependentflags_test() {
     let Some(mut test) = Case::start("COFF/dependentflags.test", &["x86"], &[]) else { return };
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "-filetype=obj",
-        "%S/Inputs/loadconfig-cfg-x64.s",
-        "-o",
-        "%t.ldcfg.obj",
-    ]);
+    test.mc_x64(&["-filetype=obj", "%S/Inputs/loadconfig-cfg-x64.s", "-o", "%t.ldcfg.obj"]);
     test.link(&["%S/Inputs/precomp-a.obj", "%t.ldcfg.obj", "/out:%t.exe", "/nodefaultlib", "/force"]);
     test.readobj(&["--coff-load-config", "%t.exe"], &["%s", "--check-prefix", "BASE"]);
     test.link(&[
@@ -365,7 +341,7 @@ fn test_dependentflags_test() {
 #[ignore = "Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 5"]
 fn test_deploadflag_cfg_short_s() {
     let Some(mut test) = Case::start("COFF/deploadflag-cfg-short.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype=obj", "%s", "-o", "%t.obj"]);
+    test.mc_x64(&["-filetype=obj", "%s", "-o", "%t.obj"]);
     test.check_link(
         &["%t.obj", "-out:%t.dll", "-dll", "-noentry", "-nodefaultlib", "-dependentloadflag:0x800"],
         &["%s"],
@@ -375,7 +351,7 @@ fn test_deploadflag_cfg_short_s() {
 #[test]
 fn test_deploadflag_cfg_x64_s() {
     let Some(mut test) = Case::start("COFF/deploadflag-cfg-x64.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype=obj", "%s", "-o", "%t.ldcfg.obj"]);
+    test.mc_x64(&["-filetype=obj", "%s", "-o", "%t.ldcfg.obj"]);
     test.link(&["%S/Inputs/precomp-a.obj", "%t.ldcfg.obj", "/out:%t.exe", "/nodefaultlib", "/force"]);
     test.readobj(&["--coff-load-config", "%t.exe"], &["%s", "--check-prefix", "FLAGS-400"]);
     test.link(&[
@@ -469,7 +445,7 @@ fn test_dll_test() {
 fn test_dllexport_mingw_s() {
     let Some(mut test) = Case::start("COFF/dllexport-mingw.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i686-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-dll", "-out:%t.dll", "-entry:main", "%t.obj", "-implib:%t.lib"]);
+    test.link_mingw(&["-dll", "-out:%t.dll", "-entry:main", "%t.obj", "-implib:%t.lib"]);
     test.readobj(&["%t.lib"], &["%s"]);
 }
 
@@ -629,9 +605,9 @@ fn test_dtlto_options_test() {
 #[test]
 fn test_duplicate_absolute_same_s() {
     let Some(mut test) = Case::start("COFF/duplicate-absolute-same.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t.obj", "%s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t.obj", "%s"]);
     test.run(&[cmd(&["echo", "-e", ".globl myabsolute\\nmyabsolute = 0"]).output("%t.dupl.s")]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t.dupl.obj", "%t.dupl.s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t.dupl.obj", "%t.dupl.s"]);
     test.run(&[
         cmd(&["lld-link", "/out:%t.exe", "%t.obj", "%t.dupl.obj", "-subsystem:console", "-entry:entry"]).merge(),
         cmd(&["count", "0"]),
@@ -642,9 +618,9 @@ fn test_duplicate_absolute_same_s() {
 #[ignore = "Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 7"]
 fn test_duplicate_absolute_s() {
     let Some(mut test) = Case::start("COFF/duplicate-absolute.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t.obj", "%s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t.obj", "%s"]);
     test.run(&[cmd(&["echo", "-e", ".globl myabsolute\\nmyabsolute = 1"]).output("%t.dupl.s")]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t.dupl.obj", "%t.dupl.s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t.dupl.obj", "%t.dupl.s"]);
     test.reject_link(&["/out:%t.exe", "%t.obj", "%t.dupl.obj"], &["%s"]);
 }
 
@@ -672,7 +648,7 @@ fn test_duplicate_imp_func_s() {
     let Some(mut test) = Case::start("COFF/duplicate-imp-func.s", &["x86"], &[]) else { return };
     test.run(&[cmd(&["echo", "-e", ".globl libfunc\\n.text\\nlibfunc:\\nret"]).output("%t.lib.s")]);
     test.mc(&["-triple=x86_64-windows-gnu", "%t.lib.s", "-filetype=obj", "-o", "%t.lib.o"]);
-    test.link(&["-lldmingw", "-dll", "-out:%t.lib.dll", "-entry:libfunc", "%t.lib.o", "-implib:%t.lib.dll.a"]);
+    test.link_mingw(&["-dll", "-out:%t.lib.dll", "-entry:libfunc", "%t.lib.o", "-implib:%t.lib.dll.a"]);
     test.run(&[cmd(&["echo", "-e", ".globl helper1\\n.text\\nhelper1:\\ncall libfunc\\nret"]).output("%t.helper1.s")]);
     test.run(&[cmd(&["echo", "-e", ".globl helper2\\n.text\\nhelper2:\\nret\\n.globl libfunc\\n.globl __imp_libfunc\\nlibfunc:\\nret\\n.data\\n__imp_libfunc:\\n.quad libfunc"]).output("%t.helper2.s")]);
     test.mc(&["-triple=x86_64-windows-gnu", "%t.helper1.s", "-filetype=obj", "-o", "%t.helper1.o"]);
@@ -689,7 +665,7 @@ fn test_duplicate_imp_func_s() {
         "%t.helper.a",
     ])
     .fails()]);
-    test.link(&["-lldmingw", "-out:%t.main.exe", "-entry:main", "%t.main.o", "%t.helper.a", "%t.lib.dll.a"]);
+    test.link_mingw(&["-out:%t.main.exe", "-entry:main", "%t.main.o", "%t.helper.a", "%t.lib.dll.a"]);
 }
 
 #[test]

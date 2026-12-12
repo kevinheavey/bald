@@ -197,38 +197,16 @@ fn test_merge_resource_manifest_test() {
     test.exec(&["yaml2obj", "%p/Inputs/manifest-lang0.yaml", "-o", "%t-manifest-lang0.o"]);
     test.exec(&["yaml2obj", "%p/Inputs/manifest-lang1.yaml", "-o", "%t-manifest-lang1.o"]);
     test.exec(&["yaml2obj", "%p/Inputs/manifest-lang2.yaml", "-o", "%t-manifest-lang2.o"]);
-    test.link(&[
-        "/lldmingw",
-        "/out:%t.exe",
-        "/entry:main",
-        "%t.o",
-        "%p/Inputs/manifest-lang0.res",
-        "%p/Inputs/manifest-lang1.res",
-    ]);
+    test.link_mingw_main(&["%t.o", "%p/Inputs/manifest-lang0.res", "%p/Inputs/manifest-lang1.res"]);
     test.readobj(&["--coff-resources", "%t.exe"], &["%s"]);
-    test.link(&["/lldmingw", "/out:%t.exe", "/entry:main", "%t.o", "%t-manifest-lang0.o", "%t-manifest-lang1.o"]);
+    test.link_mingw_main(&["%t.o", "%t-manifest-lang0.o", "%t-manifest-lang1.o"]);
     test.readobj(&["--coff-resources", "%t.exe"], &["%s"]);
-    test.link(&[
-        "/lldmingw",
-        "/out:%t.exe",
-        "/entry:main",
-        "%t.o",
-        "%p/Inputs/manifest-lang1.res",
-        "%p/Inputs/manifest-lang0.res",
-    ]);
+    test.link_mingw_main(&["%t.o", "%p/Inputs/manifest-lang1.res", "%p/Inputs/manifest-lang0.res"]);
     test.readobj(&["--coff-resources", "%t.exe"], &["%s"]);
-    test.link(&["/lldmingw", "/out:%t.exe", "/entry:main", "%t.o", "%t-manifest-lang1.o", "%t-manifest-lang0.o"]);
+    test.link_mingw_main(&["%t.o", "%t-manifest-lang1.o", "%t-manifest-lang0.o"]);
     test.readobj(&["--coff-resources", "%t.exe"], &["%s"]);
     test.exec(&["cp", "%t-manifest-lang0.o", "%t-manifest-lang0-copy.o"]);
-    test.link(&[
-        "/lldmingw",
-        "/out:%t.exe",
-        "/entry:main",
-        "%t.o",
-        "%t-manifest-lang0.o",
-        "%t-manifest-lang0-copy.o",
-        "%t-manifest-lang1.o",
-    ]);
+    test.link_mingw_main(&["%t.o", "%t-manifest-lang0.o", "%t-manifest-lang0-copy.o", "%t-manifest-lang1.o"]);
     test.readobj(&["--coff-resources", "%t.exe"], &["%s"]);
     test.reject_link(
         &[
@@ -318,7 +296,7 @@ fn test_merge_test() {
 fn test_mixed_resource_obj_yaml() {
     let Some(mut test) = Case::start("COFF/mixed-resource-obj.yaml", &["x86"], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.o"]);
-    test.link(&["-lldmingw", "-out:%t.exe", "%t.o", "%p/Inputs/id.res.o", "-entry:main"]);
+    test.link_mingw(&["-out:%t.exe", "%t.o", "%p/Inputs/id.res.o", "-entry:main"]);
     test.readobj(&["--coff-resources", "%t.exe"], &["%s", "--check-prefix=CHECK-RESOURCES"]);
     test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["%s", "--check-prefix=CHECK-DISASM"]);
 }

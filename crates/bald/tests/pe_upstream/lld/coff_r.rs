@@ -75,8 +75,7 @@ fn test_reloc_undefined_weak_s() {
     test.cd("%t.dir");
     test.assemble("-triple=x86_64-mingw", "main.s", "main.obj");
     test.assemble("-triple=x86_64-mingw", "other.s", "other.obj");
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-machine:x64",
         "-dll",
         "-out:other.dll",
@@ -85,8 +84,7 @@ fn test_reloc_undefined_weak_s() {
         "-export:foo",
         "-implib:other.lib",
     ]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-machine:x64",
         "-out:main.exe",
         "main.obj",

@@ -41,7 +41,7 @@ fn test_allow_unknown_debug_info_test() {
 fn test_alternatename_alias_s() {
     let Some(mut test) = Case::start("COFF/alternatename-alias.s", &["x86"], &[]) else { return };
     test.assemble("-triple=x86_64-windows", "%s", "%t.obj");
-    test.link(&["-dll", "-noentry", "%t.obj", "-alternatename:sym=altsym"]);
+    test.dll_noentry(&["%t.obj", "-alternatename:sym=altsym"]);
 }
 
 #[test]
@@ -288,19 +288,19 @@ fn test_arm64ec_altnames_s() {
     test.assemble("-triple=arm64ec-windows", "impl.s", "impl.obj");
     test.assemble("-triple=arm64ec-windows", "impl-cpp.s", "impl-cpp.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig.obj");
-    test.arm64ec_dll(&["-out:out1.dll", "ext.obj", "loadconfig.obj", "-alternatename:#func=altsym"]);
+    test.arm64ec_dll_noentry(&["-out:out1.dll", "ext.obj", "loadconfig.obj", "-alternatename:#func=altsym"]);
     test.objdump(&["-d", "out1.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out1.dll"], &["--check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:out2.dll", "ext.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
+    test.arm64ec_dll_noentry(&["-out:out2.dll", "ext.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
     test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM2", "%s"]);
     test.readobj(&["--hex-dump=.test", "out2.dll"], &["--check-prefix=TESTSEC2", "%s"]);
-    test.arm64ec_dll(&["-out:out3.dll", "impl.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
+    test.arm64ec_dll_noentry(&["-out:out3.dll", "impl.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
     test.objdump(&["-d", "out3.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out3.dll"], &["--check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:out4.dll", "impl-cpp.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
+    test.arm64ec_dll_noentry(&["-out:out4.dll", "impl-cpp.obj", "loadconfig.obj", "-alternatename:func=altsym"]);
     test.objdump(&["-d", "out4.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out4.dll"], &["--check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:out5.dll",
         "ext-mangled.obj",
         "loadconfig.obj",
@@ -309,7 +309,7 @@ fn test_arm64ec_altnames_s() {
     ]);
     test.objdump(&["-d", "out5.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out5.dll"], &["--check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:out6.dll",
         "ext.obj",
         "loadconfig.obj",
@@ -495,16 +495,10 @@ fn test_arm64ec_delayimport_test() {
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2-arm64ec.lib"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_load_config(
         "-out:out.dll",
-        "loadconfig-arm64ec.obj",
-        "test.obj",
-        "helper-mangled.obj",
-        "test-arm64ec.lib",
-        "test2-arm64ec.lib",
-        "-delayload:test.dll",
-        "-map",
-    ]);
+        &["test.obj", "helper-mangled.obj", "test-arm64ec.lib", "test2-arm64ec.lib", "-delayload:test.dll", "-map"],
+    );
     test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
     test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=LOADCFG", "%s"]);
@@ -513,26 +507,16 @@ fn test_arm64ec_delayimport_test() {
     test.readobj(&["--hex-dump=.rdata", "out.dll"], &["--check-prefix=RDATA", "%s"]);
     test.readobj(&["--coff-basereloc", "out.dll"], &["--check-prefix=RELOC", "%s"]);
     test.readobj(&["--hex-dump=.pdata", "out.dll"], &["--check-prefix=PDATA", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_load_config(
         "-out:out2.dll",
-        "loadconfig-arm64ec.obj",
-        "test.obj",
-        "helper-demangled.obj",
-        "test-arm64ec.lib",
-        "test2-arm64ec.lib",
-        "-delayload:test.dll",
-    ]);
+        &["test.obj", "helper-demangled.obj", "test-arm64ec.lib", "test2-arm64ec.lib", "-delayload:test.dll"],
+    );
     test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:helper.lib", "helper-mangled.obj"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_load_config(
         "-out:out3.dll",
-        "loadconfig-arm64ec.obj",
-        "test.obj",
-        "helper.lib",
-        "test-arm64ec.lib",
-        "test2-arm64ec.lib",
-        "-delayload:test.dll",
-    ]);
+        &["test.obj", "helper.lib", "test-arm64ec.lib", "test2-arm64ec.lib", "-delayload:test.dll"],
+    );
     test.objdump(&["-d", "out3.dll"], &["--check-prefix=DISASM", "%s"]);
 }
 
@@ -553,72 +537,28 @@ fn test_arm64ec_entry_mangle_test() {
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "mangled-func.obj"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:dllmain.lib", "mangled-dll-main.obj"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
-        "-out:demangled-main.dll",
-        "demangled-dll-main.obj",
-        "loadconfig-arm64ec.obj",
-    ]);
+    test.arm64ec_dll(&["-out:demangled-main.dll", "demangled-dll-main.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "demangled-main.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
-        "-out:mangled-dllmain.dll",
-        "mangled-dll-main.obj",
-        "loadconfig-arm64ec.obj",
-    ]);
+    test.arm64ec_dll(&["-out:mangled-dllmain.dll", "mangled-dll-main.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "mangled-dllmain.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&["-machine:arm64ec", "-dll", "-out:mangled-lib-dllmain.dll", "dllmain.lib", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll(&["-out:mangled-lib-dllmain.dll", "dllmain.lib", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "mangled-lib-dllmain.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
-        "-out:demangled-entry.dll",
-        "demangled-func.obj",
-        "loadconfig-arm64ec.obj",
-        "-entry:func",
-    ]);
+    test.arm64ec_dll(&["-out:demangled-entry.dll", "demangled-func.obj", "loadconfig-arm64ec.obj", "-entry:func"]);
     test.objdump(&["-d", "demangled-entry.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
-        "-out:mangled-entry.dll",
-        "mangled-func.obj",
-        "loadconfig-arm64ec.obj",
-        "-entry:func",
-    ]);
+    test.arm64ec_dll(&["-out:mangled-entry.dll", "mangled-func.obj", "loadconfig-arm64ec.obj", "-entry:func"]);
     test.objdump(&["-d", "mangled-entry.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
+    test.arm64ec_dll(&[
         "-out:mangled-entry.dll",
         "mangled-func.obj",
         "loadconfig-arm64ec.obj",
         "demangled-entry-drectve.obj",
     ]);
     test.objdump(&["-d", "mangled-entry.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
-        "-out:mangled-lib-entry.dll",
-        "func.lib",
-        "loadconfig-arm64ec.obj",
-        "-entry:func",
-    ]);
+    test.arm64ec_dll(&["-out:mangled-lib-entry.dll", "func.lib", "loadconfig-arm64ec.obj", "-entry:func"]);
     test.objdump(&["-d", "mangled-lib-entry.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
-        "-out:mangled-entry2.dll",
-        "mangled-func.obj",
-        "loadconfig-arm64ec.obj",
-        "-entry:#func",
-    ]);
+    test.arm64ec_dll(&["-out:mangled-entry2.dll", "mangled-func.obj", "loadconfig-arm64ec.obj", "-entry:#func"]);
     test.objdump(&["-d", "mangled-entry2.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
+    test.arm64ec_dll(&[
         "-out:demangled-export.dll",
         "demangled-func.obj",
         "loadconfig-arm64ec.obj",
@@ -626,9 +566,7 @@ fn test_arm64ec_entry_mangle_test() {
         "-export:func",
     ]);
     test.objdump(&["-d", "demangled-export.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
+    test.arm64ec_dll(&[
         "-out:mangled-export.dll",
         "mangled-func.obj",
         "loadconfig-arm64ec.obj",
@@ -636,9 +574,7 @@ fn test_arm64ec_entry_mangle_test() {
         "-export:func",
     ]);
     test.objdump(&["-d", "mangled-export.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.link(&[
-        "-machine:arm64ec",
-        "-dll",
+    test.arm64ec_dll(&[
         "-out:mangled-export2.dll",
         "mangled-func.obj",
         "loadconfig-arm64ec.obj",
@@ -646,7 +582,7 @@ fn test_arm64ec_entry_mangle_test() {
         "-export:#func",
     ]);
     test.objdump(&["-d", "mangled-export2.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:demangled-export-ref.dll",
         "mangled-func.obj",
         "ref-demangled.obj",
@@ -654,9 +590,9 @@ fn test_arm64ec_entry_mangle_test() {
         "-export:#func",
     ]);
     test.objdump(&["-d", "demangled-export-ref.dll"], &["-check-prefix=DISASM", "%s"]);
-    test.arm64ec_dll(&["-out:x64-ref.dll", "mangled-func.obj", "ref-x64.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:x64-ref.dll", "mangled-func.obj", "ref-x64.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "x64-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
-    test.arm64ec_dll(&["-out:x64-lib-ref.dll", "func.lib", "ref-x64.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:x64-lib-ref.dll", "func.lib", "ref-x64.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "x64-lib-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
     test.reject_link(
         &["-machine:arm64ec", "-dll", "-out:test.dll", "demangled-func.obj", "loadconfig-arm64ec.obj", "-entry:#func"],
@@ -674,7 +610,7 @@ fn test_arm64ec_entry_mangle_test() {
         ],
         &["-check-prefix=FUNC-NOT-FOUND", "%s"],
     );
-    test.link(&["-machine:arm64ec", "-dll", "-out:test.dll", "x64-dll-main.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll(&["-out:test.dll", "x64-dll-main.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "test.dll"], &["-check-prefix=DISASM-X64", "%s"]);
 }
 
@@ -687,16 +623,16 @@ fn test_arm64ec_entry_thunk_s() {
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadcfg.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "native-loadcfg.obj");
     test.assemble("-triple=arm64ec-windows", "test-simple.s", "test-simple.obj");
-    test.arm64ec_dll(&["-out:out-simple.dll", "loadcfg.obj", "test-simple.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-simple.dll", "loadcfg.obj", "test-simple.obj"]);
     test.objdump(&["-d", "out-simple.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--sections", "out-simple.dll"], &["--check-prefix=HYBMP", "%s"]);
-    test.arm64x_dll(&["-out:out-simplex.dll", "native-loadcfg.obj", "loadcfg.obj", "test-simple.obj"]);
+    test.arm64x_dll_noentry(&["-out:out-simplex.dll", "native-loadcfg.obj", "loadcfg.obj", "test-simple.obj"]);
     test.objdump(&["-d", "out-simplex.dll"], &["--check-prefix=DISASM", "%s"]);
     test.assemble("-triple=arm64ec-windows", "test-split-func.s", "test-split-func.obj");
     test.assemble("-triple=arm64ec-windows", "test-split-thunk.s", "test-split-thunk.obj");
     test.assemble("-triple=arm64ec-windows", "test-split-hybmp.s", "test-split-hybmp.obj");
     test.assemble("-triple=arm64ec-windows", "test-split-data.s", "test-split-data.obj");
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:out-split.dll",
         "loadcfg.obj",
         "test-split-func.obj",
@@ -706,16 +642,16 @@ fn test_arm64ec_entry_thunk_s() {
     ]);
     test.objdump(&["-d", "out-split.dll"], &["--check-prefix=DISASM", "%s"]);
     test.assemble("-triple=arm64ec-windows", "test-align.s", "test-align.obj");
-    test.arm64ec_dll(&["-out:out-align.dll", "loadcfg.obj", "test-align.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-align.dll", "loadcfg.obj", "test-align.obj"]);
     test.objdump(&["-d", "out-align.dll"], &["--check-prefix=ALIGN", "%s"]);
     test.assemble("-triple=arm64ec-windows", "test-icf-thunk.s", "test-icf-thunk.obj");
-    test.arm64ec_dll(&["-out:out-icf-thunk.dll", "loadcfg.obj", "test-icf-thunk.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-icf-thunk.dll", "loadcfg.obj", "test-icf-thunk.obj"]);
     test.objdump(&["-d", "out-icf-thunk.dll"], &["--check-prefix=ICF-THUNK", "%s"]);
     test.assemble("-triple=arm64ec-windows", "test-icf-diff-thunk.s", "test-icf-diff-thunk.obj");
-    test.arm64ec_dll(&["-out:out-icf-diff-thunk.dll", "loadcfg.obj", "test-icf-diff-thunk.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-icf-diff-thunk.dll", "loadcfg.obj", "test-icf-diff-thunk.obj"]);
     test.objdump(&["-d", "out-icf-diff-thunk.dll"], &["--check-prefix=ICF-DIFF-THUNK", "%s"]);
     test.assemble("-triple=arm64ec-windows", "test-icf-both.s", "test-icf-both.obj");
-    test.arm64ec_dll(&["-out:out-icf-both.dll", "loadcfg.obj", "test-icf-both.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-icf-both.dll", "loadcfg.obj", "test-icf-both.obj"]);
     test.objdump(&["-d", "out-icf-both.dll"], &["--check-prefix=DISASM", "%s"]);
 }
 
@@ -888,7 +824,7 @@ fn test_arm64ec_import_range_ext_test() {
     test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test.lib"]);
-    test.arm64ec_dll(&["-out:out.dll", "loadconfig-arm64ec.obj", "test.obj", "test.lib"]);
+    test.arm64ec_load_config("-out:out.dll", &["test.obj", "test.lib"]);
     test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
 }
 
@@ -906,36 +842,18 @@ fn test_arm64ec_import_test() {
     test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2-arm64ec.lib"]);
     test.exec(&["llvm-lib", "-machine:x64", "-def:test.def", "-out:test-x86_64.lib"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_load_config(
         "-out:out.dll",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "hybmp.obj",
-        "test.obj",
-        "test-arm64ec.lib",
-        "test2-arm64ec.lib",
-        "-map",
-    ]);
-    test.arm64ec_dll(&[
+        &["icall.obj", "hybmp.obj", "test.obj", "test-arm64ec.lib", "test2-arm64ec.lib", "-map"],
+    );
+    test.arm64ec_load_config(
         "-out:out2.dll",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "hybmp.obj",
-        "test.obj",
-        "test-x86_64.lib",
-        "test2-arm64ec.lib",
-        "-map",
-    ]);
-    test.arm64ec_dll(&[
+        &["icall.obj", "hybmp.obj", "test.obj", "test-x86_64.lib", "test2-arm64ec.lib", "-map"],
+    );
+    test.arm64ec_load_config(
         "-out:out3.dll",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "hybmp.obj",
-        "test-x86_64.obj",
-        "test-arm64ec.lib",
-        "test2-arm64ec.lib",
-        "-map",
-    ]);
+        &["icall.obj", "hybmp.obj", "test-x86_64.obj", "test-arm64ec.lib", "test2-arm64ec.lib", "-map"],
+    );
     test.readobj(&["--coff-imports", "out.dll"], &["--check-prefix=IMPORTS", "%s"]);
     test.readobj(&["--coff-imports", "out2.dll"], &["--check-prefix=IMPORTS", "%s"]);
     test.readobj(&["--coff-imports", "out3.dll"], &["-check-prefix=IMPORTS", "%s"]);
@@ -960,16 +878,10 @@ fn test_arm64ec_import_test() {
     test.readobj(&["--coff-basereloc", "out.dll"], &["-check-prefix=BASERELOC", "%s"]);
     test.readobj(&["--coff-basereloc", "out2.dll"], &["-check-prefix=BASERELOC", "%s"]);
     test.readobj(&["--coff-basereloc", "out3.dll"], &["-check-prefix=BASERELOC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_load_config(
         "-out:out-size.dll",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "hybmp.obj",
-        "test.obj",
-        "test-arm64ec.lib",
-        "test2-arm64ec.lib",
-        "-filealign:8",
-    ]);
+        &["icall.obj", "hybmp.obj", "test.obj", "test-arm64ec.lib", "test2-arm64ec.lib", "-filealign:8"],
+    );
     test.readobj(&["--headers", "out-size.dll"], &["--check-prefix=RDATA-HEADER", "%s"]);
 }
 
@@ -984,7 +896,7 @@ fn test_arm64ec_invalid_name_s() {
         &["%s"],
     );
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:%t.lib", "%t.obj"]);
-    test.arm64ec_dll(&["%t-loadconfig.obj", "%t.lib"]);
+    test.arm64ec_dll_noentry(&["%t-loadconfig.obj", "%t.lib"]);
 }
 
 #[test]
@@ -1010,9 +922,9 @@ fn test_arm64ec_lib_test() {
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "func.obj"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func-x86_64.lib", "func-x86_64.obj"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func-imp.lib", "-def:func.def"]);
-    test.arm64ec_dll(&["-out:test.dll", "symref-arm64ec.obj", "sym-arm64ec.lib", "loadconfig-arm64ec.obj"]);
-    test.arm64ec_dll(&["-out:test2.dll", "symref-arm64ec.obj", "sym-x86_64.lib", "loadconfig-arm64ec.obj"]);
-    test.arm64x_dll(&[
+    test.arm64ec_dll_noentry(&["-out:test.dll", "symref-arm64ec.obj", "sym-arm64ec.lib", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:test2.dll", "symref-arm64ec.obj", "sym-x86_64.lib", "loadconfig-arm64ec.obj"]);
+    test.arm64x_dll_noentry(&[
         "-out:test3.dll",
         "symref-arm64ec.obj",
         "nsymref-aarch64.obj",
@@ -1020,7 +932,7 @@ fn test_arm64ec_lib_test() {
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
     ]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:test3ec.dll",
         "symref-arm64ec.obj",
         "nsymref-aarch64.obj",
@@ -1040,19 +952,19 @@ fn test_arm64ec_lib_test() {
         ],
         &["--check-prefix=ERR", "%s"],
     );
-    test.arm64ec_dll(&["-out:ref-alias-1.dll", "ref-alias.obj", "func.lib", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:ref-alias-1.dll", "ref-alias.obj", "func.lib", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "ref-alias-1.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-alias-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:ref-alias-2.dll", "func.lib", "ref-alias.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:ref-alias-2.dll", "func.lib", "ref-alias.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "ref-alias-2.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-alias-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:ref-thunk-1.dll", "ref-thunk.obj", "func.lib", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:ref-thunk-1.dll", "ref-thunk.obj", "func.lib", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "ref-thunk-1.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-thunk-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:ref-thunk-2.dll", "func.lib", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:ref-thunk-2.dll", "func.lib", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "ref-thunk-2.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-thunk-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:ref-thunk-3.dll",
         "func.lib",
         "loadconfig-arm64ec.obj",
@@ -1062,7 +974,7 @@ fn test_arm64ec_lib_test() {
     ]);
     test.objdump(&["-d", "ref-thunk-3.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-thunk-3.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:ref-thunk-4.dll",
         "ref-thunk.obj",
         "func.lib",
@@ -1072,16 +984,22 @@ fn test_arm64ec_lib_test() {
     ]);
     test.objdump(&["-d", "ref-thunk-4.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-thunk-4.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:ref-x86-1.dll", "ref-thunk.obj", "func-x86_64.lib", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:ref-x86-1.dll", "ref-thunk.obj", "func-x86_64.lib", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "ref-x86-1.dll"], &["-check-prefix=DISASM-X86", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-x86-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:ref-x86-2.dll", "func-x86_64.lib", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&["-out:ref-x86-2.dll", "func-x86_64.lib", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
     test.objdump(&["-d", "ref-x86-2.dll"], &["-check-prefix=DISASM-X86", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-x86-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&["-out:ref-x86-2.dll", "func-x86_64.lib", "func.obj", "ref-thunk.obj", "loadconfig-arm64ec.obj"]);
+    test.arm64ec_dll_noentry(&[
+        "-out:ref-x86-2.dll",
+        "func-x86_64.lib",
+        "func.obj",
+        "ref-thunk.obj",
+        "loadconfig-arm64ec.obj",
+    ]);
     test.objdump(&["-d", "ref-x86-2.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "ref-x86-2.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:start-lib-1.dll",
         "ref-thunk.obj",
         "-start-lib",
@@ -1091,7 +1009,7 @@ fn test_arm64ec_lib_test() {
     ]);
     test.objdump(&["-d", "start-lib-1.dll"], &["-check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "start-lib-1.dll"], &["-check-prefix=TESTSEC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:start-lib-2.dll",
         "ref-thunk.obj",
         "-start-lib",
@@ -1113,7 +1031,7 @@ fn test_arm64ec_loadcfg_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-loadcfg.s", &["aarch64"], &[]) else { return };
     test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig.obj");
-    test.arm64ec_dll(&["%t.obj", "%t-loadconfig.obj", "-out:%t.dll"]);
+    test.arm64ec_dll_noentry(&["%t.obj", "%t-loadconfig.obj", "-out:%t.dll"]);
     test.readobj(&["--coff-load-config", "%t.dll"], &["--check-prefix=LOADCFG", "%s"]);
     test.readobj(&["--hex-dump=.test", "%t.dll"], &["--check-prefix=TEST", "%s"]);
     test.readobj(&["--hex-dump=.a64xrm", "%t.dll"], &["--check-prefix=A64XRM", "%s"]);
@@ -1344,13 +1262,13 @@ fn test_arm64ec_thin_lib_s() {
         "loadconfig-arm64ec.obj",
         "loadconfig-aarch64.obj",
     ]);
-    test.arm64ec_dll(&["-out:test-arm64ec.dll", "symref-arm64ec.obj", "thin.lib"]);
+    test.arm64ec_dll_noentry(&["-out:test-arm64ec.dll", "symref-arm64ec.obj", "thin.lib"]);
     test.readobj(&["--coff-exports", "test-arm64ec.dll"], &["--check-prefix=EXPORTS-ARM64EC", "%s"]);
-    test.arm64x_dll(&["-out:test-arm64x.dll", "symref-arm64ec.obj", "symref-aarch64.obj", "thin.lib"]);
+    test.arm64x_dll_noentry(&["-out:test-arm64x.dll", "symref-arm64ec.obj", "symref-aarch64.obj", "thin.lib"]);
     test.readobj(&["--coff-exports", "test-arm64x.dll"], &["--check-prefix=EXPORTS-ARM64X", "%s"]);
-    test.arm64x_dll(&["-out:test-arm64x-ecref.dll", "symref-arm64ec.obj", "thin.lib"]);
+    test.arm64x_dll_noentry(&["-out:test-arm64x-ecref.dll", "symref-arm64ec.obj", "thin.lib"]);
     test.readobj(&["--coff-exports", "test-arm64x-ecref.dll"], &["--check-prefix=EXPORTS-ARM64X2", "%s"]);
-    test.arm64x_dll(&["-out:test-arm64x-nativeref.dll", "symref-aarch64.obj", "thin.lib"]);
+    test.arm64x_dll_noentry(&["-out:test-arm64x-nativeref.dll", "symref-aarch64.obj", "thin.lib"]);
     test.readobj(&["--coff-exports", "test-arm64x-nativeref.dll"], &["--check-prefix=EXPORTS-ARM64X3", "%s"]);
 }
 
@@ -1360,7 +1278,7 @@ fn test_arm64ec_x86_sec_yaml() {
     let Some(mut test) = Case::start("COFF/arm64ec-x86-sec.yaml", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadcfg.obj");
-    test.arm64ec_dll(&["%t.obj", "%t-loadcfg.obj", "-out:%t.dll"]);
+    test.arm64ec_dll_noentry(&["%t.obj", "%t-loadcfg.obj", "-out:%t.dll"]);
     test.objdump(&["-d", "%t.dll"], &["%s"]);
 }
 
@@ -1558,9 +1476,9 @@ fn test_arm64x_buildid_s() {
     let Some(mut test) = Case::start("COFF/arm64x-buildid.s", &["aarch64"], &[]) else { return };
     test.mc(&["-triple=aarch64-windows", "-filetype=obj", "-o", "%t-arm64.obj", "%s"]);
     test.mc(&["-triple=arm64ec-windows", "-filetype=obj", "-o", "%t-arm64ec.obj", "%s"]);
-    test.arm64x_dll(&["%t-arm64.obj", "%t-arm64ec.obj", "-debug", "-build-id", "-Brepro", "-out:%t.dll"]);
+    test.arm64x_dll_noentry(&["%t-arm64.obj", "%t-arm64ec.obj", "-debug", "-build-id", "-Brepro", "-out:%t.dll"]);
     test.readobj(&["--hex-dump=.test", "%t.dll"], &["%s"]);
-    test.arm64ec_dll(&["%t-arm64.obj", "%t-arm64ec.obj", "-debug", "-build-id", "-Brepro", "-out:%t-ec.dll"]);
+    test.arm64ec_dll_noentry(&["%t-arm64.obj", "%t-arm64ec.obj", "-debug", "-build-id", "-Brepro", "-out:%t-ec.dll"]);
     test.readobj(&["--hex-dump=.test", "%t-ec.dll"], &["%s"]);
 }
 
@@ -1724,51 +1642,51 @@ fn test_arm64x_delayimport_test() {
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
     test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test-arm64ec.lib"]);
     test.exec(&["llvm-lib", "-machine:arm64", "-def:test.def", "-out:test-arm64.lib"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "arm64-helper.obj",
-        "arm64ec-helper.obj",
-        "test-arm64.obj",
-        "test-arm64ec.obj",
-        "test-arm64.lib",
-        "test-arm64ec.lib",
-        "-delayload:test.dll",
-    ]);
+        &[
+            "arm64-helper.obj",
+            "arm64ec-helper.obj",
+            "test-arm64.obj",
+            "test-arm64ec.obj",
+            "test-arm64.lib",
+            "test-arm64ec.lib",
+            "-delayload:test.dll",
+        ],
+    );
     test.readobj(&["--coff-imports", "out.dll"], &["--check-prefix=IMPORTS", "%s"]);
     test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
     test.readobj(&["--hex-dump=.testa", "out.dll"], &["--check-prefix=TESTSECA", "%s"]);
     test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=LOADCFG", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "out.dll"], &["--check-prefix=AUXIAT", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out-native.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "arm64-helper.obj",
-        "arm64ec-helper.obj",
-        "test-arm64.obj",
-        "test-arm64.lib",
-        "test-arm64ec.lib",
-        "-delayload:test.dll",
-    ]);
+        &[
+            "arm64-helper.obj",
+            "arm64ec-helper.obj",
+            "test-arm64.obj",
+            "test-arm64.lib",
+            "test-arm64ec.lib",
+            "-delayload:test.dll",
+        ],
+    );
     test.readobj(&["--coff-imports", "out-native.dll"], &["--check-prefix=NATIVE-IMPORTS", "%s"]);
     test.readobj(&["--hex-dump=.testa", "out-native.dll"], &["--check-prefix=NATIVE-TESTSECA", "%s"]);
     test.objdump(&["-d", "out-native.dll"], &["--check-prefix=NATIVE-DISASM", "%s"]);
     test.readobj(&["--coff-load-config", "out-native.dll"], &["--check-prefix=NATIVE-LOADCFG", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "out-native.dll"], &["--check-prefix=NATIVE-AUXIAT", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out-ec.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "arm64-helper.obj",
-        "arm64ec-helper.obj",
-        "test-arm64ec.obj",
-        "test-arm64.lib",
-        "test-arm64ec.lib",
-        "-delayload:test.dll",
-    ]);
+        &[
+            "arm64-helper.obj",
+            "arm64ec-helper.obj",
+            "test-arm64ec.obj",
+            "test-arm64.lib",
+            "test-arm64ec.lib",
+            "-delayload:test.dll",
+        ],
+    );
     test.readobj(&["--coff-imports", "out-ec.dll"], &["--check-prefix=EC-IMPORTS", "%s"]);
     test.readobj(&["--hex-dump=.test", "out-ec.dll"], &["--check-prefix=EC-TESTSEC", "%s"]);
     test.objdump(&["-d", "out-ec.dll"], &["--check-prefix=EC-DISASM", "%s"]);
@@ -1792,9 +1710,7 @@ fn test_arm64x_entry_test() {
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
     test.assemble("-triple=arm64ec-windows", "loadconfig-min.s", "loadconfig-min.obj");
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out.dll",
         "arm64ec-dllmain.obj",
         "arm64-dllmain.obj",
@@ -1803,9 +1719,7 @@ fn test_arm64x_entry_test() {
     ]);
     test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--headers", "--coff-load-config", "out.dll"], &["--check-prefix=READOBJ", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out2.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1815,9 +1729,7 @@ fn test_arm64x_entry_test() {
     ]);
     test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--headers", "--coff-load-config", "out2.dll"], &["--check-prefix=READOBJ", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out3.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1827,9 +1739,7 @@ fn test_arm64x_entry_test() {
     ]);
     test.objdump(&["-d", "out3.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--headers", "--coff-load-config", "out3.dll"], &["--check-prefix=READOBJ", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out4.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1839,9 +1749,7 @@ fn test_arm64x_entry_test() {
     ]);
     test.objdump(&["-d", "out4.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--headers", "--coff-load-config", "out4.dll"], &["--check-prefix=READOBJ", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-x86.dll",
         "amd64-dllmain.obj",
         "arm64-dllmain.obj",
@@ -1912,9 +1820,7 @@ fn test_arm64x_export_test() {
     test.assemble("-triple=arm64ec-windows", "edata.s", "arm64ec-edata.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-cmd.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1928,9 +1834,7 @@ fn test_arm64x_export_test() {
     test.readobj(&["--headers", "--coff-exports", "out-cmd.dll"], &["--check-prefix=EXPORTS-EC", "%s"]);
     test.readobj(&["out-cmd.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]);
     test.run(&[cmd(&["FileCheck", "--check-prefix=OUT-DEF", "%s"]).input("out.def")]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-drectve-ec.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1942,9 +1846,7 @@ fn test_arm64x_export_test() {
     test.objdump(&["-d", "out-drectve-ec.dll"], &["--check-prefix=DISASM-EC", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-drectve-ec.dll"], &["--check-prefix=EXPORTS-EC", "%s"]);
     test.readobj(&["out-drectve-ec.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-def-ec.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1956,9 +1858,7 @@ fn test_arm64x_export_test() {
     test.objdump(&["-d", "out-def-ec.dll"], &["--check-prefix=DISASM-EC", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-def-ec.dll"], &["--check-prefix=EXPORTS-EC", "%s"]);
     test.readobj(&["out-def-ec.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-edata-ec.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1969,9 +1869,7 @@ fn test_arm64x_export_test() {
     ]);
     test.objdump(&["-d", "out-edata-ec.dll"], &["--check-prefix=DISASM-EDATA-EC", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-edata-ec.dll"], &["--check-prefix=EXPORTS-EDATA-EC", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-drectve-native.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1983,9 +1881,7 @@ fn test_arm64x_export_test() {
     test.objdump(&["-d", "out-drectve-native.dll"], &["--check-prefix=DISASM-NATIVE", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-drectve-native.dll"], &["--check-prefix=EXPORTS-NATIVE", "%s"]);
     test.readobj(&["out-drectve-native.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-NATIVE", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-edata.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -1996,9 +1892,7 @@ fn test_arm64x_export_test() {
     ]);
     test.objdump(&["-d", "out-edata.dll"], &["--check-prefix=DISASM-NATIVE", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-edata.dll"], &["--check-prefix=EXPORTS-NATIVE", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-both.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -2011,9 +1905,7 @@ fn test_arm64x_export_test() {
     test.objdump(&["-d", "out-both.dll"], &["--check-prefix=DISASM-BOTH", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-both.dll"], &["--check-prefix=EXPORTS-BOTH", "%s"]);
     test.readobj(&["out-both.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC,IMPLIB-NATIVE", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-def-both.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -2026,9 +1918,7 @@ fn test_arm64x_export_test() {
     test.objdump(&["-d", "out-def-both.dll"], &["--check-prefix=DISASM-BOTH", "%s"]);
     test.readobj(&["--headers", "--coff-exports", "out-def-both.dll"], &["--check-prefix=EXPORTS-BOTH", "%s"]);
     test.readobj(&["out-def-both.lib"], &["--check-prefixes=IMPLIB-HEADER,IMPLIB-EC,IMPLIB-NATIVE", "%s"]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-def-native.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -2052,9 +1942,7 @@ fn test_arm64x_export_test() {
         .merge(),
         cmd(&["count", "0"]),
     ]);
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
+    test.arm64x_dll(&[
         "-out:out-edata-both.dll",
         "arm64ec-func.obj",
         "arm64-func.obj",
@@ -2082,9 +1970,7 @@ fn test_arm64x_guardcf_s() {
     test.assemble("-triple=x86_64-windows", "func-amd64.s", "func-amd64.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
-    test.link(&[
-        "-dll",
-        "-noentry",
+    test.dll_noentry(&[
         "-machine:arm64x",
         "func-gfids-arm64.obj",
         "func-gfids-arm64ec.obj",
@@ -2095,9 +1981,7 @@ fn test_arm64x_guardcf_s() {
         "loadconfig-arm64.obj",
     ]);
     test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefixes=LOADCFG,LOADCFGX", "%s"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
+    test.dll_noentry(&[
         "-machine:arm64ec",
         "func-gfids-arm64.obj",
         "func-gfids-arm64ec.obj",
@@ -2108,9 +1992,7 @@ fn test_arm64x_guardcf_s() {
         "loadconfig-arm64.obj",
     ]);
     test.readobj(&["--coff-load-config", "out-ec.dll"], &["--check-prefix=LOADCFG", "%s"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
+    test.dll_noentry(&[
         "-machine:arm64x",
         "func-exp-arm64.obj",
         "func-exp-arm64ec.obj",
@@ -2120,9 +2002,7 @@ fn test_arm64x_guardcf_s() {
         "loadconfig-arm64.obj",
     ]);
     test.readobj(&["--coff-load-config", "out-exp.dll"], &["--check-prefixes=LOADCFG,LOADCFGX", "%s"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
+    test.dll_noentry(&[
         "-machine:arm64ec",
         "func-exp-arm64.obj",
         "func-exp-arm64ec.obj",
@@ -2143,9 +2023,7 @@ fn test_arm64x_guardcf_s() {
         "loadconfig-arm64.obj",
     ]);
     test.readobj(&["--coff-load-config", "out-entry.dll"], &["--check-prefix=LOADCFG", "%s"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
+    test.dll_noentry(&[
         "-machine:arm64x",
         "func-gfids-arm64ec.obj",
         "-out:out-nocfg.dll",
@@ -2188,25 +2066,25 @@ fn test_arm64x_hybridobj_s() {
         "loadconfig-arm64.obj",
         "loadconfig.obj",
     ]);
-    test.arm64x_dll(&["-out:out.dll", "sym.obj", "loadconfig.obj"]);
+    test.arm64x_dll_noentry(&["-out:out.dll", "sym.obj", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out.dll"], &["%s"]);
-    test.arm64ec_dll(&["-out:out-ec.dll", "sym.obj", "loadconfig.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-ec.dll", "sym.obj", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out-ec.dll"], &["--check-prefix=ARM64EC", "%s"]);
     test.link(&["-machine:arm64", "-dll", "-noentry", "-out:out-native.dll", "sym.obj", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out-native.dll"], &["--check-prefix=NATIVE", "%s"]);
     test.exec(&["llvm-ar", "cr", "sym.lib", "sym.obj"]);
-    test.arm64x_dll(&["-out:out2.dll", "ref.obj", "sym.lib", "loadconfig.obj"]);
+    test.arm64x_dll_noentry(&["-out:out2.dll", "ref.obj", "sym.lib", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out2.dll"], &["%s"]);
-    test.arm64ec_dll(&["-out:out-ec2.dll", "sym.obj", "loadconfig.obj"]);
+    test.arm64ec_dll_noentry(&["-out:out-ec2.dll", "sym.obj", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out-ec2.dll"], &["--check-prefix=ARM64EC", "%s"]);
     test.link(&["-machine:arm64", "-dll", "-noentry", "-out:out-native2.dll", "sym.obj", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out-native2.dll"], &["--check-prefix=NATIVE", "%s"]);
     test.exec(&["llvm-ar", "cr", "--thin", "sym-thin.lib", "sym.obj"]);
-    test.arm64x_dll(&["-out:out3.dll", "ref.obj", "sym-thin.lib", "loadconfig.obj"]);
+    test.arm64x_dll_noentry(&["-out:out3.dll", "ref.obj", "sym-thin.lib", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out3.dll"], &["%s"]);
-    test.arm64x_dll(&["-out:out4.dll", "-wholearchive:sym-thin.lib", "loadconfig.obj"]);
+    test.arm64x_dll_noentry(&["-out:out4.dll", "-wholearchive:sym-thin.lib", "loadconfig.obj"]);
     test.readobj(&["--coff-exports", "out4.dll"], &["%s"]);
-    test.arm64x_dll(&["-out:out5.dll", "ref.obj", "-start-lib", "sym.obj", "loadconfig.obj", "-end-lib"]);
+    test.arm64x_dll_noentry(&["-out:out5.dll", "ref.obj", "-start-lib", "sym.obj", "loadconfig.obj", "-end-lib"]);
     test.readobj(&["--coff-exports", "out5.dll"], &["%s"]);
 }
 
@@ -2218,7 +2096,7 @@ fn test_arm64x_icf_s() {
     test.cd("%t.dir");
     test.assemble("-triple=arm64ec-windows", "func-arm64ec.s", "func-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "func-arm64.s", "func-arm64.obj");
-    test.arm64x_dll(&["-out:out.dll", "func-arm64ec.obj", "func-arm64.obj"]);
+    test.arm64x_dll_noentry(&["-out:out.dll", "func-arm64ec.obj", "func-arm64.obj"]);
     test.objdump(&["-d", "out.dll"], &["%s"]);
 }
 
@@ -2262,21 +2140,15 @@ fn test_arm64x_import_test() {
         "-out:noname.lib",
     ]);
     test.exec(&["llvm-lib", "-machine:arm64x", "-def:dup-ec.def", "-defArm64Native:dup-native.def", "-out:dup.lib"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test-12-thunks.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12-thunks-arm64ec.obj",
-        "func12-thunks-arm64.obj",
-        "imp-arm64ec.lib",
-        "imp-arm64.lib",
-    ]);
+        &["icall.obj", "func12-thunks-arm64ec.obj", "func12-thunks-arm64.obj", "imp-arm64ec.lib", "imp-arm64.lib"],
+    );
     test.objdump(&["-d", "test-12-thunks.dll"], &["--check-prefix=DISASM-12T", "%s"]);
     test.readobj(&["--coff-imports", "test-12-thunks.dll"], &["--check-prefixes=IMPORTS-12,IMPORTS-12-EC", "%s"]);
     test.readobj(&["--hex-dump=.test", "test-12-thunks.dll"], &["--check-prefix=FUNC-12-THUNKS", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test-12-thunks.dll"], &["--check-prefix=FUNC-12-THUNKSA", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:test-12-thunks-ec.dll",
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
@@ -2290,40 +2162,25 @@ fn test_arm64x_import_test() {
     test.readobj(&["--hex-dump=.test", "test-12-thunks-ec.dll"], &["--check-prefix=FUNC-12-THUNKS", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test-12-thunks-ec.dll"], &["--check-prefix=FUNC-12-THUNKSA", "%s"]);
     test.readobj(&["--coff-imports", "test-12-thunks-ec.dll"], &["--check-prefix=IMPORTS-12-EC", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test-12-thunks-ord.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12-thunks-arm64ec.obj",
-        "func12-thunks-arm64.obj",
-        "imp-ecord.lib",
-    ]);
+        &["icall.obj", "func12-thunks-arm64ec.obj", "func12-thunks-arm64.obj", "imp-ecord.lib"],
+    );
     test.readobj(&["--coff-imports", "test-12-thunks-ord.dll"], &["--check-prefix=IMPORTS-ORD", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test-noname.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12-thunks-arm64ec.obj",
-        "func12-thunks-arm64.obj",
-        "noname.lib",
-    ]);
+        &["icall.obj", "func12-thunks-arm64ec.obj", "func12-thunks-arm64.obj", "noname.lib"],
+    );
     test.readobj(&["--coff-imports", "test-noname.dll"], &["--check-prefix=IMPORTS-ORD2", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test2.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12-arm64ec.obj",
-        "func123-arm64.obj",
-        "imp-arm64x.lib",
-    ]);
+        &["icall.obj", "func12-arm64ec.obj", "func123-arm64.obj", "imp-arm64x.lib"],
+    );
     test.readobj(&["--coff-imports", "test2.dll"], &["--check-prefixes=IMPORTS-123-12,IMPORTS-123-12-EC", "%s"]);
     test.readobj(&["--hex-dump=.test", "test2.dll"], &["--check-prefix=TEST-123-12", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test2.dll"], &["--check-prefix=TEST-123-12A", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "test2.dll"], &["--check-prefix=TEST-123-12AUX", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:test2-ec.dll",
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
@@ -2336,20 +2193,15 @@ fn test_arm64x_import_test() {
     test.readobj(&["--hex-dump=.test", "test2-ec.dll"], &["--check-prefix=TEST-123-12", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test2-ec.dll"], &["--check-prefix=TEST-123-12A", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "test2-ec.dll"], &["--check-prefix=TEST-123-12AUX", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:func-12-123.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func123-arm64ec.obj",
-        "func12-arm64.obj",
-        "imp-arm64x.lib",
-    ]);
+        &["icall.obj", "func123-arm64ec.obj", "func12-arm64.obj", "imp-arm64x.lib"],
+    );
     test.readobj(&["--coff-imports", "func-12-123.dll"], &["--check-prefixes=IMPORTS-12-123,IMPORTS-12-123-EC", "%s"]);
     test.readobj(&["--hex-dump=.test", "func-12-123.dll"], &["--check-prefix=TEST-12-123", "%s"]);
     test.readobj(&["--hex-dump=.testa", "func-12-123.dll"], &["--check-prefix=TEST-12-123A", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "func-12-123.dll"], &["--check-prefix=TEST-12-123AUX", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:func-12-123-ec.dll",
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
@@ -2362,22 +2214,17 @@ fn test_arm64x_import_test() {
     test.readobj(&["--hex-dump=.test", "func-12-123-ec.dll"], &["--check-prefix=TEST-12-123", "%s"]);
     test.readobj(&["--hex-dump=.testa", "func-12-123-ec.dll"], &["--check-prefix=TEST-12-123A", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "func-12-123-ec.dll"], &["--check-prefix=TEST-12-123AUX", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test-234-123.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func123-arm64ec.obj",
-        "func234-arm64.obj",
-        "imp-arm64x.lib",
-    ]);
+        &["icall.obj", "func123-arm64ec.obj", "func234-arm64.obj", "imp-arm64x.lib"],
+    );
     test.readobj(
         &["--coff-imports", "test-234-123.dll"],
         &["--check-prefixes=IMPORTS-234-123,IMPORTS-234-123-EC", "%s"],
     );
     test.readobj(&["--hex-dump=.test", "test-234-123.dll"], &["--check-prefix=TEST-234-123", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test-234-123.dll"], &["--check-prefix=TEST-234-123A", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:test-234-123-ec.dll",
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
@@ -2389,20 +2236,14 @@ fn test_arm64x_import_test() {
     test.readobj(&["--coff-imports", "test-234-123-ec.dll"], &["--check-prefix=IMPORTS-234-123-EC", "%s"]);
     test.readobj(&["--hex-dump=.test", "test-234-123-ec.dll"], &["--check-prefix=TEST-234-123", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test-234-123-ec.dll"], &["--check-prefix=TEST-234-123A", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test-34-12.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12o-arm64ec.obj",
-        "func34o-arm64.obj",
-        "imp-arm64x.lib",
-        "imp2.lib",
-    ]);
+        &["icall.obj", "func12o-arm64ec.obj", "func34o-arm64.obj", "imp-arm64x.lib", "imp2.lib"],
+    );
     test.readobj(&["--coff-imports", "test-34-12.dll"], &["--check-prefixes=IMPORTS-34-12,IMPORTS-34-12-EC", "%s"]);
     test.readobj(&["--hex-dump=.test", "test-34-12.dll"], &["--check-prefix=TEST-23-12", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test-34-12.dll"], &["--check-prefix=TEST-23-12A", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:test-34-12-ec.dll",
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
@@ -2415,26 +2256,14 @@ fn test_arm64x_import_test() {
     test.readobj(&["--coff-imports", "test-34-12-ec.dll"], &["--check-prefix=IMPORTS-34-12-EC", "%s"]);
     test.readobj(&["--hex-dump=.test", "test-34-12-ec.dll"], &["--check-prefix=TEST-23-12", "%s"]);
     test.readobj(&["--hex-dump=.testa", "test-34-12-ec.dll"], &["--check-prefix=TEST-23-12A", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:test-ec12.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12-arm64ec.obj",
-        "funco-arm64.obj",
-        "imp-arm64x.lib",
-        "imp2.lib",
-    ]);
+        &["icall.obj", "func12-arm64ec.obj", "funco-arm64.obj", "imp-arm64x.lib", "imp2.lib"],
+    );
     test.readobj(&["--coff-imports", "test-ec12.dll"], &["--check-prefix=IMPORTS-EC12", "%s"]);
-    test.arm64x_dll(&[
-        "-out:test-n12.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "func12-arm64.obj",
-        "imp-arm64x.lib",
-    ]);
+    test.arm64x_load_config("-out:test-n12.dll", &["func12-arm64.obj", "imp-arm64x.lib"]);
     test.readobj(&["--coff-imports", "test-n12.dll"], &["--check-prefixes=IMPORTS-N12,IMPORTS-N12-EC", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:test-n12-ec.dll",
         "loadconfig-arm64.obj",
         "loadconfig-arm64ec.obj",
@@ -2442,15 +2271,7 @@ fn test_arm64x_import_test() {
         "imp-arm64x.lib",
     ]);
     test.readobj(&["--coff-imports", "test-n12-ec.dll"], &["--check-prefix=IMPORTS-N12-EC", "%s"]);
-    test.arm64x_dll(&[
-        "-out:test-dup.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "icall.obj",
-        "func12-arm64ec.obj",
-        "func34-arm64.obj",
-        "dup.lib",
-    ]);
+    test.arm64x_load_config("-out:test-dup.dll", &["icall.obj", "func12-arm64ec.obj", "func34-arm64.obj", "dup.lib"]);
     test.readobj(&["--coff-imports", "test-dup.dll"], &["--check-prefix=IMPORTS-DUP", "%s"]);
 }
 
@@ -2582,9 +2403,9 @@ fn test_arm64x_includeoptional_s() {
         "%t-loadconfig-arm64ec.obj",
         "%t-loadconfig-arm64.obj",
     ]);
-    test.arm64x_dll(&["-out:%t.dll", "%t-test.lib", "-includeoptional:sym"]);
+    test.arm64x_dll_noentry(&["-out:%t.dll", "%t-test.lib", "-includeoptional:sym"]);
     test.readobj(&["--hex-dump=.test", "%t.dll"], &["%s"]);
-    test.arm64x_dll(&["-out:%t-glob.dll", "%t-test.lib", "-includeglob:sym"]);
+    test.arm64x_dll_noentry(&["-out:%t-glob.dll", "%t-test.lib", "-includeglob:sym"]);
     test.readobj(&["--hex-dump=.test", "%t-glob.dll"], &["%s"]);
 }
 
@@ -2660,15 +2481,7 @@ fn test_arm64x_map_s() {
     test.cd("%t.dir");
     test.assemble("-triple=aarch64-windows", "arm64-data-sym.s", "arm64-data-sym.obj");
     test.assemble("-triple=arm64ec-windows", "arm64ec-data-sym.s", "arm64ec-data-sym.obj");
-    test.link(&[
-        "-machine:arm64x",
-        "-dll",
-        "-out:out.dll",
-        "-map",
-        "-mapinfo:exports",
-        "arm64-data-sym.obj",
-        "arm64ec-data-sym.obj",
-    ]);
+    test.arm64x_dll(&["-out:out.dll", "-map", "-mapinfo:exports", "arm64-data-sym.obj", "arm64ec-data-sym.obj"]);
     test.run(&[cmd(&["FileCheck", "%s"]).input("out.map")]);
 }
 
@@ -2686,67 +2499,45 @@ fn test_arm64x_sameaddress_test() {
     test.assemble("-triple=aarch64-windows", "drectve.s", "drectve-arm64.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "func-arm64.obj",
-        "func-arm64ec.obj",
-        "ref-arm64.obj",
-        "ref-arm64ec.obj",
-        "drectve.obj",
-    ]);
+        &["func-arm64.obj", "func-arm64ec.obj", "ref-arm64.obj", "ref-arm64ec.obj", "drectve.obj"],
+    );
     test.objdump(&["-d", "out.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out.dll"], &["--check-prefix=TESTSEC", "%s"]);
     test.readobj(&["--coff-load-config", "out.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out-cmd.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "func-arm64.obj",
-        "func-arm64ec.obj",
-        "ref-arm64.obj",
-        "ref-arm64ec.obj",
-        "-arm64xsameaddress:func",
-    ]);
+        &["func-arm64.obj", "func-arm64ec.obj", "ref-arm64.obj", "ref-arm64ec.obj", "-arm64xsameaddress:func"],
+    );
     test.objdump(&["-d", "out-cmd.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out-cmd.dll"], &["--check-prefix=TESTSEC", "%s"]);
     test.readobj(&["--coff-load-config", "out-cmd.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out-both.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "func-arm64.obj",
-        "func-arm64ec.obj",
-        "ref-arm64.obj",
-        "ref-arm64ec.obj",
-        "drectve.obj",
-        "-arm64xsameaddress:func",
-    ]);
+        &[
+            "func-arm64.obj",
+            "func-arm64ec.obj",
+            "ref-arm64.obj",
+            "ref-arm64ec.obj",
+            "drectve.obj",
+            "-arm64xsameaddress:func",
+        ],
+    );
     test.objdump(&["-d", "out-both.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--hex-dump=.test", "out-both.dll"], &["--check-prefix=TESTSEC", "%s"]);
     test.readobj(&["--coff-load-config", "out-both.dll"], &["--check-prefix=DYNRELOCS", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out-live1.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "func-arm64.obj",
-        "func-arm64ec.obj",
-        "ref-arm64ec.obj",
-        "drectve.obj",
-    ]);
+        &["func-arm64.obj", "func-arm64ec.obj", "ref-arm64ec.obj", "drectve.obj"],
+    );
     test.objdump(&["-d", "out-live1.dll"], &["--check-prefix=DISASM-LIVE1", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_load_config(
         "-out:out-live2.dll",
-        "loadconfig-arm64.obj",
-        "loadconfig-arm64ec.obj",
-        "func-arm64.obj",
-        "func-arm64ec.obj",
-        "ref-arm64.obj",
-        "drectve.obj",
-    ]);
+        &["func-arm64.obj", "func-arm64ec.obj", "ref-arm64.obj", "drectve.obj"],
+    );
     test.objdump(&["-d", "out-live2.dll"], &["--check-prefix=DISASM-LIVE2", "%s"]);
-    test.arm64ec_dll(&["-out:out-ec.dll", "loadconfig-arm64ec.obj", "func-arm64ec.obj", "drectve.obj"]);
+    test.arm64ec_load_config("-out:out-ec.dll", &["func-arm64ec.obj", "drectve.obj"]);
     test.check_link(
         &[
             "-machine:arm64x",
@@ -2825,19 +2616,25 @@ fn test_arm64x_symtab_s() {
         &["-machine:arm64ec", "-dll", "-noentry", "-out:err2.dll", "symref-aarch64.obj", "sym-x86_64.obj"],
         &["--check-prefix=UNDEF", "%s"],
     );
-    test.arm64x_dll(&["-out:out.dll", "symref-aarch64.obj", "sym-aarch64.obj", "symref-arm64ec.obj", "sym-x86_64.obj"]);
-    test.arm64ec_dll(&[
+    test.arm64x_dll_noentry(&[
         "-out:out.dll",
         "symref-aarch64.obj",
         "sym-aarch64.obj",
         "symref-arm64ec.obj",
         "sym-x86_64.obj",
     ]);
-    test.arm64x_dll(&["-out:out2.dll", "symref-aarch64.obj", "symref-arm64ec.obj", "sym.lib"]);
-    test.arm64ec_dll(&["-out:out2.dll", "symref-aarch64.obj", "symref-arm64ec.obj", "sym.lib"]);
-    test.arm64x_dll(&["-out:out3.dll", "symref-arm64ec.obj", "sym-x86_64.lib"]);
-    test.arm64x_dll(&["-out:out4.dll", "symref-arm64ec.obj", "sym-ll.lib"]);
-    test.arm64x_dll(&["-out:out5.dll", "symref-arm64ec.obj", "sym-imp.lib"]);
+    test.arm64ec_dll_noentry(&[
+        "-out:out.dll",
+        "symref-aarch64.obj",
+        "sym-aarch64.obj",
+        "symref-arm64ec.obj",
+        "sym-x86_64.obj",
+    ]);
+    test.arm64x_dll_noentry(&["-out:out2.dll", "symref-aarch64.obj", "symref-arm64ec.obj", "sym.lib"]);
+    test.arm64ec_dll_noentry(&["-out:out2.dll", "symref-aarch64.obj", "symref-arm64ec.obj", "sym.lib"]);
+    test.arm64x_dll_noentry(&["-out:out3.dll", "symref-arm64ec.obj", "sym-x86_64.lib"]);
+    test.arm64x_dll_noentry(&["-out:out4.dll", "symref-arm64ec.obj", "sym-ll.lib"]);
+    test.arm64x_dll_noentry(&["-out:out5.dll", "symref-arm64ec.obj", "sym-imp.lib"]);
     test.reject_link(
         &["-machine:arm64x", "-dll", "-noentry", "-out:err3.dll", "symref-aarch64.obj", "sym-x86_64.lib"],
         &["--check-prefix=UNDEF", "%s"],
@@ -2846,8 +2643,8 @@ fn test_arm64x_symtab_s() {
         &["-machine:arm64ec", "-dll", "-noentry", "-out:err3.dll", "symref-aarch64.obj", "sym-x86_64.lib"],
         &["--check-prefix=UNDEF", "%s"],
     );
-    test.arm64x_dll(&["-out:out6.dll", "symref-aarch64.obj", "sym-aarch64.lib"]);
-    test.arm64ec_dll(&["-out:out6.dll", "symref-aarch64.obj", "sym-aarch64.lib"]);
+    test.arm64x_dll_noentry(&["-out:out6.dll", "symref-aarch64.obj", "sym-aarch64.lib"]);
+    test.arm64ec_dll_noentry(&["-out:out6.dll", "symref-aarch64.obj", "sym-aarch64.lib"]);
     test.reject_link(
         &["-machine:arm64x", "-dll", "-noentry", "-out:err4.dll", "symref-arm64ec.obj", "sym-aarch64.lib"],
         &["--check-prefix=UNDEFEC", "%s"],
@@ -2880,11 +2677,11 @@ fn test_arm64x_tls_s() {
         "loadconfig-arm64ec.obj",
         "loadconfig-arm64.obj",
     ]);
-    test.arm64x_dll(&["aarch64.obj", "arm64ec.obj", "tls.lib", "-out:out.dll"]);
+    test.arm64x_dll_noentry(&["aarch64.obj", "arm64ec.obj", "tls.lib", "-out:out.dll"]);
     test.readobj(&["--coff-tls-directory", "--hex-dump=.ec", "--hex-dump=.a64", "out.dll"], &["%s"]);
-    test.arm64x_dll(&["arm64ec.obj", "tls.lib", "-out:out-ec.dll"]);
+    test.arm64x_dll_noentry(&["arm64ec.obj", "tls.lib", "-out:out-ec.dll"]);
     test.readobj(&["--coff-tls-directory", "out-ec.dll"], &["--check-prefix=EC-ONLY", "%s"]);
-    test.arm64x_dll(&["aarch64.obj", "tls.lib", "-out:out-native.dll"]);
+    test.arm64x_dll_noentry(&["aarch64.obj", "tls.lib", "-out:out-native.dll"]);
     test.readobj(&["--coff-tls-directory", "out-native.dll"], &["--check-prefix=NATIVE-ONLY", "%s"]);
 }
 
@@ -2900,7 +2697,7 @@ fn test_arm64x_wrap_s() {
     test.assemble("-triple=aarch64-windows", "other.s", "other-arm64.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
-    test.arm64x_dll(&[
+    test.arm64x_dll_noentry(&[
         "test-arm64.obj",
         "test-arm64ec.obj",
         "other-arm64.obj",
@@ -2912,7 +2709,7 @@ fn test_arm64x_wrap_s() {
         "-wrap:nosuchsym",
     ]);
     test.readobj(&["--hex-dump=.test", "out.dll"], &["%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "test-arm64.obj",
         "test-arm64ec.obj",
         "other-arm64.obj",
@@ -3017,10 +2814,10 @@ fn test_associative_comdat_empty_test() {
 fn test_associative_comdat_mingw_i386_s() {
     let Some(mut test) = Case::start("COFF/associative-comdat-mingw-i386.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i686-windows-gnu", "%s", "-defsym", "stdcall=0", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe"]);
+    test.link_mingw(&["-entry:main", "%t.obj", "-out:%t.exe"]);
     test.objdump(&["-s", "%t.exe"], &["%s"]);
     test.mc(&["-triple=i686-windows-gnu", "%s", "-defsym", "stdcall=1", "-filetype=obj", "-o", "%t.stdcall.obj"]);
-    test.link(&["-lldmingw", "-entry:main", "%t.stdcall.obj", "-out:%t.stdcall.exe"]);
+    test.link_mingw(&["-entry:main", "%t.stdcall.obj", "-out:%t.stdcall.exe"]);
     test.objdump(&["-s", "%t.stdcall.exe"], &["%s"]);
 }
 
@@ -3029,7 +2826,7 @@ fn test_associative_comdat_mingw_weak_s() {
     let Some(mut test) = Case::start("COFF/associative-comdat-mingw-weak.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
     test.readobj(&["--symbols", "%t.obj"], &["%s", "--check-prefix=SYMBOL"]);
-    test.link(&["-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe", "-lldmap:%t.map", "-verbose"]);
+    test.link_mingw(&["-entry:main", "%t.obj", "-out:%t.exe", "-lldmap:%t.map", "-verbose"]);
     test.readobj(&["--sections", "%t.exe"], &["%s"]);
 }
 
@@ -3044,7 +2841,7 @@ fn test_associative_comdat_mingw_s() {
         "-o",
         "%t2.obj",
     ]);
-    test.link(&["-lldmingw", "-entry:main", "%t1.obj", "%t2.obj", "-out:%t.gc.exe", "-verbose"]);
+    test.link_mingw(&["-entry:main", "%t1.obj", "%t2.obj", "-out:%t.gc.exe", "-verbose"]);
     test.readobj(&["--sections", "%t.gc.exe"], &["%s"]);
 }
 
@@ -3094,7 +2891,7 @@ fn test_autoimport_arm_data_s() {
     test.mc(&["-triple=armv7-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
     test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
     test.mc(&["-triple=armv7-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+    test.link_mingw(&["-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
     test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
     test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
 }
@@ -3117,7 +2914,7 @@ fn test_autoimport_arm64_data_s() {
     test.mc(&["-triple=aarch64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
     test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
     test.mc(&["-triple=aarch64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+    test.link_mingw(&["-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
     test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
     test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
 }
@@ -3179,8 +2976,7 @@ fn test_autoimport_debug_s() {
     test.mc(&["-triple=x86_64-windows-gnu", "%t.dir/lib.s", "-filetype=obj", "-o", "%t.dir/lib.obj"]);
     test.link(&["-out:%t.dir/lib.dll", "-dll", "%t.dir/lib.obj", "-lldmingw", "-implib:%t.dir/lib.lib"]);
     test.mc(&["-triple=x86_64-windows-gnu", "%t.dir/main.s", "-filetype=obj", "-o", "%t.dir/main.obj"]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-out:%t.dir/main.exe",
         "-entry:main",
         "%t.dir/main.obj",
@@ -3198,8 +2994,7 @@ fn test_autoimport_gc_s() {
     test.mc(&["-triple=x86_64-windows-gnu", "%t.dir/lib.s", "-filetype=obj", "-o", "%t.dir/lib.obj"]);
     test.link(&["-out:%t.dir/lib.dll", "-dll", "%t.dir/lib.obj", "-lldmingw", "-implib:%t.dir/lib.lib"]);
     test.mc(&["-triple=x86_64-windows-gnu", "%t.dir/main.s", "-filetype=obj", "-o", "%t.dir/main.obj"]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-out:%t.dir/main.exe",
         "-entry:main",
         "%t.dir/main.obj",
@@ -3219,7 +3014,7 @@ fn test_autoimport_gnu_implib_s() {
     test.exec(&["rm", "-f", "%t-implib.a"]);
     test.exec(&["llvm-ar", "rcs", "%t-implib.a", "%t-dabcdh.o", "%t-dabcds00000.o", "%t-dabcdt.o"]);
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-debug:symtab", "-out:%t.exe", "-entry:main", "%t.obj", "%t-implib.a", "-verbose"]);
+    test.link_mingw(&["-debug:symtab", "-out:%t.exe", "-entry:main", "%t.obj", "%t-implib.a", "-verbose"]);
     test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
     test.check(&["llvm-nm", "%t.exe"], &["-check-prefix=SYMBOLS", "%s"]);
 }
@@ -3246,7 +3041,7 @@ fn test_autoimport_handler_func_s() {
 fn test_autoimport_list_ptrs_s() {
     let Some(mut test) = Case::start("COFF/autoimport-list-ptrs.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "-verbose"]);
+    test.link_mingw(&["-out:%t.exe", "-entry:main", "%t.obj", "-verbose"]);
     test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
 }
 
@@ -3257,7 +3052,7 @@ fn test_autoimport_lto_ll() {
     test.mc(&["-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
     test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
     test.exec(&["llvm-as", "-o", "%t.obj", "%s"]);
-    test.link(&["-lldmingw", "-out:%t.exe", "-entry:entry", "%t.obj", "%t-lib.lib"]);
+    test.link_mingw(&["-out:%t.exe", "-entry:entry", "%t.obj", "%t-lib.lib"]);
     test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
 }
 
@@ -3281,12 +3076,12 @@ fn test_autoimport_refptr_s() {
     test.mc(&["-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
     test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-defsym", "listptrs=1", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+    test.link_mingw(&["-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
     test.readobj(&["--coff-imports", "%t.exe"], &["-check-prefix=IMPORTS", "%s"]);
     test.objdump(&["--no-print-imm-hex", "-d", "%t.exe"], &["--check-prefix=DISASM", "%s"]);
     test.objdump(&["-s", "%t.exe"], &["--check-prefix=CONTENTS", "%s"]);
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-defsym", "listptrs=0", "-filetype=obj", "-o", "%t.noptrs.obj"]);
-    test.link(&["-lldmingw", "-runtime-pseudo-reloc:no", "-out:%t.exe", "-entry:main", "%t.noptrs.obj", "%t-lib.lib"]);
+    test.link_mingw(&["-runtime-pseudo-reloc:no", "-out:%t.exe", "-entry:main", "%t.noptrs.obj", "%t-lib.lib"]);
     test.reject_link(
         &["-lldmingw", "-auto-import:no", "-out:%t.exe", "-entry:main", "%t.noptrs.obj", "%t-lib.lib"],
         &["--check-prefix=NO-AUTOIMPORT", "%s"],
@@ -3310,7 +3105,7 @@ fn test_autoimport_x86_s() {
     test.mc(&["-triple=x86_64-windows-gnu", "%t-lib.s", "-filetype=obj", "-o", "%t-lib.obj"]);
     test.link(&["-out:%t-lib.dll", "-dll", "%t-lib.obj", "-lldmingw", "-implib:%t-lib.lib"]);
     test.mc(&["-triple=x86_64-windows-gnu", "-defsym", "listptrs=1", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-debug:symtab", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
+    test.link_mingw(&["-debug:symtab", "-out:%t.exe", "-entry:main", "%t.obj", "%t-lib.lib", "-verbose"]);
     test.mc(&["-triple=x86_64-windows-gnu", "-defsym", "listptrs=0", "%s", "-filetype=obj", "-o", "%t.noptrs.obj"]);
     test.reject_link(
         &[

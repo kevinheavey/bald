@@ -11,7 +11,7 @@ use tempfile::{TempDir, tempfile};
 
 #[derive(Debug)]
 pub(crate) struct Step<'a> {
-    prefix: &'static [&'static str],
+    prefix: &'a [&'a str],
     args: &'a [&'a str],
     env: &'static [(&'static str, &'static str)],
     glob: &'static [usize],
@@ -33,7 +33,7 @@ pub(crate) fn cmd<'a>(args: &'a [&'a str]) -> Step<'a> {
     prefixed(&[], args)
 }
 
-fn prefixed<'a>(prefix: &'static [&'static str], args: &'a [&'a str]) -> Step<'a> {
+fn prefixed<'a>(prefix: &'a [&'a str], args: &'a [&'a str]) -> Step<'a> {
     Step {
         prefix,
         args,
@@ -317,28 +317,78 @@ impl Case {
         self.run(&[cmd(args)]);
     }
 
-    pub(crate) fn mc(&mut self, args: &[&str]) {
-        self.run(&[prefixed(&["llvm-mc"], args)]);
-    }
-
     pub(crate) fn assemble(&mut self, triple: &str, source: &str, object: &str) {
         self.exec(&["llvm-mc", "-filetype=obj", triple, source, "-o", object]);
     }
 
-    pub(crate) fn link(&mut self, args: &[&str]) {
-        self.run(&[prefixed(&["lld-link"], args)]);
+    pub(crate) fn mc_x64(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["llvm-mc", "-triple", "x86_64-windows-msvc"], args)]);
+    }
+
+    pub(crate) fn mc(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["llvm-mc"], args)]);
     }
 
     pub(crate) fn link_main(&mut self, args: &[&str]) {
         self.run(&[prefixed(&["lld-link", "/out:%t.exe", "/entry:main"], args)]);
     }
 
-    pub(crate) fn arm64ec_dll(&mut self, args: &[&str]) {
+    pub(crate) fn arm64x_load_config(&mut self, output: &str, args: &[&str]) {
+        self.run(&[prefixed(
+            &[
+                "lld-link",
+                "-machine:arm64x",
+                "-dll",
+                "-noentry",
+                output,
+                "loadconfig-arm64.obj",
+                "loadconfig-arm64ec.obj",
+            ],
+            args,
+        )]);
+    }
+
+    pub(crate) fn arm64ec_load_config(&mut self, output: &str, args: &[&str]) {
+        self.run(&[prefixed(
+            &["lld-link", "-machine:arm64ec", "-dll", "-noentry", output, "loadconfig-arm64ec.obj"],
+            args,
+        )]);
+    }
+
+    pub(crate) fn arm64ec_dll_noentry(&mut self, args: &[&str]) {
         self.run(&[prefixed(&["lld-link", "-machine:arm64ec", "-dll", "-noentry"], args)]);
     }
 
-    pub(crate) fn arm64x_dll(&mut self, args: &[&str]) {
+    pub(crate) fn arm64x_dll_noentry(&mut self, args: &[&str]) {
         self.run(&[prefixed(&["lld-link", "-machine:arm64x", "-dll", "-noentry"], args)]);
+    }
+
+    pub(crate) fn arm64ec_dll(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "-machine:arm64ec", "-dll"], args)]);
+    }
+
+    pub(crate) fn arm64x_dll(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "-machine:arm64x", "-dll"], args)]);
+    }
+
+    pub(crate) fn dll_noentry(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "-dll", "-noentry"], args)]);
+    }
+
+    pub(crate) fn link_lto_cache(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "/lldltocache:%t.cache", "/entry:main", "/out:%t3", "%t2.o"], args)]);
+    }
+
+    pub(crate) fn link_mingw_main(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "/lldmingw", "/out:%t.exe", "/entry:main"], args)]);
+    }
+
+    pub(crate) fn link_mingw(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link", "-lldmingw"], args)]);
+    }
+
+    pub(crate) fn link(&mut self, args: &[&str]) {
+        self.run(&[prefixed(&["lld-link"], args)]);
     }
 
     /// Pipe the tool output to FileCheck with the original check arguments.
@@ -376,6 +426,18 @@ impl Case {
 
     pub(crate) fn reject_link(&mut self, args: &[&str], checks: &[&str]) {
         self.check_step(prefixed(&["lld-link"], args).fails().merge(), checks);
+    }
+
+    pub(crate) fn trace_x64_input_first(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["ld.lld", "-###", "foo.o", "-m", "i386pep"], args).merge(), checks);
+    }
+
+    pub(crate) fn trace_x64_target_first(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["ld.lld", "-###", "-m", "i386pep", "foo.o"], args).merge(), checks);
+    }
+
+    pub(crate) fn trace_x86_target_first(&mut self, args: &[&str], checks: &[&str]) {
+        self.check_step(prefixed(&["ld.lld", "-###", "-m", "i386pe", "foo.o"], args).merge(), checks);
     }
 
     pub(crate) fn driver_trace(&mut self, args: &[&str], checks: &[&str]) {

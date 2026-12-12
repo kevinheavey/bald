@@ -296,7 +296,7 @@ fn test_implib_machine_s() {
     test.exec(&["llvm-lib", "-machine:i386", "-out:%t.dir/test32.lib", "-def:%t.dir/test32.def"]);
     test.exec(&["llvm-lib", "-machine:amd64", "-out:%t.dir/test64.lib", "-def:%t.dir/test64.def"]);
     test.mc(&["-triple", "i686-windows-msvc", "%t.dir/test.s", "-filetype=obj", "-o", "%t.dir/test32.obj"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "%t.dir/test.s", "-filetype=obj", "-o", "%t.dir/test64.obj"]);
+    test.mc_x64(&["%t.dir/test.s", "-filetype=obj", "-o", "%t.dir/test64.obj"]);
     test.reject_link(
         &["-dll", "-noentry", "-out:%t32.dll", "%t.dir/test32.obj", "%t.dir/test64.lib"],
         &["--check-prefix=ERR32", "%s"],
@@ -324,8 +324,7 @@ fn test_implib_name_mingw_test() {
     ]);
     test.exec(&["test", "-f", "%t-out/library.lib"]);
     test.exec(&["rm", "-f", "%t-out/library.lib"]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-dll",
         "-machine:x64",
         "-def:%S/Inputs/named.def",
@@ -335,8 +334,7 @@ fn test_implib_name_mingw_test() {
         "-subsystem:console",
     ]);
     test.run(&[cmd(&["test", "-f", "%t-out/library.lib"]).fails()]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-dll",
         "-machine:x64",
         "-def:%S/Inputs/named.def",
@@ -529,8 +527,7 @@ fn test_imports_gnu_autoexport_s() {
     test.mc(&["-triple=x86_64-windows-gnu", "%p/Inputs/gnu-implib-tail.s", "-filetype=obj", "-o", "%t-dabcdt.o"]);
     test.exec(&["rm", "-f", "%t-implib.a"]);
     test.exec(&["llvm-ar", "rcs", "%t-implib.a", "%t-dabcdh.o", "%t-dabcds00000.o", "%t-dabcdt.o"]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-dll",
         "-out:%t.dll",
         "-entry:main",

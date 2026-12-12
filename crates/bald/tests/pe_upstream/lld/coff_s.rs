@@ -581,7 +581,7 @@ fn test_stdcall_alias_s() {
     test.cd("%t.dir");
     test.assemble("-triple=i686-windows", "test.s", "test.obj");
     test.assemble("-triple=i686-windows", "lib.s", "lib.obj");
-    test.link(&["-dll", "-noentry", "-out:out.dll", "test.obj", "-start-lib", "lib.obj", "-end-lib", "-lldmingw"]);
+    test.dll_noentry(&["-out:out.dll", "test.obj", "-start-lib", "lib.obj", "-end-lib", "-lldmingw"]);
 }
 
 #[test]
@@ -683,7 +683,7 @@ fn test_subsystem_drectve_test() {
 fn test_subsystem_inference_mingw_s() {
     let Some(mut test) = Case::start("COFF/subsystem-inference-mingw.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.o"]);
-    test.link(&["-lldmingw", "%t.o", "-out:%t.exe"]);
+    test.link_mingw(&["%t.o", "-out:%t.exe"]);
     test.readobj(&["--file-headers", "%t.exe"], &["%s"]);
 }
 
@@ -692,10 +692,10 @@ fn test_subsystem_inference_weak_external_s() {
     let Some(mut test) = Case::start("COFF/subsystem-inference-weak-external.s", &["x86"], &[]) else { return };
     test.exec(&["rm", "-rf", "%t"]);
     test.exec(&["split-file", "%s", "%t"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t/cui.obj", "%t/cui.s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t/cui.obj", "%t/cui.s"]);
     test.link(&["-out:%t/cui.exe", "%t/cui.obj"]);
     test.readobj(&["--file-headers", "%t/cui.exe"], &["--check-prefix=CUI", "%s"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t/gui.obj", "%t/gui.s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t/gui.obj", "%t/gui.s"]);
     test.link(&["-out:%t/gui.exe", "%t/gui.obj"]);
     test.readobj(&["--file-headers", "%t/gui.exe"], &["--check-prefix=GUI", "%s"]);
 }
@@ -806,7 +806,7 @@ fn test_symbolizer_line_numbers_s() {
 #[test]
 fn test_symtab_definedsynthetic_s() {
     let Some(mut test) = Case::start("COFF/symtab-DefinedSynthetic.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.link(&["%t.obj", "-guard:cf", "-out:%t.exe", "-entry:main", "-debug:symtab"]);
     test.readobj(&["--symbols", "%t.exe"], &["--check-prefix=CHECK", "%s"]);
 }

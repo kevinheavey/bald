@@ -34,33 +34,17 @@ fn test_weak_antidep_test() {
     test.assemble("-triple=x86_64-windows", "antidep2.s", "antidep2.obj");
     test.assemble("-triple=x86_64-windows", "weak.s", "weak.obj");
     test.assemble("-triple=x86_64-windows", "test.s", "test.obj");
-    test.link(&["-dll", "-noentry", "-out:out1.dll", "antidep.obj", "weak.obj", "test.obj"]);
+    test.dll_noentry(&["-out:out1.dll", "antidep.obj", "weak.obj", "test.obj"]);
     test.readobj(&["--hex-dump=.test", "out1.dll"], &["--check-prefix=CHECK2", "%s"]);
-    test.link(&["-dll", "-noentry", "-out:out2.dll", "weak.obj", "antidep.obj", "test.obj"]);
+    test.dll_noentry(&["-out:out2.dll", "weak.obj", "antidep.obj", "test.obj"]);
     test.readobj(&["--hex-dump=.test", "out2.dll"], &["--check-prefix=CHECK2", "%s"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
-        "-out:out3.dll",
-        "antidep.obj",
-        "weak.obj",
-        "test.obj",
-        "-lld-allow-duplicate-weak",
-    ]);
+    test.dll_noentry(&["-out:out3.dll", "antidep.obj", "weak.obj", "test.obj", "-lld-allow-duplicate-weak"]);
     test.readobj(&["--hex-dump=.test", "out3.dll"], &["--check-prefix=CHECK2", "%s"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
-        "-out:out4.dll",
-        "weak.obj",
-        "antidep.obj",
-        "test.obj",
-        "-lld-allow-duplicate-weak",
-    ]);
+    test.dll_noentry(&["-out:out4.dll", "weak.obj", "antidep.obj", "test.obj", "-lld-allow-duplicate-weak"]);
     test.readobj(&["--hex-dump=.test", "out4.dll"], &["--check-prefix=CHECK2", "%s"]);
-    test.link(&["-dll", "-noentry", "-out:out5.dll", "antidep.obj", "antidep2.obj", "test.obj"]);
+    test.dll_noentry(&["-out:out5.dll", "antidep.obj", "antidep2.obj", "test.obj"]);
     test.readobj(&["--hex-dump=.test", "out5.dll"], &["--check-prefix=CHECK1", "%s"]);
-    test.link(&["-dll", "-noentry", "-out:out6.dll", "antidep2.obj", "antidep.obj", "test.obj"]);
+    test.dll_noentry(&["-out:out6.dll", "antidep2.obj", "antidep.obj", "test.obj"]);
     test.readobj(&["--hex-dump=.test", "out6.dll"], &["--check-prefix=CHECK2", "%s"]);
 }
 
@@ -118,15 +102,7 @@ fn test_weak_lazy_s() {
     let Some(mut test) = Case::start("COFF/weak-lazy.s", &["x86"], &[]) else { return };
     test.assemble("-triple=i686-windows", "%s", "%t.obj");
     test.exec(&["llvm-lib", "-machine:x86", "-out:%t-func.lib", "%t.obj"]);
-    test.link(&[
-        "-dll",
-        "-noentry",
-        "-machine:x86",
-        "-out:%t.dll",
-        "%t-func.lib",
-        "-export:func",
-        "-export:func2=func",
-    ]);
+    test.dll_noentry(&["-machine:x86", "-out:%t.dll", "%t-func.lib", "-export:func", "-export:func2=func"]);
 }
 
 #[test]

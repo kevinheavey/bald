@@ -189,7 +189,7 @@ fn test_pdb_debug_f_s() {
 fn test_pdb_empty_sec_s() {
     let Some(mut test) = Case::start("COFF/pdb-empty-sec.s", &["x86"], &[]) else { return };
     test.assemble("-triple=x86_64-windows", "%s", "%t.obj");
-    test.link(&["-dll", "-noentry", "-debug", "%t.obj", "-out:%t.dll"]);
+    test.dll_noentry(&["-debug", "%t.obj", "-out:%t.dll"]);
     test.pdbutil(&["dump", "-publics", "%t.pdb"], &["%s"]);
 }
 
@@ -1642,7 +1642,7 @@ fn test_print_search_paths_arm64_s() {
 #[ignore = "Step 3: expected success, got exit status: 1; FileCheck CHECK-NEXT at fixture line 9"]
 fn test_print_search_paths_s() {
     let Some(mut test) = Case::start("COFF/print-search-paths.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.check_link_stdout(
         &[
             "-safeseh:no",
