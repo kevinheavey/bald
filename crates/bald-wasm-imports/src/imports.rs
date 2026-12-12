@@ -325,20 +325,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
             // With cooperative threading, wasm-ld names its stack pointer and
             // TLS base for their initial values.
-            (
-                2,
-                name @ ("__stack_pointer"
-                | "__memory_base"
-                | "__table_base"
-                | "__tls_base"
-                | "__tls_size"
-                | "__tls_align"
-                | "__init_stack_pointer"
-                | "__init_tls_base"),
-            ) if !matches!(name, "__stack_pointer" | "__tls_base" | "__init_stack_pointer" | "__init_tls_base")
-                || name == opts.stack_pointer_name()
-                || name == opts.tls_base_name() =>
-            {
+            (2, name) if let Some(global) = synthetic_global(opts, name) => {
                 ensure!(
                     opts.multithreaded() || !matches!(name, "__tls_size" | "__tls_align"),
                     "{name} requires --shared-memory"
@@ -354,7 +341,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     o.globals[s.index as usize].ty
                 );
                 let next = synthetic_globals.len() as u32;
-                let global = SyntheticGlobal::of(name).expect("a synthetic global's name");
                 let id = *synthetic_global_ids.entry(global).or_insert_with(|| {
                     synthetic_globals.push((global, mutable && !constant_base));
                     next
@@ -937,4 +923,27 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
 /// Whether `name` is one of the synthetic globals the link defines.
 pub fn defines(synthetic_global_ids: &HashMap<SyntheticGlobal, u32>, name: &str) -> bool {
     SyntheticGlobal::of(name).is_some_and(|global| synthetic_global_ids.contains_key(&global))
+}
+
+fn synthetic_global(opts: &Options, name: &str) -> Option<SyntheticGlobal> {
+    use SyntheticGlobal::{
+        InitStackPointer, InitTlsBase, MemoryBase, StackPointer, TableBase, TlsAlign, TlsBase, TlsSize,
+    };
+    let global = SyntheticGlobal::of(name)?;
+    let selected = match global {
+        StackPointer | InitStackPointer => name == opts.stack_pointer_name(),
+        TlsBase | InitTlsBase => name == opts.tls_base_name(),
+        TlsSize | TlsAlign | MemoryBase | TableBase => true,
+    };
+    selected.then_some(global)
+}
+
+#[test]
+fn synthetic_globals_follow_the_selected_abi_spelling() {
+    let opts = Options::default();
+    assert_eq!(synthetic_global(&opts, opts.stack_pointer_name()).unwrap().name(), opts.stack_pointer_name());
+    assert_eq!(synthetic_global(&opts, "__memory_base"), Some(SyntheticGlobal::MemoryBase));
+    for name in ["__memory_base_", "__init_stack_pointer", "user"] {
+        assert_eq!(synthetic_global(&opts, name), None);
+    }
 }

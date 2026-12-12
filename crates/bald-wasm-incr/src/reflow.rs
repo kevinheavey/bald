@@ -125,20 +125,21 @@ pub fn finish(
         bald_wasm_incr_reframe::rebuild(&image, &framed, places, fields, opts, &snapshot.offsets)
             .map_err(|e| format!("{e:#}"))?;
     for reference in &mut snapshot.offsets {
-        if reference.width == 0 {
+        let old_body = reference.body;
+        let Some(field) = reference.patch_field() else {
             reference.body =
                 layout.offset(OldOffset(reference.body)).ok_or("partial function target is outside CODE")?.0;
             continue;
-        }
-        let at = layout.offset(OldOffset(reference.at)).ok_or("function offset field is outside retained sections")?.0;
-        let body = layout.offset(OldOffset(reference.body)).ok_or("function offset target is outside CODE")?.0;
-        let value = reference.value(body, layout.code_base).map_err(|e| e.to_string())?;
+        };
+        let at = layout.offset(OldOffset(*field.at)).ok_or("function offset field is outside retained sections")?.0;
+        let body = layout.offset(OldOffset(old_body)).ok_or("function offset target is outside CODE")?.0;
+        let value = field.value(body, layout.code_base).map_err(|e| e.to_string())?;
         let at_index = usize::try_from(at).map_err(|_| "function offset place overflow")?;
         rebuilt
             .get_mut(at_index..at_index.checked_add(value.len()).ok_or("function offset range overflow")?)
             .ok_or("function offset field exceeds output")?
             .copy_from_slice(&value);
-        reference.at = at;
+        *field.at = at;
         reference.body = body;
     }
     let map = map.map(|bytes| super::map::rewrite(bytes, &layout)).transpose()?;

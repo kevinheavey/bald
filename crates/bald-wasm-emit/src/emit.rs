@@ -299,47 +299,56 @@ impl Final<'_, '_> {
         };
         // As in wasm-ld, the linker's own symbols are listed when an input
         // refers to them.
-        let mut globals: Vec<Option<Ref>> = (symbols.iter())
+        #[derive(Clone, Copy)]
+        enum SymbolSource {
+            Input(Ref),
+            IndirectTable(u32),
+        }
+        let mut globals: Vec<SymbolSource> = (symbols.iter())
             .filter(|r| !self.objects[r.0].symbols[r.1].local())
             .filter(|r| {
                 !linker(r.0)
                     || first_seen.contains_key(wrap::output_name(self.opts, self.objects[r.0].symbols[r.1].name))
             })
-            .map(|&r| Some(r))
+            .map(|&r| SymbolSource::Input(r))
             .collect();
         // The linker's indirect function table, where an input names it, or
         // after the inputs' symbols.
-        let table = self.indirect_table.filter(|_| {
+        if let Some(index) = self.indirect_table.filter(|_| {
             first_seen.contains_key(TABLE)
                 && !(symbols.iter()).any(|r| {
                     let s = &self.objects[r.0].symbols[r.1];
                     s.kind == 5 && s.name == TABLE
                 })
-        });
-        if table.is_some() {
-            globals.push(None);
+        }) {
+            globals.push(SymbolSource::IndirectTable(index));
         }
         let (oi, si) = first_seen.get(TABLE).copied().unwrap_or((usize::MAX, 0));
         let table_rank = (1, oi, si);
         // Ranking resolves input names; compute it once per retained global.
-        globals.sort_by_cached_key(|r| r.map_or(table_rank, |r| rank(&r)));
-        let ordered = globals
-            .into_iter()
-            .chain((symbols.iter()).filter(|r| self.objects[r.0].symbols[r.1].local()).map(|&r| Some(r)));
+        globals.sort_by_cached_key(|r| match r {
+            SymbolSource::Input(r) => rank(r),
+            SymbolSource::IndirectTable(_) => table_rank,
+        });
+        let ordered = globals.into_iter().chain(
+            (symbols.iter()).filter(|r| self.objects[r.0].symbols[r.1].local()).map(|&r| SymbolSource::Input(r)),
+        );
         for r in ordered {
-            let Some(r) = r else {
-                let index = table.expect("indirect table symbol");
-                count += 1;
-                symtab.push(5);
-                if (index as usize) < self.imported[5] {
-                    uint(&mut symtab, 0x90);
-                    uint(&mut symtab, index);
-                } else {
-                    uint(&mut symtab, 4);
-                    uint(&mut symtab, index);
-                    name(&mut symtab, TABLE);
+            let r = match r {
+                SymbolSource::Input(r) => r,
+                SymbolSource::IndirectTable(index) => {
+                    count += 1;
+                    symtab.push(5);
+                    if (index as usize) < self.imported[5] {
+                        uint(&mut symtab, 0x90);
+                        uint(&mut symtab, index);
+                    } else {
+                        uint(&mut symtab, 4);
+                        uint(&mut symtab, index);
+                        name(&mut symtab, TABLE);
+                    }
+                    continue;
                 }
-                continue;
             };
             let s = &self.objects[r.0].symbols[r.1];
             // A weak undefined function taken only by address has no index:

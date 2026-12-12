@@ -3,7 +3,7 @@ use bald_wasm_binary::Ref;
 use bald_wasm_dwarf::dwarf;
 use bald_wasm_object::object::GotModule;
 use bald_wasm_object::object::{Import, Object, Symbol};
-use bald_wasm_partial_types::{Plan, Resolution};
+use bald_wasm_partial_types::{ImportKind, MemoryWidth, Plan, Resolution, TableWidth};
 use bald_wasm_values::values::IndexedValues;
 use hashbrown::{HashMap, HashSet};
 mod type_order;
@@ -40,8 +40,8 @@ pub fn plan<'view, 'a>(
 ) -> Result<Plan<'view, 'a>> {
     let import_names = bald_wasm_import_names::import_names(objects, active, defs)?;
     let live: Vec<_> = objects.iter().enumerate().filter(|(i, _)| active[*i]).collect();
-    let memory64 = opts.memory64.unwrap_or_else(|| live.iter().any(|(_, o)| o.memory64));
-    ensure!(live.iter().all(|(_, o)| o.memory64 == memory64), "memory width mismatch in partial link");
+    let memory64 = MemoryWidth(opts.memory64.unwrap_or_else(|| live.iter().any(|(_, o)| o.memory64)));
+    ensure!(live.iter().all(|(_, o)| o.memory64 == memory64.0), "memory width mismatch in partial link");
     let need_table = live.iter().any(|(_, o)| {
         o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT)
             || o.global_refs.iter().flatten().any(|r| r.kind == 0)
@@ -53,9 +53,10 @@ pub fn plan<'view, 'a>(
                 .filter(|c| !c.discarded)
                 .any(|c| o.relocs(c).iter().any(|r| matches!(r.kind, 1 | 2 | 12 | 18 | 19 | 24)))
     });
-    let table64 =
-        live.iter().any(|(_, o)| o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT && t.ty == 4));
-    let ptr_type = if memory64 { 0x7e } else { 0x7f };
+    let table64 = TableWidth(
+        live.iter().any(|(_, o)| o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT && t.ty == 4)),
+    );
+    let ptr_type = if memory64.0 { 0x7e } else { 0x7f };
     let mut types = bald_wasm_types::types::Types::default();
     let mut type_maps = vec![vec![]; objects.len()];
     let mut canonical = defs.clone();
@@ -159,7 +160,7 @@ pub fn plan<'view, 'a>(
         Some(&import_names),
         need_table.then_some((
             true,
-            bald_wasm_types::table_type::TableType { element: 0x70, wide: table64, minimum: 0, maximum: None },
+            bald_wasm_types::table_type::TableType { element: 0x70, wide: table64.0, minimum: 0, maximum: None },
         )),
     )?;
     // When a modern input already supplies the table symbol, preserve
@@ -185,33 +186,34 @@ pub fn plan<'view, 'a>(
         tags.extend(object.discarded_tags.iter().enumerate().filter(|(_, d)| !**d).map(|(i, _)| (oi, i)));
         data.extend(object.data.iter().enumerate().filter(|(_, c)| !c.discarded).map(|(i, _)| (oi, i)));
     }
-    let mut imports = Vec::<(u8, Import)>::new();
+    let mut imports = Vec::new();
     let mut counts = [0u32; 6];
     let mut import_ids = HashMap::new();
     let mut values = IndexedValues::<u32>::new(objects.iter().map(|o| o.symbols.len()));
     for &r in &refs {
         let object = &objects[r.0];
         let s = &object.symbols[r.1];
-        if !s.undefined() || !matches!(s.kind, 0 | 2 | 4) {
+        if !s.undefined() {
             continue;
         }
-        let mut import = match s.kind {
-            0 => &object.imports,
-            2 => &object.globals,
-            _ => &object.tag_imports,
-        }[s.index as usize]
-            .clone();
+        let (kind, source) = match s.kind {
+            0 => (ImportKind::Function, &object.imports),
+            2 => (ImportKind::Global, &object.globals),
+            4 => (ImportKind::Tag, &object.tag_imports),
+            _ => continue,
+        };
+        let mut import = source[s.index as usize].clone();
         import = bald_wasm_import_names::spelling(&import_names, s.name, &import);
-        if s.kind != 2 {
+        if kind != ImportKind::Global {
             import.ty = type_maps[r.0][import.ty as usize];
         } else {
             import.ty = bald_wasm_value_types::remap_value(global_type(object, s), &type_maps[r.0])?;
         }
-        let key = (s.kind, import.module, import.name, import.ty);
+        let key = (kind, import.module, import.name, import.ty);
         let index = *import_ids.entry(key).or_insert_with(|| {
-            let index = counts[s.kind as usize];
-            counts[s.kind as usize] += 1;
-            imports.push((s.kind, import.clone()));
+            let index = counts[kind as usize];
+            counts[kind as usize] += 1;
+            imports.push((kind, import));
             index
         });
         values.insert(r, index);
@@ -232,7 +234,7 @@ pub fn plan<'view, 'a>(
                         counts[2] += 1;
                         let symbol = &objects[r.0].symbols[r.1];
                         imports.push((
-                            2,
+                            ImportKind::Global,
                             Import {
                                 module: if symbol.kind == 0 { GotModule::Func } else { GotModule::Mem }.name(),
                                 name: symbol.name,

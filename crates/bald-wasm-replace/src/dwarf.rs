@@ -139,7 +139,7 @@ pub(crate) fn plan(
     }
     writes.extend(holes.blanks(filler_abbrev).ok_or("a unit is too short to blank")?);
     // Each placed input's strings are among the ones this patch drew on.
-    let (start, len) = strings.appended;
+    let (start, len) = strings.appended();
     ranges.extend((len > 0).then_some((start, len)));
     for (records, placing) in out.iter_mut().zip(placings) {
         if placing.object.custom.iter().any(|c| c.name == STR) {

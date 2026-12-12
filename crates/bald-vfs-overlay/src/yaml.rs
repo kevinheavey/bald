@@ -36,17 +36,42 @@ pub(crate) struct Document<'a> {
     pub roots: Vec<Entry<'a>>,
 }
 
-const DOCUMENT_KEYS: [&str; 8] = [
-    "version",
-    "roots",
-    "case-sensitive",
-    "use-external-names",
-    "root-relative",
-    "overlay-relative",
-    "fallthrough",
-    "redirecting-with",
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DocumentKey {
+    Version,
+    Roots,
+    CaseSensitive,
+    UseExternalNames,
+    RootRelative,
+    OverlayRelative,
+    Fallthrough,
+    RedirectingWith,
+}
+const DOCUMENT_KEYS: [(&str, DocumentKey); 8] = [
+    ("version", DocumentKey::Version),
+    ("roots", DocumentKey::Roots),
+    ("case-sensitive", DocumentKey::CaseSensitive),
+    ("use-external-names", DocumentKey::UseExternalNames),
+    ("root-relative", DocumentKey::RootRelative),
+    ("overlay-relative", DocumentKey::OverlayRelative),
+    ("fallthrough", DocumentKey::Fallthrough),
+    ("redirecting-with", DocumentKey::RedirectingWith),
 ];
-const ENTRY_KEYS: [&str; 5] = ["name", "type", "contents", "external-contents", "use-external-name"];
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryKey {
+    Name,
+    Type,
+    Contents,
+    ExternalContents,
+    UseExternalName,
+}
+const ENTRY_KEYS: [(&str, EntryKey); 5] = [
+    ("name", EntryKey::Name),
+    ("type", EntryKey::Type),
+    ("contents", EntryKey::Contents),
+    ("external-contents", EntryKey::ExternalContents),
+    ("use-external-name", EntryKey::UseExternalName),
+];
 
 pub(crate) fn read(text: &str) -> Result<Document<'_>> {
     let mut stream = Stream::new(text);
@@ -64,20 +89,22 @@ fn document<'a>(stream: &mut Stream<'a>, root: NodeId) -> Result<Document<'a>> {
     let mut seen = [false; DOCUMENT_KEYS.len()];
     let (mut overlay_dir, mut overlay_relative) = (false, false);
     while let Some(entry) = stream.next(root) {
-        let (key, value) = field(stream, entry, &DOCUMENT_KEYS, &mut seen)?;
-        match key {
-            "version" => ensure!(version(&string(stream, value, key)?), "Invalid vfs overlay: version must be 0"),
-            "roots" => {
+        let (tag, key, value) = field(stream, entry, &DOCUMENT_KEYS, &mut seen)?;
+        match tag {
+            DocumentKey::Version => {
+                ensure!(version(&string(stream, value, key)?), "Invalid vfs overlay: version must be 0")
+            }
+            DocumentKey::Roots => {
                 let roots = sequence(stream, value, key)?;
                 (document.roots_from_overlay_dir, document.overlay_relative) = (overlay_dir, overlay_relative);
                 while let Some(root) = stream.next(roots) {
                     document.roots.push(read_entry(stream, root)?);
                 }
             }
-            "case-sensitive" => document.case_sensitive = Some(boolean(stream, value, key)?),
-            "use-external-names" => document.use_external_names = Some(boolean(stream, value, key)?),
-            "overlay-relative" => overlay_relative = boolean(stream, value, key)?,
-            "root-relative" => {
+            DocumentKey::CaseSensitive => document.case_sensitive = Some(boolean(stream, value, key)?),
+            DocumentKey::UseExternalNames => document.use_external_names = Some(boolean(stream, value, key)?),
+            DocumentKey::OverlayRelative => overlay_relative = boolean(stream, value, key)?,
+            DocumentKey::RootRelative => {
                 let kind = string(stream, value, key)?;
                 overlay_dir = match kind.to_ascii_lowercase().as_str() {
                     "cwd" => false,
@@ -85,12 +112,12 @@ fn document<'a>(stream: &mut Stream<'a>, root: NodeId) -> Result<Document<'a>> {
                     _ => bail!("Invalid vfs overlay root-relative: {kind}"),
                 };
             }
-            "fallthrough" | "redirecting-with" => {
+            DocumentKey::Fallthrough | DocumentKey::RedirectingWith => {
                 ensure!(
-                    !(seen[6] && seen[7]),
+                    document.redirect.is_none(),
                     "Invalid vfs overlay: fallthrough and redirecting-with are mutually exclusive"
                 );
-                document.redirect = Some(if key == "fallthrough" {
+                document.redirect = Some(if tag == DocumentKey::Fallthrough {
                     if boolean(stream, value, key)? { Redirect::Fallthrough } else { Redirect::Only }
                 } else {
                     let kind = string(stream, value, key)?;
@@ -102,12 +129,11 @@ fn document<'a>(stream: &mut Stream<'a>, root: NodeId) -> Result<Document<'a>> {
                     }
                 });
             }
-            _ => unreachable!("field() admits only known keys"),
         }
     }
     ensure!(!stream.failed(), "Invalid vfs overlay YAML");
-    ensure!(seen[0], "Invalid vfs overlay: missing version");
-    ensure!(seen[1], "Invalid vfs overlay: missing roots");
+    ensure!(seen[DocumentKey::Version as usize], "Invalid vfs overlay: missing version");
+    ensure!(seen[DocumentKey::Roots as usize], "Invalid vfs overlay: missing roots");
     Ok(document)
 }
 
@@ -117,10 +143,10 @@ fn read_entry<'a>(stream: &mut Stream<'a>, node: NodeId) -> Result<Entry<'a>> {
     let (mut kind, mut name, mut contents, mut external_contents, mut use_external_name) =
         (None, None, None, None, None);
     while let Some(entry) = stream.next(node) {
-        let (key, value) = field(stream, entry, &ENTRY_KEYS, &mut seen)?;
-        match key {
-            "name" => name = Some(string(stream, value, key)?),
-            "type" => {
+        let (tag, key, value) = field(stream, entry, &ENTRY_KEYS, &mut seen)?;
+        match tag {
+            EntryKey::Name => name = Some(string(stream, value, key)?),
+            EntryKey::Type => {
                 let text = string(stream, value, key)?;
                 kind = Some(match text.as_ref() {
                     "file" => Kind::File,
@@ -129,9 +155,9 @@ fn read_entry<'a>(stream: &mut Stream<'a>, node: NodeId) -> Result<Entry<'a>> {
                     _ => bail!("Invalid vfs overlay entry type: {text}"),
                 });
             }
-            "contents" | "external-contents" => {
-                ensure!(!(seen[2] && seen[3]), "Invalid vfs overlay: conflicting contents");
-                if key == "contents" {
+            EntryKey::Contents | EntryKey::ExternalContents => {
+                ensure!(contents.is_none() && external_contents.is_none(), "Invalid vfs overlay: conflicting contents");
+                if tag == EntryKey::Contents {
                     let children = sequence(stream, value, key)?;
                     let mut entries = Vec::new();
                     while let Some(child) = stream.next(children) {
@@ -142,8 +168,7 @@ fn read_entry<'a>(stream: &mut Stream<'a>, node: NodeId) -> Result<Entry<'a>> {
                     external_contents = Some(string(stream, value, key)?);
                 }
             }
-            "use-external-name" => use_external_name = Some(boolean(stream, value, key)?),
-            _ => unreachable!("field() admits only known keys"),
+            EntryKey::UseExternalName => use_external_name = Some(boolean(stream, value, key)?),
         }
     }
     ensure!(!stream.failed(), "Invalid vfs overlay YAML");
@@ -157,21 +182,21 @@ fn read_entry<'a>(stream: &mut Stream<'a>, node: NodeId) -> Result<Entry<'a>> {
 }
 
 /// A mapping entry's key, which must be one of `keys` and new, and its value.
-fn field<'k>(
+fn field<'k, K: Copy, const N: usize>(
     stream: &mut Stream<'_>,
     entry: NodeId,
-    keys: &[&'k str],
-    seen: &mut [bool],
-) -> Result<(&'k str, Option<NodeId>)> {
+    keys: &[(&'k str, K); N],
+    seen: &mut [bool; N],
+) -> Result<(K, &'k str, Option<NodeId>)> {
     let node = stream.key(entry);
     let key = string(stream, node, "key")?;
     let index = keys
         .iter()
-        .position(|known| *known == key)
+        .position(|(known, _)| *known == key)
         .with_context(|| format!("Invalid vfs overlay: unknown key {key}"))?;
     ensure!(!seen[index], "Invalid vfs overlay: duplicate key {key}");
     seen[index] = true;
-    Ok((keys[index], stream.value(entry)))
+    Ok((keys[index].1, keys[index].0, stream.value(entry)))
 }
 
 /// LLVM's schema reads plain and quoted scalars only: not block scalars,
@@ -201,4 +226,20 @@ fn boolean(stream: &mut Stream<'_>, node: Option<NodeId>, what: &str) -> Result<
 fn version(text: &str) -> bool {
     let digits = text.strip_prefix('-').unwrap_or(text);
     !digits.is_empty() && digits.bytes().all(|b| b == b'0')
+}
+
+#[test]
+fn schema_keys_have_distinct_domains() {
+    for (index, (_, key)) in DOCUMENT_KEYS.iter().enumerate() {
+        assert_eq!(*key as usize, index);
+    }
+    for (input, reason) in [
+        ("{version: 0, roots: [{version: 0}]}", "unknown key version"),
+        ("{version: 0, roots: [], name: file}", "unknown key name"),
+        ("{version: 0, version: 0, roots: []}", "duplicate key version"),
+        ("{version: 0, roots: [], fallthrough: true, redirecting-with: fallback}", "mutually exclusive"),
+    ] {
+        let error = read(input).err().unwrap();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
 }

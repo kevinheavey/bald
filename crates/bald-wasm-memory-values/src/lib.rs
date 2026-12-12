@@ -67,7 +67,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
                     })
                     .map(|&(oi, di)| {
                         if let Some(pool) = memory.strings.pool((oi, di)) {
-                            let pool = &memory.strings.pools[pool];
+                            let pool = &memory.strings.pools()[pool];
                             let base = pool.base.unwrap();
                             return (base, base + pool.bytes.len() as u64);
                         }

@@ -1,8 +1,8 @@
-use crate::object::{Chunk, Comdat, Custom, Import, Object, Symbol};
+use crate::names::{DebugNameKind, Names};
+use crate::object::{Chunk, Comdat, ComdatKind, Custom, Import, Object, Symbol};
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::Reader;
-use bald_wasm_binary::debug_names::DebugNamesBuilder;
 pub fn parse<'a>(name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
     parse_checked(name.clone(), bytes, false).with_context(|| member(&name).into_owned())
 }
@@ -139,20 +139,20 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         while !s.done() {
                             let kind = s.byte()?;
                             let mut sub = Reader::new(s.blob()?);
-                            if matches!(kind, 1 | 7 | 9) {
+                            if let Some(kind) = DebugNameKind::from_byte(kind) {
                                 let count = sub.u32()? as usize;
                                 // Each entry needs an index and a name-length byte.
                                 // Bound the reservation by actual input, not its count.
-                                let debug_names = debug_names.get_or_insert_with(DebugNamesBuilder::default);
+                                let debug_names = debug_names.get_or_insert_with(Names::default);
                                 debug_names.reserve(count.min((sub.bytes.len() - sub.pos) / 2));
                                 for _ in 0..count {
                                     let index = sub.u32()?;
                                     let name = sub.name_ref()?;
-                                    if let Some(previous) = debug_names.insert((kind, index), name) {
+                                    if let Some(previous) = debug_names.insert(kind, index, name) {
                                         let what = match kind {
-                                            1 => "function",
-                                            7 => "global",
-                                            _ => "data segment",
+                                            DebugNameKind::Function => "function",
+                                            DebugNameKind::Global => "global",
+                                            DebugNameKind::Data => "data segment",
                                         };
                                         bail!(
                                             "duplicate debug name index: {what} {index} is named both \"{previous}\" and \"{name}\""
@@ -420,24 +420,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
         ensure!((reference.index as usize) < o.type_info.len(), "invalid global initializer type index");
     }
     if let Some(debug_names) = debug_names {
-        // Lookup order is irrelevant for names. Retain the ordered map's first
-        // invalid-index diagnostic without comparison trees on every insertion.
-        if let Some(&(kind, index)) = debug_names
-            .keys()
-            .filter(|&&(kind, index)| {
-                let count = match kind {
-                    1 => o.imports.len() + o.functions.len(),
-                    7 => o.globals.len() + o.defined_globals.len(),
-                    9 => o.data.len(),
-                    _ => unreachable!(),
-                };
-                index as usize >= count
-            })
-            .min()
-        {
-            bail!("invalid name index {index} in subsection {kind}");
-        }
-        o.debug_names = debug_names.finish();
+        o.debug_names = debug_names.finish(&o)?;
     }
     let mut s = Reader::new(linking.context("missing linking metadata: final modules are not object files")?);
     ensure!(s.u32()? == 2, "unsupported linking metadata version");
@@ -475,25 +458,19 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                     for _ in 0..sub.u32()? {
                         let kind = sub.byte()?;
                         let index = sub.u32()?;
-                        ensure!(
-                            match kind {
-                                0 => (index as usize) < o.data.len(),
-                                1 =>
-                                    (index as usize) >= o.imports.len()
-                                        && (index as usize) < o.imports.len() + o.code.len(),
-                                2 =>
-                                    (index as usize) >= o.globals.len()
-                                        && (index as usize) < o.globals.len() + o.defined_globals.len(),
-                                3 =>
-                                    (index as usize) >= o.tag_imports.len()
-                                        && (index as usize) < o.tag_imports.len() + o.tags.len(),
-                                // A custom section, e.g. a -fdebug-types-section
-                                // .debug_info unit.
-                                5 => sections.get(index as usize) == Some(&0),
-                                _ => false,
-                            },
-                            "unsupported or invalid COMDAT member kind {kind}"
-                        );
+                        let i = index as usize;
+                        let kind = match kind {
+                            0 if i < o.data.len() => ComdatKind::Data,
+                            1 if (o.imports.len()..o.imports.len() + o.code.len()).contains(&i) => ComdatKind::Function,
+                            2 if (o.globals.len()..o.globals.len() + o.defined_globals.len()).contains(&i) => {
+                                ComdatKind::Global
+                            }
+                            3 if (o.tag_imports.len()..o.tag_imports.len() + o.tags.len()).contains(&i) => {
+                                ComdatKind::Tag
+                            }
+                            5 if sections.get(i) == Some(&0) => ComdatKind::Custom,
+                            _ => bail!("unsupported or invalid COMDAT member kind {kind}"),
+                        };
                         entries.push((kind, index));
                     }
                     o.comdats.push(Comdat { name, entries });
@@ -667,7 +644,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         && !s.absolute()
                         && !s.common()
                         && s.index as usize == di)
-                    && !o.comdats.iter().any(|g| g.entries.contains(&(0, di as u32))),
+                    && !o.comdats.iter().any(|g| g.entries.contains(&(ComdatKind::Data, di as u32))),
                 "runtime passive data must be literal, non-TLS, non-COMDAT segments without address symbols"
             );
         }

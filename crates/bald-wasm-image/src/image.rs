@@ -329,10 +329,12 @@ pub fn image(
     let target_address = |r: Ref, addend: i64| {
         let symbol = &objects[r.0].symbols[r.1];
         use bald_wasm_shared::shared::Address;
-        let got = dynamic_got.get(&r).copied();
-        let (global, value) = if let Some(global) = got {
-            (Some(global), 0)
-        } else if symbol.kind == 0 {
+        // A GOT entry already holds the symbol's address. No string-pool
+        // mapping or direct address computation applies to the addend.
+        if let Some(&global) = dynamic_got.get(&r) {
+            return Address::GotPlus { global, offset: (addend as u64) & address_limit };
+        }
+        let (global, value) = if symbol.kind == 0 {
             // A missing weak function's null address is absolute, even with
             // a nonzero loader table base.
             match values.get(&r) {
@@ -351,8 +353,7 @@ pub fn image(
             )
         };
         let mut offset = value.wrapping_add(addend as u64);
-        // A GOT entry already holds the symbol's address, even in a string pool.
-        if got.is_none() && symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
+        if symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
             offset = u64::try_from(i128::from(symbol.offset) + i128::from(addend))
                 .ok()
                 .and_then(|offset| strings.address((r.0, symbol.index as usize), offset))
@@ -361,14 +362,13 @@ pub fn image(
         let offset = offset & address_limit;
         match global {
             None => Address::Absolute(offset),
-            Some(global) if got.is_some() => Address::GotPlus { global, offset },
             Some(global) => Address::BasePlus { global, offset },
         }
     };
     // Ordinary data acquired addresses monotonically in layout order. Pooled
     // strings and common symbols are appended separately and still need sorting.
     let mut pending_segments =
-        bald_wasm_segments::segments::Pending::new(strings.pools.is_empty() && commons.is_empty());
+        bald_wasm_segments::segments::Pending::new(strings.pools().is_empty() && commons.is_empty());
     let zeroed = (!opts.pic() || opts.pie()) && !opts.memory_interface.imported();
     // As in wasm-ld, only BSS is left out of the data section: TLS zeros
     // stay in the one TLS segment that each thread's block copies.
@@ -399,7 +399,7 @@ pub fn image(
     for &(address, size) in commons.values() {
         pending_segments.push((".bss", address, Cow::Owned(vec![0; usize::try_from(size)?]), false, zero_fill));
     }
-    for pool in &strings.pools {
+    for pool in strings.pools() {
         pending_segments.push((
             pool.name.as_str(),
             pool.base.unwrap(),
@@ -759,7 +759,7 @@ pub fn image(
             contents.to_mut().extend(bytes);
         }
     }
-    for pool in &custom_strings.pools {
+    for pool in custom_strings.pools() {
         let bytes = Cow::Borrowed(pool.bytes.as_slice());
         match custom_index.get(pool.name.as_str()) {
             Some(&at) => custom_output[at].1 = bytes,

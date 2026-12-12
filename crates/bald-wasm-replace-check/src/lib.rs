@@ -339,8 +339,8 @@ pub fn moved<'a>(
     imports: u32,
     state: &State,
     replaced: &HashSet<usize>,
-    moves: impl Iterator<Item = (&'a str, Option<u32>, Option<u32>)>,
-) -> Result<HashMap<u32, u32>, String> {
+    moves: impl Iterator<Item = (&'a str, Option<indices::BodyIndex>, Option<indices::BodyIndex>)>,
+) -> Result<HashMap<indices::FunctionIndex, indices::BodyIndex>, String> {
     let mut retarget = HashMap::new();
     let mut moved = HashSet::new();
     for (name, was, now) in moves {
@@ -348,8 +348,8 @@ pub fn moved<'a>(
         if now == Some(was) {
             continue;
         }
-        let index = imports + was;
-        if exports.contains(&index) || table.contains_key(&indices::FunctionIndex(index)) {
+        let index = was.function(imports);
+        if exports.contains(&index.0) || table.contains_key(&index) {
             return Err(format!("`{name}` moves, which an export or table entry names"));
         }
         if let Some(now) = now {
@@ -471,4 +471,24 @@ pub fn update_pull(
     record.dead.retain(|n| !now.contains(n.as_str()) && !now_data.contains(n.as_str()));
     record.unplaced.0.retain(|&c| !want.0[c as usize]);
     record.unplaced.1.retain(|&c| !want.1[c as usize]);
+}
+
+#[test]
+fn moved_targets_exclude_the_import_prefix() {
+    use indices::{BodyIndex, FunctionIndex, TableSlot};
+    assert_eq!(size_of::<(FunctionIndex, BodyIndex)>(), size_of::<(u32, u32)>());
+    let run = |exports, table| {
+        moved(
+            &exports,
+            &table,
+            3,
+            &State::default(),
+            &HashSet::new(),
+            [("f", Some(BodyIndex(1)), Some(BodyIndex(8)))].into_iter(),
+        )
+    };
+    let m = run(HashSet::new(), HashMap::new()).unwrap();
+    assert_eq!(m[&FunctionIndex(4)], BodyIndex(8));
+    assert!(run([4].into_iter().collect(), HashMap::new()).is_err());
+    assert!(run(HashSet::new(), [(FunctionIndex(4), TableSlot(0))].into_iter().collect()).is_err());
 }

@@ -2,45 +2,69 @@
 use anyhow::{Context as _, Result, ensure};
 use bald_error::implementation::integer_context as int_context;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Width {
+    I32 = 4,
+    I64 = 8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference {
-    pub at: u64,
+    field: Option<(u64, Width)>,
     pub body: u64,
     pub addend: i64,
-    /// Initial mapped addend; refreshed when the target body is rewritten.
+    /// Initial mapped addend, refreshed when the target body is rewritten.
     pub delta: i64,
     pub previous_delta: i64,
-    pub width: u8,
 }
 impl Reference {
     pub fn words(&self) -> [u64; 5] {
-        [self.at, self.body, self.addend as u64, self.delta as u64, u64::from(self.width)]
+        let (at, width) = self.field.map_or((u64::MAX, 0), |(at, width)| (at, width as u64));
+        [at, self.body, self.addend as u64, self.delta as u64, width]
     }
     pub fn from_words([at, body, addend, delta, width]: [u64; 5]) -> Option<Self> {
-        (matches!(width, 4 | 8) || (width == 0 && at == u64::MAX)).then_some(Self {
-            at,
-            body,
-            addend: addend as i64,
-            delta: delta as i64,
-            previous_delta: delta as i64,
-            width: width as u8,
-        })
+        let field = match width {
+            0 if at == u64::MAX => None,
+            4 => Some((at, Width::I32)),
+            8 => Some((at, Width::I64)),
+            _ => return None,
+        };
+        Some(Self { field, body, addend: addend as i64, delta: delta as i64, previous_delta: delta as i64 })
+    }
+    #[inline]
+    pub fn address(&self) -> Option<u64> {
+        self.field.map(|(at, _)| at)
+    }
+    /// Partial links retain the mapped delta without a field to overwrite.
+    #[inline]
+    pub fn patch_field(&mut self) -> Option<PatchField<'_>> {
+        let (at, width) = self.field.as_mut()?;
+        Some(PatchField { at, width: *width, delta: self.delta })
     }
     fn capture(image: &[u8], base: u64, at: u64, body: u64, addend: i64, width: u8) -> Option<Self> {
         let bytes = image.get(at as usize..(at as usize).checked_add(usize::from(width))?)?;
-        let value = match width {
-            4 => u64::from(u32::from_le_bytes(bytes.try_into().ok()?)),
-            8 => u64::from_le_bytes(bytes.try_into().ok()?),
+        let (width, value) = match width {
+            4 => (Width::I32, u64::from(u32::from_le_bytes(bytes.try_into().ok()?))),
+            8 => (Width::I64, u64::from_le_bytes(bytes.try_into().ok()?)),
             _ => return None,
         };
         let delta = i64::try_from(i128::from(value) - i128::from(body.checked_sub(base)?)).ok()?;
-        Some(Self { at, body, addend, delta, previous_delta: delta, width })
+        Some(Self { field: Some((at, width)), body, addend, delta, previous_delta: delta })
     }
+}
+
+pub struct PatchField<'a> {
+    pub at: &'a mut u64,
+    width: Width,
+    delta: i64,
+}
+impl PatchField<'_> {
     pub fn value(&self, body: u64, base: u64) -> Result<Vec<u8>> {
         let value = i128::from(body.checked_sub(base).context("function precedes CODE")?) + i128::from(self.delta);
         let value = u64::try_from(value).map_err(|e| int_context(e, "function offset overflow"))?;
-        ensure!(self.width == 8 || value <= u64::from(u32::MAX), "32-bit function offset overflow");
-        Ok(value.to_le_bytes()[..usize::from(self.width)].to_vec())
+        ensure!(self.width == Width::I64 || value <= u64::from(u32::MAX), "32-bit function offset overflow");
+        Ok(value.to_le_bytes()[..self.width as usize].to_vec())
     }
 }
 
@@ -68,7 +92,7 @@ pub struct Binding {
 impl Binding {
     pub fn capture(self, image: &[u8], base: u64, at: Option<u64>, body: u64, width: u8) -> Option<Reference> {
         if let Some(delta) = self.delta {
-            return Some(Reference { at: u64::MAX, body, addend: self.addend, delta, previous_delta: delta, width: 0 });
+            return Some(Reference { field: None, body, addend: self.addend, delta, previous_delta: delta });
         }
         Reference::capture(image, base, at?, body, self.addend, width)
     }
@@ -91,5 +115,33 @@ pub fn binder_partial<'ctx, 'data>(
             i64::try_from(locations.get(&(oi, ci))?.address(r.addend).ok()?).ok()?
         };
         Some(Binding { body: *bodies.get(&(oi, ci))?, addend: r.addend, delta: Some(delta) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reference;
+    #[test]
+    fn only_fields_emit_and_delta_only_has_a_canonical_encoding() {
+        assert_eq!(size_of::<Reference>(), size_of::<(u64, u64, i64, i64, i64, u8)>());
+        for (at, width) in [(u64::MAX, 0), (42, 4), (42, 8)] {
+            let words = [at, 13, u64::MAX, 3, width];
+            let mut r = Reference::from_words(words).unwrap();
+            assert_eq!(r.words(), words);
+            if width == 0 {
+                assert!(r.patch_field().is_none());
+                assert_eq!(r.address(), None);
+                continue;
+            }
+            let field = r.patch_field().unwrap();
+            assert_eq!(field.value(14, 10).unwrap(), 7u64.to_le_bytes()[..width as usize]);
+            assert_eq!(field.value(1 << 32, 0).is_err(), width == 4);
+            assert!(field.value(9, 10).is_err());
+            *field.at = 57;
+            assert_eq!(r.words()[0], 57);
+        }
+        for width in [0, 1, 5, 9, 260] {
+            assert!(Reference::from_words([0, 1, 0, 0, width]).is_none());
+        }
     }
 }

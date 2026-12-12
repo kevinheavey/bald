@@ -129,22 +129,30 @@ fn decode_sources(bytes: &[u8]) -> Result<Vec<SourceName>> {
     Ok(names)
 }
 
-fn ctf_state(data: &[u8]) -> (bool, bool) {
-    let Ok(elf) = bald_elf64_view::Elf64View::parse(data) else { return (data.starts_with(b"\x7fELF"), false) };
-    let mut empty = false;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CtfState {
+    Absent,
+    Empty,
+    Active,
+}
+fn ctf_state(data: &[u8]) -> CtfState {
+    let Ok(elf) = bald_elf64_view::Elf64View::parse(data) else {
+        return if data.starts_with(b"\x7fELF") { CtfState::Active } else { CtfState::Absent };
+    };
+    let mut state = CtfState::Absent;
     for section in elf.sections() {
         if elf.section_name_eq(section, b".ctf") && section.flags() & bald_elf_types::SHF_EXCLUDE == 0 {
             if section.size() != 0 {
-                return (true, empty);
+                return CtfState::Active;
             }
-            empty = true;
+            state = CtfState::Empty;
         }
     }
-    (false, empty)
+    state
 }
 
 fn has_ctf(data: &[u8]) -> bool {
-    ctf_state(data).0
+    ctf_state(data) == CtfState::Active
 }
 
 fn needed(context: &InputContext<'_>, plan: &bald_input_cache_patch::PatchPlan) -> Result<bool> {
@@ -153,21 +161,17 @@ fn needed(context: &InputContext<'_>, plan: &bald_input_cache_patch::PatchPlan) 
         if let Some(members) = file.member_drifts.as_deref() {
             for member in members {
                 let data = file.data.get(member.data.clone()).context("invalid CTF member range")?;
-                let (active, inactive) = ctf_state(data);
-                if active {
-                    return Ok(true);
-                }
-                if inactive {
-                    empty.push((member.path.as_str(), None));
+                match ctf_state(data) {
+                    CtfState::Active => return Ok(true),
+                    CtfState::Empty => empty.push((member.path.as_str(), None)),
+                    CtfState::Absent => {}
                 }
             }
         } else {
-            let (active, inactive) = ctf_state(&file.data);
-            if active {
-                return Ok(true);
-            }
-            if inactive {
-                empty.push((file.path.as_str(), Some(file.entry_mtime_off)));
+            match ctf_state(&file.data) {
+                CtfState::Active => return Ok(true),
+                CtfState::Empty => empty.push((file.path.as_str(), Some(file.entry_mtime_off))),
+                CtfState::Absent => {}
             }
         }
     }
@@ -515,4 +519,10 @@ mod tests {
         Le::put_at::<u64>(&mut bytes, 280, u64::MAX);
         assert!(raw_metadata("x.o", &bytes).is_none());
     }
+}
+
+#[test]
+fn malformed_elf_keeps_the_conservative_ctf_fallback() {
+    assert_eq!(ctf_state(b"\x7fELF"), CtfState::Active);
+    assert_eq!(ctf_state(b"archive"), CtfState::Absent);
 }

@@ -285,8 +285,7 @@ fn fold(
         return true;
     };
     // A fold prints its packs whole.
-    let hold = p.with_pack_index(-1);
-    match code {
+    crate::whole_pack(p, |p| match code {
         "fl" => {
             p.s("(...");
             expr_op(p, fold_op);
@@ -309,8 +308,7 @@ fn fold(
             subexpr(p, third);
             p.c(b')');
         }
-    }
-    p.with_pack_index(hold);
+    });
     true
 }
 

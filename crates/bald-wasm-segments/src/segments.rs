@@ -26,7 +26,7 @@ pub fn comdat_data(objects: &[crate::object::Object]) -> Result<bald_ragged_tabl
     for (oi, object) in objects.iter().enumerate() {
         for group in &object.comdats {
             for &(kind, index) in &group.entries {
-                if kind == 0 {
+                if kind == crate::object::ComdatKind::Data {
                     *comdat_data[oi].get_mut(index as usize).context("COMDAT data index out of range")? = true;
                 }
             }

@@ -170,6 +170,28 @@ impl<'a> DebugNames<'a> {
     }
 }
 
+/// Visit the stored entries in unspecified order. The dense representation
+/// has at most two slots per name, independent of unnamed input sections.
+#[inline]
+pub fn visit<'a>(names: &DebugNames<'a>, mut visit: impl FnMut((u8, u32), &'a str)) {
+    match &names.0 {
+        Lookup::Sparse(map) => {
+            for (&key, &name) in map {
+                visit(key, name);
+            }
+        }
+        Lookup::Dense(table) => {
+            for (kind, row) in table.iter().enumerate() {
+                for (index, &entry) in row.iter().enumerate() {
+                    if let Some(name) = entry {
+                        visit((kind as u8, index as u32), name);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl<'a> std::ops::Index<&(u8, u32)> for DebugNames<'a> {
     type Output = &'a str;
     fn index(&self, key: &(u8, u32)) -> &&'a str {
@@ -180,6 +202,14 @@ impl<'a> std::ops::Index<&(u8, u32)> for DebugNames<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn check_visit(map: &DebugNames<'_>, count: usize) {
+        let mut collected = NameMap::default();
+        visit(map, |key, name| {
+            assert_eq!(map.get(&key), Some(&name));
+            assert!(collected.insert(key, name).is_none());
+        });
+        assert_eq!(collected.len(), count);
+    }
     #[test]
     fn dense_names_preserve_holes_kinds_and_borrowed_bytes() {
         let names: Vec<_> = (0..5000).map(|n| format!("name-{n}-☃")).collect();
@@ -192,6 +222,7 @@ mod tests {
         assert!(matches!(map.0, Pending::Ordered(_)));
         let map = map.finish();
         assert!(matches!(map.0, Lookup::Dense(_)));
+        check_visit(&map, 5001);
         for (index, name) in names.iter().enumerate() {
             let actual = map.get(&(1, index as u32 * 2)).unwrap();
             assert_eq!(*actual, name);
@@ -210,6 +241,7 @@ mod tests {
         map.insert((9, u32::MAX), "sparse");
         let map = map.finish();
         assert!(matches!(map.0, Lookup::Sparse(_)));
+        check_visit(&map, 5001);
         assert_eq!(map.get(&(9, u32::MAX)), Some(&"sparse"));
         let mut tiny = DebugNamesBuilder::default();
         tiny.insert((1, 0), "tiny");

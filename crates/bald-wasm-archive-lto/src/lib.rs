@@ -8,7 +8,7 @@ use bald_wasm_archive::archive::Lazy;
 use bald_wasm_inputs::inputs::ArchivePool;
 use bald_wasm_lto::lto::Lto;
 use bald_wasm_names::names::Names;
-use bald_wasm_object::object::Object;
+use bald_wasm_object::object::{ComdatKind, Object};
 use bald_wasm_options::Options;
 use bald_wasm_select::select::{definitions, select_comdats};
 use hashbrown::{HashMap, HashSet};
@@ -158,11 +158,11 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
                         (
                             (
                                 match kind {
-                                    0 => 1,
-                                    1 => 0,
-                                    2 => 2,
-                                    3 => 4,
-                                    _ => 255,
+                                    ComdatKind::Data => 1,
+                                    ComdatKind::Function => 0,
+                                    ComdatKind::Global => 2,
+                                    ComdatKind::Tag => 4,
+                                    ComdatKind::Custom => 255,
                                 },
                                 index,
                             ),

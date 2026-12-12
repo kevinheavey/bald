@@ -4,13 +4,15 @@ use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_resolution::link::same_function_type;
+use std::collections::BTreeMap;
 type Ref = (usize, usize);
 type Rows = (Vec<Ref>, Vec<(Ref, Ref)>);
-pub struct Proof {
+struct Proof<'batch, 'a> {
+    objects: &'batch [Object<'a>],
     key: [u8; 16],
     symbols: Vec<Vec<usize>>,
 }
-impl Proof {
+impl Proof<'_, '_> {
     fn current(&self, (object, ordinal): Ref) -> Option<Ref> {
         Some((object, *self.symbols.get(object)?.get(ordinal)?))
     }
@@ -18,13 +20,13 @@ impl Proof {
         Some((object, self.symbols.get(object)?.binary_search(&symbol).ok()?))
     }
 }
-pub fn proof(
-    objects: &[Object<'_>],
+fn proof<'batch, 'a>(
+    objects: &'batch [Object<'a>],
     active: &[bool],
     opts: &Options,
     generated: &[usize],
     bitcode: impl Iterator<Item = impl AsRef<str>>,
-) -> Option<Proof> {
+) -> Option<Proof<'batch, 'a>> {
     if objects.len() != active.len() {
         return None;
     }
@@ -62,9 +64,10 @@ pub fn proof(
         }
         symbols.push(selected);
     }
-    Some(Proof { key: key.finish(), symbols })
+    Some(Proof { objects, key: key.finish(), symbols })
 }
-pub fn load<'a>(session: &Session, proof: &Proof, objects: &[Object<'a>]) -> Option<Definitions<'a>> {
+fn load<'a>(session: &Session, proof: &Proof<'_, 'a>) -> Option<Definitions<'a>> {
+    let objects = proof.objects;
     let bytes = session.probe_plan(bald_relink_reuse::PlanPhase::Definitions, proof.key)?;
     let (winners, comparisons): Rows = serde_json::from_slice(&bytes).ok()?;
     // A successful ordinary selection compared only colliding function names.
@@ -86,7 +89,8 @@ pub fn load<'a>(session: &Session, proof: &Proof, objects: &[Object<'a>]) -> Opt
     session.accept_plan(bald_relink_reuse::PlanPhase::Definitions, proof.key, bytes);
     Some(defs)
 }
-pub fn record(session: &Session, proof: &Proof, objects: &[Object<'_>], defs: &Definitions<'_>) {
+fn record(session: &Session, proof: &Proof<'_, '_>, defs: &Definitions<'_>) {
+    let objects = proof.objects;
     let mut winners = Vec::new();
     let mut comparisons = Vec::new();
     for (oi, symbols) in proof.symbols.iter().enumerate() {
@@ -107,5 +111,80 @@ pub fn record(session: &Session, proof: &Proof, objects: &[Object<'_>], defs: &D
     }
     if let Ok(bytes) = serde_json::to_vec(&(winners, comparisons)) {
         session.record(proof.key, &bytes);
+    }
+}
+
+type Selection<'a, V> = (Definitions<'a>, BTreeMap<String, V>);
+
+/// Replay uses the exact objects fingerprinted by the proof. Only a fresh
+/// selection with no new diagnostics or variants may populate this cache.
+#[inline]
+pub fn select<'a, V, E>(
+    objects: &[Object<'a>],
+    active: &[bool],
+    opts: &Options,
+    generated: &[usize],
+    bitcode: impl Iterator<Item = impl AsRef<str>>,
+    warnings: &mut Vec<String>,
+    fresh: impl FnOnce(&[Object<'a>], &mut Vec<String>) -> Result<Selection<'a, V>, E>,
+) -> Result<Selection<'a, V>, E> {
+    let Some(session) = opts.replan.as_deref() else {
+        return fresh(objects, warnings);
+    };
+    let Some(proof) = proof(objects, active, opts, generated, bitcode) else {
+        return fresh(objects, warnings);
+    };
+    if let Some(defs) = load(session, &proof) {
+        return Ok((defs, BTreeMap::new()));
+    }
+    let before = warnings.len();
+    let result = fresh(proof.objects, warnings)?;
+    if replayable(before, warnings, &result.1) {
+        record(session, &proof, &result.0);
+    }
+    Ok(result)
+}
+
+#[inline]
+fn replayable<V>(before: usize, warnings: &[String], variants: &BTreeMap<String, V>) -> bool {
+    variants.is_empty() && warnings.len() == before
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bald_wasm_object::object::Symbol;
+    #[test]
+    fn warning_and_variant_results_must_be_recomputed() {
+        let mut warnings = vec![String::from("preexisting")];
+        let mut variants = BTreeMap::new();
+        assert!(replayable(1, &warnings, &variants));
+        warnings.push("new".into());
+        assert!(!replayable(1, &warnings, &variants));
+        variants.insert("winner".into(), ());
+        assert!(!replayable(2, &warnings, &variants));
+    }
+    #[test]
+    fn a_proof_keeps_its_own_ordered_slice_and_selected_symbol_ordinals() {
+        let object = |name| {
+            let mut object = Object::default();
+            let mut s = Symbol { kind: 1, flags: 2, index: 0, offset: 0, size: 0, alignment: 0, name };
+            object.symbols.push(s.clone());
+            s.flags = 0;
+            object.symbols.push(s);
+            object
+        };
+        let a = [object("x"), object("y")];
+        let b = [object("y"), object("x")];
+        let opts = Options::default();
+        let key = |batch| proof(batch, &[true, true], &opts, &[], std::iter::empty::<&str>()).unwrap();
+        let x = key(&a);
+        let y = key(&b);
+        assert_ne!(x.key, y.key);
+        assert!(std::ptr::eq(x.objects, &a[..]));
+        assert_eq!(x.current((0, 0)), Some((0, 1)));
+        assert_eq!(x.current((0, 1)), None);
+        assert_eq!(x.ordinal((0, 0)), None);
+        assert_eq!(x.ordinal((0, 1)), Some((0, 0)));
     }
 }

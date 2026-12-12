@@ -6425,6 +6425,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-definition-cache",
  "bald-wasm-definitions",
+ "bald-wasm-load-order",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",

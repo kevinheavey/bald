@@ -115,12 +115,8 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             if objects[i].data_strings[di]
                 && let Some(pool) = strings.pool((i, di))
             {
-                if strings.pools[pool].base.is_none() {
-                    strings.pools[pool].base = Some(memory_end);
-                    memory_end = memory_end
-                        .checked_add(strings.pools[pool].bytes.len() as u64)
-                        .context("string pool overflow")?;
-                }
+                let added = strings.place_pool(pool, memory_end);
+                memory_end = memory_end.checked_add(added).context("string pool overflow")?;
                 data_addrs[i][di] = Some(strings.address((i, di), 0).unwrap());
                 continue;
             }

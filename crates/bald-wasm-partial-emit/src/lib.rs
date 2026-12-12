@@ -1,8 +1,9 @@
 use anyhow::{Context, Result, ensure};
-use bald_wasm_binary::binary::{blob, memory_type, name, pointer, section, uint, uint_len};
+use bald_wasm_binary::binary::{blob, memory_type, name, section, uint, uint_len};
+use bald_wasm_object::object::ComdatKind;
 use bald_wasm_object::object::{Object, Reloc};
 use bald_wasm_partial_patch::Patcher;
-use bald_wasm_partial_types::Plan;
+use bald_wasm_partial_types::{ImportKind, Plan};
 use bald_wasm_reports::reports::{self, Location, MapSymbol};
 use bald_wasm_wrap::wrap::output_name;
 use hashbrown::HashMap;
@@ -78,9 +79,9 @@ pub fn emit(
     let resolve = |r| resolution.resolve(objects, r);
     let data_ids = &data_layout.ids;
     let (data_bases, segment_addresses, data_end) = data_layout.addresses(objects)?;
-    ensure!(memory64 || data_end <= 1 << 32, "relocatable output data exceeds 4 GiB");
+    ensure!(memory64.0 || data_end <= 1 << 32, "relocatable output data exceeds 4 GiB");
     // Relocatable output reserves data and the requested heap, with no stack.
-    let limits = opts.memory_type(data_end, memory64)?;
+    let limits = opts.memory_type(data_end, memory64.0)?;
     let section_offsets = common::section_offsets(opts, &live);
     let mut code_starts = HashMap::new();
     let mut code_cursor = uint_len(functions.len() as u32) as u64;
@@ -125,7 +126,7 @@ pub fn emit(
     let slots = bald_wasm_partial_types::table::FunctionSlots::new(
         &table_functions,
         if need_table { opts.module.table_base } else { 0 },
-        table64,
+        table64.0,
     )
     .map_err(anyhow::Error::msg)?;
     if let Some(index) = tables.indirect {
@@ -184,19 +185,18 @@ pub fn emit(
         name(&mut p, import.module);
         name(&mut p, import.name);
         match kind {
-            0 => {
+            ImportKind::Function => {
                 p.push(0);
                 uint(&mut p, import.ty);
             }
-            2 => {
+            ImportKind::Global => {
                 p.push(3);
                 bald_wasm_value_types::write_global(&mut p, import.ty);
             }
-            4 => {
+            ImportKind::Tag => {
                 p.extend([4, 0]);
                 uint(&mut p, import.ty);
             }
-            _ => unreachable!(),
         }
     }
     for (import, ty) in &tables.imports {
@@ -319,7 +319,7 @@ pub fn emit(
         }
         if !table_functions.is_empty() {
             uint(&mut p, 0);
-            pointer(&mut p, slots.extent().base(), table64);
+            table64.element_offset(&mut p, slots.extent().base());
             uint(&mut p, table_functions.len().try_into()?);
             for &value in &table_functions {
                 uint(&mut p, value.try_into()?);
@@ -367,7 +367,7 @@ pub fn emit(
         for (group, &base) in data_layout.groups.iter().zip(&data_bases) {
             p.push(u8::from(group.passive));
             if !group.passive {
-                pointer(&mut p, base, memory64);
+                memory64.data_offset(&mut p, base);
             }
             uint(&mut p, group.size.try_into()?);
             let base = p.len();
@@ -460,12 +460,11 @@ pub fn emit(
             let mut entries = vec![];
             for &(kind, index) in &group.entries {
                 let new = match kind {
-                    0 => data_ids.get(&(oi, index as usize)),
-                    1 => function_ids.get(&(oi, index as usize - object.imports.len())),
-                    2 => global_ids.get(&(oi, index as usize - object.globals.len())),
-                    3 => tag_ids.get(&(oi, index as usize - object.tag_imports.len())),
-                    5 => custom_ids.get(&(oi, index as usize)),
-                    _ => None,
+                    ComdatKind::Data => data_ids.get(&(oi, index as usize)),
+                    ComdatKind::Function => function_ids.get(&(oi, index as usize - object.imports.len())),
+                    ComdatKind::Global => global_ids.get(&(oi, index as usize - object.globals.len())),
+                    ComdatKind::Tag => tag_ids.get(&(oi, index as usize - object.tag_imports.len())),
+                    ComdatKind::Custom => custom_ids.get(&(oi, index as usize)),
                 };
                 if let Some(&new) = new {
                     entries.push((kind, new));
@@ -484,7 +483,7 @@ pub fn emit(
             uint(&mut p, 0);
             uint(&mut p, entries.len() as u32);
             for (kind, index) in entries {
-                p.push(kind);
+                p.push(kind as u8);
                 uint(&mut p, index);
             }
         }

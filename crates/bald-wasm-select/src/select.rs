@@ -6,16 +6,23 @@ use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
+use bald_wasm_object::object::ComdatKind;
 use bald_wasm_resolution::link::{function_type_index, resolve, same_function_type, signature_mismatch};
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
-pub fn reselect_comdats(objects: &mut [Object<'_>], active: &[bool], parse: &[usize]) -> bool {
+/// Revisit only groups whose selection changed in the archive replay.
+pub fn reselect_comdats(
+    objects: &mut [Object<'_>],
+    active: &[bool],
+    parse: &bald_wasm_load_order::load_order::ParseOrder,
+) -> bool {
     // Select COMDATs in wasm-ld's parse order. Only objects whose selection
     // changes are revisited; a selected group's first entry is kept.
     let mut selected = HashSet::new();
     let mut changed = false;
-    for &index in parse {
+    for &index in parse.comdats() {
         let o = &objects[index];
         if !active[index] {
             continue;
@@ -56,18 +63,17 @@ pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected:
             let discard = o.rejected_comdats.contains(group.name) || !selected.insert(group.name);
             for &(kind, index) in &group.entries {
                 match kind {
-                    0 => o.data[index as usize].discarded = discard,
-                    1 => o.code[index as usize - o.imports.len()].discarded = discard,
-                    2 => o.defined_globals[index as usize - o.globals.len()].discarded = discard,
-                    3 => o.discarded_tags[index as usize - o.tag_imports.len()] = discard,
+                    ComdatKind::Data => o.data[index as usize].discarded = discard,
+                    ComdatKind::Function => o.code[index as usize - o.imports.len()].discarded = discard,
+                    ComdatKind::Global => o.defined_globals[index as usize - o.globals.len()].discarded = discard,
+                    ComdatKind::Tag => o.discarded_tags[index as usize - o.tag_imports.len()] = discard,
                     // Linker metadata sections (name, producers, ...) are not
                     // input chunks and have nothing to discard.
-                    5 => {
+                    ComdatKind::Custom => {
                         for custom in o.custom.iter_mut().filter(|c| c.section == index as usize) {
                             custom.chunk.discarded = discard;
                         }
                     }
-                    _ => unreachable!(),
                 }
             }
         }
@@ -85,23 +91,15 @@ pub fn definitions<'a>(
     pool: Option<&rayon::ThreadPool>,
     suspensions: &[(usize, usize, usize)],
 ) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
-    let key = opts.replan.as_ref().and_then(|_| {
-        bald_wasm_definition_cache::selection::proof(objects, active, opts, &lto.generated, lto.winning_bitcode.iter())
-    });
-    if let Some((session, key)) = opts.replan.as_deref().zip(key.as_ref())
-        && let Some(defs) = bald_wasm_definition_cache::selection::load(session, key, objects)
-    {
-        return Ok((defs, BTreeMap::new()));
-    }
-    let before = warnings.len();
-    let result = definitions_fresh(par, objects, active, opts, warnings, lto, pool, suspensions)?;
-    if result.1.is_empty()
-        && warnings.len() == before
-        && let Some((session, key)) = opts.replan.as_deref().zip(key.as_ref())
-    {
-        bald_wasm_definition_cache::selection::record(session, key, objects, &result.0);
-    }
-    Ok(result)
+    bald_wasm_definition_cache::selection::select(
+        objects,
+        active,
+        opts,
+        &lto.generated,
+        lto.winning_bitcode.iter(),
+        warnings,
+        |objects, warnings| definitions_fresh(par, objects, active, opts, warnings, lto, pool, suspensions),
+    )
 }
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -128,12 +126,15 @@ fn definitions_fresh<'a>(
     // signatures agree. Avoid building another full name table just to find
     // that there are no variants. Exceptional inputs retain the variant pass
     // first, including its precedence over ordinary duplicate diagnostics.
-    if let Some(defs) = select_definitions(objects, active, opts, warnings, lto, None)? {
+    if let ControlFlow::Continue(defs) = select_definitions(objects, active, opts, warnings, lto, Pass::Ordinary(()))? {
         return Ok((defs, BTreeMap::new()));
     }
     let variants = crate::variants::analyze(objects, active, opts, warnings, suspensions)?;
-    let defs = select_definitions(objects, active, opts, warnings, lto, Some(&variants))?
-        .expect("variant-aware definition selection is complete");
+    let pass = Pass::<std::convert::Infallible>::Resolved(&variants);
+    let defs = match select_definitions(objects, active, opts, warnings, lto, pass)? {
+        ControlFlow::Continue(defs) => defs,
+        ControlFlow::Break(never) => match never {},
+    };
     Ok((defs, variants))
 }
 
@@ -310,14 +311,21 @@ fn parallel_definitions<'a>(
     })
 }
 
-fn select_definitions<'a>(
+// Only the ordinary pass carries a token authorizing a retry.
+#[derive(Clone, Copy)]
+enum Pass<'v, Retry> {
+    Ordinary(Retry),
+    Resolved(&'v BTreeMap<String, crate::variants::Resolution>),
+}
+
+fn select_definitions<'a, Retry: Copy>(
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
     warnings: &mut Vec<String>,
     lto: &crate::lto::Lto,
-    variants: Option<&BTreeMap<String, crate::variants::Resolution>>,
-) -> Result<Option<Definitions<'a>>> {
+    pass: Pass<'_, Retry>,
+) -> Result<ControlFlow<Retry, Definitions<'a>>> {
     // Large tables otherwise repeatedly rehash long names while growing.
     // Count eligible definitions, not all symbols (Rust has many locals and
     // declarations). Small inputs retain the single-pass allocation policy.
@@ -338,7 +346,10 @@ fn select_definitions<'a>(
         for (si, s) in
             o.symbols.iter().enumerate().filter(|(_, s)| !s.undefined() && !s.local() && s.kind != 3 && !o.discarded(s))
         {
-            let variant = variants.filter(|_| s.kind == 0).and_then(|variants| variants.get(s.name));
+            let variant = match pass {
+                Pass::Resolved(variants) if s.kind == 0 => variants.get(s.name),
+                Pass::Ordinary(_) | Pass::Resolved(_) => None,
+            };
             let mut entry = match defs.entry(s.name) {
                 hashbrown::hash_map::Entry::Occupied(entry) => entry,
                 hashbrown::hash_map::Entry::Vacant(entry) => {
@@ -348,11 +359,11 @@ fn select_definitions<'a>(
             };
             let (pi, ps) = *entry.get();
             let prev = &objects[pi].symbols[ps];
-            if variants.is_none() {
+            if let Pass::Ordinary(retry) = pass {
                 let Some(winner) =
                     ordinary_winner(objects, opts, (&lto.winning_bitcode, &lto.generated), (pi, ps), (oi, si))
                 else {
-                    return Ok(None);
+                    return Ok(ControlFlow::Break(retry));
                 };
                 entry.insert(winner);
                 continue;
@@ -391,7 +402,7 @@ fn select_definitions<'a>(
             }
         }
     }
-    Ok(Some(defs))
+    Ok(ControlFlow::Continue(defs))
 }
 
 /// A promoted missing-export warning consumes the same error budget as a hard error.
@@ -455,23 +466,7 @@ pub fn function_signature_is(objects: &[Object<'_>], r: Ref, params: &[u32]) -> 
 pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], defs: &Definitions<'_>) -> Result<()> {
     let mut groups = HashMap::<&str, Vec<Ref>>::new();
     for (oi, object) in objects.iter_mut().enumerate().filter(|(i, _)| active[*i]) {
-        let mut missing = Vec::new();
-        let lost_group = object.comdats.iter().any(|g| object.comdat_discarded(g) == Some(true));
-        for (si, s) in object.symbols.iter().enumerate() {
-            // A losing group can have names absent from its winner. Only
-            // those non-locals need new declarations, with the same binding.
-            if lost_group && !s.local() && object.discarded(s) && !defs.contains_key(s.name) {
-                missing.push(si);
-            } else if s.kind != 0 || !s.undefined() || s.local() || defs.contains_key(s.name) {
-                continue;
-            }
-            if s.kind == 0 {
-                groups.entry(s.name).or_default().push((oi, si));
-            }
-        }
-        if !missing.is_empty() {
-            crate::discarded::declare(object, &missing);
-        }
+        crate::discarded::normalize(object, defs, |name, si| groups.entry(name).or_default().push((oi, si)));
     }
     let mut changes = Vec::new();
     for refs in groups.values() {
@@ -629,237 +624,5 @@ pub fn checked_align(n: u64, power: u32) -> Result<u64, &'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use bald_wasm_binary::binary::{blob, name, section, uint};
-    use bald_wasm_inputs::inputs::{ArchivePool, EagerInputs};
-
-    #[test]
-    fn parallel_definition_buckets_preserve_winners_and_conflict_fallback() {
-        for (mode, symbols_per_object) in (0..7).flat_map(|mode| [17, 257, 2057, 8193].map(|size| (mode, size))) {
-            let inputs: Vec<_> = (0..8)
-                .map(|oi| {
-                    let mut bytes = b"\0asm\x01\0\0\0".to_vec();
-                    let ty = if mode == 5 && oi % 2 == 1 { &[1, 0x60, 1, 0x7f, 0][..] } else { &[1, 0x60, 0, 0][..] };
-                    section(&mut bytes, 1, ty);
-                    section(&mut bytes, 3, &[1, 0]);
-                    section(&mut bytes, 10, &[1, 2, 0, 0x0b]);
-                    let mut symbols = Vec::new();
-                    uint(&mut symbols, symbols_per_object);
-                    for si in 0..symbols_per_object {
-                        let weak = mode == 1 || (mode == 2 && oi != 1) || mode == 5;
-                        symbols.extend([0, u8::from(weak), 0]);
-                        name(
-                            &mut symbols,
-                            &if mode == 0 { format!("symbol-{oi}-{si}") } else { format!("symbol-{si}") },
-                        );
-                    }
-                    let mut linking = Vec::new();
-                    name(&mut linking, "linking");
-                    linking.push(2);
-                    section(&mut linking, 8, &symbols);
-                    section(&mut bytes, 0, &linking);
-                    bytes
-                })
-                .collect();
-            let objects: Vec<_> = inputs
-                .iter()
-                .enumerate()
-                .map(|(oi, bytes)| crate::parse::parse(format!("{oi}.o"), bytes).unwrap())
-                .collect();
-            let active = [true; 8];
-            let opts = Options { allow_multiple_definition: mode == 3, ..Options::default() };
-            let mut lto = crate::lto::Lto::new();
-            if mode == 6 {
-                lto.generated.push(1);
-                lto.winning_bitcode.extend((0..symbols_per_object).map(|si| format!("symbol-{si}")));
-            }
-            let serial = select_definitions(&objects, &active, &opts, &mut vec![], &lto, None).unwrap();
-            let expected = serial.as_ref().map(|defs| defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>());
-            let mut names = crate::names::Names::default();
-            // Provider IDs need not follow selected definition order.
-            for object in objects.iter().rev() {
-                for symbol in &object.symbols {
-                    names.intern_input(symbol.name);
-                }
-            }
-            let mut slots = Vec::new();
-            let complete = objects.iter().enumerate().all(|(oi, object)| {
-                object.symbols.iter().enumerate().all(|(si, symbol)| {
-                    record_definition(&mut slots, names.find(symbol.name).unwrap(), &objects, &opts, &lto, (oi, si))
-                        .is_some()
-                })
-            });
-            assert_eq!(complete, expected.is_some(), "retained fallback, mode {mode}");
-            if complete {
-                let defs = Definitions::Interned { names, slots };
-                assert_eq!(defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>(), expected.clone().unwrap(),);
-            }
-            let bitcode = (&lto.winning_bitcode, lto.generated.as_slice());
-            for threads in [1, 2, 8] {
-                let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-                let parallel = bald_test_support_par::par(|par| {
-                    parallel_definitions(par, &objects, &active, &opts, bitcode, &pool)
-                });
-                assert_eq!(
-                    parallel.as_ref().map(|defs| defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>()),
-                    expected,
-                    "mode {mode}, threads {threads}"
-                );
-                if let Some(defs) = parallel {
-                    let mut copied = defs.clone();
-                    assert_eq!(copied.insert("new-alias", (7, 0)), None);
-                    assert_eq!(copied.insert("new-alias", (6, 0)), Some((7, 0)));
-                    *copied.entry("new-alias").or_insert((5, 0)) = (4, 0);
-                    assert_eq!(copied["new-alias"], (4, 0));
-                    assert!(!defs.contains_key("new-alias"));
-                    for (&key, &value) in defs.iter() {
-                        assert_eq!(defs.get(key), Some(&value));
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn definitions_keep_input_and_generated_names_after_object_changes() {
-        let storage = bald_input_storage::LinkStorage::new();
-        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
-        let mut symbols = vec![2];
-        for label in ["borrowed", "renamed"] {
-            symbols.push(1);
-            uint(&mut symbols, 0x200); // absolute data symbol, no segment
-            name(&mut symbols, label);
-            symbols.extend_from_slice(&[0, 0, 0]);
-        }
-        let mut linking = vec![];
-        name(&mut linking, "linking");
-        linking.extend_from_slice(&[2, 8]);
-        blob(&mut linking, &symbols);
-        section(&mut bytes, 0, &linking);
-        let mut objects = vec![crate::parse::parse("names.o".into(), &bytes).unwrap()];
-        objects[0].symbols[1].name = storage.retain("owned".to_owned());
-        let generated_name = objects[0].symbols[1].name.as_ptr();
-        let input_name = objects[0].symbols[0].name.as_ptr();
-        let (defs, _) = bald_test_support_par::par(|par| {
-            definitions(par, &objects, &[true], &Options::default(), &mut vec![], &crate::lto::Lto::new(), None, &[])
-        })
-        .unwrap();
-        let key = defs.get_key_value("borrowed").unwrap().0;
-        assert_eq!(key.as_ptr(), input_name);
-        assert_eq!(defs.get_key_value("owned").unwrap().0.as_ptr(), generated_name);
-        objects[0].symbols[1].name = storage.retain("owned.changed".to_owned());
-        drop(objects);
-        assert_eq!(defs["borrowed"], (0, 0));
-        assert_eq!(defs["owned"], (0, 1));
-    }
-
-    #[test]
-    fn eager_batch_keeps_first_error_and_small_work_serial() {
-        let small = vec![0; 16];
-        let large = vec![0; 256 * 1024];
-        for threads in [1, 2, 8] {
-            let opts = Options { threads: Some(threads), ..Options::default() };
-            let environment = bald_env::WorkerConfig::default();
-            for (bytes, count) in [(&small, 2), (&large, 1), (&large, 2)] {
-                let mut pool = None;
-                let mut batch = EagerInputs((0..count).map(|i| (format!("bad-{i}.o"), bytes.as_slice())).collect());
-                let error =
-                    bald_test_support_par::par(|par| batch.parse(par, &opts, environment, &mut pool)).err().unwrap();
-                assert!(format!("{error:#}").contains("bad-0.o"));
-                assert!(!format!("{error:#}").contains("bad-1.o"));
-                assert_eq!(pool.is_some(), threads > 1 && count > 1 && bytes.len() >= 256 * 1024);
-                if let Some(pool) = &pool {
-                    assert_eq!(pool.current_num_threads(), threads);
-                }
-                assert!(batch.0.is_empty());
-            }
-            // Scheduling the later large object first must not change which
-            // malformed input is reported first.
-            let mut pool = None;
-            let mut batch = EagerInputs(vec![
-                ("first-small.o".into(), small.as_slice()),
-                ("later-large.o".into(), large.as_slice()),
-            ]);
-            let error =
-                bald_test_support_par::par(|par| batch.parse(par, &opts, environment, &mut pool)).err().unwrap();
-            assert!(format!("{error:#}").contains("first-small.o"));
-            assert!(!format!("{error:#}").contains("later-large.o"));
-            assert!(batch.0.is_empty());
-        }
-    }
-
-    #[test]
-    fn wasm_refinement_preserves_wider_input_pool_budgets() {
-        let environment = bald_env::WorkerConfig::default();
-        for inputs in [129, 256, 512] {
-            let opts = Options { inputs: vec![(std::path::PathBuf::new(), false); inputs], ..Options::default() };
-            let bytes = 6 * 1024 * 1024;
-            let expected = bald_pool::build_sized(environment, None, inputs, Some(bytes as u64), false, false)
-                .unwrap()
-                .current_num_threads();
-            let actual = ArchivePool::new(&opts, environment, bytes).unwrap();
-            assert_eq!(actual.current_num_threads(), expected);
-        }
-    }
-
-    #[test]
-    fn archive_pool_lifetime_and_worker_budget() {
-        // Caller registration is thread-local and deliberately lasts until
-        // thread exit. Isolate each one-shot invocation from the test runner.
-        for (threads, bytes) in
-            [1, 2, 4, 8].into_iter().flat_map(|threads| [1024, 6 * 1024 * 1024].map(|bytes| (threads, bytes)))
-        {
-            std::thread::spawn(move || {
-                let mut opts = Options { threads: Some(threads), ..Options::default() };
-                let environment = bald_env::WorkerConfig::default();
-                for _ in 0..3 {
-                    let pool = ArchivePool::new(&opts, environment, bytes).unwrap();
-                    assert!(matches!(pool, ArchivePool::Scoped(_)));
-                    assert_eq!(pool.current_num_threads(), threads);
-                    assert_eq!(rayon::current_thread_index(), None);
-                    assert_ne!(
-                        bald_test_support_par::install(&pool, |_| std::thread::current().id()),
-                        std::thread::current().id()
-                    );
-                }
-                assert_eq!(rayon::current_thread_index(), None);
-                opts.lto_adapter.process_lifetime = true;
-                let caller = std::thread::current().id();
-                let pool = ArchivePool::new(&opts, environment, bytes).unwrap();
-                assert!(matches!(pool, ArchivePool::Process(_)));
-                assert_eq!(pool.current_num_threads(), threads);
-                assert_eq!(rayon::current_thread_index(), Some(0));
-                assert_eq!(bald_test_support_par::install(&pool, |_| std::thread::current().id()), caller);
-                // Nested callers must not try to register the same thread a
-                // second time, nor adopt the containing executor's lifetime.
-                let nested = ArchivePool::new(&opts, environment, bytes).unwrap();
-                assert!(matches!(nested, ArchivePool::Scoped(_)));
-                assert_eq!(nested.current_num_threads(), threads);
-            })
-            .join()
-            .unwrap();
-        }
-        for bytes in
-            [1024, 4 * 1024 * 1024 - 1, 4 * 1024 * 1024, 8 * 1024 * 1024 - 1, 8 * 1024 * 1024, 64 * 1024 * 1024]
-        {
-            std::thread::spawn(move || {
-                let mut opts = Options::default();
-                let environment = bald_env::WorkerConfig::default();
-                let expected = ArchivePool::new(&opts, environment, bytes).unwrap();
-                let workers = expected.current_num_threads();
-                if (4 * 1024 * 1024..8 * 1024 * 1024).contains(&bytes) {
-                    assert_eq!(workers, bald_pool::threads(environment, None).clamp(1, 8));
-                }
-                drop(expected);
-                opts.lto_adapter.process_lifetime = true;
-                let caller = std::thread::current().id();
-                let pool = ArchivePool::new(&opts, environment, bytes).unwrap();
-                assert!(matches!(pool, ArchivePool::Process(_)));
-                assert_eq!(pool.current_num_threads(), workers);
-                assert_eq!(bald_test_support_par::install(&pool, |_| std::thread::current().id()), caller);
-            })
-            .join()
-            .unwrap();
-        }
-    }
+    include!("../tests/unit/select.rs");
 }
