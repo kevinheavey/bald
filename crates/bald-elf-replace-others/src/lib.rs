@@ -244,6 +244,50 @@ impl<'link> Others<'_, '_, 'link> {
         }
         Ok(facts)
     }
+    /// The least of `names` a shared library of the link has a dynamic
+    /// relocation against: a reference the loader binds to the image's
+    /// definition. A library GNU ld links defines the data bounds itself,
+    /// and its references to them bind to the image's all the same.
+    pub fn bound_by_libraries(
+        &self,
+        par: &bald_par::Par,
+        names: &FxHashSet<Vec<u8>>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        use bald_elf_types::{SHT_CREL, SHT_RELA, STB_LOCAL};
+        let mut found: Option<&[u8]> = None;
+        for (path, data) in self.all(par)? {
+            let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
+            if data.get(16..18) != Some(&bald_elf_types::ET_DYN.to_le_bytes()[..])
+                || data.get(18..20) != Some(&self.machine.to_le_bytes()[..])
+            {
+                continue;
+            }
+            let unreadable = || format!("{path} has dynamic relocations a patch cannot read");
+            let elf = bald_elf_replace_elf::Elf::parse(data).ok_or_else(unreadable)?;
+            let Some(table) = elf.find(b".dynsym") else { continue };
+            let symbols = elf.symbols(par, table).ok_or_else(unreadable)?;
+            let named: FxHashMap<u32, &[u8]> = (symbols.iter().enumerate().skip(1))
+                .filter(|(_, symbol)| symbol.binding() != STB_LOCAL)
+                .filter_map(|(index, symbol)| {
+                    let name = elf.symbol_name(table, *symbol)?;
+                    names.contains(name).then_some((index as u32, name))
+                })
+                .collect();
+            if named.is_empty() {
+                continue;
+            }
+            let tables = (elf.sections.iter().enumerate())
+                .filter(|(_, section)| section.link as usize == table && matches!(section.kind, SHT_RELA | SHT_CREL));
+            for (index, _) in tables {
+                for rela in elf.relas(par, index).ok_or_else(unreadable)? {
+                    if let Some(&name) = named.get(&rela.sym) {
+                        found = Some(found.map_or(name, |least| least.min(name)));
+                    }
+                }
+            }
+        }
+        Ok(found.map(<[u8]>::to_vec))
+    }
 }
 
 /// Whether the relocatable object at `path` surely defines no global that

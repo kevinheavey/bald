@@ -66,6 +66,9 @@ pub struct Options<'a> {
     pub kept: Option<Kept<'a>>,
     /// Where the image's link sent branches on to (`--branch-to-branch`).
     pub routes: &'a bald_elf_replace_routes::ValidatedBranchRoutes,
+    /// A data bound the image exports that a shared library of the link
+    /// refers to.
+    pub library_bound: Option<Vec<u8>>,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -222,6 +225,7 @@ pub fn patch(
         promotions: options.promotions,
         order: &|k| options.order.get(&changed[k.0].key).copied().map(bald_elf_replace_copies::LinkOrder),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
+        library_bound: options.library_bound.clone(),
     };
     let shared = options.shared.is_some();
     let keys = || changed.iter().map(|c| c.key.as_str());

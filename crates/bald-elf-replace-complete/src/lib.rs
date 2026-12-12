@@ -360,6 +360,9 @@ pub struct Bindings {
     pub imports: Vec<NewImport>,
     /// The imports an earlier patch added that the patch takes out.
     pub unimported: Vec<Vec<u8>>,
+    /// A data bound the image exports that a shared library of the link
+    /// refers to.
+    pub library_bound: Option<Vec<u8>>,
 }
 /// Changes to bindings outside the rewritten objects require a full link.
 /// Returns whether no object the image holds uses one of its bound symbols,
@@ -501,10 +504,16 @@ pub fn transitions<'s>(
     let copied = image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect())?;
     undefined.retain(|name| !defined.contains_key(name) || copied.contains_key(name) || wanted.contains(name));
     let imports = image.imports(par, &undefined.iter().map(Vec::as_slice).collect());
+    // A shared library's reference to a data bound binds to the image's
+    // export, which a patch that moves data past the bounds leaves
+    // describing less. The libraries are read only where the image exports
+    // one.
+    let exported = image.exports(par, &bald_elf_replace_plan::DATA_BOUNDS.into_iter().collect());
+    let library_bound = if exported.is_empty() { None } else { shelf.others.bound_by_libraries(par, &exported)? };
     let mut queried = undefined;
     queried.extend(visible.iter().cloned());
     if queried.is_empty() {
-        return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported });
+        return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported, library_bound });
     }
     let dsos = shelf.others.dsos(par, &queried)?;
     let strong = |name: &[u8]| {
@@ -601,7 +610,7 @@ pub fn transitions<'s>(
         }
     }
     imported.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Bindings { bounds_unused: unused, imports: imported, unimported })
+    Ok(Bindings { bounds_unused: unused, imports: imported, unimported, library_bound })
 }
 
 /// Whether the object `key` named `name` in the cached link or as a patch

@@ -60,6 +60,13 @@ pub fn resolve(
         ),
     };
     let escaped_data = std::cell::OnceCell::new();
+    // A shared library reads a data bound through `.dynsym`, where no object
+    // shows it: data placed past the original ranges is outside them.
+    if let Some(name) = &options.library_bound
+        && *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))
+    {
+        return Err(format!("a shared library reads {}, which moved data would escape", String::from_utf8_lossy(name)));
+    }
     let held = std::cell::OnceCell::new();
     // Index the first changed definition of each name once.
     let mut defined: FxHashMap<Vec<u8>, bald_elf_replace_plan::Pinned> = FxHashMap::default();

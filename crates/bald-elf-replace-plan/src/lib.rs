@@ -125,7 +125,24 @@ pub struct Options<'a> {
     /// in the link's order, for those that have thread-local data. Every
     /// object of the link that has or reads such data is among `objects`.
     pub template: Option<Vec<Option<u64>>>,
+    /// A data bound the image exports that a shared library of the link
+    /// refers to: data placed past the original ranges escapes what the
+    /// library reads of them.
+    pub library_bound: Option<Vec<u8>>,
 }
+/// The names of the bounds of the data and BSS ranges; the last three are a
+/// RISC-V link's.
+pub const DATA_BOUNDS: [&[u8]; 9] = [
+    b"__data_start",
+    b"_edata",
+    b"edata",
+    b"__bss_start",
+    b"_end",
+    b"end",
+    b"__DATA_BEGIN__",
+    b"__SDATA_BEGIN__",
+    b"__BSS_END__",
+];
 /// One changed object's layout.
 pub struct Laid {
     pub live: Vec<bool>,
