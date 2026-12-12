@@ -69,6 +69,13 @@ reads the index. Run the actual proofs separately with
   Count it separately as an explicit exception and require a decision
   before retiring it. Never silently drop it or count an exception as a pass.
 
+## Verification runs
+
+- MEM6 passed with Kani 0.68.0 on the change based on `b8c61fcf19`.
+  Both readers start one byte into a buffer with 0–11 bytes remaining.
+  The short reader starts after a failed single-byte check. Its fallback
+  records the handoff cursor. The fallback implementation is caller-specific.
+
 ## What the inventory measures
 
 The scan inspected 1,472 first-party crate manifests, their Rust sources,
@@ -125,7 +132,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | MEM3 | S | Open | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L86) | — | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
 | MEM4 | S | Partial | [elf-crel::compact_rows](../crates/bald-elf-crel/src/lib.rs#L122) | [accumulated_fields_maximum_and_fallback](../crates/bald-elf-crel/src/proofs.rs#L47) | Extend field arithmetic to two complete compact rows and every truncated suffix. On success each exposed slot must be initialized exactly once and agree with the full-width decoder. On fallback or error no partially filled compact view may escape. Repeat for the full vector before length publication. |
 | MEM5 | S | Partial | [pdb-type-index::offsets](../crates/bald-pdb-type-index/src/lib.rs#L23) | [disjoint_blocks_match_serial_offsets](../crates/bald-pdb-type-index/src/proofs.rs#L4) | The current proof supplies record lengths. Feed three actual record headers and two independently perturbed block hints through partition and fill. Every successful offset must equal the serial walk. Require complete initialization before setting length and fallback on inconsistent hints. |
-| MEM6 | S | Open | [binary-read::read_uleb128](../crates/bald-binary-read/src/leb128.rs#L44) | — | For signed and unsigned 64-bit decoders split by terminator position through byte ten. Use an i128 or u128 oracle. Check value, error class and exact consumed prefix for padded, truncated and overflowing encodings, including the optimized short reader. |
+| MEM6 | S | Sufficient | [binary-read::read_uleb128](../crates/bald-binary-read/src/leb128.rs#L44) | [wide_digits_determine_value_error_and_consumption](../crates/bald-binary-read/src/leb128/proofs.rs#L34) · [short_reader_preserves_the_fallback_cursor](../crates/bald-binary-read/src/leb128/proofs.rs#L72) | For signed and unsigned 64-bit decoders split by terminator position through byte ten. Use an i128 or u128 oracle. Check value, error class and exact consumed prefix for padded, truncated and overflowing encodings, including the optimized short reader. |
 | MEM7 | A | Open | [input-archive-index::bsd_endian](../crates/bald-input-archive-index/src/insertion.rs#L70) | — | For six ranlib entries sharing a short string table compare emitted names in both byte orders with independent NUL scans. Exercise the switch to the NUL index. Include truncated count fields, out-of-range names and missing terminators. Respect the reader's actual fallback policy. |
 | MEM8 | A | Open | [input-name::load_partial_word](../crates/bald-input-name/src/lib.rs#L182) | — | Check every valid short tail against a byte-at-a-time load with the same padding. Probe total buffer lengths on both sides of eight and positions at the slice end. Keep target-specific SIMD checks in native tests. |
 | MEM9 | A | Sufficient | [icf-partition::partition_serial](../crates/bald-icf-partition/src/lib.rs#L358) | [collisions_preserve_earliest_class](../crates/bald-icf-partition/src/proofs.rs#L3) | Four keys, forced hash collisions and the earliest equal class. This closes the bounded serial class assignment only. Candidate equality is a separate obligation. |
