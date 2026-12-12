@@ -225,12 +225,15 @@ jobs:
         if: matrix.shard || matrix.job == 'windows-workspace'
         id: stats
         shell: bash
+        env:
+          # A fresh LLVM SDK alone can rebuild a hundred crates. Packing the
+          # 15 GiB workspace takes several minutes, so refresh only after
+          # roughly a quarter of a cold build (4,400 requests including tests).
+          MIN_REQUESTS: ${{ matrix.shard && '300' || '1000' }}
         run: |
-          # As in the workspace workflow, avoid uploading large snapshots
-          # after less than a minute of new compiler work across workers.
           if sccache --show-stats --stats-format=json |
-              jq -e '.stats.compiler_write_duration.secs | numbers | . < 60' >/dev/null; then
-            echo "reuse=true" >> "$GITHUB_OUTPUT"
+              jq -e --argjson minimum "$MIN_REQUESTS" '.stats.compile_requests | numbers | . >= $minimum' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
           fi
           sccache --stop-server || true
 
@@ -239,7 +242,7 @@ jobs:
       - name: Pack Windows test build
         if: >-
           steps.test-build.outputs.name && matrix.shard != '1' &&
-          (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.reuse != 'true')
+          (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true')
         id: pack
         shell: bash
         run: |
