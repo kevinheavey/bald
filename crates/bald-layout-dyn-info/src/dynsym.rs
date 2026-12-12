@@ -168,37 +168,9 @@ fn build_large(
             .chain(participating.iter().map(|global| split_symver(resolution.globals[global.index()].name()).0.len())),
         "dynamic symbol",
     )?;
-    let mut offsets = Vec::with_capacity(names.len());
-    let mut next = symbols.dynstr.len();
-    for name in &names {
-        offsets.push(DynStringOffset::from_usize_unchecked(next));
-        next += name.len() + 1;
-    }
-    let start = symbols.dynstr.len();
-    symbols.dynstr.reserve(next - start + (64 << 10));
-    let base = symbols.dynstr.as_mut_ptr() as usize;
     const RUN: usize = 4096;
-    const AHEAD: usize = 8;
-    let mut hashes = UninitVec::<DynamicSymbolHash>::new(names.len());
-    let hashes_out = hashes.writer();
-    par.chunks(&names, RUN).zip(par.chunks(&offsets, RUN)).enumerate().for_each(|(run, (names, offsets))| {
-        for (index, (&name, &offset)) in names.iter().zip(offsets).enumerate() {
-            if let Some(ahead) = names.get(index + AHEAD) {
-                prefetch_read(*ahead);
-            }
-            // SAFETY: prefix sums give distinct reserved ranges; runs partition hash slots.
-            unsafe {
-                let destination = (base as *mut u8).add(offset.index());
-                std::ptr::copy_nonoverlapping(name.as_ptr(), destination, name.len());
-                destination.add(name.len()).write(0);
-                hashes_out.write(run * RUN + index, dynamic_symbol_hashes(name, policy.hash_style).into());
-            }
-        }
-    });
-    // SAFETY: every slot was written above.
-    symbols.hashes = unsafe { hashes.assume_init() };
-    // SAFETY: every byte of `start..next` was written above.
-    unsafe { symbols.dynstr.set_len(next) };
+    let mut offsets = Vec::with_capacity(names.len());
+    include!("dynsym/large.rs");
     let first_index = symbols.dynsyms.len() as u32 + 1;
     for (index, &global) in order.iter().enumerate() {
         symbols.map.insert(global, DynamicSymbolId::from_u32(first_index + index as u32));
@@ -279,6 +251,24 @@ fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
         map.reserve(entries);
     }
 }
+
+#[inline(always)]
+fn output_base(bytes: &mut Vec<u8>) -> usize {
+    bytes.as_mut_ptr() as usize
+}
+
+// SAFETY: start..=start+name.len() is exclusively reserved for this name.
+#[inline(always)]
+unsafe fn write_name(base: usize, start: usize, name: &[u8]) {
+    unsafe {
+        let destination = (base as *mut u8).add(start);
+        std::ptr::copy_nonoverlapping(name.as_ptr(), destination, name.len());
+        destination.add(name.len()).write(0);
+    }
+}
+
+#[cfg(kani)]
+mod proofs;
 
 #[cfg(test)]
 mod tests {

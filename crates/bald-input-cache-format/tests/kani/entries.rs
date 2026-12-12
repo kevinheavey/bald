@@ -77,4 +77,38 @@ mod entry_proofs {
         kani::cover!(offset == 32 && len == 0, "empty final path");
         kani::cover!(end > usize::MAX as u128, "path endpoint overflow");
     }
+
+    fn read_span<'link>(data: &'link [u8], offset: usize, len: usize, align: usize) -> Option<&'link [u8]> {
+        let span = include!("../../src/span.rs");
+        span(offset, len, align)
+    }
+
+    // These are the exact offset alignments the cache reader supplies.
+    // An empty region still has to start at an aligned, in-bounds address.
+    #[kani::proof]
+    fn read_spans_require_alignment_and_a_complete_range() {
+        use super::{GsymMeta, SectionNameLength};
+        let storage: [u8; 32] = kani::any();
+        let extent = kani::any_where(|n: &usize| *n <= storage.len());
+        let data = &storage[..extent];
+        let (offset, len): (usize, usize) = kani::any();
+        let align = match kani::any::<u8>() {
+            0 => 1,
+            1 => align_of::<GsymMeta>(),
+            2 => align_of::<SectionNameLength>(),
+            _ => 8,
+        };
+        let span = read_span(data, offset, len, align);
+        let end = offset as u128 + len as u128;
+        let aligned = offset & (align - 1) == 0;
+        assert!(span.is_some() == (aligned && end <= extent as u128));
+        if let Some(bytes) = span {
+            assert!(bytes.len() == len && bytes.as_ptr() == data[offset..].as_ptr());
+        }
+        kani::cover!(align == 1 && offset == 1 && len > 0 && span.is_some(), "path starts at odd offset");
+        kani::cover!(align == 8 && offset == 4 && len == 8 && extent >= 12, "four-byte alignment is insufficient");
+        kani::cover!(align == 4 && len == 0 && offset == extent && !aligned, "misaligned empty region");
+        kani::cover!(align == 8 && len == 0 && offset == extent && aligned, "aligned empty suffix");
+        kani::cover!(aligned && end > usize::MAX as u128, "aligned endpoint overflows");
+    }
 }

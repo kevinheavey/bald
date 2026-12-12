@@ -22073,6 +22073,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
