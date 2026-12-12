@@ -32,8 +32,7 @@ pub struct Input<'ctx, 'a> {
     pub runtime_exports: BTreeSet<String>,
     pub tls_id: Option<u32>,
     pub synthetic_global_ids: &'ctx hashbrown::HashMap<SyntheticGlobal, u32>,
-    pub init_memory_id: Option<u32>,
-    pub init_flag: u64,
+    pub initializer: Option<bald_wasm_memory_types::Initializer>,
     pub global_relocs_id: Option<u32>,
     pub data_relocs_id: Option<u32>,
     pub start_id: Option<u32>,
@@ -70,8 +69,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         runtime_exports,
         tls_id,
         synthetic_global_ids,
-        init_memory_id,
-        init_flag,
+        initializer,
         global_relocs_id,
         data_relocs_id,
         start_id,
@@ -85,6 +83,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         output,
         p,
     } = input;
+    let init_memory_id = initializer.map(|init| init.id);
     let opts = patcher.opts;
     let objects = patcher.objects;
     let type_maps = patcher.type_maps;
@@ -237,7 +236,10 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         }
         Ok(())
     };
-    if opts.export_all && opts.shared_memory() && init_memory_id.is_some() {
+    if opts.export_all
+        && let Some(bald_wasm_memory_types::Initialization::Shared { flag: init_flag }) =
+            initializer.map(|init| init.action)
+    {
         let flag = "__wasm_init_memory_flag";
         ensure!(
             !export_ranks.contains_key(flag) && opts.memory_interface.export() != Some(flag),

@@ -17,9 +17,6 @@ pub struct Image<'ctx, 'a> {
     pub archive_pool: Option<ArchivePool>,
     pub commons: BTreeMap<(usize, usize), (u64, u64)>,
     pub constructors: Vec<(u32, (usize, usize))>,
-    /// Where memory layout provisionally put `__wasm_call_ctors`; the
-    /// final index, if it is emitted, is [`Layout::ctors_id`].
-    pub ctors_id: u32,
     pub data: Vec<(usize, usize)>,
     pub data_addrs: RaggedTable<Option<u64>>,
     pub data_end: u64,
@@ -33,7 +30,7 @@ pub struct Image<'ctx, 'a> {
     pub functions: Vec<(usize, usize)>,
     pub global_imports: Vec<Import<'a>>,
     pub imports: Vec<(Import<'a>, u32)>,
-    pub init_flag: u64,
+    pub init_flag: Option<u64>,
     pub memory_type: bald_wasm_memory_policy::MemoryType,
     pub libraries: Vec<bald_wasm_dso::dso::Library>,
     pub live_globals: Vec<(usize, usize)>,
@@ -57,10 +54,7 @@ pub struct Image<'ctx, 'a> {
     pub table64: bool,
     pub tag_imports: Vec<(Import<'a>, u32)>,
     pub timer: &'ctx mut bald_timing::Timer,
-    pub tls_alignment: u32,
-    pub tls_base: u64,
-    pub tls_id: Option<u32>,
-    pub tls_size: u64,
+    pub tls: bald_wasm_memory_types::TlsLayout,
     pub tls_type: u32,
     pub type_maps: Vec<Vec<u32>>,
     pub types: bald_wasm_types::types::Types,
@@ -68,11 +62,10 @@ pub struct Image<'ctx, 'a> {
     pub void_type: u32,
     pub want_ctors: bool,
     pub weak_functions: Vec<bald_wasm_object::object::Stub>,
-    pub weak_start: u32,
 }
 
 pub struct Layout<'a> {
-    pub initialize_imported_bss: bool,
+    pub initializer: Option<bald_wasm_memory_types::Initializer>,
     pub signature_stub_ids: HashSet<u64>,
     pub table_functions: Vec<u64>,
     pub got: BTreeMap<Ref, u32>,
@@ -82,11 +75,10 @@ pub struct Layout<'a> {
     pub tables: bald_wasm_tables::tables::Tables<'a>,
     pub table_ids: bald_wasm_values::values::TableIndices,
     /// Each synthetic function's index, present only when it is emitted.
-    pub ctors_id: Option<u32>,
+    pub functions: FinalFunctions,
     pub wrappers: Vec<(u32, Vec<u8>)>,
     pub wrapper_ids: HashMap<Ref, u32>,
     pub synthetic_wrapper_ids: HashMap<bald_wasm_options::SyntheticFunction, u32>,
-    pub init_memory_id: Option<u32>,
     pub data_relocs_id: Option<u32>,
     pub global_relocs_id: Option<u32>,
     pub start_id: Option<u32>,
@@ -97,12 +89,19 @@ pub struct Layout<'a> {
     pub custom_offsets: HashMap<Ref, u32>,
     pub custom_sizes: BTreeMap<String, u32>,
 }
-pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>, Layout<'a>)> {
+pub struct FinalFunctions {
+    pub ctors_id: Option<u32>,
+    pub tls_id: Option<u32>,
+    pub weak_start: u32,
+}
+pub fn prepare<'ctx, 'a>(
+    mut input: Image<'ctx, 'a>,
+    provisional: bald_wasm_memory_types::ProvisionalFunctions,
+) -> Result<(Image<'ctx, 'a>, Layout<'a>)> {
     let Image {
         ref active,
         ref commons,
         ref constructors,
-        mut ctors_id,
         ref data,
         ref defs,
         dtors,
@@ -125,7 +124,6 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
         ref synthetic_globals,
         table64,
         ref mut timer,
-        mut tls_id,
         tls_type,
         void_type,
         ref runtime_exports,
@@ -133,13 +131,12 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
         ref mut values,
         want_ctors,
         ref weak_functions,
-        mut weak_start,
         ..
     } = input;
     let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
     // wasm-ld always defines __wasm_call_ctors, and keeps it without
     // garbage collection.
-    let emit_ctors = want_ctors || !constructors.is_empty() || (!opts.gc.enabled() && !opts.relocatable());
+    let emit_ctors = want_ctors || !constructors.is_empty() || bald_wasm_memory_types::reserve_ctors(opts);
     let initialize_imported_bss = opts.memory_interface.imported()
         && !opts.emit_relocs
         && features.contains("bulk-memory")
@@ -151,9 +148,17 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
     // As in wasm-ld, shared memory initializes its data once, when there is
     // any; imported memory clears its BSS.
     // With cooperative threading, it initializes the main thread's TLS.
-    let emit_memory_init = (opts.shared_memory() && !(data.is_empty() && commons.is_empty()))
-        || initialize_imported_bss
-        || (opts.cooperative_threading() && data.iter().any(|&(oi, di)| objects[oi].data[di].tls));
+    use bald_wasm_memory_types::Initialization;
+    let action = if let Some(flag) = input.init_flag.take() {
+        Some(Initialization::Shared { flag })
+    } else if opts.cooperative_threading() && (input.tls.present() || initialize_imported_bss) {
+        Some(Initialization::Cooperative { clear_bss: initialize_imported_bss })
+    } else if initialize_imported_bss {
+        Some(Initialization::ImportedBss)
+    } else {
+        None
+    };
+    let emit_memory_init = action.is_some();
     // As in current wasm-ld, __wasm_apply_data_relocs exists only when it
     // applies a relocation: to PIC data (but TLS data under shared memory,
     // which __wasm_init_tls relocates), or a dynamic data import stored in
@@ -188,7 +193,7 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
                     })
                 }));
     let prefix_count = u32::from(emit_ctors)
-        + u32::from(tls_id.is_some())
+        + u32::from(provisional.tls_id.is_some())
         + weak_functions.len() as u32
         + u32::from(emit_memory_init)
         + u32::from(emit_data_relocs)
@@ -203,14 +208,16 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
         signature_prefix = functions.iter().take_while(|r| synthetic.contains(*r)).count();
     }
     let imported = input.imports.len() as u32;
-    let old_weak_start = weak_start;
-    let old_tls_id = tls_id;
-    let old_ctors_id = ctors_id;
-    ctors_id = imported;
-    tls_id = tls_id.map(|_| imported + u32::from(emit_ctors));
+    let bald_wasm_memory_types::ProvisionalFunctions {
+        weak_start: old_weak_start,
+        tls_id: old_tls_id,
+        ctors_id: old_ctors_id,
+    } = provisional;
+    let ctors_id = imported;
+    let tls_id = old_tls_id.map(|_| imported + u32::from(emit_ctors));
     let signature_start = imported + u32::from(emit_ctors) + u32::from(tls_id.is_some());
-    weak_start = signature_start + signature_prefix as u32;
-    let reserved_prefix = u32::from(!opts.gc.enabled() && !opts.relocatable());
+    let weak_start = signature_start + signature_prefix as u32;
+    let reserved_prefix = u32::from(bald_wasm_memory_types::reserve_ctors(opts));
     if prefix_count != reserved_prefix || !signature_stubs.is_empty() {
         for (index, &(oi, ci)) in functions.iter().enumerate() {
             function_ids[oi][ci] = Some(if index < signature_prefix {
@@ -520,12 +527,10 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
             *size = size.checked_add(custom.chunk.bytes.len().try_into()?).context("custom section overflow")?;
         }
     }
-    input.tls_id = tls_id;
-    input.weak_start = weak_start;
     Ok((
         input,
         Layout {
-            initialize_imported_bss,
+            initializer: action.map(|action| bald_wasm_memory_types::Initializer { id: init_memory_id, action }),
             signature_stub_ids,
             table_functions,
             got,
@@ -534,11 +539,10 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
             import_table,
             tables,
             table_ids,
-            ctors_id: emitted_ctors,
+            functions: FinalFunctions { ctors_id: emitted_ctors, tls_id, weak_start },
             wrappers,
             wrapper_ids,
             synthetic_wrapper_ids,
-            init_memory_id: emit_memory_init.then_some(init_memory_id),
             data_relocs_id: emit_data_relocs.then_some(data_relocs_id),
             global_relocs_id: emit_global_relocs.then_some(global_relocs_id),
             start_id: (emit_global_relocs && emit_memory_init).then_some(global_relocs_id + 1),
