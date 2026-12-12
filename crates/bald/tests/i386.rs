@@ -955,6 +955,29 @@ fn i386_pc_relative_references_to_absolute_symbols_are_refused_in_pic_output() {
     t.link_ok("defsym", &["-pie", "--defsym=dabs=0x5000"]);
 }
 
+/// `call/jmp *sym@GOT(%ebx)` turns into a direct branch only where the
+/// target moves with the image: in a PIE, one to an absolute symbol or an
+/// undefined weak one keeps its GOT slot (the direct form reached the load
+/// base plus the value), while a load from the slot still becomes the
+/// immediate value.
+#[test]
+fn i386_got_branches_to_fixed_targets_stay_indirect_in_pic_output() {
+    let Some(mut t) = T::with_tools() else { return };
+    t.cc(
+        "branch.s",
+        ".weak wfoo\n.hidden wfoo\n.text\n.globl _start\n_start:\n\
+         call *afoo@GOT(%ebx)\njmp *afoo@GOT(%ebx)\ncall *wfoo@GOT(%ebx)\nmovl afoo@GOT(%ebx), %eax\nret\n",
+        false,
+    );
+    let exe = t.link_ok("out", &["-pie", "--defsym=afoo=0x1234"]);
+    let code = Command::new("objdump").arg("-d").arg(&exe).output().unwrap();
+    let code = String::from_utf8_lossy(&code.stdout);
+    let start = code.split("<_start>:").nth(1).expect("disassembled _start");
+    let lines: Vec<&str> = start.lines().filter(|line| line.contains(":\t")).take(5).collect();
+    assert!(lines[0].contains("ff 93") && lines[1].contains("ff a3") && lines[2].contains("ff 93"), "{start}");
+    assert!(lines[3].contains("mov    $0x1234,%eax"), "{start}");
+}
+
 /// In a shared library a narrow PC-relative field or an offset from the GOT
 /// cannot reach a symbol the loader may bind elsewhere: no dynamic
 /// relocation fills it, so it is refused, as lld does. Calls through the PLT, -Bsymbolic,

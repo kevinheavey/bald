@@ -121,8 +121,10 @@ pub enum Got32Use {
     Call,
     Jump,
 }
+/// `pic` is set for a position-independent output, `moves` where the
+/// target's address moves with the load address.
 #[inline]
-pub fn got32_use(bytes: &[u8], offset: u64, pic: bool, kind: u32, addend: i64) -> Got32Use {
+pub fn got32_use(bytes: &[u8], offset: u64, (pic, moves): (bool, bool), kind: u32, addend: i64) -> Got32Use {
     if kind != R_386_GOT32X || addend != 0 {
         return Got32Use::Slot;
     }
@@ -139,6 +141,12 @@ pub fn got32_use(bytes: &[u8], offset: u64, pic: bool, kind: u32, addend: i64) -
         return Got32Use::Slot;
     }
     if kind == R_386_GOT32X {
+        // A direct branch reaches the target only where the two move
+        // together: in a position-independent image an absolute or
+        // undefined weak one stays behind the slot.
+        if opcode == 0xff && pic && !moves {
+            return Got32Use::Slot;
+        }
         if opcode == 0xff {
             return match (modrm >> 3) & 7 {
                 2 => Got32Use::Call,
@@ -146,7 +154,7 @@ pub fn got32_use(bytes: &[u8], offset: u64, pic: bool, kind: u32, addend: i64) -
                 _ => Got32Use::Slot,
             };
         }
-        if !pic && matches!(opcode, 0x8b | 0x03 | 0x0b | 0x13 | 0x1b | 0x23 | 0x2b | 0x33 | 0x3b | 0x85) {
+        if !(pic && moves) && matches!(opcode, 0x8b | 0x03 | 0x0b | 0x13 | 0x1b | 0x23 | 0x2b | 0x33 | 0x3b | 0x85) {
             return Got32Use::Immediate;
         }
     }
