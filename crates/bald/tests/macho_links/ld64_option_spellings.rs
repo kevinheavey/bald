@@ -1,4 +1,4 @@
-use crate::support::{Ld64Pairs, macho_tools};
+use crate::support::Ld64Pairs;
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -6,10 +6,7 @@ use std::path::Path;
 /// LTO link; `--lto-library` names the library bald loads.
 #[test]
 fn compatible_options_link_and_the_effective_lto_library_is_used() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("arm64", "int root(void){return 42;}", &[]);
     for flags in [
         &["--icf=safe_thunks"][..],

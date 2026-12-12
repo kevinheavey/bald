@@ -2,14 +2,10 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 
 #[test]
 fn riscv_set32_sub32_pairs_at_high_addresses_survive_cached_edits() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     for target in ["riscv32-linux-gnu", "riscv64-linux-gnu"] {
         for personality in ["ld.bfd", "ld.lld"] {
             for high in [4u64, 8, 4] {

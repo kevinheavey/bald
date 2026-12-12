@@ -61,10 +61,7 @@ fn size_of_initialized_data(image: &Image) -> u32 {
 
 #[test]
 fn gnu_pe_script_idata_is_an_import_less_images_import_table() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     std::fs::write(t.path("mini.x"), SCRIPT).unwrap();
     assemble(&t, "s", ".text\n.globl start\nstart: ret\n");
     gnu_ld(&t, &["-e", "start", "-T", "mini.x", "s.o", "-o", "s.exe"]);
@@ -80,10 +77,7 @@ fn gnu_pe_script_idata_is_an_import_less_images_import_table() {
 
 #[test]
 fn gnu_pe_default_layout_aligns_the_lookup_table_once() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\nfoo\nbar\n").unwrap();
     run(&t, "x86_64-w64-mingw32-dlltool", &["-d", "k.def", "-l", "libk.a"]);
     assemble(&t, "m", ".text\n.globl start\nstart: call foo\ncall bar\nret\n.data\n.quad start\n");

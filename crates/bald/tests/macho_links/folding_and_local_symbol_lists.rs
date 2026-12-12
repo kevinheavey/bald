@@ -1,12 +1,9 @@
-use crate::support::{Ld64Pairs, debug_map_names, macho_tools, macos11_pairs};
+use crate::support::{Ld64Pairs, debug_map_names};
 use bald_test_support_macho::image::read_at_vmaddr;
 
 #[test]
 fn icf_keeps_each_absolute_symbols_got_slot() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let code = if arch == "x86_64" {
             "leaq local_abs@GOTPCREL(%rip),%rax\nretq\n"
@@ -34,10 +31,7 @@ fn icf_keeps_each_absolute_symbols_got_slot() {
 
 #[test]
 fn folded_functions_keep_one_debug_map_entry_unless_asked() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c(
         "arm64",
         "__attribute__((noinline)) int f1(int x){return x*3+1;} __attribute__((noinline)) int f2(int x){return x*3+1;} \
@@ -59,10 +53,7 @@ fn folded_functions_keep_one_debug_map_entry_unless_asked() {
 
 #[test]
 fn local_symbol_lists_override_x_and_drop_matching_stabs() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c(
         "arm64",
         "static int s=3; static __attribute__((noinline)) int sfn(int x){return x+s;} int main(int x){return sfn(x);}",

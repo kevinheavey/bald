@@ -24,10 +24,7 @@ fn s390x_calls(image: &Path) -> Vec<String> {
 /// before `run` through the same names.
 #[test]
 fn s390x_plt_stubs_are_named_for_their_own_imports_by_binutils() {
-    if !have_all(&["clang", "s390x-linux-gnu-objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have_all(&["clang", "s390x-linux-gnu-objdump"]).then(TestDir::new) else { return };
     let lib = write(
         &t,
         "l.c",

@@ -42,10 +42,7 @@ fn bald(emulation: &str, args: &[&str], inputs: &[impl AsRef<std::ffi::OsStr>], 
 /// without DF_STATIC_TLS, so the library read the executable's TLS.
 #[test]
 fn wild_2984_aarch64_local_exec_tls_in_shared_object() {
-    if !tool_available("aarch64-linux-gnu-as") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tool_available("aarch64-linux-gnu-as").then(TestDir::new) else { return };
     let object = cross_assemble(
         &t,
         "aarch64-linux-gnu-as",
@@ -70,10 +67,7 @@ fn wild_2984_aarch64_local_exec_tls_in_shared_object() {
 /// negative DTP offset in its GOT.
 #[test]
 fn wild_2983_aarch64_local_dynamic_tls_in_static_executable() {
-    if !tool_available("aarch64-linux-gnu-as") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tool_available("aarch64-linux-gnu-as").then(TestDir::new) else { return };
     let object = cross_assemble(
         &t,
         "aarch64-linux-gnu-as",
@@ -180,10 +174,7 @@ fn wild_2916_riscv_relocatable_link_keeps_alignment_padding_consistent() {
 /// RISC-V `jal ra, 0`.
 #[test]
 fn wild_2053_riscv_jal_to_address_zero() {
-    if !tool_available("riscv64-linux-gnu-as") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tool_available("riscv64-linux-gnu-as").then(TestDir::new) else { return };
     let object =
         cross_assemble(&t, "riscv64-linux-gnu-as", &[], "test.s", ".text\n.globl _start\n_start:\njal ra, 0\nret\n");
     assert_success(&bald("elf64lriscv", &["-nostdlib"], &[&object], &t.path("test.out")));

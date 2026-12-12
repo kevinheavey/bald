@@ -74,10 +74,7 @@ const TLS: &str = ".globl _start\n.section .text._start,\"ax\",@progbits\n_start
 /// in both modes, not 0 less the TLS block's address.
 #[test]
 fn dtp_offsets_to_collected_variables_are_tombstoned() {
-    if !ready(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang"]).then(TestDir::new) else { return };
     // `live` keeps the TLS segment; `_start` references it.
     let source = format!(
         "{TLS}.section .text._start\nmovl %fs:live@tpoff, %eax\n\
@@ -123,10 +120,7 @@ fn absolute_debug_references_to_tls_follow_the_mode() {
 /// `.debug_ranges` tombstone, 1, so a range list does not end early.
 #[test]
 fn zdebug_ranges_take_the_debug_ranges_tombstone() {
-    if !ready(&["clang", "objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang", "objcopy"]).then(TestDir::new) else { return };
     let source = ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: .long 0\n\
         .section .text.dead,\"ax\",@progbits\ndead: ret\n\
         .section .debug_ranges,\"\",@progbits\n.quad dead\n.quad dead+1\n.fill 256,1,0\n\
@@ -150,10 +144,7 @@ fn zdebug_ranges_take_the_debug_ranges_tombstone() {
 /// its contents (`ch_addralign`), not the compressed header's.
 #[test]
 fn compressed_strings_merge_at_their_content_alignment() {
-    if !ready(&["clang", "objcopy"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang", "objcopy"]).then(TestDir::new) else { return };
     let strings: String = (0..64).map(|i| format!(".asciz \"s{i}\"\n")).collect();
     let source = format!(
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: ret\n\
@@ -180,10 +171,7 @@ fn compressed_strings_merge_at_their_content_alignment() {
 /// `.gdb_index`), but only `.debug*` under `ld.lld`, as each linker does.
 #[test]
 fn strip_debug_drops_each_flavors_debugging_sections() {
-    if !ready(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang"]).then(TestDir::new) else { return };
     let names = [".debug_info", ".debug.custom", ".debugfoo", ".line", ".gnu.linkonce.wi.x", ".gdb_index", ".zdebugx"];
     let mut source = String::from(".globl _start\n.text\n_start: ret\n");
     for name in names {

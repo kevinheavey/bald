@@ -28,12 +28,12 @@ v:
 	.long 1
 "#;
 
-fn tools() -> bool {
+fn setup() -> Option<P> {
     if !has("llvm-mc") || !has("llvm-readobj") || !has("llvm-nm") {
         eprintln!("skipping: llvm-mc, llvm-readobj or llvm-nm missing");
-        return false;
+        return None;
     }
-    true
+    Some(P::new())
 }
 
 fn bald_gnu(out: &Path, inputs: &[&Path]) {
@@ -65,10 +65,7 @@ fn nm(image: &Path) -> Vec<(String, String, String)> {
 /// `.text` and defined the size).
 #[test]
 fn gnu_pe_default_script_places_crt_and_ctor_tables_in_rdata() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = setup() else { return };
     let object = t.assemble("ctors", TRIPLE, CTOR_OBJECT);
     let image = t.path("ctors.exe");
     bald_gnu(&image, &[&object]);
@@ -92,10 +89,7 @@ fn gnu_pe_default_script_places_crt_and_ctor_tables_in_rdata() {
 /// DLLs).
 #[test]
 fn gnu_pe_linker_version_names_gnu_ld() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = setup() else { return };
     let object = t.assemble("version", TRIPLE, CTOR_OBJECT);
     let image = t.path("version.exe");
     bald_gnu(&image, &[&object]);
@@ -111,10 +105,7 @@ fn gnu_pe_linker_version_names_gnu_ld() {
 /// DWARF reports the same value (1024 for both objects below).
 #[test]
 fn gnu_pe_size_of_initialized_data_excludes_debug_sections() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = setup() else { return };
     let body = "\t.text\n\t.globl entry\nentry:\n\tmovl $42, %eax\n\tretq\n\t.data\nv:\t.long 1\n";
     let plain = t.assemble("plain", TRIPLE, body);
     let debug = t.assemble("debug", TRIPLE, &format!("{body}\t.section .debug_info,\"dr\"\n\t.fill 5000,1,7\n"));
@@ -134,10 +125,7 @@ fn gnu_pe_size_of_initialized_data_excludes_debug_sections() {
 /// without `--build-id` or `--pdb`.
 #[test]
 fn ld_lld_mingw_debug_directory_lives_in_buildid_section() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = setup() else { return };
     let object = t.assemble("buildid", TRIPLE, CTOR_OBJECT);
     let reference = reference_lld_path(Flavor::LdLld);
     let ld_lld = bald_as(t.dir.path(), "ld.lld");
@@ -160,10 +148,7 @@ fn ld_lld_mingw_debug_directory_lives_in_buildid_section() {
 /// image without a `.text` (`/MERGE:.text=mycode`) gets 0 and 0.
 #[test]
 fn lld_size_of_code_counts_only_the_text_section() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = setup() else { return };
     let object = t.assemble(
         "code",
         "x86_64-pc-windows-msvc",

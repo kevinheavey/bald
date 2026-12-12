@@ -145,6 +145,14 @@ pub(crate) fn macho_tools() -> bool {
     ok
 }
 
+pub(crate) fn lld_pairs() -> Option<LldPairs> {
+    macho_tools().then(LldPairs::new)
+}
+
+pub(crate) fn macos11_fixture() -> Option<LldPairs> {
+    macho_tools().then(macos11_pairs)
+}
+
 pub(crate) fn macos11_pairs() -> LldPairs {
     let t = LldPairs::new();
     t.set_version("11");
@@ -169,6 +177,10 @@ pub(crate) struct Ld64Pairs {
 pub(crate) const MACOS13: [&str; 3] = ["macos", "13", "13"];
 
 impl Ld64Pairs {
+    pub(crate) fn with_tools() -> Option<Self> {
+        macho_tools().then(Self::new)
+    }
+
     pub(crate) fn new() -> Self {
         let t = Ld64Pairs { md: Md::new(), serial: Cell::new(0) };
         make_file_link(bald_executable(), t.path("ld64.lld")).unwrap();

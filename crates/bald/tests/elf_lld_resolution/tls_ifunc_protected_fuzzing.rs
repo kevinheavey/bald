@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -48,10 +47,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<(
 /// itself: the glob then matches only the versioned `var1@V1` entry.)
 #[test]
 fn lld_undefined_glob_matching_only_a_weak_shared_definition_keeps_an_as_needed_library_unneeded() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-readelf"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "x", "__attribute__((weak)) int var1 = 172;\nint dfn(void) { return 1; }\n");
     compile(
@@ -87,10 +83,7 @@ fn lld_undefined_glob_matching_only_a_weak_shared_definition_keeps_an_as_needed_
 /// before the shared library, and with `--start-lib`.
 #[test]
 fn lld_weak_hidden_reference_does_not_bind_to_a_shared_definition_a_later_reference_extracts() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "s", "int fn1(void) { return 1; }\n");
     compile(&dir, "a", "int fn1(void) { return 2; }\n", &[]);
@@ -128,10 +121,7 @@ fn lld_weak_hidden_reference_does_not_bind_to_a_shared_definition_a_later_refere
 /// to the wrapper.
 #[test]
 fn lld_lto_wrap_of_an_unreferenced_bitcode_definition_needs_no_wrapper() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,
@@ -159,10 +149,7 @@ fn lld_lto_wrap_of_an_unreferenced_bitcode_definition_needs_no_wrapper() {
 /// };`) LLD links and writes `api_b` as a weak import.
 #[test]
 fn lld_version_script_name_left_lazy_by_a_weak_reference_is_not_undefined() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,

@@ -3,7 +3,7 @@
 //! are enabled), and an unrecognized `.drectve` option is quoted the way
 //! `pe-dll.c` quotes it, without the section's NUL padding.
 
-use bald_test_support_pe::pe::{P, has, tools};
+use bald_test_support_pe::pe::P;
 use std::process::{Command, Output};
 
 fn assemble(t: &P, arch: &str, name: &str, source: &str) {
@@ -36,10 +36,7 @@ fn size_of_headers(t: &P, image: &str) -> u32 {
 
 #[test]
 fn gnu_pe_size_of_headers_is_exact() {
-    if !tools() || !has("x86_64-w64-mingw32-as") || !has("i686-w64-mingw32-as") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as", "i686-w64-mingw32-as"]) else { return };
     // 16 section headers for PE32, 15 for PE32+: both fit in 0x400 bytes
     // only without a spare .reloc slot.
     let sections = |count: usize, entry: &str| {
@@ -62,10 +59,7 @@ fn gnu_pe_size_of_headers_is_exact() {
 
 #[test]
 fn gnu_pe_unrecognized_drectve_is_quoted_like_gnu() {
-    if !tools() || !has("x86_64-w64-mingw32-as") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as"]) else { return };
     assemble(&t, "x86_64", "d", ".section .drectve\n.ascii \" -foo -bar:1 -export:g\"\n.text\n.globl g\ng: ret\n");
     assemble(&t, "x86_64", "n", ".section .drectve\n.ascii \" -foo\"\n.balign 8, 0\n.text\n.globl g\ng: ret\n");
     let warnings = |object: &str| {
@@ -84,10 +78,7 @@ fn gnu_pe_unrecognized_drectve_is_quoted_like_gnu() {
 /// e_maxalloc 0xffff and e_sp 0xb8.
 #[test]
 fn gnu_pe_dos_header_matches_bfd() {
-    if !tools() || !has("x86_64-w64-mingw32-as") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-as"]) else { return };
     assemble(&t, "x86_64", "s", ".text\n.globl start\nstart: ret\n");
     gnu_ld(&t, &["-m", "i386pep", "-e", "start", "s.o", "-o", "s.exe"]);
     let bytes = std::fs::read(t.path("s.exe")).unwrap();
@@ -99,10 +90,7 @@ fn gnu_pe_dos_header_matches_bfd() {
 /// `.eh_frame` statement.
 #[test]
 fn gnu_pe_i386_build_id_precedes_eh_frame() {
-    if !tools() || !has("i686-w64-mingw32-as") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["i686-w64-mingw32-as"]) else { return };
     assemble(
         &t,
         "i686",

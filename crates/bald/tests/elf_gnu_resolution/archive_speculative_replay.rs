@@ -3,16 +3,12 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_base::elf_tools::available;
 use std::collections::HashSet;
 use std::process::Command;
 
 #[test]
 fn contested_large_batch_replays_late_references_and_keeps_the_eager_weak_winner() {
-    if !available("cc") || !available("ar") || !available("ld") || !available("llvm-nm") {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::with_tools_quiet(&["cc", "ar", "ld", "llvm-nm"]) else { return };
     let mut root = String::from(
         ".text\n.globl _start\n_start: call entry; mov %eax,%edi; mov $60,%eax; syscall\n\
          .weak hook\nhook: mov $42,%eax; ret\n.data\n",

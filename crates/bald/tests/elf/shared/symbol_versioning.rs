@@ -22,12 +22,12 @@ fn link_versioned(t: &TestDir, name: &str, source: &str, script: &str, flags: &[
     Ok(dynsym_defined(&library))
 }
 
-fn versioning_host() -> bool {
+fn versioning_fixture() -> Option<TestDir> {
     if !elf_x86_64_host() || !glibc_static_available() {
         eprintln!("skipping: x86-64 C toolchain unavailable");
-        return false;
+        return None;
     }
-    true
+    Some(TestDir::new())
 }
 
 const TWO_VERSIONS: &str = "int foo_v1(void) { return 1; }\n\
@@ -38,10 +38,7 @@ const TWO_VERSIONS: &str = "int foo_v1(void) { return 1; }\n\
 
 #[test]
 fn symver_names_are_hidden_only_by_their_own_version_node() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     // V1's `local: *` hides foo@V1, which belongs to V1, but not foo@@V2:
     // a wildcard in one node never reaches another node's versioned name.
     let script = "V1 { global: bar; local: *; };\nV2 { } V1;\n";
@@ -56,10 +53,7 @@ fn symver_names_are_hidden_only_by_their_own_version_node() {
 
 #[test]
 fn no_undefined_version_accepts_names_defined_by_symver() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let flags = ["-Wl,--no-undefined-version"];
     let script = "V1 { global: foo; bar; }; V2 { global: foo; } V1;\n";
     assert_eq!(
@@ -77,10 +71,7 @@ fn no_undefined_version_accepts_names_defined_by_symver() {
 
 #[test]
 fn symver_definition_needs_a_declared_version() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let source = "int foo_v3(void) { return 3; }\n\
         __asm__(\".symver foo_v3,foo@@VER_X\");\n\
         int bar(void) { return 10; }\n";
@@ -93,10 +84,7 @@ fn symver_definition_needs_a_declared_version() {
 
 #[test]
 fn unresolved_versioned_references_are_errors_even_when_weak() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     // A weak reference to foo@VER_NOPE that no input provides cannot become
     // an unversioned import, in a library or an executable.
     let reference = "extern int foo_ref(void) __attribute__((weak));\n\
@@ -116,10 +104,7 @@ fn unresolved_versioned_references_are_errors_even_when_weak() {
 
 #[test]
 fn default_symver_versions_only_what_the_script_leaves_unversioned() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let source = "int foo(void) { return 1; }\nint bar(void) { return 2; }\n";
     let flags = ["-Wl,--default-symver", "-Wl,-soname,libx.so"];
     // The script's `local: *` still hides bar; the soname is not a `global: *`.
@@ -131,10 +116,7 @@ fn default_symver_versions_only_what_the_script_leaves_unversioned() {
 
 #[test]
 fn one_name_has_one_default_version() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let script = "V1 { global: *; };\nV2 { } V1;\n";
     // Two defaults of foo are refused, as GNU ld refuses them.
     let source = "int a(void) { return 1; }\nint b(void) { return 2; }\n\
@@ -151,10 +133,7 @@ fn one_name_has_one_default_version() {
 
 #[test]
 fn extern_cpp_patterns_fall_back_to_names_that_do_not_demangle() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let source = "int main_api(void) { return 1; }\nint other(void) { return 2; }\n";
     let script = "V { global: extern \"C++\" { main_api; }; local: *; };\n";
     assert_eq!(link_versioned(&t, "plain.c", source, script, &[]).unwrap(), "GLOBAL main_api@@V");
@@ -162,10 +141,7 @@ fn extern_cpp_patterns_fall_back_to_names_that_do_not_demangle() {
 
 #[test]
 fn extern_cpp_patterns_match_libiberty_special_names() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let source = "namespace ns {\n\
         struct A { virtual ~A(); virtual int f(); };\n\
         struct B : virtual A { int f() override; };\n\
@@ -214,10 +190,7 @@ fn symtab_binding(path: &std::path::Path, name: &str) -> (String, String, usize,
 
 #[test]
 fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let source = "__attribute__((visibility(\"hidden\"))) int hid(void) { return 1; }\n\
         __attribute__((visibility(\"internal\"))) int intern(void) { return 2; }\n\
         __attribute__((visibility(\"protected\"))) int prot(void) { return 3; }\n\
@@ -297,10 +270,7 @@ fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
 
 #[test]
 fn relocatable_links_keep_unprovided_versioned_references() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     // glibc compat pinning: `ld -r` leaves memcpy@GLIBC_2.2.5 undefined for
     // the final link to bind, as GNU ld and lld do.
     let source = "#include <string.h>\n\
@@ -334,10 +304,7 @@ fn relocatable_links_keep_unprovided_versioned_references() {
 
 #[test]
 fn version_script_nodes_inherit_across_files() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     // The scripts merge before their nodes are checked, as in GNU ld and
     // lld: VER_2 in the second file may name VER_1 from the first.
     let second = t.path("second.map");
@@ -359,10 +326,7 @@ fn version_script_nodes_inherit_across_files() {
 
 #[test]
 fn compat_symver_replaces_the_plain_definition() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     // glibc's compat_symbol: `.symver foo,foo@V1` leaves foo beside foo@V1.
     // GNU ld makes foo foo@V1 whatever the script says (lld exports
     // foo@@V2 too when the script binds foo to V2).
@@ -383,10 +347,7 @@ fn compat_symver_replaces_the_plain_definition() {
 /// to foo still reach it (lld rebinds them to foo@V1).
 #[test]
 fn compat_symver_keeps_a_different_plain_definition() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let old = compile_with(
         &t,
         "cc",
@@ -428,10 +389,7 @@ fn compat_symver_keeps_a_different_plain_definition() {
 /// there would be a second definition of foo).
 #[test]
 fn relocatable_link_keeps_a_reference_beside_its_default_version() {
-    if !versioning_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = versioning_fixture() else { return };
     let v2 = compile_with(
         &t,
         "cc",

@@ -285,10 +285,7 @@ fn gnu_gc_drops_the_cie_and_personality_of_collected_functions() {
 /// missing".
 #[test]
 fn lld_mingw_i386_needs_the_decorated_runtime_relocator() {
-    if !have(&["clang", "llvm-dlltool"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["clang", "llvm-dlltool"]).then(Case::new) else { return };
     case.write("p.def", "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n");
     case.tool("llvm-dlltool", &["-m", "i386", "-d", "p.def", "-l", "p.lib"]);
     case.write(

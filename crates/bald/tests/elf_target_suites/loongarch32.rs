@@ -572,10 +572,7 @@ fn static_programs_run_on_la64_qemu() {
 
 #[test]
 fn packed_relative_relocations_follow_the_selected_personality() {
-    if !tools() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = tools().then(T::new) else { return };
     let pie = t.program(true, &[]);
     let flags = ["-static", "-pie", "--no-dynamic-linker", "-z", "pack-relative-relocs"];
     let gnu = t.link(&bald(), &[&["-flavor", "ld.bfd"][..], &flags].concat(), &pie, "gnu_relr");
@@ -661,10 +658,7 @@ fn relaxation_matches_mold() {
 /// load exactly the .got.plt slot their JUMP_SLOT fills.
 #[test]
 fn shared_library_matches_lld() {
-    if !tools() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = tools().then(T::new) else { return };
     let src = LIB_C.replace("int lib_ifunc(void)", "static int lib_ifunc(void)");
     let obj = t.cc("lib", &src, &["-fPIC"]);
     let ours = t.link(&bald(), &["-shared"], std::slice::from_ref(&obj), "ours.so");
@@ -728,10 +722,7 @@ fn shared_library_matches_lld() {
 /// links and runs.
 #[test]
 fn relocatable_output_links_again() {
-    if !tools() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = tools().then(T::new) else { return };
     let exe = t.program(false, &[]);
     let combined = t.link(&bald(), &["-r"], &exe[1..], "combined.o");
     let header = readelf(&["-hrW"], &combined);
@@ -747,10 +738,7 @@ fn relocatable_output_links_again() {
 /// widths, and a local-exec access in a shared object.
 #[test]
 fn refusals_are_named() {
-    if !tools() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = tools().then(T::new) else { return };
     // bald's diagnostics for a link it must refuse.
     let refused = |args: &[&str], inputs: &[&Path], out: &str| {
         let r = Command::new(bald()).args(args).args(inputs).arg("-o").arg(t.path(out)).output().unwrap();

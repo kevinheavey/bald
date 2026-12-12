@@ -4,8 +4,8 @@ use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-fn tools() -> bool {
-    ["llvm-mc", "llvm-lib", "llvm-readobj", "llvm-objdump"].into_iter().all(available)
+fn setup() -> Option<TestDir> {
+    ["llvm-mc", "llvm-lib", "llvm-readobj", "llvm-objdump"].into_iter().all(available).then(TestDir::new)
 }
 
 fn assemble(dir: &Path, name: &str, source: &str) -> String {
@@ -105,10 +105,7 @@ main:   adrp x16, __imp_imp
 /// even when only `__imp_imp` is referenced.
 #[test]
 fn a34_pearm64_03_unreferenced_import_thunks_are_kept_without_gc() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let main = assemble(&dir, "main", MAIN_VIA_IMP_SLOT);
     let lib = import_lib(&dir, "d.dll", &["imp"]);
@@ -140,10 +137,7 @@ __delayLoadHelper2:
 /// x16` (0x74 bytes).
 #[test]
 fn a34_pearm64_04_arm64_delay_load_code_is_lld_tail_merge() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let main = assemble(&dir, "main", ".text\n.globl main\n.p2align 2\nmain: b imp\n");
     let helper = assemble(&dir, "helper", DELAY_HELPER);
@@ -168,10 +162,7 @@ fn a34_pearm64_04_arm64_delay_load_code_is_lld_tail_merge() {
 /// `.data` gets every module handle, then every DLL's address table.
 #[test]
 fn a34_pearm64_05_delay_load_tables_are_grouped_by_kind() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let main = assemble(&dir, "main", ".text\n.globl main\n.p2align 2\nmain: bl imp\nbl other\nb eimp\n");
     let helper = assemble(&dir, "helper", DELAY_HELPER);
@@ -231,10 +222,7 @@ __guard_dispatch_icall_fptr: .xword 0
 /// input sections that `.gfids$y` lists.
 #[test]
 fn a34_pearm64_06_cfg_aligns_entry_exports_and_thunks() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let object = assemble(
         &dir,
@@ -282,10 +270,7 @@ tab:    .xword imp
 /// `.rdata` the Import Directory starts at the export data's end rounded to 4.
 #[test]
 fn a34_pearm64_07_import_directory_is_four_byte_aligned() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let main = assemble(&dir, "main", ".text\n.globl main\n.p2align 2\nmain: bl imp\nb eimp\n");
     let d = import_lib(&dir, "d.dll", &["imp"]);
@@ -311,10 +296,7 @@ fn a34_pearm64_07_import_directory_is_four_byte_aligned() {
 /// existing thunk is reused only when it is in range with that margin.
 #[test]
 fn a34_pearm64_08_range_thunk_pass_uses_lld_margin() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let object = assemble(
         &dir,
@@ -359,10 +341,7 @@ far: ret
 /// branch out of range, adding an island and an extra hop for every branch.
 #[test]
 fn a34_pearm64_09_branch_to_an_import_thunk_in_reach_needs_no_island() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let lib = import_lib(&dir, "dso.dll", &["dso_f"]);
     let object = assemble(
@@ -396,10 +375,7 @@ fn ld_lld(dir: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn a34_pearm64_09_narrow_pseudo_relocation_warning_is_lld_text() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let object = assemble(
         &dir,
@@ -443,10 +419,7 @@ fn string_table(image: &Path) -> (u32, Vec<(u32, String)>) {
 /// is a suffix of another into it and orders the strings by reversed name.
 #[test]
 fn a34_pearm64_12_image_string_table_merges_tails() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let object = assemble(
         &dir,
@@ -468,10 +441,7 @@ fn a34_pearm64_12_image_string_table_merges_tails() {
 /// picks the CRT entry.
 #[test]
 fn a34_pearm64_13_ambiguous_mains_warn() {
-    if !tools() {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
     let object = assemble(
         &dir,

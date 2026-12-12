@@ -4,16 +4,13 @@
 //! extra runs, as every link against MinGW import libraries does.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn empty_contributions_do_not_split_map_runs() {
-    if !available("clang") {
-        eprintln!("skipping: clang required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(t.path("a.s"), ".text\n.globl mainx\nmainx: ret\n.data\n.long 1\n.bss\n.zero 16\n").unwrap();
     std::fs::write(t.path("b.s"), ".text\n.globl f\nf: ret\n.data\n.bss\n").unwrap();
     for name in ["a", "b"] {

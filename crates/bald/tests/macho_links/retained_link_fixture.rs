@@ -47,6 +47,10 @@ pub(crate) struct RetainedLinks {
 }
 
 impl RetainedLinks {
+    pub(crate) fn with_tools() -> Option<Self> {
+        crate::support::macho_tools().then(Self::new)
+    }
+
     pub(crate) fn new() -> Self {
         let t = RetainedLinks { md: Md::new(), serial: Cell::new(0) };
         make_file_link(bald_executable(), t.path("ld64.lld")).unwrap();

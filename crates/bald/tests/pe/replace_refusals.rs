@@ -347,10 +347,7 @@ fn stale_re_placing_states_are_refused() {
 /// A name a patch's object stops defining loses its PDB public symbol.
 #[test]
 fn removed_names_lose_their_public_symbols() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let pdb = format!("/pdb:{}", t.path("app.pdb").display());
     let extra = ["/debug:full", pdb.as_str()];
     let flags = ["-g", "-gcodeview", "-O0"];
@@ -371,10 +368,7 @@ fn removed_names_lose_their_public_symbols() {
 /// `--pdb` rule).
 #[test]
 fn gnu_style_patches_flag_code_publics_as_functions() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let pdb = t.path("app.pdb");
     let link = || {
         let out = Command::new(bald_executable())
@@ -420,10 +414,7 @@ fn gnu_style_patches_flag_code_publics_as_functions() {
 /// sections too, as a full link leaves them.
 #[test]
 fn patches_that_drop_reloc_drop_it_from_the_pdb() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let pdb = format!("/pdb:{}", t.path("app.pdb").display());
     let extra = ["/debug:full", pdb.as_str()];
     let flags = ["-g", "-gcodeview", "-O0"];
@@ -1027,10 +1018,7 @@ fn new_references_to_names_a_later_object_defines_link_in_full() {
 /// path is the same input, so an edit still patches.
 #[test]
 fn repeated_libraries_still_patch() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-lib"]) else { return };
     let helper = cc(&t, "h.c", "int helper(int x){return x*3;}");
     let library = t.llvm_lib("helper.lib", &[&helper]);
     let body = |n: u32| {
@@ -1090,10 +1078,7 @@ fn compiled_moved_functions_keep_their_callers_in_place() {
 /// callers of all of them, rather than one retry of the whole patch each.
 #[test]
 fn every_moved_function_brings_its_callers_in_one_replay() {
-    if !tools() || !has("llvm-objcopy") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-objcopy"]) else { return };
     let flags = ["-O0", "-fno-function-sections"];
     let body = |n: usize| {
         t.cc_flags(
@@ -1177,10 +1162,7 @@ fn discarded_initializer_copies_leave_the_crt_table_alone() {
 /// starts: it keeps it there, and the edit patches.
 #[test]
 fn first_member_edits_keep_ordered_comdats() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-lib"]) else { return };
     let main = cc(
         &t,
         "a.cpp",

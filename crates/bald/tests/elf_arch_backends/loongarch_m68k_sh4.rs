@@ -100,8 +100,8 @@ impl Case {
     }
 }
 
-fn tools() -> bool {
-    available("llvm-mc") && available("llvm-readelf")
+fn setup() -> Option<Case> {
+    (available("llvm-mc") && available("llvm-readelf")).then(Case::new)
 }
 
 /// GNU ld 2.44 and LLD 23 give the output `.eh_frame` the largest alignment of
@@ -109,10 +109,7 @@ fn tools() -> bool {
 /// and the rest: `sh_addralign` 4 for crt1.o's, GCC's and LLVM's `.eh_frame`).
 #[test]
 fn a34_minorarch_01_eh_frame_keeps_word_alignment_on_elfclass32() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = setup() else { return };
     let obj =
         case.asm("m68k-linux-gnu", "e", ".text\n.globl f\n.type f,@function\nf:\n.cfi_startproc\n rts\n.cfi_endproc\n");
     assert_eq!(case.section(&obj, ".eh_frame").map(|s| s.1), Some(4), "input alignment");
@@ -154,10 +151,7 @@ l:	.word 2
 /// pair.
 #[test]
 fn a34_minorarch_02_loongarch_extreme_tls_gd_ld_halves_allocate_no_address_slot() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = setup() else { return };
     let obj = case.asm("loongarch64-linux-gnu", "x", LOONGARCH_EXTREME_GD_LD);
     for (flavor, got_size) in [("ld", 0x28), ("ld.lld", 0x20)] {
         let out = format!("x-{flavor}.so");
@@ -187,10 +181,7 @@ fn loongarch_plt_call(case: &Case) -> String {
 /// `.symtab`, as it lists `_GLOBAL_OFFSET_TABLE_`. LLD 23 defines neither.
 #[test]
 fn a34_minorarch_04_gnu_loongarch_lists_the_procedure_linkage_table_symbol() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = setup() else { return };
     let main = loongarch_plt_call(&case);
     case.link("ld", &[&main, "libext.so", "-o", "plt.out"]);
     let plt = case.section_index("plt.out", ".plt");
@@ -207,10 +198,7 @@ fn a34_minorarch_04_gnu_loongarch_lists_the_procedure_linkage_table_symbol() {
 /// whether or not an input names it (ld/emultempl/elf.em). LLD 23 does not.
 #[test]
 fn a34_minorarch_05_gnu_eh_frame_hdr_symbol_is_always_listed() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = setup() else { return };
     let main = loongarch_plt_call(&case);
     case.link("ld", &["--eh-frame-hdr", &main, "libext.so", "-o", "hdr.out"]);
     let hdr = case.section_index("hdr.out", ".eh_frame_hdr");
@@ -364,10 +352,7 @@ fn a34_minorarch_06_m68k_narrow_got_offsets_get_the_first_slots() {
 /// for position-dependent ones (`bfd_link_pic` gates the record there).
 #[test]
 fn a34_minorarch_07_executable_own_tls_module_id_is_a_constant() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = setup() else { return };
     let lib = case.asm(
         "loongarch64-linux-gnu",
         "tlslib",
@@ -412,10 +397,7 @@ fn a34_minorarch_07_executable_own_tls_module_id_is_a_constant() {
 /// `jirl` gets `$zero` as base.
 #[test]
 fn a34_minorarch_08_gnu_loongarch_call_of_undefined_weak_jumps_to_zero() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = setup() else { return };
     let obj = case.asm(
         "loongarch64-linux-gnu",
         "weakcall",

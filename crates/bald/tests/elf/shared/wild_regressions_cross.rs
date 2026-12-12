@@ -239,10 +239,7 @@ fn wild_2991_riscv_align_padding_past_section_end() {
 /// the linker panicked; LLD and mold link them.
 #[test]
 fn wild_2993_riscv_tlsdesc_relocations() {
-    if !clang_targets("riscv64-linux-gnu") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets("riscv64-linux-gnu").then(TestDir::new) else { return };
     let flags =
         ["--target=riscv64-linux-gnu", "-O2", "-fPIC", "-mtls-dialect=desc", "-ffreestanding", "-fno-stack-protector"];
     let src = t.path("tls.c");
@@ -268,10 +265,7 @@ fn wild_2993_riscv_tlsdesc_relocations() {
 /// while writing the relaxed section.
 #[test]
 fn wild_3015_riscv_out_of_order_relaxation_relocations() {
-    if !clang_targets("riscv64-linux-gnu") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets("riscv64-linux-gnu").then(TestDir::new) else { return };
     let source = ".option norvc\n.section .text,\"ax\",@progbits\n.globl _start\n_start:\n\
                   .4byte 0x00000097\n.4byte 0x000080e7\n.4byte 0x00000097\n.4byte 0x000080e7\ntarget:\nret\n\
                   .reloc _start + 8, R_RISCV_CALL, target\n.reloc _start + 8, R_RISCV_RELAX\n\

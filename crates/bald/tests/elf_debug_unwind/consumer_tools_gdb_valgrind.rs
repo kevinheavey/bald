@@ -4,7 +4,6 @@ use std::process::Command;
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 
 /// `-z noseparate-code` is LLD's own default (projects pass it explicitly to
 /// undo distribution configs or for size). LLD 23 then keeps every read-only
@@ -19,11 +18,9 @@ use bald_test_support_base::elf_tools::available;
 /// full stack.
 #[test]
 fn lld_noseparate_code_read_only_data_keeps_valgrind_unwinding() {
-    if !available("clang") || !available("valgrind") {
-        eprintln!("skipping: clang or valgrind missing");
+    let Some(tmp) = TestDir::requiring(&["clang", "valgrind"], "clang or valgrind missing") else {
         return;
-    }
-    let tmp = TestDir::new();
+    };
     let dir = tmp.dir.path().to_path_buf();
     let src = dir.join("t.c");
     std::fs::write(

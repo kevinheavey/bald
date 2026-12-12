@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -110,11 +109,9 @@ SECTIONS
 /// ld does, rather than LLD's PROGBITS zeros (LLD #108482).
 #[test]
 fn lld_heap_after_a_bss_holding_only_the_linker_bss_stays_writable() {
-    if !available("clang") || !available("readelf") {
-        eprintln!("skipping: clang or readelf is missing");
+    let Some(t) = TestDir::requiring(&["clang", "readelf"], "clang or readelf is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = clang(
         &t,
         "thumbv7m-none-eabi",
@@ -143,11 +140,9 @@ fn lld_heap_after_a_bss_holding_only_the_linker_bss_stays_writable() {
 /// a non-empty one) bald matches LLD.
 #[test]
 fn lld_section_after_an_empty_bss_loads_at_its_vma_not_the_data_lma() {
-    if !available("clang") || !available("readelf") {
-        eprintln!("skipping: clang or readelf is missing");
+    let Some(t) = TestDir::requiring(&["clang", "readelf"], "clang or readelf is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = clang(
         &t,
         "thumbv7m-none-eabi",
@@ -179,11 +174,9 @@ fn lld_section_after_an_empty_bss_loads_at_its_vma_not_the_data_lma() {
 /// `AT`. GNU mode links.
 #[test]
 fn lld_overlay_after_text_at_sizeof_headers_links() {
-    if !available("clang") {
-        eprintln!("skipping: clang is missing");
+    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = clang(
         &t,
         "x86_64-unknown-linux-gnu",
@@ -215,11 +208,9 @@ fn lld_overlay_after_text_at_sizeof_headers_links() {
 /// mode).
 #[test]
 fn gnu_skipped_provide_does_not_need_its_provided_operand() {
-    if !available("as") || !available("nm") {
-        eprintln!("skipping: as or nm is missing");
+    let Some(t) = TestDir::requiring(&["as", "nm"], "as or nm is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write(&t, "rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
     let out = Command::new("as").arg(&src).arg("-o").arg(t.path("rt.o")).output().expect("run as");
     assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));

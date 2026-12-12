@@ -100,10 +100,7 @@ const NOCOMBRELOC_SCRIPT: &str = r#"SECTIONS
 /// and RISC-V with their 2.44 scripts.
 #[test]
 fn gnu_nocombreloc_script_keeps_dynamic_relocations_in_one_run() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("nocombreloc.x"), NOCOMBRELOC_SCRIPT).unwrap();
     std::fs::write(
         t.path("p.c"),
@@ -172,10 +169,7 @@ fn glibc_shlib_lds(verbose: &str) -> String {
 /// PT_GNU_RELRO. With GNU ld 2.44 the sections land inside PT_GNU_RELRO.
 #[test]
 fn glibc_shlib_lds_from_verbose_keeps_libio_vtables_in_relro() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     let verbose = Command::new(driver_dir(&t, &["ld"]).join("ld"))
         .env("BALD_CACHE", "0")
         .args(["-shared", "-O1", "-z", "relro", "--verbose"])

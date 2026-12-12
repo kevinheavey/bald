@@ -1,4 +1,4 @@
-use crate::support::{Ld64Pairs, MACOS13, header_section, macho_tools, section_bytes};
+use crate::support::{Ld64Pairs, MACOS13, header_section, section_bytes};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::chained_imports;
 use bald_test_support_macho::lld_pairs::Image;
@@ -6,10 +6,7 @@ use bald_test_support_macho::macho::{assert_success, llvm_tool};
 
 #[test]
 fn created_pieces_append_to_one_output_section() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.asm(
         ".text\n.globl _entry\n_entry:ret\n.data\n.globl _d\n_d:.byte 1,2,3,4\n.zerofill __DATA,__bss,_z,4,2\n\
          .section __TEXT,__info_plist\n.asciz \"obj\"\n",
@@ -73,10 +70,7 @@ fn created_pieces_append_to_one_output_section() {
 
 #[test]
 fn renames_apply_to_input_and_synthetic_sections_in_order() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("arm64", "extern int ext; int *const cp=&ext; int d=7; int main(void){return *cp+d;}", &[]);
     for (flags, expected) in [
         (
@@ -115,10 +109,7 @@ fn renames_apply_to_input_and_synthetic_sections_in_order() {
 
 #[test]
 fn renamed_pieces_merge_and_relocations_follow_them() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.asm(
         ".text\n.globl _main\n_main: ret\n.data\n.globl _dd\n_dd: .long 8\n.section __DATA,__mydata\n.globl _md\n\
          _md: .long 7\n.section CUSTOM,__custom\n.globl _custom\n_custom: .long 9\n.section __DATA,__ptr\n\

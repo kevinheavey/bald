@@ -48,10 +48,7 @@ fn dynamic_rows(exe: &Path, name: &str) -> Vec<String> {
 
 #[test]
 fn copy_aliases_do_not_replace_regular_definitions() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let library = library(
         &t,
         "data",
@@ -88,10 +85,7 @@ fn copy_aliases_do_not_replace_regular_definitions() {
 
 #[test]
 fn copy_aliases_respect_retained_library_precedence() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let early = library(&t, "early", "int other=23; int early_get(void) { return other; }\n");
     let data = library(
         &t,
@@ -138,10 +132,7 @@ fn copy_aliases_respect_retained_library_precedence() {
 
 #[test]
 fn protected_copy_aliases_keep_their_library_address() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let object = t.obj(
         "main.c",
         "#include <dlfcn.h>\nextern int data; int *get_address(void);\n\

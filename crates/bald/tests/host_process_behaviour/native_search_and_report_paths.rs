@@ -106,10 +106,7 @@ fn gcc_lto_staging_under_a_native_tmpdir() {
 
 #[test]
 fn wasm_native_thin_archive_members_reach_the_trace_and_reports() {
-    if !have(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang", "llvm-ar"]).then(NativeLinks::new) else { return };
     let directory = t.native(b"wasm\xff");
     std::fs::create_dir(&directory).unwrap();
     let member = directory.join(OsStr::from_bytes(b"selected\xff.o"));
@@ -154,10 +151,7 @@ fn oso_names(path: &Path) -> Vec<Vec<u8>> {
 
 #[test]
 fn macho_debug_map_trace_and_map_name_native_objects_and_members() {
-    if !have(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang", "llvm-ar"]).then(NativeLinks::new) else { return };
     let directory = t.native(b"macho\xff");
     std::fs::create_dir(&directory).unwrap();
     let obj = directory.join(OsStr::from_bytes(b"selected\xff.o"));

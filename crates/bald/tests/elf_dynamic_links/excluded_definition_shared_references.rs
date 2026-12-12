@@ -17,16 +17,16 @@ int main(int argc, char **argv) {
 }
 "#;
 
-fn ready() -> bool {
+fn setup() -> Option<AsmLinks> {
     if !elf_x86_64_host() || !have(&["clang", "llvm-readelf"]) {
         eprintln!("skipping: needs clang and llvm-readelf on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
     if !gnu_ld().is_file() {
         eprintln!("skipping: GNU ld 2.44 is not available");
-        return false;
+        return None;
     }
-    true
+    Some(AsmLinks::new())
 }
 
 fn relocations(t: &AsmLinks) -> String {
@@ -38,10 +38,7 @@ fn relocations(t: &AsmLinks) -> String {
 /// it does not create a dynamic import that a provider could satisfy.
 #[test]
 fn gnu_shared_pointer_to_excluded_definition_is_image_relative_zero() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = t.obj(
         "excluded-runtime",
         ".text\n.globl read_value\nread_value:ret\n.data\n.globl pointer\npointer:.quad hidden\n\
@@ -62,10 +59,7 @@ fn gnu_shared_pointer_to_excluded_definition_is_image_relative_zero() {
 
 #[test]
 fn lld_shared_pointer_to_excluded_definition_imports_it_for_a_provider() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = t.obj(
         "excluded-loader",
         ".text\n.globl read_value\nread_value:\nmov pointer@GOTPCREL(%rip),%rax;mov (%rax),%rax;mov (%rax),%eax;ret\n\

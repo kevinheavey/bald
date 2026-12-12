@@ -64,10 +64,7 @@ fn gnu_ibt_plt_lets_gdb_break_on_library_function_before_run() {
 /// names the stubs `<lib_work@plt>` and labels every call.
 #[test]
 fn gnu_i386_ibt_plt_stubs_are_recognised_by_binutils() {
-    if !have_all(&["clang", "objdump"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have_all(&["clang", "objdump"]).then(TestDir::new) else { return };
     let lib = write(&t, "l.c", LIB);
     let main = write(
         &t,

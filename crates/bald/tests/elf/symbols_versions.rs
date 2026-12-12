@@ -93,12 +93,8 @@ fn defsym_aliases_one_symbol_to_another() {
 
 #[test]
 fn allow_multiple_definition() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // As in ld, the first definition wins.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "am1.s",
         &format!("{START_EXIT_STATIC_VALUE}\n.data\n.globl v\nv: .long 1\n.globl exit_code\nexit_code: .long 5\n"),

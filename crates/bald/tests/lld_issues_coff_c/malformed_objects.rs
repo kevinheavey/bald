@@ -67,10 +67,7 @@ const G_SYMBOL: &str = "  - Name:            g
 /// absolute or lives in a section that is not output (IMAGE_SCN_LNK_INFO).
 #[test]
 fn lld_235243_tls_used_without_an_output_section_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let source = t.path("abs.s");
     std::fs::write(
         &source,
@@ -135,10 +132,7 @@ symbols:
 /// reporting the malformed object.
 #[test]
 fn lld_235244_out_of_range_weak_external_tag_index_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     for index in [3u64, 1000, 0xffff_ffff] {
         let object = yaml_object(
             &t,
@@ -207,10 +201,7 @@ fn load_config_object(t: &P, name: &str, characteristics: &str, data: &str, raw_
 /// `_load_config_used` is defined in a section that is not output.
 #[test]
 fn lld_235966_load_config_in_an_info_section_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let body = format!("70{}", "00".repeat(111));
     let object = load_config_object(
         &t,
@@ -227,10 +218,7 @@ fn lld_235966_load_config_in_an_info_section_does_not_crash() {
 /// data (PointerToRawData 0).
 #[test]
 fn lld_235968_load_config_section_without_raw_data_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = load_config_object(
         &t,
         "lc",
@@ -246,10 +234,7 @@ fn lld_235968_load_config_section_without_raw_data_does_not_crash() {
 /// reporting the malformed object.
 #[test]
 fn lld_235970_associative_comdat_parent_past_section_table_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(
         &t,
         "assoc",
@@ -306,10 +291,7 @@ symbols:
 /// empty crashes lld-link; it must be reported (it is undefined either way).
 #[test]
 fn lld_237343_undefined_symbol_with_an_empty_name_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(
         &t,
         "empty",
@@ -346,10 +328,7 @@ symbols:
 /// auxiliary symbol record; the object must be refused instead.
 #[test]
 fn lld_238930_relocation_naming_an_aux_record_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let comdat = |name: &str, relocation: &str| {
         format!(
             "  - Name:            '{name}'
@@ -415,10 +394,7 @@ fn lld_238930_relocation_naming_an_aux_record_is_rejected() {
 /// leader without a chunk, and lld-link segfaults on it later.
 #[test]
 fn lld_239191_comdat_section_with_lnk_remove_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(
         &t,
         "remove",
@@ -470,10 +446,7 @@ symbols:
 /// file makes lld-link iterate a null relocation array and crash.
 #[test]
 fn lld_239205_relocation_table_past_end_of_file_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(&t, "relocs", &(text_f("E800000000C3", CALL_G) + G_SYMBOL));
     assert_no_crash(&link_dll(&t, "relocs", &object, &[]), "intact object");
     for count in [90u16, 0xffff] {
@@ -490,10 +463,7 @@ fn lld_239205_relocation_table_past_end_of_file_is_rejected() {
 /// used unchecked and crashes lld-link.
 #[test]
 fn lld_239370_relocation_symbol_index_past_symbol_table_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let reloc = |index: u32| {
         format!(
             "    Relocations:
@@ -516,10 +486,7 @@ fn lld_239370_relocation_symbol_index_past_symbol_table_is_rejected() {
 /// diagnosed.
 #[test]
 fn lld_239406_section_data_past_end_of_file_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(&t, "size", &text_f("C3", ""));
     let length = std::fs::read(&object).unwrap().len() as u32;
     let raw = u32::from_le_bytes(std::fs::read(&object).unwrap()[SECTION + 20..SECTION + 24].try_into().unwrap());
@@ -533,10 +500,7 @@ fn lld_239406_section_data_past_end_of_file_is_rejected() {
 /// assert (and release builds accept a 16 KiB alignment silently).
 #[test]
 fn lld_239490_reserved_alignment_code_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(&t, "align", &text_f("C3", "").replace("Alignment:       16", "Alignment:       8192"));
     patch(&object, SECTION + 38, &[0xf0]);
     assert_no_crash(&link_dll(&t, "align", &object, &[]), "alignment code 0xF");
@@ -547,10 +511,7 @@ fn lld_239490_reserved_alignment_code_does_not_crash() {
 /// diagnosed.
 #[test]
 fn lld_239491_truncated_objname_and_compile3_records_do_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     for kind in ["0111", "3C11"] {
         let yaml = format!(
             "{HEADER}sections:
@@ -584,10 +545,7 @@ symbols:
 /// symbol; the ordinary undefined-symbol error must come out.
 #[test]
 fn lld_239529_duplicate_codeview_subsections_still_report_the_undefined_symbol() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let checksums = "      - !FileChecksums
         Checksums:
           - FileName:        'a.c'
@@ -651,10 +609,7 @@ symbols:
 /// "invalid section name" error and aborts lld-link.
 #[test]
 fn lld_239537_section_declaration_named_with_a_slash_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let yaml = text_f("C3", "")
         + "  - Name:            '/idata$4'
     Value:           0
@@ -671,10 +626,7 @@ fn lld_239537_section_declaration_named_with_a_slash_does_not_crash() {
 /// reaches llvm_unreachable("unknown machine type") in lld-link.
 #[test]
 fn lld_239540_relocation_in_a_machine_unknown_object_does_not_crash() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let yaml = (text_f("E800000000C3", "") + G_SYMBOL)
         .replace("IMAGE_FILE_MACHINE_AMD64", "IMAGE_FILE_MACHINE_UNKNOWN")
         .replace(
@@ -701,10 +653,7 @@ fn lld_239540_relocation_in_a_machine_unknown_object_does_not_crash() {
 /// object must be rejected.
 #[test]
 fn lld_243352_symbol_count_past_end_of_file_is_rejected() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = yaml_object(&t, "nsyms", &text_f("C3", ""));
     assert_no_crash(&link_dll(&t, "nsyms", &object, &[]), "intact object");
     patch(&object, 15, &[0x80]);

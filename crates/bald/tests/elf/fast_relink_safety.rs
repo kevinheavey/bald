@@ -310,13 +310,10 @@ fn symbol_list_file_edits_relink() {
 
 #[test]
 fn creating_a_dash_r_file_relinks() {
-    if !x86_64_host() {
-        return;
-    }
     // `-R PATH` is an rpath while PATH is missing and --just-symbols once
     // it is a file: the relink must take the new meaning, as a fresh link
     // does.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("f.c", "int f(void) { return 0; }\n", &["-fPIC"]);
     let r = t.path("rj");
     let args = ["--no-fork", "--stats", "-shared", "-R", r.to_str().unwrap()];
@@ -463,12 +460,9 @@ fn incremental_patches_keep_reordered_neighbours() {
 
 #[test]
 fn same_size_same_mtime_rewrites_never_reuse_cached_tables() {
-    if !x86_64_host() {
-        return;
-    }
     // Two objects whose symbol tables are byte-identical: only the string
     // table says which name is which function.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let swap = |first: &str, second: &str| {
         format!(
             ".text\n.globl {first}\n{first}: mov $1, %eax\nret\n\
@@ -757,10 +751,7 @@ fn crashed_relink(t: &TestDir) {
 /// old times, so only the recorded content digest tells it apart.
 #[test]
 fn a_crash_before_the_commit_marker_forces_a_full_link() {
-    if !x86_64_host() {
-        return;
-    }
-    let mount = CoarseMount::new();
+    let Some(mount) = x86_64_host().then(CoarseMount::new) else { return };
     for coarse in [false, true] {
         let mut t = match (&mount, coarse) {
             (_, false) => TestDir::new(),

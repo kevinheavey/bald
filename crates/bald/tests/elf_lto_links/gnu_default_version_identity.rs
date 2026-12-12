@@ -156,10 +156,7 @@ fn gnu_ir_default_version_reference_binds_the_first_library() {
 /// of `libL.a`, or with `o0.o` before the script bald agrees with GNU ld.
 #[test]
 fn gnu_positional_provide_reads_its_archive_default_despite_a_later_definition() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc", "ar"]).then(Case::new) else { return };
     case.compile(
         &[],
         "main.c",

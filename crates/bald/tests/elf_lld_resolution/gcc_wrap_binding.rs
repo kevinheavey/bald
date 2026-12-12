@@ -7,12 +7,12 @@ use bald_test_support_host_tools::gcc_links::GccLinks;
 use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
-fn ready() -> bool {
+fn setup() -> Option<GccLinks> {
     if !elf_x86_64_host() || !have(&["gcc", "ar", "nm"]) {
         eprintln!("skipping: needs gcc, ar and nm on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
-    true
+    Some(GccLinks::new())
 }
 
 /// The reference LLD's `-B` directory and bald's, as `(mode, directory)`.
@@ -41,10 +41,7 @@ fn defines_marker(t: &GccLinks, args: &[&str]) -> [bool; 2] {
 
 #[test]
 fn weak_wrapped_original_does_not_extract_its_archive_provider() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let obj = t.obj(
         "w",
         "__attribute__((weak)) int x(void); int __real_x(void); int __wrap_x(void){return __real_x();} \
@@ -57,10 +54,7 @@ fn weak_wrapped_original_does_not_extract_its_archive_provider() {
 
 #[test]
 fn later_strong_definition_prevents_defsym_and_script_extraction() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj("m", "int __wrap_x(void){return 9;} int main(void){return 0;}", &[]);
     let archive = t.archive("liba.a", &[&t.obj("a", "int x(void){return 3;}", &[])]);
     let strong = t.obj("s", "int x(void){return 4;}", &[]);
@@ -71,10 +65,7 @@ fn later_strong_definition_prevents_defsym_and_script_extraction() {
 
 #[test]
 fn strong_definition_wins_before_weak_real_binding_transfer() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj(
         "m",
         "__attribute__((weak)) int x(void){return 3;} __attribute__((weak)) int __real_x(void); \
@@ -99,10 +90,7 @@ fn strong_definition_wins_before_weak_real_binding_transfer() {
 
 #[test]
 fn real_references_demand_and_bind_directly_to_a_shared_definition() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let library = t.dso("libu", "int d=7; int f(void){return 9;}");
     for (pic, kind) in [("-fno-pic", "-no-pie"), ("-fPIE", "-pie")] {
         let main = t.obj(
@@ -120,10 +108,7 @@ fn real_references_demand_and_bind_directly_to_a_shared_definition() {
 
 #[test]
 fn forced_original_takes_a_weak_real_binding() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj(
         "m",
         "__attribute__((weak)) int x(void); __attribute__((weak)) int __real_x(void); \
@@ -135,10 +120,7 @@ fn forced_original_takes_a_weak_real_binding() {
 
 #[test]
 fn strong_wrapper_demand_survives_a_weak_real_probe() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj(
         "m",
         "int x(void); __attribute__((weak)) int __real_x(void); int probe(void){return __real_x!=0;} \
@@ -154,10 +136,7 @@ fn strong_wrapper_demand_survives_a_weak_real_probe() {
 /// (gold PR 15153).
 #[test]
 fn weak_original_does_not_satisfy_the_shared_undefined_check() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj("m", "__attribute__((weak)) int x(void); int main(void){return x ? 1 : 0;}", &[]);
     let library = t.dso("libu", "int x(void); int use(void){return x();}");
     let (_, folder) = &modes(&t)[1];
@@ -174,10 +153,7 @@ fn weak_original_does_not_satisfy_the_shared_undefined_check() {
 
 #[test]
 fn active_provide_extracts_the_wrapped_original() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj(
         "m",
         "extern int alias; __attribute__((weak)) int marker; int __wrap_x=9; int main(void){return alias!=9 || marker!=1;}",
@@ -193,10 +169,7 @@ fn active_provide_extracts_the_wrapped_original() {
 
 #[test]
 fn weak_regular_reference_overrides_a_shared_binding() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj("m", "__attribute__((weak)) int x(void); int main(void){return x ? 1 : 0;}", &[]);
     let archive =
         t.archive("liba.a", &[&t.obj("a", "int __real_x(void); int __wrap_x(void){return __real_x()+1000;}", &[])]);
@@ -210,10 +183,7 @@ fn weak_regular_reference_overrides_a_shared_binding() {
 
 #[test]
 fn default_version_definition_is_the_real_target() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj(
         "main",
         "int x(void); int __real_x(void); int __wrap_x(void){return 1000+__real_x();} int main(void){return x()!=1005;}",
@@ -229,10 +199,7 @@ fn default_version_definition_is_the_real_target() {
 
 #[test]
 fn first_shared_mention_does_not_extract_the_wrapper_member() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj("main", "int main(void){return 0;}", &[]);
     let weak = t.dso("weak", "__attribute__((weak)) int x(void); int use(void){return x ? x() : -1;}");
     let strong = t.dso("strong", "int x(void){return 3;}");
@@ -245,10 +212,7 @@ fn first_shared_mention_does_not_extract_the_wrapper_member() {
 
 #[test]
 fn extracted_weak_reference_does_not_extract_a_provider() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj("main", "int getx(void); int main(void){return getx()!=-1;}", &[]);
     let library = t.dso("libu", "extern int x; int use(void){return x;}");
     let member = t.obj("member", "extern int x __attribute__((weak)); int getx(void){return &x ? x : -1;}", &[]);

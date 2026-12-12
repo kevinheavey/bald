@@ -3,7 +3,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -78,10 +77,7 @@ fn dyn_relocs(image: &Path) -> Vec<(String, String)> {
 
 #[test]
 fn riscv_gnu_writable_orphan_precedes_sdata() {
-    if !tools_available(&["llvm-mc", "llvm-nm", "llvm-readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["llvm-mc", "llvm-nm", "llvm-readelf"]) else { return };
     let obj = mc(
         &t,
         "riscv64-linux-gnu",
@@ -110,10 +106,7 @@ fn riscv_gnu_writable_orphan_precedes_sdata() {
 
 #[test]
 fn arm_dynamic_executable_writes_own_tls_module_id_statically() {
-    if !tools_available(&["clang", "llvm-mc", "llvm-readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["clang", "llvm-mc", "llvm-readelf"]) else { return };
     let lib_obj = mc(
         &t,
         "armv7a-linux-gnueabihf",
@@ -154,10 +147,7 @@ fn arm_dynamic_executable_writes_own_tls_module_id_statically() {
 
 #[test]
 fn x86_64_gnu_protected_size_words_work_with_text_relocations_disabled() {
-    if !tools_available(&["llvm-mc", "llvm-readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let obj = mc(
         &t,
         "x86_64-linux-gnu",
@@ -172,10 +162,7 @@ fn x86_64_gnu_protected_size_words_work_with_text_relocations_disabled() {
 
 #[test]
 fn x86_64_gnu_writable_pc_relative_word_to_copy_relocated_object_binds_to_the_copy() {
-    if !tools_available(&["llvm-mc", "llvm-readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let lib_obj =
         mc(&t, "x86_64-linux-gnu", "lib", ".globl obj\n.data\n.type obj,@object\n.size obj,8\nobj: .quad 5\n");
     let lib = link(&t, None, "libobj.so", &["-shared"], &[&lib_obj]);
@@ -217,10 +204,7 @@ fn x86_64_gnu_writable_pc_relative_word_to_copy_relocated_object_binds_to_the_co
 
 #[test]
 fn riscv_gnu_protected_ifunc_plt_slot_is_irelative() {
-    if !tools_available(&["llvm-mc", "llvm-readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
     let def = mc(
         &t,
         "riscv64-linux-gnu",

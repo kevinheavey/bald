@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_elf::elf_harness::{assert_success, driver, readelf_ok, write_file, x86_64_host};
@@ -12,6 +12,17 @@ use bald_test_support_elf::elf_script::{
 };
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::{path::Path, process::Command};
+
+fn gnu_script_fixture() -> Option<(TestDir, &'static str)> {
+    if !x86_64_host() {
+        return None;
+    }
+    let Some(ld) = system_ld() else {
+        eprintln!("skipping: no system ld to compare against");
+        return None;
+    };
+    Some((TestDir::new(), ld))
+}
 
 /// How [`SCRIPT_FIXTURE`] is compiled.
 const FIXTURE_FLAGS: &[&str] =
@@ -77,14 +88,7 @@ fn linker_script_sections_place_order_and_define_the_image() {
 
 #[test]
 fn linker_script_layout_matches_gnu_ld() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile("prog.c", SCRIPT_FIXTURE, FIXTURE_FLAGS);
     // Absolute addresses, so the comparison does not turn on SIZEOF_HEADERS
     // (the two linkers emit a different number of program headers).
@@ -111,13 +115,10 @@ fn linker_script_layout_matches_gnu_ld() {
 
 #[test]
 fn linker_script_input_specs_order_across_files() {
-    if !x86_64_host() {
-        return;
-    }
     // Two objects, each with both flavors of section. The script asks for
     // every `.text.zeta` first, so the LAST file's zeta must still precede
     // the FIRST file's alpha: input-spec order beats file order.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     for (n, tag) in [("a", "a"), ("b", "b")] {
         t.compile(
             &format!("{n}.s"),
@@ -159,13 +160,10 @@ fn linker_script_keep_survives_gc_sections() {
 
 #[test]
 fn linker_script_entry_and_orphan_sections() {
-    if !x86_64_host() {
-        return;
-    }
     // ENTRY() picks the entry point, and a section the script never mentions
     // still lands somewhere sensible — next to the sections it resembles,
     // inside a segment of its own permissions.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "e.s",
         // The stack note a compiler emits: without it GNU ld omits
@@ -214,12 +212,9 @@ fn linker_script_entry_and_orphan_sections() {
 
 #[test]
 fn linker_script_memory_regions_and_load_addresses() {
-    if !x86_64_host() {
-        return;
-    }
     // Firmware's pattern: .data runs from RAM but is stored in ROM after
     // .text, where the startup code finds it through LOADADDR().
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("fw.s", FIRMWARE_FIXTURE, &[]);
     let script = write_file(&t, "fw.ld", FIRMWARE_SCRIPT);
     let exe = t.link_ok(&["-T", script.to_str().unwrap()]);
@@ -310,12 +305,9 @@ fn linker_script_empty_orphan_keeps_its_file_offset_in_bounds() {
 
 #[test]
 fn linker_script_data_commands_and_fill_write_bytes() {
-    if !x86_64_host() {
-        return;
-    }
     // A script contributes bytes of its own — vector tables are nothing but
     // data commands — and decides what padding is made of.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "d.s",
         ".section .a,\"a\"\n.byte 0xaa\n.section .b,\"a\"\n.byte 0xbb\n\
@@ -401,14 +393,7 @@ fn linker_script_phdrs_declares_the_program_headers() {
 /// ("address/offset not page-aligned").
 #[test]
 fn a_phdrs_load_of_nobits_alone_keeps_its_offset_congruent() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "n.s",
         ".text\n.globl _start\n_start:\n mov $60, %eax\n syscall\n\
@@ -447,14 +432,7 @@ fn a_phdrs_load_of_nobits_alone_keeps_its_offset_congruent() {
 /// zeros there.
 #[test]
 fn a_phdrs_load_led_by_nobits_starts_at_its_address() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "n.s",
         ".text\n.globl _start\n_start:\n mov value(%rip), %edi\n mov $60, %eax\n syscall\n\
@@ -491,14 +469,7 @@ fn loads(exe: &Path) -> Vec<String> {
 /// segment's p_memsz.
 #[test]
 fn an_unassigned_noload_section_joins_no_phdrs_load() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "n.s",
         ".text\n.globl _start\n_start:\n mov value(%rip), %edi\n mov $60, %eax\n syscall\n\
@@ -524,14 +495,7 @@ fn an_unassigned_noload_section_joins_no_phdrs_load() {
 /// the page below them, as ld does.
 #[test]
 fn a_header_load_of_nobits_alone_puts_the_headers_below_it() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "n.s",
         ".text\n.globl _start\n_start:\n movzbl area(%rip), %edi\n mov $60, %eax\n syscall\n\
@@ -786,12 +750,9 @@ fn linker_script_errors_name_what_they_cannot_do() {
 
 #[test]
 fn linker_script_layout_errors_name_the_script_construct() {
-    if !x86_64_host() {
-        return;
-    }
     // Refusals that only a real layout can discover: undeclared program
     // headers and unresolved or mismatched memory-region assignments.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("e.s", ".text\n.globl _start\n_start:\n mov $0, %edi\n mov $60, %eax\n syscall\n", &[]);
     // An undeclared region is only a warning, as in GNU ld 2.44.
     let path = write_file(&t, "warn.ld", "SECTIONS { .t : { *(.text) } > nosuch }");
@@ -979,14 +940,7 @@ fn linker_script_overlays_share_an_address() {
 /// GNU ld's grammar has them.
 #[test]
 fn an_overlays_trailing_phdrs_apply_to_its_members() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "o.s",
         ".text\n.globl _start\n_start: ret\n.section .foo,\"a\"\n.byte 1\n\
@@ -1016,14 +970,7 @@ fn an_overlays_trailing_phdrs_apply_to_its_members() {
 /// member's in the `AT>` region.
 #[test]
 fn an_overlay_in_a_region_advances_it_past_its_largest_member() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "o.s",
         ".text\n.globl _start\n_start: ret\n.section .ov1,\"ax\"\n.byte 1,1\n\
@@ -1053,14 +1000,7 @@ fn an_overlay_in_a_region_advances_it_past_its_largest_member() {
 /// RAM, not where the ROM section before it ended.
 #[test]
 fn an_empty_section_defining_symbols_is_placed_in_its_region() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile("o.s", ".text\n.globl _start\n_start: ret\n.data\n.byte 9\n", &[]);
     let script = write_file(
         &t,
@@ -1086,14 +1026,7 @@ fn an_empty_section_defining_symbols_is_placed_in_its_region() {
 /// inside the member rather than moving its start.
 #[test]
 fn overlay_members_share_an_unaligned_address() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "o.s",
         ".text\n.globl _start\n_start: ret\n.section .ov1,\"ax\"\n.byte 1,1\n\
@@ -1122,14 +1055,7 @@ fn overlay_members_share_an_unaligned_address() {
 /// with no "did you forget -T?" warning.
 #[test]
 fn a_memory_only_script_places_sections_in_its_regions() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "m.s",
         ".text\n.globl _start\n_start:\n mov dv(%rip), %edi\n sub $5, %edi\n\
@@ -1189,14 +1115,7 @@ fn input_scripts_asking_nothing_are_accepted() {
 /// file and memory sizes run the same way.
 #[test]
 fn a_phdrs_load_lays_its_sections_out_by_load_address() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "o.s",
         ".text\n.globl _start\n_start: ret\n.section .foo,\"a\"\n.byte 1\n\
@@ -1242,14 +1161,7 @@ fn a_phdrs_load_lays_its_sections_out_by_load_address() {
 /// segment".
 #[test]
 fn a_section_phdrs_puts_in_no_load_goes_past_the_loaded_image() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj = t.compile(
         "o.s",
         ".text\n.globl _start\n_start: ret\n.section .foo,\"a\"\n.quad 0x1122334455667788\n\
@@ -1298,14 +1210,7 @@ fn a_section_phdrs_puts_in_no_load_goes_past_the_loaded_image() {
 /// header table keeps the declaration order.
 #[test]
 fn phdrs_loads_go_in_the_file_by_load_address() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else {
-        eprintln!("skipping: no system ld to compare against");
-        return;
-    };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = gnu_script_fixture() else { return };
     let obj =
         t.compile("o.s", ".text\n.globl _start\n_start: ret\n.section .foo,\"a\"\n.quad 1\n.data\n.long 9\n", &[]);
     let scripts = [
@@ -1383,13 +1288,10 @@ fn a_header_load_after_a_bare_load_is_gnu_lds_error() {
 
 #[test]
 fn linker_script_top_level_commands_are_applied() {
-    if !x86_64_host() {
-        return;
-    }
     // A script can supply the inputs, the output name and the entry
     // references all by itself. Parsing these and ignoring them would write
     // the wrong file, or drop an input, without saying anything.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.obj("s.s", ".text\n.globl _start\n_start:\n mov $7, %edi\n mov $60, %eax\n syscall\n", &[]);
     let out = t.path("named-by-the-script.out");
     let script = write_file(
@@ -1430,12 +1332,9 @@ fn linker_script_top_level_commands_are_applied() {
 
 #[test]
 fn linker_script_version_and_nocrossrefs() {
-    if !x86_64_host() {
-        return;
-    }
     // A `VERSION { ... }` command is the same grammar --version-script
     // takes, and bald applies it the same way.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("lib.c", "int public_one(void){ return 1; }\nint private_one(void){ return 2; }\n", &["-fPIC", "-O1"]);
     let script = write_file(&t, "v.ld", "VERSION {\n  MYLIB_1.0 { global: public_one; local: *; };\n}\n");
     let so = t.link_ok(&["-shared", "-T", script.to_str().unwrap()]);
@@ -1561,13 +1460,10 @@ fn print_memory_usage_reports_each_region() {
 
 #[test]
 fn overlapping_sections_are_named_not_asserted() {
-    if !x86_64_host() {
-        return;
-    }
     // A script can place two sections on the same bytes. GNU ld checks for
     // that by default and names both; so does bald, instead of failing
     // somewhere inside the writer.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("o.s", ".text\n.globl _start\n_start: ret\n.section .rodata\n.quad 1\n.quad 2\n", &[]);
     let script = write_file(
         &t,
@@ -1734,12 +1630,9 @@ fn emit_relocs_names_imports_and_merged_strings() {
 
 #[test]
 fn linker_script_region_overflow_is_an_error() {
-    if !x86_64_host() {
-        return;
-    }
     // A region too small for what the script puts in it is a link error, not
     // an image whose sections quietly overlap.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("fw.s", FIRMWARE_FIXTURE, &[]);
     let script = write_file(&t, "small.ld", FIRMWARE_SCRIPT.replace("LENGTH = 128K", "LENGTH = 4"));
     let (_, out) = t.link(&["-T", script.to_str().unwrap()]);
@@ -1816,12 +1709,9 @@ fn a_positional_script_that_only_adds_sections_joins_the_default_layout() {
 
 #[test]
 fn linker_script_insert_adds_to_the_built_in_layout() {
-    if !x86_64_host() {
-        return;
-    }
     // `INSERT AFTER` adds output sections to the built-in layout rather than
     // replacing it.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ins.c",
         "typedef unsigned long u64;\n\
@@ -2173,14 +2063,11 @@ fn load_addresses_follow_gnu_lds_rules() {
 
 #[test]
 fn overwrite_sections_redefines_a_description() {
-    if !x86_64_host() {
-        return;
-    }
     // lld's OVERWRITE_SECTIONS: with no SECTIONS command the description
     // joins the built-in layout, and the program still runs; with one, it
     // replaces the description of its name where that stood. GNU ld
     // rejects the command, so bald runs as ld.lld.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ow.s",
         ".globl _start\n.text\n_start:\n mov $0, %edi\n mov $60, %eax\n syscall\n\
@@ -2486,13 +2373,10 @@ fn section_addresses_from_expressions_stay_put() {
 
 #[test]
 fn all_ones_symbols_are_ordinary_values() {
-    if !x86_64_host() {
-        return;
-    }
     // `~0` and `-1` are values like any other: a reference to one is
     // resolved, not reported undefined (they once collided with the marker
     // for deferred undefined symbols).
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "m.s",
         ".globl _start\n_start:\n movabs $all_ones, %rax\n movabs $minus_one, %rbx\n\
@@ -2514,15 +2398,12 @@ fn all_ones_symbols_are_ordinary_values() {
 
 #[test]
 fn linker_made_sections_go_where_script_patterns_claim_them() {
-    if !elf_x86_64_host() {
-        return;
-    }
     // ld's own sections are input sections of an internal object, so a
     // script's patterns claim them like any other: here the PLT joins
     // `.text`, the GOTs `.data`, the PLT relocations `.rela.dyn` and the
     // build-id note `.notes`. None keeps a header of its own, and the
     // library still binds and runs.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib = t.obj(
         "lib.c",
         "extern int helper(int);\nextern int shared_value;\n\
@@ -2578,15 +2459,12 @@ fn linker_made_sections_go_where_script_patterns_claim_them() {
 
 #[test]
 fn script_sections_merge_strings_and_constants_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
     // ld merges a class of mergeable inputs (flags, entry size, alignment)
     // in input order into the first of them, wherever the script placed
     // that one: `b.o`'s strings come first in the script but join `a.o`'s.
     // A duplicate string or constant is kept once, and a string ending
     // another becomes its tail. Bytes and symbols are ld's.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".globl _start, hello\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n\
@@ -2626,14 +2504,11 @@ fn script_sections_merge_strings_and_constants_like_ld() {
 
 #[test]
 fn a_missing_entry_symbol_falls_back_to_text_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
     // ld does not refuse a link whose entry symbol nothing defines: it
     // starts the program at `.text` and warns, unless the name was only
     // the default `_start` a replacing script displaced. A number is the
     // address itself.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("n.s", ".globl foo\nfoo: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let script = write_file(&t, "e.ld", "SECTIONS { .text 0x1000 : { *(.text) } }\n");
     let entry = |exe: &Path| {
@@ -2662,13 +2537,10 @@ fn a_missing_entry_symbol_falls_back_to_text_like_ld() {
 
 #[test]
 fn a_replacing_script_gets_eh_frame_hdr_only_when_asked() {
-    if !x86_64_host() {
-        return;
-    }
     // ld builds `.eh_frame_hdr` only under `--eh-frame-hdr` (which gcc
     // passes for dynamic links); a script laying out a ROM image would
     // otherwise gain a section it never asked for.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "s.s",
         ".globl _start\n_start: .cfi_startproc\n mov $60, %eax\n xor %edi, %edi\n\
@@ -2686,14 +2558,11 @@ fn a_replacing_script_gets_eh_frame_hdr_only_when_asked() {
 
 #[test]
 fn a_script_ahead_of_its_inputs_loads_the_files_it_names_first() {
-    if !x86_64_host() {
-        return;
-    }
     // ld loads inputs as its statement walk meets them: with `-T` ahead of
     // `a.o b.o`, the spec naming `b.o` loads it first, and `*(.data)` then
     // takes `b.o`'s before `a.o`'s. After the inputs, the script changes
     // nothing. Both orders are ld's.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".globl _start\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n\
@@ -2725,13 +2594,10 @@ fn a_script_ahead_of_its_inputs_loads_the_files_it_names_first() {
 
 #[test]
 fn a_script_loads_the_files_it_names_that_the_command_line_does_not() {
-    if !x86_64_host() {
-        return;
-    }
     // ld loads a file an input spec names literally even when the command
     // line never gives it, looking for it as named and then in each -L
     // directory.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".globl _start\n_start: call b_sym\n call c_sym\n\
@@ -2786,14 +2652,11 @@ fn a_script_loads_the_files_it_names_that_the_command_line_does_not() {
 
 #[test]
 fn archive_member_patterns_match_thin_members_by_their_path() {
-    if !x86_64_host() {
-        return;
-    }
     // ld knows a thin archive's member by the path it opens it by, the
     // archive's directory joined to the stored name, and an
     // `archive:member` pattern matches that; a regular archive's member is
     // matched by its stored name. Each expectation is ld's.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".globl _start\n_start: call f\n call g\n\
@@ -2850,12 +2713,9 @@ fn archive_member_patterns_match_thin_members_by_their_path() {
 
 #[test]
 fn orphans_and_code_sections_merge_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
     // ld merges an orphan's mergeable inputs, and those a script puts in
     // code, as it merges any others: duplicates once, tails shared.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".globl _start\n_start: ret\n.section .text.str,\"axMS\",@progbits,1\n\
@@ -2887,13 +2747,10 @@ fn orphans_and_code_sections_merge_like_ld() {
 
 #[test]
 fn an_empty_section_at_a_fixed_address_leaves_the_location_counter() {
-    if !x86_64_host() {
-        return;
-    }
     // ld advances its memory cursor past allocated sections only: one that
     // holds nothing but an `ALIGN` adding no bytes keeps its address, but
     // the next section follows `.text`.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let script = write_file(
         &t,
@@ -2911,14 +2768,11 @@ fn an_empty_section_at_a_fixed_address_leaves_the_location_counter() {
 
 #[test]
 fn debug_references_to_discarded_sections_are_cleared_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
     // ld clears a debug section's reference to a section the script
     // discards (the kernel discards `.discard.*`): 0, or 1 in
     // `.debug_ranges` and `.debug_loc` (lld) so a list does not end early, and its
     // `--emit-relocs` record becomes NONE. Live references are untouched.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".globl _start\n.text\n_start: ret\n\
@@ -2954,16 +2808,13 @@ fn debug_references_to_discarded_sections_are_cleared_like_ld() {
 
 #[test]
 fn headers_and_load_addresses_are_checked_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
     // With the headers in the first segment, the first section sits at the
     // first file offset past them that its address allows, and the segment
     // starts that far below both its addresses: ld refuses a segment that
     // would start below 0, and so does bald (which once put the section at
     // offset 0, under the ELF header). Overlapping load addresses are ld's
     // error too, even where the run addresses are apart.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "o.s",
         ".globl _start\n.text\n_start: ret\n.data\n.byte 2\n\
@@ -3009,13 +2860,10 @@ fn headers_and_load_addresses_are_checked_like_ld() {
 
 #[test]
 fn implicit_script_assignments_define_absolute_symbols_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
     // A linker script given as an input, not with -T, adds its assignments
     // to the link as ld does: glibc's tests give a shared library an
     // absolute symbol this way, the last assignment to a name winning.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "use.s",
         ".globl _start\n_start: movabs $absolute, %rax\n mov $60, %eax\n xor %edi, %edi\n\

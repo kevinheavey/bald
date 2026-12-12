@@ -58,10 +58,7 @@ fn lld(t: &P, flavor: Flavor, reference: bool) -> Command {
 /// external itself is written as `U hook`). Same on i686 (`.weak._hook._get`).
 #[test]
 fn gnu_symbol_table_keeps_dot_named_compiler_symbols() {
-    if !have(&["x86_64-w64-mingw32-gcc", "llvm-nm"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["x86_64-w64-mingw32-gcc", "llvm-nm"]).then(P::new) else { return };
     let gcc = ["x86_64-w64-mingw32-gcc"];
     let user = compile(
         &t,
@@ -97,10 +94,7 @@ fn gnu_symbol_table_keeps_dot_named_compiler_symbols() {
 /// .weak.hook.default.start`.
 #[test]
 fn lld_symbol_table_names_resolved_weak_externals() {
-    if !have(&["clang", "llvm-nm"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["clang", "llvm-nm"]).then(P::new) else { return };
     let source = "__attribute__((weak)) int hook(int x) { return x + 1; }\nint start(void) { return hook(2); }\n";
     for (target, args) in [
         ("x86_64-w64-mingw32", &["-m", "i386pep", "-e", "start"][..]),
@@ -135,10 +129,7 @@ fn lld_symbol_table_names_resolved_weak_externals() {
 /// on i686 (`.refptr._dv`) and with lld-link `-lldmingw /debug:symtab`.
 #[test]
 fn lld_mingw_auto_imported_slot_keeps_the_refptr_name() {
-    if !have(&["clang", "llvm-nm", "llvm-dlltool"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["clang", "llvm-nm", "llvm-dlltool"]).then(P::new) else { return };
     let def = t.path("foo.def");
     std::fs::write(&def, "LIBRARY foo.dll\nEXPORTS\ndv DATA\n").unwrap();
     let implib = t.path("libfoo.a");

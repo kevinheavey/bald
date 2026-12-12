@@ -37,10 +37,7 @@ fn section(t: &AsmLinks, segment: &str, name: &str) -> (u64, Vec<u8>) {
 
 #[test]
 fn x86_section_relocations_keep_only_reached_literals() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let dead_strip = [&BASE[..], &["-dead_strip", "literals.o"]].concat();
     for reverse in [false, true] {
         let text = ".text\n.globl _live, _dead\n_live:\nleaq Llive(%rip), %rax\ncmpb $5, Llive(%rip)\n\
@@ -84,10 +81,7 @@ fn x86_section_relocations_keep_only_reached_literals() {
 
 #[test]
 fn fixed_width_literal_boundaries() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let args = [&BASE[..], &["-dead_strip", "fixed.o"]].concat();
     for (width, kind, instruction) in
         [(4u8, "4byte_literals", "movss"), (8, "8byte_literals", "movsd"), (16, "16byte_literals", "movups")]

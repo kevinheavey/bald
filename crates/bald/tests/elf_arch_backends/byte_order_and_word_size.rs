@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, read_at_va, sym_addr};
+use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 
 /// The vector table of an NXP LPC (Cortex-M3) startup file, as LPCXpresso /
 /// MCUXpresso projects ship it: word 7 is the checksum the boot ROM checks.
@@ -110,11 +110,9 @@ fn gnu_link(t: &TestDir, script: &str, objects: &[&Path], out: &str) -> PathBuf 
 /// words one off.)
 #[test]
 fn gnu_script_expressions_use_thumb_function_addresses_without_the_thumb_bit() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc"], "llvm-mc missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = llvm_mc(&t, "thumbv7m-none-eabi", "cr_startup", LPC_STARTUP);
     let image = gnu_link(&t, LPC_SCRIPT, &[&object], "firmware.axf");
     let table = read_at_va(&image, sym_addr(&image, "g_pfnVectors"), 32);

@@ -1,14 +1,11 @@
-use crate::support::{Ld64Pairs, header_section, macho_tools, macos11_pairs, section_bytes};
+use crate::support::{Ld64Pairs, header_section, section_bytes};
 use std::collections::BTreeSet;
 
 const MAIN: &str = ".text\n.globl _main\n_main:ret\n.subsections_via_symbols\n";
 
 #[test]
 fn unterminated_cstring_sections_are_rejected() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let main = t.asm(arch, MAIN);
         let bad = t.asm(arch, ".section __TEXT,__cstring,cstring_literals\n.ascii \"unterminated\"\n");
@@ -24,10 +21,7 @@ fn unterminated_cstring_sections_are_rejected() {
 /// Rejected as Bald's `-r` rejects them; LLD silently loses the bytes.
 #[test]
 fn conflicting_section_types_cannot_discard_initialized_data() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let main = t.asm(arch, MAIN);
         let zero = t.asm(arch, ".zerofill __DATA,__mixed,_zero,8,3\n");
@@ -41,10 +35,7 @@ fn conflicting_section_types_cannot_discard_initialized_data() {
 
 #[test]
 fn objc_cstring_sections_merge_with_cstrings_unless_separated() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.asm(
         ".section __TEXT,__cstring,cstring_literals\n.globl _plain\n_plain: .asciz \"same\"\n\
          .section __TEXT,__objc_classname,cstring_literals\n.globl _class\n_class: .asciz \"same\"\n\

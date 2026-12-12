@@ -379,10 +379,7 @@ fn gnu_forced_weak_ir_hook_is_not_left_unresolved_after_dropping_its_as_needed_l
 /// objects, both linkers agree.
 #[test]
 fn gnu_script_extern_root_defined_before_the_archive_extracts_no_member() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc", "ar"]).then(Case::new) else { return };
     case.compile(
         &["-fPIC"],
         "a0.c",

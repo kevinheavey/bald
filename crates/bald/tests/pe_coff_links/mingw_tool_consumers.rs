@@ -23,10 +23,7 @@ fn imports(image: &Path) -> Vec<String> {
 /// still imports the DLL.
 #[test]
 fn gnu_import_library_survives_strip_unneeded() {
-    if !mc_tools(&["x86_64-w64-mingw32-strip"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&["x86_64-w64-mingw32-strip"]).then(P::new) else { return };
     let library = t.assemble(
         "d",
         "x86_64-w64-mingw32",
@@ -62,10 +59,7 @@ fn gnu_import_library_survives_strip_unneeded() {
 
 #[test]
 fn gnu_gc_keeps_functions_of_kept_comdat_unwind_entries() {
-    if !mc_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let object = t.assemble(
         "m",
         "x86_64-w64-mingw32",

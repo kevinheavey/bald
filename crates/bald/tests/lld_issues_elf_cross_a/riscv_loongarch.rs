@@ -14,10 +14,7 @@ use crate::support::{
 #[test]
 fn lld_51490_binary_blob_links_with_double_float_code() {
     let triple = "riscv32";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     mc(&t, triple, "rv", ".globl _start\n_start: fadd.d fa0, fa0, fa1\nret\n", &["-mattr=+d", "-target-abi=ilp32d"]);
     write(&t, "blob.bin", "kernel image\n");
     lld_ok(&t, &["-r", "-m", "elf32lriscv", "-b", "binary", "blob.bin", "-o", "blob.o"]);
@@ -33,10 +30,7 @@ fn lld_51490_binary_blob_links_with_double_float_code() {
 #[test]
 fn lld_72405_gp_relaxation_keeps_lui_needed_by_out_of_range_access() {
     let triple = "riscv32-unknown-elf";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     // The issue relies on LLD defining __global_pointer$ for --undefined;
     // define it explicitly at .sdata + 0x800, where LLD puts it.
     mc(
@@ -67,10 +61,7 @@ fn lld_72405_gp_relaxation_keeps_lui_needed_by_out_of_range_access() {
 #[test]
 fn lld_80336_tbss_does_not_advance_memory_region() {
     let target = "riscv32";
-    if !clang_targets(target, false) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, false).then(TestDir::new) else { return };
     let object = clang(
         &t,
         target,
@@ -97,10 +88,7 @@ fn lld_80336_tbss_does_not_advance_memory_region() {
 #[test]
 fn lld_81657_trailing_bss_sections_stay_nobits() {
     let target = "riscv32";
-    if !clang_targets(target, false) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, false).then(TestDir::new) else { return };
     let object = clang(
         &t,
         target,
@@ -128,10 +116,7 @@ fn lld_81657_trailing_bss_sections_stay_nobits() {
 #[test]
 fn lld_82752_script_symbol_assignment_converges() {
     let triple = "riscv32";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     mc(
         &t,
         triple,
@@ -180,10 +165,7 @@ fn tp_offset_in_a0(t: &TestDir, file: &str, function: &str) -> i64 {
 #[test]
 fn lld_84743_tls_le_offsets_account_for_segment_misalignment() {
     let target = "riscv64-linux-gnu";
-    if !clang_targets(target, false) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, false).then(TestDir::new) else { return };
     let object = clang(
         &t,
         target,
@@ -210,10 +192,7 @@ fn lld_84743_tls_le_offsets_account_for_segment_misalignment() {
 #[test]
 fn lld_94668_empty_phdrs_segment_is_emitted() {
     let target = "riscv32";
-    if !clang_targets(target, false) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, false).then(TestDir::new) else { return };
     let object = clang(
         &t,
         target,
@@ -239,10 +218,7 @@ fn lld_94668_empty_phdrs_segment_is_emitted() {
 #[test]
 fn lld_64890_loongarch_align_relocation_links() {
     let triple = "loongarch64";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     mc(&t, triple, "a", ".text\n.globl _start\n_start:\nnop\n.p2align 4\n.globl foo\nfoo:\nret\n", &["-mattr=+relax"]);
     assert!(readelf(&t, &["-r"], "a.o").contains("R_LARCH_ALIGN"), "the input needs an R_LARCH_ALIGN");
     for mode in ["--relax", "--no-relax"] {

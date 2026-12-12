@@ -3,7 +3,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::constructors::constructor_order;
-use bald_test_support_pe::pe::{P, has, pe_command, run, tools};
+use bald_test_support_pe::pe::{P, pe_command, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -153,11 +153,9 @@ fn member(t: &P, label: &str) -> PathBuf {
 
 #[test]
 fn pe_optional_include_follows_export_and_alternatename_roots() {
-    if !tools() || !has("llvm-lib") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-lib or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let runtime = msvc_cc(&t, "rt.c", RUNTIME);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
     let members = [member(&t, "c"), member(&t, "g")];

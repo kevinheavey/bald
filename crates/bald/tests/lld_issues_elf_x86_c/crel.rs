@@ -72,10 +72,7 @@ fn compact_relocations(path: &Path) {
 /// CREL relocations.
 #[test]
 fn lld_145851_crel_debug_info_gives_no_bogus_dwarf_version_warning() {
-    if !host_has(&["cc", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["cc", "readelf"]).then(TestDir::new) else { return };
     write(&t, "a.c", "void f(void);\nint main(void) { f(); return 0; }\n");
     tool(&t, "cc", &["-g", "-O0", "-fno-pie", "-c", "a.c", "-o", "a.o"]);
     compact_relocations(&t.path("a.o"));

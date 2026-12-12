@@ -170,10 +170,7 @@ fn a34_scriptrun_02_lld_static_separate_code_aligns_pt_tls() {
 /// `ro=0 rw=1`.
 #[test]
 fn a34_scriptrun_03_lld_dropped_only_if_ro_symbol_stays_weak_undefined() {
-    if !available("gcc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     let dir = scratch.dir.path();
     std::fs::write(
         dir.join("oif.ld"),
@@ -296,10 +293,7 @@ int main(void) {
 /// `DATA_SEGMENT_RELRO_END`); the program prints `al_ok=1`.
 #[test]
 fn a34_scriptrun_05_gnu_pie_insert_before_data_with_inner_align_settles() {
-    if !available("gcc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     let dir = scratch.dir.path();
     std::fs::write(
         dir.join("al.ld"),
@@ -361,10 +355,7 @@ fn a34_scriptrun_06_lld_insert_keeps_tbss_after_tdata() {
 /// `QUAD(ADDR(.reg)) == start_rs0`).
 #[test]
 fn a34_scriptrun_07_gnu_insert_data_command_reads_forward_addr_of_removed_section() {
-    if !available("gcc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     let dir = scratch.dir.path();
     std::fs::write(
         dir.join("dq.ld"),

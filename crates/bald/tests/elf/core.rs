@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PIC, PLAIN};
-use bald_test_support_elf::elf_harness::{plain_with, readelf_ok, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{plain_with, readelf_ok, write_file};
 use std::path::Path;
 use std::process::Command;
 
@@ -135,12 +135,9 @@ void _start(void) { exit(add(base_value, 7)); }
 
 #[test]
 fn pic_objects_with_got_relaxation() {
-    if !x86_64_host() {
-        return;
-    }
     // Default modern codegen: extern data via REX_GOTPCRELX (relaxed to lea),
     // extern calls via PLT32 (resolved to direct calls).
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -162,13 +159,10 @@ void _start(void) {
 
 #[test]
 fn legacy_gotpcrel_local_relaxation() {
-    if !x86_64_host() {
-        return;
-    }
     // Rust emits plain GOTPCREL for -fno-plt calls and address loads; a local
     // definition needs no GOT slot. -mrelax-relocations=no keeps GNU as from
     // upgrading these to GOTPCRELX.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile(
         "legacy-got.s",
         r"
@@ -205,12 +199,9 @@ local_data:
 
 #[test]
 fn legacy_gotpcrel_weak_undefined_keeps_slot() {
-    if !x86_64_host() {
-        return;
-    }
     // A weak undefined symbol's GOT slot must remain zero. Rewriting this mov
     // to lea would produce the image base instead and defeat the null guard.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "legacy-weak.s",
         r"
@@ -237,12 +228,9 @@ _start:
 
 #[test]
 fn legacy_gotpcrel_data_bytes_keep_slot() {
-    if !x86_64_host() {
-        return;
-    }
     // Plain GOTPCREL is also valid data. Even bytes that happen to look like
     // an indirect call must not be rewritten outside an executable section.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "legacy-data.s",
         r"
@@ -415,13 +403,10 @@ far: .quad 7
 
 #[test]
 fn real_got_slot_non_relaxable() {
-    if !x86_64_host() {
-        return;
-    }
     // `add foo@GOTPCREL(%rip), %rax` cannot be relaxed to lea by our current
     // rules, so it exercises the real GOT path: the slot must contain the
     // absolute address of the symbol.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "got.s",
         r"
@@ -562,12 +547,9 @@ fn duplicate_symbol_is_an_error() {
 
 #[test]
 fn many_objects_stress() {
-    if !x86_64_host() {
-        return;
-    }
     // 60 objects with cross-file calls and data references; catches layout
     // and offset bugs that small tests miss.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let n = 60;
     for i in 0..n {
         let next_decl = if i + 1 < n { format!("extern int step{}(int);", i + 1) } else { String::new() };
@@ -605,12 +587,9 @@ fn archive_basic_extraction() {
 
 #[test]
 fn archive_members_are_lazy() {
-    if !x86_64_host() {
-        return;
-    }
     // The unused member defines `_start` too — a duplicate-symbol error if it
     // were extracted. Lazy semantics must leave it alone.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int wanted(void); void _start(void) {{ exit(wanted()); }}"),
@@ -625,12 +604,9 @@ fn archive_members_are_lazy() {
 
 #[test]
 fn huge_archive_keeps_raw_members_lazy() {
-    if !x86_64_host() {
-        return;
-    }
     // Archives this large stay in compact RawInput form through reachability;
     // exactly one of the 8192 members may be materialized.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int wanted(void); void _start(void) {{ exit(wanted()); }}"),
@@ -677,12 +653,9 @@ fn trace_names_inputs_and_extracted_members() {
 
 #[test]
 fn archive_circular_deps_without_groups() {
-    if !x86_64_host() {
-        return;
-    }
     // memberA needs memberB and vice versa, split across two archives listed
     // once each. GNU ld needs --start-group for this; the fixpoint doesn't.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("main.c", &format!("{EXIT_HELPERS} extern int ping(int); void _start(void) {{ exit(ping(3)); }}"), PLAIN);
     let ping = t.obj("ping.c", "extern int pong(int); int ping(int x) { return x <= 0 ? 0 : 1 + pong(x - 1); }", PLAIN);
     let pong = t.obj("pong.c", "extern int ping(int); int pong(int x) { return x <= 0 ? 0 : 1 + ping(x - 1); }", PLAIN);
@@ -755,12 +728,9 @@ fn thin_archive() {
 
 #[test]
 fn weak_definition_prevents_extraction() {
-    if !x86_64_host() {
-        return;
-    }
     // A weak definition in an eager object satisfies references; the archive
     // member with the strong definition must NOT be pulled in.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!(
@@ -797,13 +767,10 @@ void _start(void) {{ exit(bar() + use_foo()); }}"
 
 #[test]
 fn earlier_archive_strong_definition_beats_later_weak_member() {
-    if !x86_64_host() {
-        return;
-    }
     // `bar` extracts a member of the later archive that defines `foo`
     // weakly. GNU ld and lld still extract the earlier archive's strong
     // `foo` for the reference queued before that member arrived.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bar_then_foo_objects(&mut t);
     let strong = t.obj("foo3.c", "int foo(void) { return 3; }", PLAIN);
     let weak =
@@ -834,12 +801,9 @@ fn earlier_archive_strong_definition_beats_later_weak_member() {
 
 #[test]
 fn archive_members_defining_one_symbol_strongly_collide() {
-    if !x86_64_host() {
-        return;
-    }
     // `foo` extracts libf3.a's member and `bar` libfb.a's, which defines
     // `foo` again: GNU ld and lld report the duplicate.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     bar_then_foo_objects(&mut t);
     let foo = t.obj("foo3.c", "int foo(void) { return 3; }", PLAIN);
     let both = t.obj("foobar2.c", "int foo(void) { return 2; } int bar(void) { return 20; }", PLAIN);
@@ -853,12 +817,9 @@ fn archive_members_defining_one_symbol_strongly_collide() {
 
 #[test]
 fn entry_and_defsym_names_extract_archive_members() {
-    if !x86_64_host() {
-        return;
-    }
     // GNU ld and lld enter the entry symbol and the names --defsym reads as
     // undefined, so archive members that define them are extracted.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("main.c", "int unrelated;", PLAIN);
     let entry = t.obj("entry.c", &format!("{EXIT_HELPERS} void my_entry(void) {{ exit(7); }}"), PLAIN);
     let alias = t.obj("alias.c", "int alias_target(void) { return 1; }", PLAIN);
@@ -872,12 +833,9 @@ fn entry_and_defsym_names_extract_archive_members() {
 
 #[test]
 fn archives_ignore_members_that_are_not_objects() {
-    if !x86_64_host() {
-        return;
-    }
     // A README, an empty file, garbage and a BSD `__.SYMDEF` member: ld.bfd
     // and mold skip them, lld warns.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!("{EXIT_HELPERS} extern int wanted(void); void _start(void) {{ exit(wanted()); }}"),
@@ -894,12 +852,9 @@ fn archives_ignore_members_that_are_not_objects() {
 
 #[test]
 fn common_symbol_upgraded_by_archive_definition() {
-    if !x86_64_host() {
-        return;
-    }
     // A tentative (common) definition in an eager file; the archive holds the
     // real initialized definition. The member must be extracted.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = plain_with(&["-fcommon"]);
     t.compile("main.c", &format!("{EXIT_HELPERS} int setting; void _start(void) {{ exit(setting); }}"), &flags);
     let real = t.obj("real.c", "int setting = 31;", &flags);
@@ -950,12 +905,9 @@ fn sysroot_applies_to_absolute_inputs_in_nested_library_scripts() {
 
 #[test]
 fn huge_section_alignment_leaves_the_padding_sparse() {
-    if !x86_64_host() {
-        return;
-    }
     // A section aligned to 2 GiB puts 2 GiB of padding in the file. lld
     // leaves it as a hole; allocating it wrote 2 GiB of zeros.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "big.s",
         ".globl _start\n_start: mov $60, %eax\n syscall\n\

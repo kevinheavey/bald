@@ -65,10 +65,7 @@ fn verbose_script(t: &TestDir, args: &[&str]) -> String {
 /// refers to overlapping FDEs").
 #[test]
 fn gnu_verbose_script_keeps_the_default_note_layout() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("verbose.lds"), verbose_script(&t, &[])).unwrap();
     std::fs::write(t.path("p.c"), "#include <stdio.h>\nint main(void) { puts(\"ok\"); return 0; }\n").unwrap();
     gcc_ok(&t, &["-O2", "-no-pie", "p.c", "-Wl,--build-id", "-o", "default"]);
@@ -144,10 +141,7 @@ const RELRO_SCRIPT: &str = r#"SECTIONS
 /// ld's output (and GNU's `ld --verbose` script reproduces the same).
 #[test]
 fn gnu_script_keeps_read_only_copy_relocations_in_relro() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("lib.c"), "const int table[4] = {1, 2, 3, 4};\nint counter = 7;\n").unwrap();
     std::fs::write(
         t.path("main.c"),
@@ -185,10 +179,7 @@ fn gnu_script_keeps_read_only_copy_relocations_in_relro() {
 /// start or the default orphan address.
 #[test]
 fn gnu_script_places_read_only_copies_with_regular_inputs_and_renamed_hosts() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("lib.c"), "const int table[4] = {1, 2, 3, 4};\n").unwrap();
     std::fs::write(
         t.path("main.c"),

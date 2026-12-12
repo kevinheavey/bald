@@ -1,15 +1,10 @@
-use crate::support::{macho_tools, macos11_pairs};
-
 const MAIN: &str = ".text\n.globl _main\n_main:ret\n";
 
 /// LLD keeps every dylib common even under export filters; bald can still
 /// strip the unpinned one, as its policy allows.
 #[test]
 fn no_dead_strip_keeps_common_definitions() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     let flags = ["-dylib", "-dead_strip", "-unexported_symbol", "*"];
     for arch in ["arm64", "x86_64"] {
         let main = t.asm(arch, MAIN);
@@ -30,10 +25,7 @@ fn no_dead_strip_keeps_common_definitions() {
 
 #[test]
 fn initializer_and_terminator_section_types_are_roots_under_any_name() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let main = t.asm(arch, MAIN);
         for kind in ["init", "term"] {

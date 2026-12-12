@@ -338,11 +338,9 @@ fn last_debug_option_decides_pdb_dwarf_and_symbol_table() {
 /// refers to one.
 #[test]
 fn debug_symtab_lists_linker_symbols_inputs_use() {
-    if !tools() || !has("llvm-nm") {
-        eprintln!("skipping: LLVM PE tools unavailable");
+    let Some(t) = P::requiring(&["llvm-nm"], "LLVM PE tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "s.c",
@@ -503,11 +501,9 @@ fn gnu_style_links_ignore_drectve_image_settings() {
 /// under it, in its own path style, as lld-link's pdbMakeAbsolute() does.
 #[test]
 fn pdb_source_path_names_modules_and_sources() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: LLVM PE tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "LLVM PE tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     fs::create_dir(t.path("sub")).unwrap();
     fs::write(t.path("sub/r.c"), "int main(void){ return 42; }\n").unwrap();
     run(Command::new("clang").current_dir(t.dir.path()).args([
@@ -556,11 +552,9 @@ fn pdb_source_path_names_modules_and_sources() {
 /// left out), then one `S_SECTION` per image section.
 #[test]
 fn pdb_has_lld_links_linker_module() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: LLVM PE tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "LLVM PE tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     fs::write(t.path("m.c"), "int main(void){ return 42; }\n").unwrap();
     run(Command::new("clang").current_dir(t.dir.path()).args([
         "--target=x86_64-pc-windows-msvc",
@@ -1059,11 +1053,9 @@ fn mingw_pdb_contributions_cover_list_terminators_and_commons() {
 /// a chunk of its own: a `* Linker *` contribution in `.bss`'s group.
 #[test]
 fn pdb_contributions_cover_common_symbols_like_lld_link() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: LLVM PE tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "LLVM PE tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     t.cc_flags(
         "x86_64-pc-windows-msvc",
         "c.c",
@@ -2087,11 +2079,9 @@ fn undefined_symbols_no_kept_section_uses_are_errors_as_in_lld_link() {
 /// `-lld-allow-duplicate-weak:no`.
 #[test]
 fn duplicate_weak_definitions_follow_lld_allow_duplicate_weak() {
-    if !tools() || !has("x86_64-w64-mingw32-gcc") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["x86_64-w64-mingw32-gcc"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let compile = |name: &str, source: &str| {
         let path = t.path(name);
         fs::write(t.path(&format!("{name}.c")), source).unwrap();
@@ -2132,11 +2122,9 @@ fn duplicate_weak_definitions_follow_lld_allow_duplicate_weak() {
 /// lld-link's warning.
 #[test]
 fn pdbstream_adds_a_named_stream() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc("m.c", "int mainCRTStartup(void){ return 0; }\n");
     fs::write(t.path("s.txt"), b"hello stream\n").unwrap();
     let pdb = t.path("m.pdb");

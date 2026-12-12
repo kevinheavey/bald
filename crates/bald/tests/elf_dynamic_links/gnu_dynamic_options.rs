@@ -95,10 +95,7 @@ INSERT AFTER .note.gnu.build-id;
 /// stepping into or breaking on PLT stubs fails.
 #[test]
 fn gnu_insert_script_keeps_a_separate_rela_plt_section() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("notes.ld"), PACKAGE_NOTES).unwrap();
     std::fs::write(t.path("main.c"), "#include <stdio.h>\nint main(void) { printf(\"%d\\n\", 4); return 0; }\n")
         .unwrap();
@@ -159,10 +156,7 @@ fn gnu_insert_script_keeps_a_separate_rela_plt_section() {
 /// or with a full `-T` copy of the default script, the same inputs link.
 #[test]
 fn gnu_insert_script_links_more_than_8192_input_sections() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("notes.ld"), PACKAGE_NOTES).unwrap();
     // What gcc -O1 -ffunction-sections emits for `int fN(int x) { return x + N; }`.
     let mut asm = String::new();

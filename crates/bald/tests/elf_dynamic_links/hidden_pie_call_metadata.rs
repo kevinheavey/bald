@@ -89,10 +89,7 @@ fn have(tools: &[&str]) -> bool {
 
 #[test]
 fn lld_mingw_auto_import_names_no_imp_symbol_for_a_data_import() {
-    if !have(&["clang", "llvm-nm", "llvm-dlltool"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["clang", "llvm-nm", "llvm-dlltool"]).then(Case::new) else { return };
     case.write("foo.def", "LIBRARY foo.dll\nEXPORTS\ndv DATA\n");
     case.write("e.c", "extern int dv;\nint start(void) { return dv; }\n");
     for (machine, triple, emulation, entry, slot) in [

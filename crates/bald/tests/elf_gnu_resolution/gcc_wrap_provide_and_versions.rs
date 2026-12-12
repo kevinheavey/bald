@@ -6,12 +6,12 @@ use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::gcc_links::GccLinks;
 use bald_test_support_host_tools::have;
 
-fn ready() -> bool {
+fn setup() -> Option<GccLinks> {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         eprintln!("skipping: needs gcc on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
-    true
+    Some(GccLinks::new())
 }
 
 fn gnu_link(t: &GccLinks, args: &[&str]) {
@@ -22,10 +22,7 @@ fn gnu_link(t: &GccLinks, args: &[&str]) {
 
 #[test]
 fn provide_keeps_a_prior_definition_of_the_wrapped_symbol() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let main = t.obj("main", "extern int __real_x; int __wrap_x=99; int main(void){return __real_x!=10;}", &[]);
     t.write("provide.lds", "PROVIDE(x = 6);");
     for binding in ["", "__attribute__((weak))", "__attribute__((visibility(\"hidden\")))"] {
@@ -36,10 +33,7 @@ fn provide_keeps_a_prior_definition_of_the_wrapped_symbol() {
 
 #[test]
 fn versioned_shared_reference_reaches_the_real_definition() {
-    if !ready() {
-        return;
-    }
-    let t = GccLinks::new();
+    let Some(t) = setup() else { return };
     let provider = t.obj("provider", "int x(void){return 3;}", &[]);
     t.write("v.map", "V1 { global: x; local: *; };");
     t.run("gcc", &["-shared", &provider, "-Wl,--version-script=v.map", "-o", "libv.so"]);

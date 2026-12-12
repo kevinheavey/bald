@@ -52,10 +52,7 @@ fn symtab_names(image: &Path) -> Vec<String> {
 /// initialisation order.
 #[test]
 fn import_descriptors_follow_lld_link_member_load_order() {
-    if !have(&["llvm-dlltool", "llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-dlltool", "llvm-lib"]).then(P::new) else { return };
     let target = "x86_64-pc-windows-msvc";
     let bcrypt = implib(&t, "bcryptprimitives.dll", &["ProcessPrng"]);
     let kernel32 = implib(&t, "kernel32.dll", &["ExitProcess"]);
@@ -98,10 +95,7 @@ fn import_descriptors_follow_lld_link_member_load_order() {
 
 #[test]
 fn debug_symtab_names_the_slot_of_a_thunk_only_import() {
-    if !have(&["llvm-dlltool", "llvm-nm"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-dlltool", "llvm-nm"]).then(P::new) else { return };
     let kernel32 = implib(&t, "kernel32.dll", &["ExitProcess", "GetStdHandle"]);
     let object = cc_for(
         &t,
@@ -130,10 +124,7 @@ fn debug_symtab_names_the_slot_of_a_thunk_only_import() {
 /// name.
 #[test]
 fn debug_symtab_keeps_dollar_and_dot_named_symbols() {
-    if !have(&["llvm-mc", "llvm-nm"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-mc", "llvm-nm"]).then(P::new) else { return };
     let target = "x86_64-pc-windows-msvc";
     let eh = cc_for(
         &t,
@@ -217,10 +208,7 @@ _load_config_used:
 /// longer live, so its relocations add nothing.
 #[test]
 fn guard_cf_ignores_icf_folded_sections_of_uninstrumented_objects() {
-    if !have(&["llvm-mc"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-mc"]).then(P::new) else { return };
     let target = "x86_64-pc-windows-msvc";
     let library = cc_for(
         &t,

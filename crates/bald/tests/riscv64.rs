@@ -1611,10 +1611,7 @@ fn relaxed_call_pushed_out_of_reach_by_a_script_is_refused() {
 
 #[test]
 fn icf_and_relaxation_share_folded_symbol_offsets() {
-    if !tools() {
-        return;
-    }
-    let t = R::new();
+    let Some(t) = tools().then(R::new) else { return };
     let mut source = String::from(".option norvc\n");
     for name in ["a", "b"] {
         source.push_str(&format!(".section .text.{name},\"ax\",@progbits\n.globl {name},{name}_after\n{name}:\naddi sp,sp,-16\nsd ra,8(sp)\ncall leaf\n{name}_after:\naddi a0,a0,1\nld ra,8(sp)\naddi sp,sp,16\nret\n"));
@@ -2219,10 +2216,7 @@ fn a_missing_stack_alignment_attribute_imposes_none() {
 
 #[test]
 fn numeric_defsym_does_not_freeze_relaxed_alias() {
-    if !tools() {
-        return;
-    }
-    let t = R::new();
+    let Some(t) = tools().then(R::new) else { return };
     let object = t.cc("alias.s", ".text\n.globl _start,w_target\n_start: call foo\ncall foo\ncall ds_fn\nli a7,93\necall\nfoo: ret\nw_target: li a0,42\nret\n", "medany");
     let image = t.link_ok("alias", "_start", &[&object], &["--defsym=ds_abs=0x1234", "--defsym=ds_fn=w_target"]);
     assert_eq!(sym_addr(&image, "ds_fn"), sym_addr(&image, "w_target"));
@@ -2230,10 +2224,7 @@ fn numeric_defsym_does_not_freeze_relaxed_alias() {
 
 #[test]
 fn gnu_symbolic_functions_binds_got_only_ifunc() {
-    if !tools() {
-        return;
-    }
-    let t = R::new();
+    let Some(t) = tools().then(R::new) else { return };
     let object = t.clang("ifunc_got.s", ".text\n.globl get,ifn\n.type ifn,@gnu_indirect_function\nifn: ret\nget: auipc a0,%got_pcrel_hi(ifn)\nld a0,%pcrel_lo(get)(a0)\nret\n", &["-fPIC"]);
     let image = t.bald_ok("ifunc_got.so", &["-shared", "-Bsymbolic-functions"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &image);

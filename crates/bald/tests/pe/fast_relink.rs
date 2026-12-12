@@ -324,12 +324,9 @@ fn missing_library_candidate_appearing_invalidates_null() {
 
 #[test]
 fn a_newer_winsysroot_toolset_invalidates_null() {
-    if !tools() {
-        return;
-    }
     // /winsysroot searches the highest MSVC version it finds, which the
     // command line does not name: installing a newer one must relink.
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let o = t.cc("entry.c", "int value(void); int entry(void){return value();}");
     let old = t.cc("old.c", "int value(void){return 30;}");
     let new = t.cc("new.c", "int value(void){return 40;}");
@@ -401,11 +398,8 @@ fn fifos_beside_the_cache_hold_no_relink_state() {
 
 #[test]
 fn file_scope_type_records_patch_or_rebuild_like_a_fresh_pdb() {
-    if !tools() {
-        return;
-    }
     // A file-scope S_UDT lives in the global records, referenced by its module.
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let source = |body: &str, fields: &str| {
         format!("typedef struct Pair {{ {fields} }} Pair;\nPair pair;\nint entry(void){{{body}}}\n")
     };
@@ -1522,10 +1516,7 @@ fn assert_pdb_matches(t: &P) {
 /// references along, and the image and PDB stay paired.
 #[test]
 fn re_placed_objects_update_the_pdb() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let entry = cv(
         &t,
         "entry.c",
@@ -1562,10 +1553,7 @@ fn re_placed_objects_update_the_pdb() {
 /// left a forward reference, and its global S_UDT leaves the globals hash.
 #[test]
 fn re_placed_types_retire_their_superseded_definitions() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let entry = cv(
         &t,
         "entry.c",
@@ -1645,10 +1633,7 @@ fn shape_layouts(t: &P, size: u32) -> (usize, usize) {
 /// retires, and its old S_UDTs always leave the globals.
 #[test]
 fn precompiled_type_links_take_re_placing_patches() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let pch = t.cc(
         "pch.s",
         ".text\n.globl pch_anchor\npch_anchor:\nret\n.section .debug$P,\"dr\"\n.long 4\n\
@@ -1707,10 +1692,7 @@ fn precompiled_type_links_take_re_placing_patches() {
 /// stops using it, and its S_UDT leaves the globals hash.
 #[test]
 fn re_placed_shared_header_types_retire_once_no_module_uses_them() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let entry = cv(
         &t,
         "entry.c",
@@ -2224,10 +2206,7 @@ fn unlinked_members_taking_over_names_link_in_full() {
 /// patch appends their new records and no other module's indices move.
 #[test]
 fn re_placed_modules_append_changed_types() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let shared = "struct Shared{int a;};";
     let entry = cv(
         &t,
@@ -2353,10 +2332,7 @@ fn pdb_thunks(pdb: &Path) -> Vec<String> {
 /// and the new import directory, as a fresh link describes them.
 #[test]
 fn re_placed_imports_get_the_thunk_records_of_a_fresh_link() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let (Some(kernel32), Some(ntdll)) = (
         t.import_lib("kernel32", &["GetTickCount", "GetCurrentProcessId"]),
         t.import_lib("ntdll", &["RtlGetCurrentProcessorNumber"]),
@@ -2502,10 +2478,7 @@ fn cold_members_moving_data_between_sections_keep_the_headers() {
 /// where it lies, and the image's name table says where its definitions are.
 #[test]
 fn first_edits_of_cold_members_re_place() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let peer = |body: &str| cv(&t, "peer.c", body);
     let other = t.cc("other.c", "int other(void){return 1;}");
     let lib = |peer: &Path| t.llvm_ar("peer.lib", &[peer, &other]);
@@ -3148,10 +3121,7 @@ fn stats_and_no_fork_leave_the_link_patchable() {
 /// lines and source files.
 #[test]
 fn pulled_members_keep_the_pdb_valid() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let linked = cv(&t, "linked.c", "int linked(void){return 40;}");
     let near = cv(&t, "near.c", "int near(void){return 1;}");
     let archive = t.llvm_ar("lib.lib", &[&linked, &near]);
@@ -3188,10 +3158,7 @@ fn pulled_members_keep_the_pdb_valid() {
 /// re-placing one in the module's checksums and file list alike.
 #[test]
 fn patches_make_relative_source_names_absolute() {
-    if !tools() || !has("llvm-pdbutil") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let compile = |body: &str| {
         fs::write(t.path("rel.c"), body).unwrap();
         assert_ok(
@@ -3652,10 +3619,7 @@ fn an_alternatename_chain_links_with_or_without_its_reference_across_relinks() {
 /// loads it beforehand, still links `chosen`, in a relink as in a scratch link.
 #[test]
 fn a_reference_loading_an_alias_targets_member_keeps_the_chain() {
-    if !tools() || !has("llvm-lib") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-lib"]) else { return };
     let aliases = t.cc(
         "aliases.s",
         ".section .drectve,\"yn\"\n.ascii \" /alternatename:chosen=middle /alternatename:middle=target\"\n",
@@ -3900,10 +3864,7 @@ fn import_entry(t: &P) -> PathBuf {
 
 #[test]
 fn edits_to_unselected_native_thin_members_keep_the_fast_path() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     let entry = t.cc("entry.c", "int provider(void); int entry(void){ return provider(); }");
     let provider = t.cc("provider.c", "int provider(void){ return 42; }");
     let unused = t.cc("unused.c", "int unused(void){ return 7; }");
@@ -3935,10 +3896,7 @@ fn edits_to_unselected_native_thin_members_keep_the_fast_path() {
 #[test]
 fn a_crash_before_the_commit_marker_forces_a_full_link() {
     use std::os::unix::process::ExitStatusExt as _;
-    if !tools() {
-        return;
-    }
-    let mount = CoarseMount::new();
+    let Some(mount) = tools().then(CoarseMount::new) else { return };
     for (coarse, replace) in [(false, false), (false, true), (true, false), (true, true)] {
         let t = match (&mount, coarse) {
             (_, false) => P { dir: tempfile::tempdir().unwrap() },

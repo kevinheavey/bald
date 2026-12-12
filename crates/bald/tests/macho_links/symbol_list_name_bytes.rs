@@ -1,7 +1,7 @@
 //! Symbol lists and order files name symbols by their bytes, never by a
 //! lossy UTF-8 reading, in the export tries and layouts bald writes.
 
-use crate::support::{llvm_archive, macho_tools};
+use crate::support::llvm_archive;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::image::{LC_SYMTAB, load_commands};
@@ -125,10 +125,7 @@ fn os(items: &[&dyn AsRef<OsStr>]) -> Vec<OsString> {
 /// for byte, and a byte-only list root pulls an archive member.
 #[test]
 fn symbol_lists_and_order_files_match_names_by_bytes() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let (bald, reference) = (bald_executable(), ld64());
     let out = t.path("out");
     let names_file = t.path("names");

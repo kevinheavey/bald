@@ -1,13 +1,10 @@
 use crate::support::corrupt_unneeded_owner;
 use crate::support::derived_store;
 use crate::support::{assemble, link_common_provider, provider_library};
-use bald_test_support_pe::pe::{P, has, tools};
+use bald_test_support_pe::pe::P;
 #[test]
 fn unrelated_owner_edits_keep_unchanged_names_scoped_to_the_current_index() {
-    if !tools() || !has("llvm-dlltool") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-dlltool"]) else { return };
     provider_library(&t, "i386:x86-64", "values DATA\nother DATA\n");
     assemble(
         &t,

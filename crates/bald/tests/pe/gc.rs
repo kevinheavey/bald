@@ -1,7 +1,7 @@
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assert_windows_exit, bald, bald_as_lld_link, bald_msvc, has, lld_link, readobj, reference_mingw_ld, run,
-    run_err, stderr, tools,
+    P, assert_windows_exit, bald, bald_as_lld_link, bald_msvc, lld_link, readobj, reference_mingw_ld, run, run_err,
+    stderr,
 };
 use std::{fs, path::Path, process::Command};
 
@@ -21,11 +21,9 @@ fn assert_only_live_function(dump: &str) {
 
 #[test]
 fn gnu_default_keep_roots_unwind_while_lld_and_replacement_scripts_collect_dead_code() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: LLVM PE/PDB tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "LLVM PE/PDB tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let obj = t.cc_flags("x86_64-pc-windows-msvc", "gc.c", r"
 volatile unsigned char unused_blob[65536] = {171};
 __declspec(noinline) int unused_function(int n) { volatile int frame[4]; frame[0]=n; return frame[0]+unused_blob[n&65535]; }

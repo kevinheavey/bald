@@ -68,10 +68,7 @@ fn assert_movl_eax(image: &Path, rva: u64, value: u32) {
 
 #[test]
 fn icf_refines_recursive_relocations_offsets_and_unwind_metadata() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     // Identical cycles fold. A difference three edges away must propagate all
     // the way to the roots; comparing only initial hashes would miscompile it.
     let mut objs = vec![entry(&t)];
@@ -107,10 +104,7 @@ fn icf_refines_recursive_relocations_offsets_and_unwind_metadata() {
 
 #[test]
 fn icf_keeps_object_specific_weak_targets_across_repeated_relocations() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let mut objects = vec![entry(&t)];
     for (prefix, value) in [("a", 7), ("b", 42)] {
         let mut source = format!(".weak external\n.set external, {value}\n");
@@ -135,10 +129,7 @@ fn icf_keeps_object_specific_weak_targets_across_repeated_relocations() {
 
 #[test]
 fn icf_external_definitions_preserve_absolute_values_and_section_offsets() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let mut objects = vec![entry(&t)];
     for (name, absolute, target, padding) in [
         ("a", "absolute", "interior", 1),
@@ -196,10 +187,7 @@ fn icf_external_definitions_preserve_absolute_values_and_section_offsets() {
 
 #[test]
 fn large_icf_preparation_preserves_weak_bindings_and_serial_image() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let mut objects = vec![entry(&t)];
     // More than 32K retained candidates exercise parallel ICF partitioning.
     // Half have unique bytes; the others share bytes but have object-specific
@@ -244,10 +232,7 @@ fn large_icf_preparation_preserves_weak_bindings_and_serial_image() {
 
 #[test]
 fn icf_singletons_keep_identity_and_outgoing_relocations() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let entry = entry(&t);
     let mut source = String::new();
     for (name, body) in [
@@ -281,10 +266,7 @@ fn icf_singletons_keep_identity_and_outgoing_relocations() {
 
 #[test]
 fn icf_distinguishes_addends_symbol_offsets_and_associated_metadata() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let mut source = String::from(
         ".data\n.globl data0\ndata0: .long 42\n.globl data1\ndata1: .long 43\n.text\n.globl mainCRTStartup\nmainCRTStartup: movl $42, %eax\nretq\n",
     );
@@ -362,10 +344,7 @@ int mainCRTStartup(void) { return first(20)+second(20); }
 
 #[test]
 fn repeated_external_relocations_preserve_aliases_and_section_targets() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let definitions = t.cc(
         "binding_definitions.s",
         ".text\n.globl callee\ncallee:\nmovl $42, %eax\nretq\n.data\n.globl target\ntarget:\n.long 42\n",
@@ -432,10 +411,7 @@ retq
 
 #[test]
 fn output_scheduling_preserves_cross_object_addresses_and_serial_images() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let entry = t.cc("schedule_entry.c", "int a(void); int mainCRTStartup(void) { return a(); }");
     let definitions = t.cc("schedule_definitions.c", "int a(void) { return 42; } int b(void) { return 43; }");
     let references = t.cc("schedule_pointers.s", ".data\n.globl pointers\npointers: .quad a\n.quad b\n");
@@ -472,10 +448,7 @@ fn output_scheduling_preserves_cross_object_addresses_and_serial_images() {
 
 #[test]
 fn first_relocation_error_precedes_later_undefined_symbol() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let definitions = t.cc("binding_known.s", ".data\n.globl known\nknown:\n.quad 42\n");
     let references = t.cc(
         "binding_errors.s",

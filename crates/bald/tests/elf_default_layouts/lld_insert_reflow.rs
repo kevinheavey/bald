@@ -35,10 +35,7 @@ fn link(dir: &Path, out: &str, args: &[&str]) -> PathBuf {
 /// bit 0 alone, 1.
 #[test]
 fn a34_lldinsert_01_etext_ends_last_readonly_load_after_insert() {
-    if !tools_available(&["as"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = assemble(
         &dir,
@@ -133,10 +130,7 @@ fn a34_lldinsert_02_lld_overwrite_sections_noseparate_code_aligns_pt_tls() {
 /// program below exits 42 (`-static`, `-pie`).
 #[test]
 fn a34_lldinsert_03_lld_insert_fragments_naming_each_other_link() {
-    if !tools_available(&["as"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = assemble(
         &dir,
@@ -182,10 +176,7 @@ fn a34_lldinsert_03_lld_insert_fragments_naming_each_other_link() {
 /// qemu-riscv64.
 #[test]
 fn a34_lldinsert_04_riscv_insert_expression_reads_bss_start_as_symbol() {
-    if !tools_available(&["llvm-mc", "qemu-riscv64-static"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "qemu-riscv64-static"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let src = dir.join("r.s");
     std::fs::write(
@@ -213,10 +204,7 @@ fn a34_lldinsert_04_riscv_insert_expression_reads_bss_start_as_symbol() {
 
 #[test]
 fn lld_insert_etext_aliases_and_data_commands_end_readonly_not_writable_code() {
-    if !tools_available(&["as"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let object = assemble(
         &dir,

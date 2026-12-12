@@ -806,10 +806,7 @@ fn mold_1788_merged_undefined_references_do_not_depend_on_order() {
 /// them as the LLD personality does.
 #[test]
 fn mold_1765_gnu_personality_refuses_aarch64_tlsle_in_shared_output() {
-    if !clang_targets("aarch64-linux-gnu") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets("aarch64-linux-gnu").then(TestDir::new) else { return };
     for (relocation, instruction) in [
         ("R_AARCH64_TLSLE_ADD_TPREL_HI12", "add x0, x1, #0, lsl #12"),
         ("R_AARCH64_TLSLE_ADD_TPREL_LO12_NC", "add x0, x1, #0"),
@@ -833,10 +830,7 @@ fn mold_1765_gnu_personality_refuses_aarch64_tlsle_in_shared_output() {
 /// result. Bald's LLD personality must refuse the mix as its GNU one does.
 #[test]
 fn mold_1791_lld_personality_refuses_hard_and_soft_float_objects() {
-    if !tool_available("arm-linux-gnueabihf-gcc") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tool_available("arm-linux-gnueabihf-gcc").then(TestDir::new) else { return };
     let provider = compile_with(
         &t,
         "arm-linux-gnueabihf-gcc",

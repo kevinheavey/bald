@@ -4,7 +4,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{readelf_stdout, tools_available};
+use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use bald_test_support_host_tools::elf_image::Image;
 use std::path::{Path, PathBuf};
@@ -25,10 +25,7 @@ fn run(image: &Path) -> Vec<u8> {
 
 #[test]
 fn icf_addrsig_mixed() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["clang"]) else { return };
     let addrsig = compile_with(
         &t,
         "clang",
@@ -88,10 +85,7 @@ int main(void) { return (uintptr_t)first() != 0x1100 || (uintptr_t)second() != 0
 
 #[test]
 fn icf_safe_address_taken() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools(&["clang"]) else { return };
     let functions = compile_with(
         &t,
         "clang",

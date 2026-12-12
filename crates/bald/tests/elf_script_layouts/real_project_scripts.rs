@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_base::elf_tools::readelf_stdout;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -251,11 +251,9 @@ table:
 /// loaders take from the program headers).
 #[test]
 fn lld_script_read_only_sections_beside_code_get_their_own_load() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc"], "llvm-mc missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = llvm_mc(&t, "thumbv7em-none-eabihf", "rt", CORTEX_M_OBJECT);
     let image = link(&t, "ld.lld", CORTEX_M_RT_SCRIPT, &[&object], &[], "firmware.elf");
     let segments = loads(&image);

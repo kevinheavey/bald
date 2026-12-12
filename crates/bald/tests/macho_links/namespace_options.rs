@@ -1,14 +1,10 @@
-use crate::support::{macho_tools, macos11_pairs};
 use bald_test_support_macho::macho::objdump;
 
 const MH_TWOLEVEL: u32 = 0x80;
 
 #[test]
 fn flat_namespace_still_rejects_undefined_symbols() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for (arch, call) in [("arm64", "bl"), ("x86_64", "callq")] {
         let obj = t.asm(arch, &format!(".text\n.globl _main\n_main:{call} _missing\nret\n"));
         for reference in [false, true] {
@@ -21,10 +17,7 @@ fn flat_namespace_still_rejects_undefined_symbols() {
 
 #[test]
 fn the_last_namespace_option_wins() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.asm(arch, ".text\n.globl _main\n_main:ret\n");
         for reference in [false, true] {
@@ -39,10 +32,7 @@ fn the_last_namespace_option_wins() {
 
 #[test]
 fn suppress_and_warning_require_a_flat_namespace() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.asm(arch, ".text\n.globl _main\n_main:ret\n");
         for reference in [false, true] {
@@ -65,10 +55,7 @@ fn suppress_and_warning_require_a_flat_namespace() {
 
 #[test]
 fn flat_namespace_aliases_are_bound_by_alias_name() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for (arch, call) in [("arm64", "bl"), ("x86_64", "callq")] {
         let source = format!(".text\n.globl _real,_main\n_real:ret\n_main:{call} _alias\nret\n.data\n.quad _alias\n");
         let obj = t.asm(arch, &source);

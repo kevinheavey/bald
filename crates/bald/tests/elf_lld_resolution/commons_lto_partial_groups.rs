@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -25,10 +24,7 @@ fn symbol_size(path: &Path, name: &str) -> Option<String> {
 /// `fill()` writing `table[2..7]` overwrites the neighbouring `guard` array.
 #[test]
 fn lld_relocatable_thin_lto_commons_keep_the_largest_size() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-readelf"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,
@@ -111,10 +107,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// program reads its own `varalt` and prints `778`.
 #[test]
 fn lld_provide_over_a_shared_definition_survives_a_lazy_bitcode_member_and_a_version_script() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "d", "int var1 = 171;\n");
     compile(&dir, "lz", "int var1 = 304;\n", &["-flto"]);
@@ -151,10 +144,7 @@ fn lld_provide_over_a_shared_definition_survives_a_lazy_bitcode_member_and_a_ver
 /// the program's `varalt` and the program prints `778 778`.
 #[test]
 fn lld_defsym_over_an_excluded_archive_definition_stays_exported_with_an_insert_script() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "d", "__attribute__((weak)) int var1[1] = {152};\nint dfn(void) { return var1[0]; }\n");
     compile(&dir, "lib", "int var1[1] = {200};\nint lib_value(void) { return var1[0]; }\n", &[]);
@@ -187,10 +177,7 @@ fn lld_defsym_over_an_excluded_archive_definition_stays_exported_with_an_insert_
 /// is not extracted, the program prints `2`.
 #[test]
 fn lld_lto_default_version_definition_is_the_definition_of_its_plain_name() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     std::fs::write(dir.join("v.map"), "V2 { global: api; };\n").unwrap();
     compile(&dir, "fallback", "__attribute__((weak)) int api(void) { return 5; }\n", &["-fPIC"]);

@@ -124,10 +124,7 @@ fn foreign_loose_objects_can_become_native_inputs() {
 
 #[test]
 fn linked_objects_can_change_autolink_libraries() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Project::new();
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
     t.compile("provider", "arm64", ".text\n.globl _value\n_value: ret\n");
     for library in ["old", "new"] {
         t.dylib("provider.o", &format!("lib{library}.dylib"), &format!("/test/{library}.dylib"));
@@ -174,10 +171,7 @@ fn new_calls_prefer_unchanged_archive_members_over_dylibs() {
 
 #[test]
 fn added_cfstring_archive_members_are_forced_roots() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Project::new();
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
     t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n");
     t.compile("unused", "arm64", ".text\n.globl _unused\n_unused: ret\n");
     t.archive();
@@ -189,10 +183,7 @@ fn added_cfstring_archive_members_are_forced_roots() {
 
 #[test]
 fn removing_an_unused_autolink_member_does_not_keep_its_library() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Project::new();
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
     t.compile("provider", "arm64", ".text\n.globl _value\n_value: ret\n");
     success(t.link(&["provider.o", "-install_name", "/test/old.dylib", "-o", "libold.dylib"], false, true));
     t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: b _value\n");
@@ -272,10 +263,7 @@ fn moving_a_thin_archive_rechecks_its_relative_members() {
 
 #[test]
 fn unused_member_proofs_follow_each_accepted_generation() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Project::new();
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
     t.compile("provider", "arm64", ".text\n.globl _value,_keep\n_value: ret\n_keep: ret\n");
     t.dylib("provider.o", "libprovider.dylib", "/test/provider.dylib");
     let args = ["anchor.o", "libunused.a", "libprovider.dylib"];

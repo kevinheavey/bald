@@ -15,10 +15,7 @@ use crate::support::{bytes_at, clang, clang_targets, lld_ok, readelf, section, s
 #[test]
 fn lld_38982_inline_asm_undefined_symbols_in_lto() {
     let target = "armv7-unknown-linux-gnueabihf";
-    if !clang_targets(target, true) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, true).then(TestDir::new) else { return };
     let asm = ".l4a:\\0Aldr r0, .l1\\0Aldr r0, [r0, r4]\\0Aldr r3, .l2\\0Aldr r3, [r3, r4]\\0A\
                ldr r12, .l3\\0Aldr r12, [r12, r4]\\0A.l1:\\0A.long __elements_entry_point_helper(GOT)\\0A\
                .l2:\\0A.long __elements_init(GOT)\\0A.l3:\\0A.long __elements_fini(GOT)\\0A\
@@ -88,10 +85,7 @@ fn lld_57207_lto_libcall_prefers_earlier_archive() {
 #[test]
 fn lld_59350_relocatable_lto_keeps_relax_relocations() {
     let target = "riscv64-unknown-elf";
-    if !clang_targets(target, true) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, true).then(TestDir::new) else { return };
     let object = clang(
         &t,
         target,

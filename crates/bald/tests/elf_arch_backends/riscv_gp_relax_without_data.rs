@@ -5,16 +5,15 @@
 //! empty `.data` every `as` object carries stood in) and relaxed nothing.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn small_data_relaxes_against_gp_without_a_data_section() {
-    if !available("riscv64-linux-gnu-as") || !available("riscv64-linux-gnu-objdump") {
-        eprintln!("skipping: riscv64 binutils missing");
+    let Some(t) =
+        TestDir::requiring(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"], "riscv64 binutils missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("a.s"),
         " .text\n .globl _start\n_start:\n .option push\n .option norelax\n lla gp, __global_pointer$\n .option pop\n\

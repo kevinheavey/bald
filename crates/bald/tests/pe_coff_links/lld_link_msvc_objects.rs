@@ -12,10 +12,7 @@ use std::process::Command;
 /// 20.
 #[test]
 fn archive_member_weak_default_keeps_an_earlier_library_out() {
-    if !have(&["llvm-lib", "llvm-dlltool", "llvm-objdump"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib", "llvm-dlltool", "llvm-objdump"]).then(P::new) else { return };
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let m = cc(
         &t,
@@ -59,10 +56,7 @@ fn archive_member_weak_default_keeps_an_earlier_library_out() {
 /// `?name@@...` decoration.
 #[test]
 fn i386_def_exports_load_archive_members_in_export_order() {
-    if !have(&["llvm-lib", "llvm-dlltool"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib", "llvm-dlltool"]).then(P::new) else { return };
     let def = t.path("k32.def");
     std::fs::write(&def, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n").unwrap();
     let kernel32 = t.path("kernel32.lib");

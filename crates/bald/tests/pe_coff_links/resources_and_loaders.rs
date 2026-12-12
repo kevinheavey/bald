@@ -42,10 +42,7 @@ fn mapped_after_rsrc(image: &Path) -> Vec<String> {
 /// those sections RIP-relatively cannot follow.
 #[test]
 fn gnu_resource_section_is_the_last_mapped_section() {
-    if !mc_tools(&["x86_64-w64-mingw32-windres"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&["x86_64-w64-mingw32-windres"]).then(P::new) else { return };
     let start = t.assemble(
         "start",
         "x86_64-w64-mingw32",
@@ -79,10 +76,7 @@ fn gnu_resource_section_is_the_last_mapped_section() {
 /// output under Wine). It errors only when no input knows the name.
 #[test]
 fn lld_mingw_pseudo_relocations_accept_a_lazy_relocator() {
-    if !mc_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let dll = t.assemble(
         "lib",
         "x86_64-w64-mingw32",

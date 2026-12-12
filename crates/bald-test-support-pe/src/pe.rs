@@ -15,7 +15,7 @@ pub fn pe_command(image: &Path) -> Option<Command> {
     }
     #[cfg(not(windows))]
     {
-        if !Command::new("wine").arg("--version").output().is_ok_and(|output| output.status.success()) {
+        if !available("wine") {
             return None;
         }
         let mut command = Command::new("wine");
@@ -243,7 +243,15 @@ impl P {
     }
 
     pub fn with_tools_quiet() -> Option<Self> {
-        tools().then(Self::new)
+        Self::with_extra_tools(&[])
+    }
+
+    pub fn requiring(extra: &[&str], reason: &str) -> Option<Self> {
+        Self::with_extra_tools(extra).or_else(|| bald_test_support_base::skip(reason))
+    }
+
+    pub fn with_extra_tools(extra: &[&str]) -> Option<Self> {
+        (tools() && extra.iter().copied().all(has)).then(Self::new)
     }
 
     pub fn new() -> Self {
@@ -274,15 +282,9 @@ impl P {
         let s = self.path(name);
         std::fs::write(&s, src).unwrap();
         let o = s.with_extension("obj");
-        output_ok(
-            Command::new("clang")
-                .args([&format!("--target={target}"), "-O1", "-c"])
-                .args(extra)
-                .arg(&s)
-                .arg("-o")
-                .arg(&o),
-            "clang",
-        );
+        let mut clang = Command::new("clang");
+        clang.args([&format!("--target={target}"), "-O1", "-c"]).args(extra);
+        output_ok(clang.arg(&s).arg("-o").arg(&o), "clang");
         o
     }
     pub fn link_bald(&self, out: &str, entry: &str, objs: &[&Path]) -> PathBuf {

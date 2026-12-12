@@ -1,5 +1,4 @@
 use crate::retained_link_fixture::{ARCHES, RetainedLinks, dependencies};
-use crate::support::macho_tools;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -65,10 +64,7 @@ fn foreign(arch: &str) -> &'static str {
 /// fail the link.
 #[test]
 fn yaml_reexports_need_root_reachability_and_follow_transitive_edges() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     let absent = t.path("absent.dylib");
     let absent = [absent.to_str().unwrap()];
     for arch in ARCHES {
@@ -98,10 +94,7 @@ fn yaml_reexports_need_root_reachability_and_follow_transitive_edges() {
 /// does one naming this target; an empty, bare-arch or foreign one drops it.
 #[test]
 fn json_reexport_target_selectors_apply_before_discovery() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     let missing = t.path("libAbsent.dylib");
     let missing = missing.to_str().unwrap();
     for arch in ARCHES {
@@ -143,10 +136,7 @@ fn json_reexport_target_selectors_apply_before_discovery() {
 /// a repaired one links again; an unselected one is never read.
 #[test]
 fn selected_malformed_reexport_fails_until_repaired() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     let dependency = t.path("libDependency.dylib");
     let name = dependency.to_str().unwrap();
     for arch in ARCHES {
@@ -173,10 +163,7 @@ fn selected_malformed_reexport_fails_until_repaired() {
 /// re-exported library is missing still links, as before.
 #[test]
 fn binary_dylib_with_missing_reexport_still_links() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = referrer(&t, arch, "_foo");
         let definitions = t.asm(arch, ".text\n.globl _foo\n_foo: ret\n");
@@ -207,10 +194,7 @@ fn binary_dylib_with_missing_reexport_still_links() {
 /// identity whether or not it starts with `---` and whatever arch it names.
 #[test]
 fn yaml_explicit_and_implicit_document_ends_keep_identities() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = referrer(&t, arch, "_foo");
         let target = format!("{arch}-macos");

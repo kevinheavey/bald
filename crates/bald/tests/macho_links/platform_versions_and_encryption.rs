@@ -1,4 +1,4 @@
-use crate::support::{Ld64Pairs, MACOS13, macho_tools};
+use crate::support::{Ld64Pairs, MACOS13};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{LC_BUILD_VERSION, load_commands};
 use bald_test_support_macho::lld_pairs::Image;
@@ -16,10 +16,7 @@ fn build_versions(image: &Image) -> Vec<(u32, u32, u32)> {
 
 #[test]
 fn zippered_outputs_keep_both_platform_versions() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let macos = t.c("arm64", "int macos_symbol;", &[]);
     let catalyst = t.compile("arm64-apple-ios14-macabi", "int catalyst_symbol;", &[], "c");
     for reverse in [false, true] {
@@ -66,10 +63,7 @@ fn zippered_outputs_keep_both_platform_versions() {
 /// the first page and ends with `__TEXT`.
 #[test]
 fn device_encryption_ranges_follow_the_last_option() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let object = t.c("arm64", "int main(void){return 0;}", &[]);
     let original = std::fs::read(&object).unwrap();
     for (platform, identifier, minimum, target, default) in [

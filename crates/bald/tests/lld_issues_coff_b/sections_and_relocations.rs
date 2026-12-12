@@ -13,10 +13,7 @@ fn words(bytes: &[u8]) -> Vec<u64> {
 /// the startup initializer is never run.
 #[test]
 fn lld_53620_writable_crt_initializer_sorts_between_markers() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let crt = x64(
         &t,
         "crt",
@@ -46,10 +43,7 @@ const LOAD_CONFIG: &str = ".section .rdata,\"dr\"\n.p2align 3\n.globl _load_conf
 /// targets instead of being empty.
 #[test]
 fn lld_57331_separate_guard_ehcont_option_fills_table() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object = x64(
         &t,
         "eh",
@@ -71,10 +65,7 @@ fn lld_57331_separate_guard_ehcont_option_fills_table() {
 /// the PE specification, but lld-link rejects it as an unsupported relocation type.
 #[test]
 fn lld_62148_amd64_absolute_relocation_is_ignored() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let body = [0xc3, 0x90, 0x90, 0x90, 0xaa, 0xbb, 0xcc, 0xdd];
     let object = t.path("abs.obj");
     std::fs::write(
@@ -93,10 +84,7 @@ fn lld_62148_amd64_absolute_relocation_is_ignored() {
 /// rejected as being into a discarded section; it must link.
 #[test]
 fn lld_65855_reference_to_empty_section_links() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object = x64(
         &t,
         "zst",
@@ -111,10 +99,7 @@ fn lld_65855_reference_to_empty_section_links() {
 /// 0x140000000) is silently truncated; the link must fail with a range diagnostic.
 #[test]
 fn lld_107124_out_of_range_addr32_is_diagnosed() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object =
         x64(&t, "a32", ".text\n.globl entry\nentry: movl target, %eax\nret\n.data\n.globl target\ntarget: .long 0\n");
     let flags = console("a32.exe");
@@ -129,10 +114,7 @@ fn lld_107124_out_of_range_addr32_is_diagnosed() {
 /// alignment is honoured, never silently broken.
 #[test]
 fn lld_137043_section_alignment_above_align_is_not_ignored() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object = x64(
         &t,
         "al",

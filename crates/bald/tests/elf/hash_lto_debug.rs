@@ -489,11 +489,8 @@ void _start(void) { __start_nosuchsec[0] = 1; }
 
 #[test]
 fn slim_lto_object_links_via_autodetected_plugin() {
-    if !x86_64_host() {
-        return;
-    }
     // gcc -flto emits IR only; bald finds the system plugin by itself.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "f.c",
         r#"
@@ -635,12 +632,9 @@ void _start(void) { exit(optional_lto ? optional_lto() : 42); }
 
 #[test]
 fn lto_input_without_plugin_errors_clearly() {
-    if !x86_64_host() {
-        return;
-    }
     // With no plugin available (an unreadable -plugin path), an IR input
     // must fail loudly rather than silently dropping every function.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("f.c", "int f(void) { return 1; } void _start(void) { f(); }", &["-flto"]);
     let (_, out) = t.link(&["-plugin", "/nonexistent/liblto_plugin.so"]);
     assert!(!out.status.success());
@@ -695,13 +689,10 @@ fn fat_lto_object(t: &mut TestDir, name: &str, source: &str, flags: &[&str]) -> 
 
 #[test]
 fn fat_lto_objects_stay_native_without_a_plugin() {
-    if !x86_64_host() {
-        return;
-    }
     // With no -plugin (`gcc -fno-lto`, or `-r` without -flto) GNU ld links
     // a fat object's machine code and never compiles its IR: a relocatable
     // link keeps both instead of turning the object slim.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let Some(fat) = fat_lto_object(&mut t, "fat.c", "int fat(void) { return 42; }\n", &["-O2"]) else {
         return;
     };
@@ -718,13 +709,10 @@ fn fat_lto_objects_stay_native_without_a_plugin() {
 
 #[test]
 fn declining_auto_loaded_lto_plugin_leaves_the_machine_code() {
-    if !x86_64_host() {
-        return;
-    }
     // GCC's plugin refuses to load under -fno-use-linker-plugin. Like GNU
     // ld, bald then links what machine code there is (mold's lto-gcc.sh),
     // and slim IR gets its own diagnostic rather than the plugin's refusal.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let Some(fat) = fat_lto_object(&mut t, "fat.c", "int fat(void) { return 42; }\n", &[]) else {
         return;
     };
@@ -757,13 +745,10 @@ fn declining_auto_loaded_lto_plugin_leaves_the_machine_code() {
 
 #[test]
 fn gnu_property_notes_merge_with_and_semantics() {
-    if !x86_64_host() {
-        return;
-    }
     // Objects compiled with -fcf-protection carry a GNU_PROPERTY_X86_FEATURE_1_AND
     // note (IBT | SHSTK). The output must carry one *merged* note + a
     // PT_GNU_PROPERTY segment — concatenating input notes is invalid.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -786,12 +771,9 @@ void _start(void) { exit(f()); }
 
 #[test]
 fn gnu_property_dropped_when_an_input_lacks_it() {
-    if !x86_64_host() {
-        return;
-    }
     // One object without CET protection means the whole image cannot claim
     // it: the AND merge must drop the feature bits (and with them the note).
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -912,12 +894,9 @@ int main(void) { printf("%d\n", answer() + 2); return 0; }
 
 #[test]
 fn unsupported_debug_relocation_is_rejected_during_output() {
-    if !x86_64_host() {
-        return;
-    }
     // Non-allocated relocations are validated only when applied, with or
     // without debug-section compression, never copied as zero.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "bad-debug.s",
         r#"
@@ -971,13 +950,10 @@ fn strip_debug_gdb_keeps_golds_gdb_sections() {
 
 #[test]
 fn compressed_debug_sections_are_decompressed() {
-    if !x86_64_host() {
-        return;
-    }
     // -gz=zlib inputs carry SHF_COMPRESSED debug sections whose relocation
     // offsets refer to the *uncompressed* content. Mixing compressed and
     // plain inputs must still produce working DWARF.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "cz.c",
         r#"
@@ -1009,13 +985,10 @@ void _start(void) { exit(compressed_fn() * 2); }
 
 #[test]
 fn legacy_zdebug_string_sections_take_debug_names() {
-    if !x86_64_host() {
-        return;
-    }
     // -gz=zlib-gnu writes `.zdebug_*` sections, decompressed at parse. The
     // merged string sections were still named `.zdebug_str` and
     // `.zdebug_line_str`, split from a plain input's `.debug_str`.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::from("int gnu_fn(void) { return 21; }\n");
     // Both the assembler and objcopy may keep an uncompressible section.
     // Supply repeated debug strings while keeping gnu_fn on line one.
@@ -1048,13 +1021,10 @@ void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"(gnu_fn() * 2)); }
 
 #[test]
 fn tlsdesc_relaxed_to_local_exec() {
-    if !x86_64_host() {
-        return;
-    }
     // -mtls-dialect=gnu2: lea x@tlsdesc(%rip),%rax; call *(%rax). With every
     // thread-local defined in the link, both relocations relax to LE — no
     // descriptor, no GOT, no runtime helper.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!(

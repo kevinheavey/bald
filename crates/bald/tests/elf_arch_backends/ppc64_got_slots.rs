@@ -13,8 +13,9 @@ const TARGETS: [(&str, u32); 3] =
     [("powerpc64le-linux-gnu", 2), ("powerpc64-linux-gnu", 2), ("powerpc64-linux-gnu", 1)];
 const R_PPC64_GLOB_DAT: u32 = 20;
 
-fn ready() -> bool {
-    tools_available(&["clang", "readelf"]) && clang_targets(&["powerpc64le-linux-gnu", "powerpc64-linux-gnu"])
+fn setup() -> Option<AsmLinks> {
+    (tools_available(&["clang", "readelf"]) && clang_targets(&["powerpc64le-linux-gnu", "powerpc64-linux-gnu"]))
+        .then(AsmLinks::new)
 }
 
 fn lld() -> PathBuf {
@@ -53,10 +54,7 @@ fn names(relocations: &str, kind: &str, symbol: &str) -> bool {
 
 #[test]
 fn got_dtprel_slots_hold_the_offset_and_imports_take_dtprel64_records() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     for (target, abi) in TARGETS {
         let big = big(target);
         let object = t.obj_for(
@@ -110,10 +108,7 @@ fn got_dtprel_slots_hold_the_offset_and_imports_take_dtprel64_records() {
 
 #[test]
 fn addended_got_dtprel_slots_survive_got_reordering() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let target = "powerpc64le-linux-gnu";
     let object = t.obj_for(
         "addended",
@@ -156,10 +151,7 @@ fn addended_got_dtprel_slots_survive_got_reordering() {
 /// share a slot.
 #[test]
 fn got_references_with_addends_take_one_slot_per_addend() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     for target in ["powerpc64le-linux-gnu", "powerpc64-linux-gnu"] {
         let big = big(target);
         let object = t.obj_for(
@@ -224,10 +216,7 @@ fn got_references_with_addends_take_one_slot_per_addend() {
 /// slot the loader binds, with no text relocation.
 #[test]
 fn absolute_personality_becomes_an_indirect_got_slot() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     for (target, abi) in TARGETS {
         let body = if abi == 1 {
             ".section .opd,\"aw\",@progbits\n.globl personality\n.type personality,@function\n\

@@ -9,7 +9,6 @@ use std::process::Command;
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 
 const SOURCE: &str = r#"
     .text
@@ -51,11 +50,9 @@ fn link(dir: &Path, personality: &str, extra: &[&str]) -> Vec<String> {
 
 #[test]
 fn gc_sections_drops_names_only_unallocated_sections_reference() {
-    if !available("as") || !available("readelf") {
-        eprintln!("skipping: as or readelf is not available");
+    let Some(tmp) = TestDir::requiring(&["as", "readelf"], "as or readelf is not available") else {
         return;
-    }
-    let tmp = TestDir::new();
+    };
     let dir = tmp.dir.path().to_path_buf();
     std::fs::write(dir.join("input.s"), SOURCE).expect("write source");
     let status =

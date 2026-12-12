@@ -3,7 +3,7 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::{
     P, arm64_veneer_target, bald, bald_msvc, coff_relocation_offset, first_pointer_in, has, header_field, hex,
     lld_link, pe_data_directory, pe_section, pe_section_bytes, read_at_rva, readobj, run, run_arm64_pe_payload,
-    run_arm64_pe_payload_on_macos, run_err, tools,
+    run_arm64_pe_payload_on_macos, run_err,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -642,11 +642,9 @@ fn arm64_imports_from_a_dll() {
 /// IAT slot only there.
 #[test]
 fn arm64_import_tables_after_an_odd_descriptor_count_are_aligned() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let mut libraries = Vec::new();
     for (dll, export) in [("kernel32", "ExitProcess"), ("answer", "Answer")] {
         let def = t.path(&format!("{dll}.def"));
@@ -701,11 +699,9 @@ fn duplicate_import_name_uses_the_first_library() {
 
 #[test]
 fn ordinal_only_import_sets_the_pe32plus_ordinal_flag() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let definition = t.path("ordinal.def");
     std::fs::write(&definition, "LIBRARY ordinal.dll\nEXPORTS\nOrdinalOnly @37 NONAME\n").unwrap();
     let library = t.path("ordinal.lib");

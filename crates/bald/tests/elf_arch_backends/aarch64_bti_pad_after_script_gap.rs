@@ -5,16 +5,15 @@
 //! veneer pointed at empty space and the program died with SIGILL.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn a_bti_pad_after_a_script_gap_keeps_the_gap_once() {
-    if !available("aarch64-linux-gnu-as") || !available("qemu-aarch64-static") {
-        eprintln!("skipping: aarch64 assembler or qemu missing");
+    let Some(t) =
+        TestDir::requiring(&["aarch64-linux-gnu-as", "qemu-aarch64-static"], "aarch64 assembler or qemu missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("pad.s"),
         ".text\n.globl _start\n.type _start,%function\n_start:\n  bti c\n  mov x3, #40\n  bl far\n  mov x0, x3\n\

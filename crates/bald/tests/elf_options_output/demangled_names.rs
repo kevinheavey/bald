@@ -26,11 +26,9 @@ fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
 /// `@`, demangles `_Z3fooi` and appends the version again.
 #[test]
 fn cref_demangles_versioned_aliases() {
-    if !available("g++") {
-        eprintln!("skipping: no g++");
+    let Some(scratch) = TestDir::requiring(&["g++"], "no g++") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path().to_path_buf();
     let lib = write(&dir, "lib.cpp", "int foo(int x) { return x; }\n");
     let map = write(&dir, "v.map", "V1 { global: extern \"C++\" { \"foo(int)\"; }; local: *; };\n");

@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::gcc_lld;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::bald_bin;
 use std::path::Path;
 use std::process::Command;
@@ -23,10 +22,7 @@ fn stdout_of(exe: &Path) -> String {
 /// `INSERT` fragment.
 #[test]
 fn a34_lldinsert2_01_lld_overwrite_sections_keeps_init_priority_order() {
-    if !tools_available(&["gcc"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["gcc"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(dir.join("ow.ld"), "OVERWRITE_SECTIONS { .foo : { *(.foo) } }\n").unwrap();
     let source = r#"#include <stdio.h>
@@ -73,10 +69,7 @@ int main(void) { putchar('|'); return 0; }
 
 #[test]
 fn lld_overwrite_array_priorities_respect_description_boundaries() {
-    if !tools_available(&["gcc"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["gcc"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let source = r#"#include <stdio.h>
 __attribute__((constructor(300))) static void c300(void) { putchar('c'); }
@@ -122,10 +115,7 @@ int main(void) { putchar('|'); return 0; }
 #[test]
 #[cfg(target_arch = "x86_64")]
 fn lld_overwrite_legacy_arrays_keep_crt_sentinels_and_explicit_groups() {
-    if !tools_available(&["gcc", "objcopy"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["gcc", "objcopy"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let mut lists = ".text\n.globl _start\n_start: ret\n".to_owned();
     for prefix in [".ctors", ".dtors"] {
@@ -194,10 +184,7 @@ fn run(exe: &Path) -> (Option<i32>, String) {
 /// `ALIGN` (or a header `ALIGN(n)` on a section) does not change that.
 #[test]
 fn a34_lldinsert2_02_lld_insert_align_noseparate_code_no_rosegment_keeps_code_executable() {
-    if !tools_available(&["gcc"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["gcc"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(
         dir.join("f.ld"),

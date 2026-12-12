@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::path::Path;
 use std::process::Command;
 
@@ -62,11 +61,9 @@ SECTIONS
 /// 2.42 (`powerpc64-linux-gnu-ld -m elf32ppc`) reports no orphan.
 #[test]
 fn ppc32_kernel_orphan_error_ignores_got_sections_gnu_never_makes() {
-    if !available("clang") {
-        eprintln!("skipping: clang not installed");
+    let Some(t) = TestDir::requiring(&["clang"], "clang not installed") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("kernel.c"),
         "unsigned long jiffies = 1; int kbss[64]; const char linux_banner[] = \"Linux version 6.12\";\n\

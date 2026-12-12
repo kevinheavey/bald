@@ -29,10 +29,7 @@ fn compile(t: &TestDir, compiler: &[&str], name: &str, source: &str, object: &st
 /// in file order, then the rest.
 #[test]
 fn lld_script_symbol_order_moves_sections_across_input_files() {
-    if !have("clang", &["--version"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have("clang", &["--version"]).then(TestDir::new) else { return };
     let cc = ["clang", "-O2", "-ffunction-sections", "-fno-asynchronous-unwind-tables"];
     compile(&t, &cc, "ab.c", "int tb(void) { return 2; }\nint ta(void) { return 1; }\n", "ab.o");
     compile(&t, &cc, "c.c", "int tc(void) { return 3; }\n", "c.o");

@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -39,11 +39,9 @@ fn unrelated_library(t: &TestDir, target: &str) -> std::path::PathBuf {
 
 #[test]
 fn i386_runtime_weak_gd_relaxes_to_the_selected_binding() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for i386 TLS objects");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for i386 TLS objects") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     // Only the resolver is defined at link time. A runtime library can still
     // provide hook. Explicit dynamic binding permits GD -> IE; a local
     // binding instead permits GD -> LE. Both forms remove the resolver call.
@@ -96,11 +94,9 @@ fn i386_runtime_weak_gd_relaxes_to_the_selected_binding() {
 
 #[test]
 fn s390x_runtime_weak_gd_loads_the_loader_bound_tp_offset() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for s390x TLS objects");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for s390x TLS objects") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let library = unrelated_library(&t, "--target=s390x-linux-gnu");
     let object = clang_object(
         &t.path("weak.c"),
@@ -198,11 +194,9 @@ fn riscv_call_target(image: &Path, address: u64, width: u32) -> u64 {
 
 #[test]
 fn riscv_runtime_weak_calls_use_the_plt_and_keep_zero_symbol_values() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for RISC-V objects");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for RISC-V objects") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     for width in [32, 64] {
         let target = format!("--target=riscv{width}-linux-gnu");
         let library = unrelated_library(&t, &target);

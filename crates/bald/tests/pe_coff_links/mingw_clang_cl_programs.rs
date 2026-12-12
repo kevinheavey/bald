@@ -53,10 +53,7 @@ fn section_rva(image: &Path, name: &str) -> String {
 /// see a different value than either reference writes.
 #[test]
 fn pe32_base_of_data_follows_the_personality() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let object = t.assemble("data", "i686-w64-mingw32", I386_OBJECT);
 
     let gnu = t.path("gnu.exe");

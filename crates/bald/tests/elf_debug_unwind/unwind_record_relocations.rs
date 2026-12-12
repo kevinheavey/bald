@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout, sym_addr};
+use bald_test_support_base::elf_tools::{clang_object, readelf_stdout, sym_addr};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -82,11 +82,9 @@ fde_end:
 
 #[test]
 fn unwind_section_addends_follow_riscv_instruction_deletions() {
-    if !available("clang") {
-        eprintln!("skipping: clang required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = clang_object(
         &t.path("coordinates.s"),
         r#"
@@ -163,11 +161,9 @@ fde2_end:
 
 #[test]
 fn cie_dedup_keeps_distinct_relocation_operations() {
-    if !available("clang") {
-        eprintln!("skipping: clang required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let delta = clang_object(
         &t.path("delta.s"),
         ".globl delta\n.hidden delta\n.set delta,8\n",

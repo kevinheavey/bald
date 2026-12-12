@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::available;
 use std::path::Path;
 use std::process::Command;
 
@@ -35,11 +34,9 @@ fn nm(image: &Path) -> Vec<(String, u64)> {
 /// member, as LLD evaluates every `PROVIDE`.
 #[test]
 fn gnu_skipped_provide_operand_does_not_extract_an_archive_member() {
-    if !available("as") || !available("ar") || !available("nm") {
-        eprintln!("skipping: as, ar or nm is missing");
+    let Some(t) = TestDir::requiring(&["as", "ar", "nm"], "as, ar or nm is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     write(&t, "rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
     write(
         &t,
@@ -92,11 +89,12 @@ fn gnu_skipped_provide_operand_does_not_extract_an_archive_member() {
 /// (aarch64-linux-gnu-ld 2.44: all 0x41fff0 for this program).
 #[test]
 fn aarch64_empty_bss_end_alias_is_not_rounded_past_the_data_end() {
-    if !available("aarch64-linux-gnu-gcc") || !available("aarch64-linux-gnu-as") || !available("nm") {
-        eprintln!("skipping: needs aarch64-linux-gnu-gcc and -as");
+    let Some(t) = TestDir::requiring(
+        &["aarch64-linux-gnu-gcc", "aarch64-linux-gnu-as", "nm"],
+        "needs aarch64-linux-gnu-gcc and -as",
+    ) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     write(&t, "c.c", "int v0 = 1;\nint v1 = 2;\nint get(void) { return v0 + v1; }\n");
     run_ok(
         Command::new("aarch64-linux-gnu-gcc").current_dir(t.path("")).args(["-O1", "-c", "c.c", "-o", "c.o"]),
@@ -139,11 +137,9 @@ fn ctf_binding<'a>(part: &'a str, symbol: &str) -> Option<&'a str> {
 /// GNU's parent does not have.
 #[test]
 fn private_popular_prototype_keeps_the_minority_binding_out_of_the_parent() {
-    if !available("gcc") || !available("objdump") {
-        eprintln!("skipping: gcc/objdump not available");
+    let Some(t) = TestDir::requiring(&["gcc", "objdump"], "gcc/objdump not available") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let sources = [
         ("a", "enum e { A = 8, B };\nextern enum e f(void);\nvoid *u(void) { return (void *)&f; }\n"),
         ("b", "enum e { A = 8, B };\nextern enum e f(void);\nvoid *v(void) { return (void *)&f; }\n"),
@@ -192,11 +188,9 @@ fn private_popular_prototype_keeps_the_minority_binding_out_of_the_parent() {
 /// ld.
 #[test]
 fn s390x_insert_with_empty_bss_keeps_bss_start_after_edata() {
-    if !available("s390x-linux-gnu-as") || !available("nm") {
-        eprintln!("skipping: needs s390x-linux-gnu-as and nm");
+    let Some(t) = TestDir::requiring(&["s390x-linux-gnu-as", "nm"], "needs s390x-linux-gnu-as and nm") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     write(
         &t,
         "v.s",

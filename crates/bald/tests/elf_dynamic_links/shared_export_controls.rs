@@ -99,11 +99,9 @@ fn defsym_alias_is_classified_by_its_own_name_when_localizing_symtab() {
 
 #[test]
 fn lld_strong_default_version_preempts_a_weak_bitcode_definition_under_local_star() {
-    if !available("clang") || !available("gcc") {
-        eprintln!("skipping: clang or gcc missing");
+    let Some(t) = TestDir::requiring(&["clang", "gcc"], "clang or gcc missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let write = |name: &str, text: &str| std::fs::write(t.path(name), text).unwrap();
     write(
         "core.c",
@@ -153,11 +151,9 @@ fn lld_strong_default_version_preempts_a_weak_bitcode_definition_under_local_sta
 
 #[test]
 fn lld_excluded_bitcode_weak_fallback_does_not_hide_a_winning_default_version() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar missing");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-ar"], "clang or llvm-ar missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let write = |name: &str, text: &str| std::fs::write(t.path(name), text).unwrap();
     write(
         "lib.c",

@@ -180,11 +180,9 @@ fn link_riscv(t: &TestDir, source: &str, check: impl Fn(&Path, bool, bool)) {
 
 #[test]
 fn symbolic_relocations_in_relaxed_code_follow_their_sites() {
-    if !available("clang") {
-        eprintln!("skipping: clang RISC-V assembler required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang RISC-V assembler required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = clang_object(
         &t.path("input.s"),
         ".option norvc\n.section code,\"awx\",@progbits\n.balign 8\n\

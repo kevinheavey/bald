@@ -88,11 +88,9 @@ SECTIONS
 /// it.)
 #[test]
 fn gnu_script_alias_of_a_thumb_function_keeps_the_thumb_bit() {
-    if !available("llvm-mc") {
-        eprintln!("skipping: llvm-mc missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc"], "llvm-mc missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = assemble_with(&t, &["llvm-mc", "-triple=thumbv7m-none-eabi", "-filetype=obj"], "startup", CM_STARTUP);
     std::fs::write(t.path("cm.ld"), CM_SCRIPT).unwrap();
     let out = gnu_ld(&t, &["-T", "cm.ld", object.to_str().unwrap(), "-o", "firmware.elf"]);

@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::{bald, clang};
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::path::Path;
 use std::process::Command;
 
@@ -74,11 +73,9 @@ void stext(void) { start_kernel(); for (;;); }
 /// `.igot.plt`, `.comment` and the notes, as arch/arm's vmlinux.lds does.
 #[test]
 fn arm_kernel_orphan_error_ignores_got_sections_ld_never_makes() {
-    if !available("clang") {
-        eprintln!("skipping: clang not installed");
+    let Some(t) = TestDir::requiring(&["clang"], "clang not installed") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     clang(
         &t,
         "armv7a-linux-gnueabi",
@@ -121,11 +118,9 @@ fn load_segments(image: &Path) -> Vec<(String, u64, String)> {
 /// image and maps the code writable.
 #[test]
 fn nmagic_image_without_data_ends_at_its_last_section() {
-    if !available("gcc") || !available("readelf") {
-        eprintln!("skipping: gcc or readelf not installed");
+    let Some(t) = TestDir::requiring(&["gcc", "readelf"], "gcc or readelf not installed") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = t.path("boot.c");
     std::fs::write(
         &src,

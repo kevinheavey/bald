@@ -36,10 +36,7 @@ fn stub(t: &AsmLinks, path: &str, install: &str, exports: &[&str], reexports: &[
 
 #[test]
 fn reexports_resolve_through_rpaths_and_basename_search() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let obj = t.obj_for("entry", "x86_64-apple-macosx11.0", &[], ".text\n.globl _entry\n_entry: ret\n");
     let inputs = ["-u", "_selected", obj.as_str(), "libA.tbd"];
     stub(&t, "rpath-only/libB.tbd", "@rpath/libB.dylib", &["_selected"], &[], &[]);

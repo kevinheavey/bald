@@ -4,7 +4,6 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 
 const MAIN: &str = ".text\n.globl _start\n_start:\n.rept 32\nnop\n.endr\nmov $60,%eax; mov $23,%edi; syscall\n";
 const DW_FORM_INDIRECT: u8 = 0x16;
@@ -126,10 +125,7 @@ fn link(t: &AsmLinks, output: &str, warm: bool, end: u32) -> String {
 
 #[test]
 fn edited_warm_indexes_of_indirect_forms_match_fresh() {
-    if !have(&["as", "llvm-dwarfdump"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["as", "llvm-dwarfdump"]) else { return };
     let mut traces = String::new();
     for (form, depth, end) in [(0x29, 1, 16), (DW_FORM_RNGLISTX, 2, 32), (0x29, 0, 16), (0x1b, 64, 32)] {
         object(&t, form, depth, end);

@@ -8,10 +8,7 @@ const HEADER: &str =
 /// relocation section targets. GNU ld accepts the object.
 #[test]
 fn lld_235193_relocatable_link_order_section_with_zero_link_does_not_crash() {
-    if !host_has(&["yaml2obj", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["yaml2obj", "readelf"]).then(TestDir::new) else { return };
     let object = yaml(
         &t,
         "t",
@@ -30,10 +27,7 @@ fn lld_235193_relocatable_link_order_section_with_zero_link_does_not_crash() {
 /// from a null pointer while printing an undefined-symbol error.
 #[test]
 fn lld_235965_nobits_debug_info_with_undefined_symbol_reports_the_symbol() {
-    if !host_has(&["yaml2obj"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["yaml2obj"]).then(TestDir::new) else { return };
     let object = yaml(
         &t,
         "nobits",
@@ -64,10 +58,7 @@ fn group_with_member(member: &str) -> String {
 /// section array. It must be rejected like a bad index in a discarded group.
 #[test]
 fn lld_243369_kept_group_with_invalid_member_is_rejected() {
-    if !host_has(&["yaml2obj"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["yaml2obj"]).then(TestDir::new) else { return };
     let valid = yaml(&t, "valid", &group_with_member(".text.sig"));
     link_ok(&t, &["-r", &valid, "-o", "valid.out.o"]);
     for (name, member) in [("zero", "0"), ("past", "10")] {
@@ -81,10 +72,7 @@ fn lld_243369_kept_group_with_invalid_member_is_rejected() {
 /// for a power of two: an assertion, or an output with `sh_addralign` 3.
 #[test]
 fn lld_243372_compressed_section_alignment_must_be_a_power_of_two() {
-    if !host_has(&["yaml2obj"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["yaml2obj"]).then(TestDir::new) else { return };
     let section = |align: &str| {
         format!(
             "{HEADER}Sections:\n  - Name: .debug_x\n    Type: SHT_PROGBITS\n    Flags: [ SHF_COMPRESSED ]\n    \
@@ -105,10 +93,7 @@ fn lld_243372_compressed_section_alignment_must_be_a_power_of_two() {
 /// the input read past the buffer (or segfaulted).
 #[test]
 fn lld_243642_relocation_section_past_the_file_is_rejected() {
-    if !host_has(&["yaml2obj"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["yaml2obj"]).then(TestDir::new) else { return };
     let object = |name: &str, offset: Option<&str>| {
         let offset = offset.map(|o| format!("    ShOffset: {o}\n")).unwrap_or_default();
         yaml(
@@ -139,10 +124,7 @@ fn lld_243642_relocation_section_past_the_file_is_rejected() {
 /// `--save-temps=obj`; GNU ld accepts it.
 #[test]
 fn lld_211500_relocatable_link_accepts_writable_merge_section() {
-    if !host_has(&["yaml2obj", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["yaml2obj", "readelf"]).then(TestDir::new) else { return };
     let object = yaml(
         &t,
         "mmu",

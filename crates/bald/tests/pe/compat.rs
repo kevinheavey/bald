@@ -174,11 +174,9 @@ fn missing_natvis_warns_and_links() {
 
 #[test]
 fn windows_response_directives_and_natvis_reach_the_image_and_pdb() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: LLVM PE/PDB tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "LLVM PE/PDB tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let entry = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "main.c",
@@ -1109,11 +1107,9 @@ fn uninitialized_tls_directory_is_rejected() {
 /// module and object its absolute path.
 #[test]
 fn pdb_publics_and_module_names_match_lld_link() {
-    if !tools() || !has("llvm-pdbutil") || !has("llvm-lib") {
-        eprintln!("skipping: tools, llvm-lib or llvm-pdbutil unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil", "llvm-lib"], "tools, llvm-lib or llvm-pdbutil unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     if t.import_lib("kernel32", &["ExitProcess", "GetLastError"]).is_none() {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -1375,11 +1371,9 @@ _load_config_used:
 #[test]
 #[cfg(windows)]
 fn many_input_links_report_through_the_early_exit_worker() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools or llvm-lib unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools or llvm-lib unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let ok = t.cc("main.c", "int mainCRTStartup(void) { return 42; }\n");
     let bad = t.cc("bad.c", "int missing(void); int mainCRTStartup(void) { return missing(); }\n");
     let filler = t.cc("filler.c", "int filler(void) { return 1; }\n");

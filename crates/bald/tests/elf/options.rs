@@ -1210,14 +1210,11 @@ fn warn_common_and_sort_common_follow_ld() {
 
 #[test]
 fn map_files_open_with_archive_members_like_gnu_ld() {
-    if !elf_x86_64_host() {
-        return;
-    }
     // GNU ld's map opens by naming each extracted archive member and the
     // reference that pulled it in, and a relocatable link writes one too.
     // glibc's build reads exactly that from a `-r` link to learn which
     // members its dynamic loader needs.
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = t.path("main.o");
     let member = t.path("fn.o");
     std::fs::write(t.path("main.c"), "int f(void);\nint g(void) { return f(); }\n").unwrap();

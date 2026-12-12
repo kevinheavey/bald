@@ -5,14 +5,10 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 
 #[test]
 fn assignment_expressions_take_the_first_archive_definition() {
-    if !have(&["clang", "ar"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "ar"]) else { return };
     let lld = t.bald("ld.lld");
     let main = t.obj("main", ".globl _start\n_start: ret\n");
     for value in [7, 9] {

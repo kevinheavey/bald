@@ -5,14 +5,10 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 
 #[test]
 fn script_data_inputs_keep_their_order_next_to_dynamic_relocations() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let a = t.obj_for(
         "a",
         "aarch64-linux-gnu",

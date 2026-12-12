@@ -1,15 +1,10 @@
-use crate::support::macho_tools;
-use bald_test_support_macho::lld_pairs::LldPairs;
 use std::collections::BTreeSet;
 
 const MH_HAS_TLV_DESCRIPTORS: u32 = 0x80_0000;
 
 #[test]
 fn dead_strip_drops_unreferenced_thread_locals() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.cc(
         "arm64",
         "static _Thread_local int unused = 7; _Thread_local int hidden __attribute__((visibility(\"hidden\"))) = 3; \
@@ -26,10 +21,7 @@ fn dead_strip_drops_unreferenced_thread_locals() {
 
 #[test]
 fn dead_strip_keeps_exported_thread_locals_and_their_initializers() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.cc("arm64", "_Thread_local int kept = 7;", &[], "c");
     for image in t.both("arm64", &[&obj], &["-dylib", "-dead_strip", "-undefined", "dynamic_lookup"]) {
         assert!(image.has("_kept"));
@@ -41,10 +33,7 @@ fn dead_strip_keeps_exported_thread_locals_and_their_initializers() {
 
 #[test]
 fn dead_strip_retains_weak_definitions_like_lld() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         for pinned in [false, true] {
             let a = t.asm(
@@ -82,10 +71,7 @@ fn dead_strip_retains_weak_definitions_like_lld() {
 
 #[test]
 fn relocatable_links_coalesce_weak_copies_only_in_subsections() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let source =
         ".text\n.globl _weak, {name}\n.weak_definition _weak\n_weak: ret\n{name}: ret\n.subsections_via_symbols\n";
     for (split, size) in [(true, 12), (false, 16)] {

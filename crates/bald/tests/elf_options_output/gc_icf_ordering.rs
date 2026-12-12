@@ -44,10 +44,7 @@ fn stdout(command: &mut Command, what: &str) -> String {
 /// FDE, as GNU ld does, so `libexc.so` drops out under --as-needed.
 #[test]
 fn lld_keeps_the_lsda_of_a_collected_function_but_bald_does_not() {
-    if !have("clang++") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have("clang++").then(TestDir::new) else { return };
     std::fs::write(t.path("e.h"), "struct FooError { virtual ~FooError(); int code; };\n").unwrap();
     std::fs::write(
         t.path("e.cc"),
@@ -104,10 +101,7 @@ fn lld_keeps_the_lsda_of_a_collected_function_but_bald_does_not() {
 /// `x` is placed next to `main` (`x main pad2 pad1`).
 #[test]
 fn lld_call_graph_edge_to_a_folded_function_counts_for_its_survivor() {
-    if !have("clang") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have("clang").then(TestDir::new) else { return };
     std::fs::write(
         t.path("i.c"),
         "__attribute__((noinline)) int x(int v) { return v * 3 + 1; }\n\
@@ -147,10 +141,7 @@ fn lld_call_graph_edge_to_a_folded_function_counts_for_its_survivor() {
 /// 2`.
 #[test]
 fn lld_lto_keeps_c_identifier_section_symbols_visible_only_for_referenced_start_stop() {
-    if !have("clang") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have("clang").then(TestDir::new) else { return };
     std::fs::write(
         t.path("c.c"),
         "#include <stdio.h>\n\
@@ -184,10 +175,7 @@ fn lld_lto_keeps_c_identifier_section_symbols_visible_only_for_referenced_start_
 /// call-graph edge lookup above (same rule, its own fix).
 #[test]
 fn lld_ordering_file_entry_for_a_folded_function_orders_its_survivor() {
-    if !have("clang") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = have("clang").then(TestDir::new) else { return };
     std::fs::write(
         t.path("o.c"),
         "__attribute__((noinline)) int x(int v) { return v * 3 + 1; }\n\

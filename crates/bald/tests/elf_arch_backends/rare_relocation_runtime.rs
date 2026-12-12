@@ -48,10 +48,7 @@ fn assert_linked(out: &Output, what: &str) {
 /// weak reference resolves to 0. LLD 23 likewise.
 #[test]
 fn gnu_strip_all_with_an_undefined_weak_symbol_links_and_runs() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path();
     let obj = assemble(
         dir,
@@ -153,10 +150,7 @@ fn gnu_ppc64_rel16dx_ha_and_d34_link_and_run() {
 #[test]
 fn lld_loongarch_got_load_of_a_far_symbol_stays_a_got_load() {
     let Some(tool) = qemu("loongarch64") else { return };
-    if !available("llvm-mc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path();
     let obj = assemble(
         dir,

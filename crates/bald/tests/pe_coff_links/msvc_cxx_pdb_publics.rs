@@ -1,5 +1,5 @@
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, run, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, run};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -34,11 +34,9 @@ fn pdb_publics(pdb: &std::path::Path) -> Vec<String> {
 /// the target's.
 #[test]
 fn alternatename_alias_is_a_pdb_public() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: clang, llvm-readobj or llvm-pdbutil missing");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "clang, llvm-readobj or llvm-pdbutil missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "weak.c",

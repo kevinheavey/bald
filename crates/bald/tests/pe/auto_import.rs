@@ -1,8 +1,7 @@
 use super::link_log;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, bald, has, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, readobj, run,
-    run_err, tools,
+    P, assert_runs_42, bald, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, readobj, run, run_err,
 };
 use std::{path::Path, process::Command};
 
@@ -30,10 +29,7 @@ fn u64le(bytes: &[u8]) -> u64 {
 
 #[test]
 fn gnu_data_import_does_not_satisfy_a_later_static_function() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     let Some(short_import) = t.import_lib("provider", &["crt_function DATA"]) else { return };
     let provider = t.cc("provider.c", "int crt_function = 7;");
     let native_import = t.path("libprovider.a");

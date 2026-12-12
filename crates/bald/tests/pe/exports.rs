@@ -2,7 +2,7 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assembler, assert_runs_42, bald_as_lld_link, contains_bytes, has, header_field, hex, read_at_rva, readobj,
-    reference_mingw_ld, run, run_err, tools,
+    reference_mingw_ld, run, run_err,
 };
 use std::ffi::OsString;
 use std::fs;
@@ -121,11 +121,9 @@ fn short_import_types(implib: &Path) -> (Vec<String>, String) {
 /// ignores it with a warning, as link.exe does (LNK4017, LLD #48151).
 #[test]
 fn definition_constant_and_description_match_the_references() {
-    if !tools() || !has("llvm-nm") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc("constant.c", "int value = 1;\nint get(void){ return 2; }\nint both = 3;\n");
     let definition = t.path("constant.def");
     fs::write(&definition, "LIBRARY constant\nEXPORTS\n value CONSTANT\n get @5\n both CONSTANT DATA\n").unwrap();
@@ -237,11 +235,9 @@ fn constant_imports_bind_their_bare_name_to_the_slot() {
 /// MEM_EXECUTE alone, without CNT_CODE, makes a section code.
 #[test]
 fn executable_sections_without_cnt_code_export_code() {
-    if !tools() || !has("llvm-nm") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let source = t.path("xonly.s");
     fs::write(&source, ".section .xtext,\"xr\"\n.globl f\nf: movl $42, %eax\nret\n").unwrap();
     let object = t.path("xonly.obj");
@@ -519,11 +515,9 @@ fn forwarded_exports_match_lld_and_bind_through_the_loader() {
 /// member before the export table resolves the alias.
 #[test]
 fn local_export_aliases_pull_archive_members() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let root = t.cc(
         "archive_export_root.c",
         "#pragma comment(linker, \"/export:public_answer=archive_answer\")\n\
@@ -558,11 +552,9 @@ fn local_export_aliases_pull_archive_members() {
 /// library must bind both forms for a real consumer.
 #[test]
 fn command_line_exports_match_lld_and_pull_archive_members() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let root = t.cc("command_export_root.c", "int root_marker = 1;\n");
     let member = t.cc("command_export_member.c", "int archive_answer(void){ return 42; }\n");
     let library = t.llvm_lib("command_export.lib", &[&member]);
@@ -630,11 +622,9 @@ fn export_points_at(image: &Path, name: &str) -> String {
 /// export a short import library's thunk too, as GNU ld does.
 #[test]
 fn exports_of_imports_and_the_image_base_match_lld() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let object = t.cc("export_import.c", "int dummy(void){ return 0; }\n");
     for (case, options, expected) in [
@@ -722,11 +712,9 @@ fn exports_of_imports_and_the_image_base_match_lld() {
 /// as `/EXPORT:`, and supplies the DLL name recorded in the import library.
 #[test]
 fn module_definition_exports_match_lld_and_bind_at_runtime() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let member = t.cc("definition_export_member.c", "int definition_answer(void){ return 42; }\n");
     let library = t.llvm_lib("definition_export.lib", &[&member]);
 
@@ -1259,11 +1247,9 @@ fn i386_command_line_exports_are_gc_roots_and_safe_icf_constraints() {
 
 #[test]
 fn decorated_exports_pull_static_library_members() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     for (target, machine, stem, source) in [
         ("i686-pc-windows-msvc", "X86", "cdecl.c", "int chosen(void){ return 42; }"),
         ("i686-pc-windows-msvc", "X86", "weak.c", "__attribute__((weak)) int chosen(void){ return 42; }"),
@@ -1310,11 +1296,9 @@ fn decorated_exports_pull_static_library_members() {
 
 #[test]
 fn a_default_library_can_supply_a_decorated_export() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     for function in ["int chosen(void){ return 42; }", "int __stdcall chosen(int x){ return x + 42; }"] {
         let member = t.cc_flags("i686-pc-windows-msvc", "late.c", function, &["-ffunction-sections"]);
         t.llvm_lib("late.lib", &[&member]);
@@ -1342,11 +1326,9 @@ fn a_default_library_can_supply_a_decorated_export() {
 
 #[test]
 fn decorated_archive_candidates_do_not_replace_existing_exports() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let member =
         t.cc_target("i686-pc-windows-msvc", "member.c", "int missing(void); int chosen(void){ return missing(); }");
     let library = t.llvm_lib("unused.lib", &[&member]);
@@ -1370,11 +1352,9 @@ fn decorated_archive_candidates_do_not_replace_existing_exports() {
 
 #[test]
 fn a_weak_export_does_not_pull_an_unreferenced_strong_archive_definition() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let weak = t.cc_target("i686-pc-windows-msvc", "weak.c", "__attribute__((weak)) int chosen(void){ return 42; }");
     let strong = t.cc_target("i686-pc-windows-msvc", "strong.c", "int chosen(void){ return 43; }");
     let library = t.llvm_lib("strong.lib", &[&strong]);
@@ -1414,11 +1394,9 @@ fn a_weak_export_does_not_pull_an_unreferenced_strong_archive_definition() {
 /// ordinal requested twice fails the link, even for one export.
 #[test]
 fn conflicting_duplicate_exports_resolve_like_lld() {
-    if !tools() || !has("llvm-nm") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let first = t.cc(
         "duplicate_first.c",
         r#"
@@ -1789,11 +1767,9 @@ fn gnu_style_duplicate_exports_keep_the_first_listed_name() {
 /// every symbol and a reference to DLL data is auto-imported.
 #[test]
 fn lldmingw_selects_mingw_semantics() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let assemble = |name: &str, source: &str| {
         let path = t.path(&format!("{name}.s"));
         fs::write(&path, source).unwrap();
@@ -1984,11 +1960,9 @@ fn lldmingw_decorates_i386_exports_and_merges_same_size_comdats() {
 /// redirects a reference to the object's own definition).
 #[test]
 fn lldmingw_takes_lld_link_mingw_options() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
     let x86 = "i686-w64-windows-gnu";
     let x64 = "x86_64-w64-windows-gnu";

@@ -1,5 +1,4 @@
-use crate::support::macho_tools;
-use bald_test_support_macho::lld_pairs::{Image, LldPairs, N_FUN, N_GSYM, N_OSO};
+use bald_test_support_macho::lld_pairs::{Image, N_FUN, N_GSYM, N_OSO};
 use bald_test_support_macho::macho::Md;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -8,10 +7,7 @@ const COMMON_USER: &str = "int common; int api(void) { return common; }";
 
 #[test]
 fn common_symbols_get_a_global_debug_map_entry() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.cc("arm64", COMMON_USER, &["-g", "-fcommon"], "c");
     for image in t.both("arm64", &[&obj], &["-dylib"]) {
         assert!(!image.stabs_of("_common", N_GSYM).is_empty(), "{:?}", image.stabs());
@@ -20,10 +16,7 @@ fn common_symbols_get_a_global_debug_map_entry() {
 
 #[test]
 fn common_debug_entries_follow_the_winning_definition() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         for strong in [false, true] {
             let a = t.cc(arch, COMMON_USER, &["-g", "-fcommon"], "c");
@@ -65,10 +58,7 @@ fn same_basename_objects(md: &Md, arch: &str) -> Vec<PathBuf> {
 
 #[test]
 fn partial_debug_maps_keep_owners_that_share_a_basename() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         let inputs = same_basename_objects(&t.md, arch);
         let expected: BTreeSet<String> = inputs.iter().map(|p| p.to_string_lossy().into_owned()).collect();

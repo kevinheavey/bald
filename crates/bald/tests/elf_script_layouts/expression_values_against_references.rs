@@ -8,16 +8,16 @@ use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn ready() -> bool {
+fn setup() -> Option<AsmLinks> {
     if !elf_x86_64_host() || !have(&["clang"]) {
         eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
     if !gnu_ld().is_file() {
         eprintln!("skipping: GNU ld 2.44 is not available");
-        return false;
+        return None;
     }
-    true
+    Some(AsmLinks::new())
 }
 
 /// (reference, bald) for GNU ld and LLD.
@@ -42,10 +42,7 @@ fn located(t: &AsmLinks, linker: &Path, output: &str, args: &[&str], symbol: &st
 
 #[test]
 fn arithmetic_forms_match_references_and_survive_retained_dialect_changes() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = start(&t);
     for expression in [
         "(-7)/3",
@@ -101,10 +98,7 @@ fn arithmetic_forms_match_references_and_survive_retained_dialect_changes() {
 
 #[test]
 fn section_relative_arithmetic_keeps_value_and_section_identity() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = start(&t);
     for expression in [
         "left / 3",
@@ -170,10 +164,7 @@ int main(int argc, char **argv) {
 /// outcome.
 #[test]
 fn builtin_address_values_keep_dynamic_symbol_bases() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     t.write("loader.c", LOADER);
     output_ok(Command::new("clang").current_dir(t.path("")).args(["loader.c", "-ldl", "-o", "loader"]), "clang");
     let obj = t.compile(

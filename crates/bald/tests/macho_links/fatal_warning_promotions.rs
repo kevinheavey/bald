@@ -24,10 +24,7 @@ fn link(t: &AsmLinks, linker: &Path, args: &[&str]) -> (bool, String) {
 
 #[test]
 fn unsafe_dylibs_obey_fatal_warnings() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     t.obj_for("lib", "arm64-apple-macos", &[], ".globl _f\n_f: ret\n");
     let base = dylib("arm64");
     for safe in [false, true] {
@@ -68,10 +65,7 @@ fn unsafe_dylibs_obey_fatal_warnings() {
 
 #[test]
 fn invalid_directive_versions_obey_fatal_warnings() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let base = [&dylib("arm64")[..], &["directive.tbd"]].concat();
     for (directive, field) in [
         ("$ld$install_name$osBAD$/new", Some("os")),
@@ -109,10 +103,7 @@ fn invalid_directive_versions_obey_fatal_warnings() {
 
 #[test]
 fn objc_imageinfo_warns_and_normalizes() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let base = [&dylib("arm64")[..], &["info.o"]].concat();
     for (record, warning) in [
         (".byte 0", Some("invalid __objc_imageinfo size")),
@@ -145,10 +136,7 @@ fn objc_imageinfo_warns_and_normalizes() {
 
 #[test]
 fn private_exports_obey_fatal_warnings() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let bald = t.bald("ld64.lld");
     for (arch, target) in [("x86_64", "x86_64-apple-macos"), ("arm64", "arm64-apple-macos")] {
         t.obj_for("hidden", target, &[], ".globl _private\n.private_extern _private\n_private: ret\n");
@@ -193,10 +181,7 @@ fn private_exports_obey_fatal_warnings() {
 
 #[test]
 fn ignored_options_obey_fatal_warnings() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let bald = t.bald("ld64.lld");
     t.write(
         "libSystem.tbd",

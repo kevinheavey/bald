@@ -22,10 +22,7 @@ fn targets(image: &Path, count: usize) -> Vec<u64> {
 
 #[test]
 fn safe_icf_folds_only_address_insignificant_functions_and_protects_exports() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let names = ["a", "b", "taken_a", "taken_b"];
     let entry = caller(&t, &names);
     let code = t.cc("code.s", &(functions(&names) + ".addrsig\n.addrsig_sym taken_a\n.addrsig_sym taken_b\n"));
@@ -64,10 +61,7 @@ fn safe_icf_folds_only_address_insignificant_functions_and_protects_exports() {
 
 #[test]
 fn safe_icf_propagates_external_significance_and_aliases() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let names = ["a", "b", "c"];
     let entry = caller(&t, &names);
     let code = t.cc("code.s", &(functions(&names) + ".addrsig\n"));
@@ -102,10 +96,7 @@ fn safe_icf_propagates_external_significance_and_aliases() {
 
 #[test]
 fn safe_icf_local_address_in_discarded_comdat_protects_selected_definition() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let names = ["a", "b", "c"];
     let entry = caller(&t, &names);
     let code = t.cc("code.s", &(functions(&names) + ".addrsig\n"));
@@ -118,10 +109,7 @@ fn safe_icf_local_address_in_discarded_comdat_protects_selected_definition() {
 
 #[test]
 fn safe_icf_rejects_malformed_address_significance_without_replacing_output() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let entry = caller(&t, &["a", "b"]);
     for data in ["128", "255,255,255,255,255,255,255,255,255,255", "127"] {
         let code = t.cc("bad.s", &(functions(&["a", "b"]) + &format!(".section .llvm_addrsig,\"yn\"\n.byte {data}\n")));
@@ -138,10 +126,7 @@ fn safe_icf_rejects_malformed_address_significance_without_replacing_output() {
 
 #[test]
 fn safe_icf_uses_clang_metadata_and_rebuilds_after_address_significance_changes() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let names = ["a", "b", "taken_a", "taken_b"];
     let entry = caller(&t, &names);
     let source = "__declspec(noinline) int a(void){return 42;} __declspec(noinline) int b(void){return 42;} __declspec(noinline) int taken_a(void){return 42;} __declspec(noinline) int taken_b(void){return 42;} int (*volatile p)(void)=taken_a; int (*volatile q)(void)=taken_b;";
@@ -194,10 +179,7 @@ fn safe_icf_uses_clang_metadata_and_rebuilds_after_address_significance_changes(
 
 #[test]
 fn safe_icf_on_arm64_matches_lld_with_compiler_metadata() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     let entry = t.cc_arm64("entry.s", ".text\n.globl mainCRTStartup\nmainCRTStartup:\nstp x29, x30, [sp, #-16]!\nbl a\nbl b\nbl taken_a\nbl taken_b\nldp x29, x30, [sp], #16\nret\n.addrsig\n");
     let code = t.cc_flags("aarch64-pc-windows-msvc", "code.c",
         "int a(void){return 42;} int b(void){return 42;} int taken_a(void){return 42;} int taken_b(void){return 42;} int (*volatile p)(void)=taken_a; int (*volatile q)(void)=taken_b;",

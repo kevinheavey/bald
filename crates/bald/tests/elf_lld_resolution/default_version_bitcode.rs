@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -54,10 +53,7 @@ fn dynsym_versions(path: &Path, name: &str) -> Vec<String> {
 /// joined.
 #[test]
 fn lld_bitcode_definition_joining_a_native_default_version_keeps_the_versioned_name() {
-    if !tools_available(&["clang", "llvm-readelf"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-readelf"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,

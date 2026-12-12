@@ -78,10 +78,7 @@ fn outcome(ok: bool, names: &[&str], image: bool) -> Outcome {
 /// under `/OPT:REF`; `/force` writes the image anyway.
 #[test]
 fn every_undefined_name_is_reported_and_force_writes_the_image() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",
@@ -103,10 +100,7 @@ fn every_undefined_name_is_reported_and_force_writes_the_image() {
 /// undefined; an archive member nothing extracts reports nothing.
 #[test]
 fn imports_roots_alternate_names_and_archives_report_as_lld_link_does() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let cc = |name: &str, source: &str| cc_for(&t, "x86_64-pc-windows-msvc", name, source, &["-O0"]);
     let import = cc(
         "imp.c",

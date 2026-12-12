@@ -63,10 +63,7 @@ fn partial_zero_fdes_follow_personality_and_keep_relinkable_cie_offsets() {
 
 #[test]
 fn partial_zero_pruning_preserves_relocation_computed_riscv_ranges() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let object = assemble(
         &t,
         "riscv64-linux-gnu",
@@ -89,10 +86,7 @@ fn partial_zero_pruning_preserves_relocation_computed_riscv_ranges() {
 
 #[test]
 fn partial_cie_compaction_keeps_later_personality_relocations() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let object = assemble(
         &t,
         "x86_64-linux-gnu",

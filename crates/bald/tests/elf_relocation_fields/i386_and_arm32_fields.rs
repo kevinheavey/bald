@@ -68,10 +68,7 @@ fn i386_run(t: &TestDir, lld: bool, inputs: &[&Path], flags: &[&str]) -> i32 {
 /// the null symbol and crash (Y30-1).
 #[test]
 fn i386_size32_of_undefined_weak_is_zero_in_executables() {
-    if !i386_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = i386_ready().then(TestDir::new) else { return };
     let object = i386_object(
         &t,
         "size.s",
@@ -91,10 +88,7 @@ fn i386_size32_of_undefined_weak_is_zero_in_executables() {
 /// it, rather than wrapped (Y30-2).
 #[test]
 fn i386_pc16_out_of_range_is_refused() {
-    if !i386_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = i386_ready().then(TestDir::new) else { return };
     let object = i386_object(
         &t,
         "pc16.s",
@@ -114,10 +108,7 @@ fn i386_pc16_out_of_range_is_refused() {
 /// A zero addend uses that stub with lld, and invokes the resolver with GNU ld.
 #[test]
 fn i386_ifunc_word_with_addend_is_relative_to_its_stub() {
-    if !i386_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = i386_ready().then(TestDir::new) else { return };
     let object = i386_object(
         &t,
         "ifunc.s",
@@ -165,10 +156,7 @@ fn i386_ifunc_word_with_addend_is_relative_to_its_stub() {
 /// included, for the loader to add S - P to (as `-z nocopyreloc` needs too).
 #[test]
 fn i386_executable_pc32_words_the_loader_fills() {
-    if !i386_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = i386_ready().then(TestDir::new) else { return };
     let library = i386_library(
         &t,
         "libv",
@@ -261,10 +249,7 @@ fn i386_pie_non_pic_import_calls_stay_symbolic() {
 /// ld refuses it ("unresolvable"), and so does bald (Y30-6).
 #[test]
 fn i386_ldo32_against_imported_thread_local_is_refused() {
-    if !i386_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = i386_ready().then(TestDir::new) else { return };
     let library = i386_library(
         &t,
         "libt",
@@ -322,10 +307,7 @@ fn arm_library(t: &TestDir) -> PathBuf {
 /// data.
 #[test]
 fn arm_notext_text_words_stay_symbolic() {
-    if !arm_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = arm_ready().then(TestDir::new) else { return };
     let library = arm_library(&t);
     let object =
         arm_object(&t, "text.s", ".text\n.globl _start\n_start: bx lr\n.long pd\n.long d\n.long pf\n.long f\n");
@@ -394,10 +376,7 @@ fn arm_notext_text_words_stay_symbolic() {
 /// GNU ld ("unresolvable") and lld (Y30-9).
 #[test]
 fn arm_ldo32_against_imported_thread_local_is_refused() {
-    if !arm_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = arm_ready().then(TestDir::new) else { return };
     let library = arm_library(&t);
     let object =
         arm_object(&t, "ldo.s", ".text\n.globl _start\n_start: bx lr\n.long t(tlsldo)\n.type t, %tls_object\n");
@@ -413,10 +392,7 @@ fn arm_ldo32_against_imported_thread_local_is_refused() {
 /// (Y33-5).
 #[test]
 fn arm_lld_ldo32_against_preemptible_thread_local_is_refused() {
-    if !arm_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = arm_ready().then(TestDir::new) else { return };
     let object = arm_object(
         &t,
         "ldo.s",
@@ -437,10 +413,7 @@ fn arm_lld_ldo32_against_preemptible_thread_local_is_refused() {
 /// lld (Y30-10, Y29-3's sibling).
 #[test]
 fn arm_movw_refuses_loader_bound_symbols() {
-    if !arm_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = arm_ready().then(TestDir::new) else { return };
     let library = arm_library(&t);
     // In another object, so the assembler leaves the field to the link.
     let absolute = arm_object(&t, "abs.s", ".globl a\n.set a, 0x1234\n");
@@ -471,10 +444,7 @@ fn arm_movw_refuses_loader_bound_symbols() {
 /// becomes BLX, as in GNU ld and lld (Y30-11).
 #[test]
 fn arm_thumb_call_to_local_ifunc_becomes_blx() {
-    if !arm_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = arm_ready().then(TestDir::new) else { return };
     let object = arm_object(
         &t,
         "ifunc.s",

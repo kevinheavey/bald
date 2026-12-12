@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -157,11 +157,9 @@ fn deferred_relocations_clear_relaxed_sites_and_preserve_neighbors_and_relr_adde
 }
 
 fn check_deferred(count: usize) {
-    if !available("clang") {
-        eprintln!("skipping: clang RISC-V assembler required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang RISC-V assembler required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let reference = reference_lld_path(Flavor::LdLld);
     let provider = clang_object(
         &t.path("provider.s"),

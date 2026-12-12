@@ -7,10 +7,7 @@ use bald_test_support_host_tools::asm_links::AsmLinks;
 
 #[test]
 fn sectcreate_inputs_are_dependencies_and_relink_their_contents() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = tools_available(&["clang"]).then(AsmLinks::new) else { return };
     let object = t.obj_for("mac", "x86_64-apple-macos", &[], ".text\n.globl _main\n_main: ret\n");
     let args = [
         "-arch",
@@ -43,10 +40,7 @@ fn sectcreate_inputs_are_dependencies_and_relink_their_contents() {
 
 #[test]
 fn null_link_keeps_the_dependency_order() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = tools_available(&["clang"]).then(AsmLinks::new) else { return };
     t.obj("z-last", ".data\n.quad 42\n");
     t.obj("a-first", ".data\n.quad 17\n");
     let args = ["--threads=1", "--stats", "z-last.o", "entry.o", "a-first.o", "--dependency-file=deps"];

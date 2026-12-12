@@ -1,6 +1,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_pe::pe::{P, has, run, tools};
+use bald_test_support_pe::pe::{P, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,11 +45,9 @@ fn clangxx(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> Pat
 /// exits 41.
 #[test]
 fn a34_fixregress14_01_lto_equal_weak_defaults_keep_lld_s_winner_beside_a_native_inline_copy() {
-    if !tools() || !has("clang++") || !has("llvm-dlltool") || !has("wine") {
-        eprintln!("skipping: clang++, llvm-dlltool or wine missing");
+    let Some(t) = P::requiring(&["clang++", "llvm-dlltool", "wine"], "clang++, llvm-dlltool or wine missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let bin = bald_bin(&t);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let header = "inline int shared() { return 2; }\n";

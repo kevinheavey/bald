@@ -37,11 +37,9 @@ fn loads(image: &Path) -> Vec<(u64, u64, String)> {
 /// (GRUB, QEMU `-kernel`, OpenOCD `load_image`) write that padding out.
 #[test]
 fn nmagic_bss_only_image_keeps_the_page_gap_out_of_the_file() {
-    if !available("gcc") || !available("readelf") {
-        eprintln!("skipping: gcc or readelf not installed");
+    let Some(t) = TestDir::requiring(&["gcc", "readelf"], "gcc or readelf not installed") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("boot.c"),
         "static const char msg[] = \"booting\";\n\
@@ -80,11 +78,9 @@ fn nmagic_bss_only_image_keeps_the_page_gap_out_of_the_file() {
 /// extra writable segment and the program break moves past it.
 #[test]
 fn dataless_static_executable_has_no_empty_writable_load() {
-    if !available("as") || !available("readelf") {
-        eprintln!("skipping: as or readelf not installed");
+    let Some(t) = TestDir::requiring(&["as", "readelf"], "as or readelf not installed") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("hello.s"),
         "  .section .rodata\nmsg: .ascii \"hello\\n\"\n  .text\n  .globl _start\n_start:\n\

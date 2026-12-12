@@ -4,16 +4,14 @@
 //! type.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
 #[test]
 fn veneers_to_untyped_targets_carry_their_names() {
-    if !available("aarch64-linux-gnu-as") {
-        eprintln!("skipping: aarch64 assembler missing");
+    let Some(t) = TestDir::requiring(&["aarch64-linux-gnu-as"], "aarch64 assembler missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("v.s"),
         ".text\n.globl _start\n.type _start,%function\n_start:\n  bl notype\n  bl obj\n  ret\n\

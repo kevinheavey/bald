@@ -25,10 +25,7 @@ fn thumb_movw_imm(bytes: &[u8]) -> u64 {
 /// for their branches. GNU ld keeps both overlays at 0x1000 and adds stubs.
 #[test]
 fn lld_41351_overlay_sections_keep_their_addresses() {
-    if !mc_targets(ARM) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(ARM).then(TestDir::new) else { return };
     mc(
         &t,
         ARM,
@@ -64,10 +61,7 @@ fn lld_41351_overlay_sections_keep_their_addresses() {
 /// disassemblers then decode wrongly. The highest architecture should win.
 #[test]
 fn lld_47340_build_attributes_keep_the_highest_architecture() {
-    if !mc_targets("armv8a") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets("armv8a").then(TestDir::new) else { return };
     let flags = ["--arm-add-build-attributes"];
     mc(&t, "armv8a", "ldab", ".text\n.thumb\n.globl _start\n_start:\nldab r0, [r0]\nnop\n", &flags);
     mc(&t, "armv7a", "nop", ".text\n.thumb\nnop.w\n", &flags);
@@ -94,10 +88,7 @@ const RWPI_SCRIPT: &str = "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 6
 /// of `.data`.
 fn check_rwpi_offsets(source: &str, function: &str) {
     let target = "armv7m-none-eabi";
-    if !clang_targets(target, false) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, false).then(TestDir::new) else { return };
     let object = clang(&t, target, "rw.c", source, &["-frwpi", "-O1", "-fno-common"]);
     write(&t, "rw.ld", RWPI_SCRIPT);
     lld_ok(&t, &[&object, "-T", "rw.ld", "-e", function, "-o", "out"]);
@@ -151,10 +142,7 @@ fn lld_55628_rwpi_globals_get_distinct_offsets() {
 #[test]
 fn lld_58349_big_endian_arm_branches_are_encoded_correctly() {
     let triple = "armebv5te-none-eabi";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     mc(&t, triple, "start", ".globl _start\n_start:\nnop\nbl foo\nbl bar\nfoo:\nnop\nbx lr\nbar:\nnop\nbx lr\n", &[]);
     let be32 = lld(&t, &["-Ttext=0x10000", "start.o", "-o", "be32"]);
     assert_no_crash(&be32, "BE32 link");
@@ -174,10 +162,7 @@ fn lld_58349_big_endian_arm_branches_are_encoded_correctly() {
 /// warnings); LLD rejects them as unknown, breaking GCC-oriented builds.
 #[test]
 fn lld_59071_accepts_enum_and_wchar_size_warning_switches() {
-    if !mc_targets(ARM) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(ARM).then(TestDir::new) else { return };
     mc(&t, ARM, "a", ".globl _start\n_start: bx lr\n", &[]);
     lld_ok(&t, &["--no-enum-size-warning", "--no-wchar-size-warning", "a.o", "-o", "out"]);
 }
@@ -188,10 +173,7 @@ fn lld_59071_accepts_enum_and_wchar_size_warning_switches() {
 #[test]
 fn lld_59692_thumb_movw_brel_links() {
     let triple = "thumbv7-none-eabi";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     mc(
         &t,
         triple,
@@ -217,10 +199,7 @@ fn lld_59692_thumb_movw_brel_links() {
 #[test]
 fn lld_60599_merged_exidx_fits_its_memory_region() {
     let triple = "armv7a-none-eabi";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     let mut source = String::from(".syntax unified\n.globl _start\n");
     for i in 0..100 {
         let label = if i == 0 { "_start:\n".to_owned() } else { String::new() };
@@ -247,10 +226,7 @@ fn lld_60599_merged_exidx_fits_its_memory_region() {
 #[test]
 fn lld_62292_discarding_got_is_not_silently_broken() {
     let target = "armv7a-linux-androideabi21";
-    if !clang_targets(target, false) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = clang_targets(target, false).then(TestDir::new) else { return };
     let object =
         clang(&t, target, "got.c", "extern int g;\nint _start(void) { return g; }\nint g = 1;\n", &["-fpic", "-O1"]);
     write(&t, "got.ld", "SECTIONS { /DISCARD/ : { *(.got) } }\n");
@@ -279,10 +255,7 @@ fn lld_62292_discarding_got_is_not_silently_broken() {
 /// fn+2 instead of fn|1.
 #[test]
 fn lld_63390_thumb_bit_with_odd_addend() {
-    if !mc_targets("armv7a") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets("armv7a").then(TestDir::new) else { return };
     mc(
         &t,
         "armv7a",
@@ -305,10 +278,7 @@ fn lld_63390_thumb_bit_with_odd_addend() {
 #[test]
 fn lld_64571_empty_aligned_section_does_not_bump_next_lma() {
     let triple = "armv7a-none-eabi";
-    if !mc_targets(triple) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
     mc(&t, triple, "a", ".text\n.globl _start\n_start: .space 0x48\n.data\n.word 1,2,3\n", &[]);
     write(
         &t,
@@ -332,10 +302,7 @@ fn lld_64571_empty_aligned_section_does_not_bump_next_lma() {
 /// with `-z now`; GNU ld keeps them adjacent.
 #[test]
 fn lld_68178_rel_dyn_and_rel_plt_stay_adjacent() {
-    if !mc_targets(ARM) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(ARM).then(TestDir::new) else { return };
     mc(&t, ARM, "lib", ".globl ext\n.type ext,%function\next: bx lr\n.data\n.globl dv\ndv: .word 0\n", &[]);
     lld_ok(&t, &["-shared", "lib.o", "-soname", "libext.so", "-o", "libext.so"]);
     mc(

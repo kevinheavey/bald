@@ -118,14 +118,11 @@ fn same_size_edits_that_keep_the_mtime_still_relink() {
 
 #[test]
 fn an_input_rewritten_while_the_cache_is_written_still_relinks() {
-    if !x86_64_host() {
-        return;
-    }
     // The fork parent returns before its child hashes the inputs for the
     // cache. A mapped input rewritten in that window (same size, new mtime)
     // once had its new bytes hashed beside its old times, so the next link
     // took the new mtime for a touch and null-linked a stale output.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     const DATA: usize = 60 << 20; // mapped, and under the 64 MiB rehash cap
     t.compile("start.s", ".globl _start\n.text\n_start: movzbl marker(%rip), %edi\n mov $60, %eax\n syscall\n", &[]);
     let big = t.compile("big.s", &format!(".data\n.fill {}, 1, 0\n.globl marker\nmarker: .byte 1\n", DATA - 1), &[]);
@@ -171,13 +168,10 @@ fn an_input_rewritten_while_the_cache_is_written_still_relinks() {
 #[test]
 fn a_loaded_shared_library_is_relinked_not_patched_in_place() {
     use std::os::unix::fs::MetadataExt as _;
-    if !x86_64_host() {
-        return;
-    }
     // A patch writes into the existing output, and every process with it
     // mapped would see the bytes change; a library nothing has loaded is
     // patched as before, keeping its file.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "a.s",
         ".globl value\n.type value,@function\nvalue:\n lea msg(%rip), %rsi\n \
@@ -215,10 +209,11 @@ fn a_loaded_shared_library_is_relinked_not_patched_in_place() {
     set_value(0x2c);
     assert_verdict(&link(), Verdict::Patch);
     assert_eq!(std::fs::metadata(&library).unwrap().ino(), inode);
+    assert!(t.path(".lib.so.bald-cache.d").is_dir());
     let leftovers = std::fs::read_dir(t.path(""))
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with('.') && name.contains(".bald-"))
+        .filter(|name| name.starts_with('.') && name.contains(".bald-") && name != ".lib.so.bald-cache.d")
         .collect::<Vec<_>>();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
@@ -656,12 +651,9 @@ fn fast_relink_patches_sections_with_neighbouring_relocations() {
 
 #[test]
 fn rustc_shaped_relinks_restore_the_deleted_output() {
-    if !x86_64_host() {
-        return;
-    }
     // rustc puts `symbols.o` and an empty `raw-dylibs` search directory in a
     // fresh `rustcXXXXXX` directory, and deletes the output, before each link.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Exercise the large-output retention path while keeping a Cargo uplift
     // hard link alive across deletion, null restoration and a body patch.
     let assembly = format!("{FAST_A_ASM}\n.section .debug_retention,\"\",@progbits\n.zero 20971520\n");
@@ -709,15 +701,12 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
 
 #[test]
 fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
-    if !x86_64_host() {
-        return;
-    }
     // rustc leaves its output in place, and an output of at least 64 MiB
     // keeps a spare: a second name of the file. A null link renamed the
     // spare and moved the output's ctime after the cache recorded it, so the
     // link after it linked in full; and a file with a second name was never
     // patched in place, so every edit linked in full.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // In an object of its own, which no edit changes. Like rustc's
     // dependencies it settles before the first link: a file changed within
     // the racy window is noted without a stamp, and proving its 66 MiB on
@@ -1119,14 +1108,11 @@ fn incremental_c_function_edit_patches() {
 
 #[test]
 fn incremental_c_eh_frame_edit_patches() {
-    if !x86_64_host() {
-        return;
-    }
     // With unwind tables the FDE's pc_range and CFI advance both drift (the
     // extern call gives value() a real frame). Such an image is re-placed,
     // and its code gets no slots, unless the link is one no patch
     // re-places: one that wraps a name, say.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("h.c", "int helper(int x) { return x * 2; }\n", DRIFT_FLAGS);
     t.compile("f.c", "int helper(int);\nint value(int x) { int a = helper(x) + 7; return a * 3; }\n", DRIFT_FLAGS);
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
@@ -1229,24 +1215,17 @@ fn output_identical_across_thread_counts() {
 
 #[test]
 fn corrupted_cache_never_changes_output() {
-    if !x86_64_host() {
-        return;
-    }
     // The cache is untrusted: truncation, bit flips or bad magic may cost a
     // full relink but never change the output, with inputs unchanged or
     // rewritten with the same bytes (so verification reads the blob).
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("f.c", "int value(int x) { int a = x + 7; a *= 3; return a + 10; }\n", DRIFT_FLAGS);
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
     let args = ["--no-fork", "--incremental"];
     let exe = t.link_ok(&args);
     let reference = std::fs::read(&exe).unwrap();
     assert_eq!(run(&exe).status.code(), Some(46));
-    let cache_path = std::path::PathBuf::from(format!(
-        ".{0}.bald-cache.d/{1}.bald-cache",
-        exe.display(),
-        exe.file_name().unwrap().to_string_lossy()
-    ));
+    let cache_path = t.path(".out.bald-cache.d/out.bald-cache");
     // The cache is written by a detached teardown pass; force it into
     // existence by relinking until it appears (bounded).
     for _ in 0..50 {
@@ -1363,12 +1342,9 @@ fn executable_auto_exports_definitions_a_dso_touches() {
 
 #[test]
 fn tampered_output_recovers_byte_identical() {
-    if !x86_64_host() {
-        return;
-    }
     // The output's size, mtime and inode feed the null-link proof; a relink
     // after any tampering must restore the pristine bytes.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("f.c", DRIFT_F_BASE, DRIFT_FLAGS);
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
     let args = ["--no-fork", "--incremental"];
@@ -1396,12 +1372,9 @@ fn tampered_output_recovers_byte_identical() {
 
 #[test]
 fn concurrent_identical_links_stay_correct() {
-    if !x86_64_host() {
-        return;
-    }
     // Racing identical links on one output must leave the right image and
     // an untorn cache for the next relink.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("f.c", DRIFT_F_BASE, DRIFT_FLAGS);
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
     let args = ["--no-fork", "--incremental"];

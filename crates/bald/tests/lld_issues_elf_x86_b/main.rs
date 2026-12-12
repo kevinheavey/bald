@@ -174,10 +174,7 @@ fn symbol(image: &Path, name: &str, dynamic: bool) -> Option<Symbol> {
 /// EI_OSABI = ELFOSABI_GNU, as GNU ld and gold do; LLD wrote ELFOSABI_NONE.
 #[test]
 fn lld_59199_ifunc_output_claims_gnu_osabi() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     let obj = asm(
         &t,
         "ifunc",
@@ -195,10 +192,7 @@ fn lld_59199_ifunc_output_claims_gnu_osabi() {
 /// The link must fail with an ordinary diagnostic naming the inputs.
 #[test]
 fn lld_60310_conflicting_lto_module_flags_fail_cleanly() {
-    if !ready(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang", "llvm-ar"]).then(TestDir::new) else { return };
     let flags = |align: &'static str| ["-flto=thin", "-O2", "-fPIC", align];
     compile(&t, "clang", "a.c", "int g(void); int f(void) { return g() + 1; }\n", &flags("-mstack-alignment=16"));
     compile(&t, "clang", "b.c", "int g(void) { return 2; }\n", &flags("-mstack-alignment=8"));
@@ -217,10 +211,7 @@ fn lld_60310_conflicting_lto_module_flags_fail_cleanly() {
 /// LLD filled with the 4-byte big-endian word 00 00 00 ff.
 #[test]
 fn lld_63919_one_byte_fill_expression_repeats_the_byte() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     let obj = asm(
         &t,
         "fill",
@@ -240,10 +231,7 @@ fn lld_63919_one_byte_fill_expression_repeats_the_byte() {
 /// quoting it in the diagnostic are both fine.
 #[test]
 fn lld_62816_bad_max_page_size_diagnostic_shows_trailing_space() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     let obj = asm(&t, "a", ".globl _start\n_start: ret\n");
     let out = lld(&t).args(["-z", "max-page-size=4096 ", obj.to_str().unwrap(), "-o", "a.out"]).output().unwrap();
     if out.status.success() {
@@ -270,10 +258,7 @@ fn lld_62816_bad_max_page_size_diagnostic_shows_trailing_space() {
 /// orphan placed after the whole `.text`. Without LTO they are 1 MiB apart.
 #[test]
 fn lld_64573_lto_keeps_script_dot_move_between_functions_and_data() {
-    if !ready(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang"]).then(TestDir::new) else { return };
     compile(
         &t,
         "clang",
@@ -297,10 +282,7 @@ fn lld_64573_lto_keeps_script_dot_move_between_functions_and_data() {
 /// failed (here on a duplicate symbol), though that is when it helps most.
 #[test]
 fn lld_70126_why_extract_is_written_when_the_link_fails() {
-    if !ready(&["llvm-mc", "llvm-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc", "llvm-ar"]).then(TestDir::new) else { return };
     asm(&t, "w1", ".globl _start\n_start: call foo\n.globl dup\ndup: ret\n");
     asm(&t, "w2", ".globl foo\nfoo: ret\n.globl dup\ndup: ret\n");
     tool_ok(&t, "llvm-ar", &["rc", "libw.a", "w2.o"]);
@@ -316,10 +298,7 @@ fn lld_70126_why_extract_is_written_when_the_link_fails() {
 /// symbol undefined, to resolve to that library at run time.
 #[test]
 fn lld_73693_common_symbol_defers_to_shared_library_definition() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "lib1", ".data\n.globl obj\n.type obj,@object\n.size obj,8\nobj: .quad 5\n");
     asm(&t, "c2", ".comm obj,8,8\n.text\n.globl get\nget: movq obj@GOTPCREL(%rip),%rax\n ret\n");
     lld_ok(&t, &["-shared", "lib1.o", "-o", "libone.so"]);
@@ -333,10 +312,7 @@ fn lld_73693_common_symbol_defers_to_shared_library_definition() {
 /// prologue" because of the leading NOP; GNU ld links it.
 #[test]
 fn lld_85616_split_stack_with_patchable_entry_links() {
-    if !ready(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang"]).then(TestDir::new) else { return };
     let obj = compile(
         &t,
         "clang",
@@ -363,10 +339,7 @@ fn lld_85616_split_stack_with_patchable_entry_links() {
 /// link it, the just-symbols definitions being absolute addresses only.
 #[test]
 fn lld_86047_just_symbols_do_not_clash_with_object_definitions() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     let def =
         |name: &str, value: u32| format!(".globl {name}\n.type {name},@function\n{name}: movl ${value},%eax\n retq\n");
     asm(&t, "fz", &format!(".text\n{}{}", def("baz", 55), def("foo", 65)));
@@ -383,10 +356,7 @@ fn lld_86047_just_symbols_do_not_clash_with_object_definitions() {
 /// them global; GNU ld (and LLD without LTO) make them local.
 #[test]
 fn lld_91460_exclude_libs_hides_lto_archive_members_despite_version_script() {
-    if !ready(&["clang++", "llvm-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["clang++", "llvm-ar"]).then(TestDir::new) else { return };
     for name in ["a", "b", "c"] {
         compile(
             &t,
@@ -432,10 +402,7 @@ fn lld_91460_exclude_libs_hides_lto_archive_members_despite_version_script() {
 /// the original tree failed to find the member.
 #[test]
 fn lld_97845_reproduce_tarball_replays_thin_archive_with_absolute_member() {
-    if !ready(&["llvm-mc", "llvm-ar", "tar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc", "llvm-ar", "tar"]).then(TestDir::new) else { return };
     let foo = asm(&t, "foo", ".globl _start\n_start: nop\n");
     tool_ok(&t, "llvm-ar", &["rcsT", "foo.a", foo.to_str().unwrap()]);
     lld_ok(&t, &["foo.a", "-u", "_start", "-o", "first.out", "--reproduce", "repro.tar"]);
@@ -455,10 +422,7 @@ fn lld_97845_reproduce_tarball_replays_thin_archive_with_absolute_member() {
 /// nested archive's members.
 #[test]
 fn lld_98290_thin_archive_nesting_a_regular_archive_links() {
-    if !ready(&["llvm-mc", "ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc", "ar"]).then(TestDir::new) else { return };
     asm(&t, "foo1", ".globl foo1\nfoo1: ret\n");
     asm(&t, "foo2", ".globl foo2\nfoo2: ret\n");
     asm(&t, "driver", ".globl _start\n_start: call foo1\n call foo2\n");
@@ -491,10 +455,7 @@ fn lld_107749_nostdlib_executable_with_dynamic_linker_runs() {
 /// wrote a PT_INTERP anyway.
 #[test]
 fn lld_109896_dynamic_linker_ignored_without_shared_libraries() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "start", ".globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n");
     lld_ok(&t, &["--dynamic-linker=/x", "start.o", "-o", "a.out"]);
     let headers = segments(&t.path("a.out"));

@@ -150,11 +150,9 @@ fn compile(dir: &Path, args: &[&str]) {
 /// `--no-as-needed` both linkers take the shared definition.
 #[test]
 fn gnu_defined_of_a_symbol_only_an_unneeded_as_needed_library_defines_is_false_for_archive_demand() {
-    if !available("gcc") || !available("ar") {
-        eprintln!("skipping: gcc/ar missing");
+    let Some(scratch) = TestDir::requiring(&["gcc", "ar"], "gcc/ar missing") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(dir.join("plat.c"), "void board_init(void) {}\n").unwrap();
     std::fs::write(

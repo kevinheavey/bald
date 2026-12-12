@@ -2,7 +2,7 @@ use crate::support::gnu_link_both;
 use crate::support::mingw_cc;
 use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run, stderr, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_command, run, stderr};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,11 +46,9 @@ fn gnu_whole_archive_member_in_a_group_is_linked_once() {
 /// `dl.dll`.
 #[test]
 fn noref_keeps_imports_resolved_by_bitcode_references() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-readobj or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "clang, llvm-readobj or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let compile = |name: &str, source: &str, flags: &[&str]| {
         let path = t.path(name);
         std::fs::write(&path, source).unwrap();
@@ -163,11 +161,9 @@ fn lld_link_run(t: &P, stem: &str, args: &[&OsStr], order: &str) -> Option<[(i32
 /// order); the i386 link (decorated `/export:_impl_c` directives) matches.
 #[test]
 fn directive_exports_load_before_command_line_exports() {
-    if !tools() || !has("llvm-lib") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-lib or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let mut inputs = constructor_inputs(&t);
     inputs.push(cc(
         &t,
@@ -190,11 +186,9 @@ fn directive_exports_load_before_command_line_exports() {
 /// export's member loads first: `ctor c`, `ctor f`, exit 1.
 #[test]
 fn exports_load_before_alternate_name_targets() {
-    if !tools() || !has("llvm-lib") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-lib or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let mut inputs = constructor_inputs(&t);
     inputs.push(cc(
         &t,

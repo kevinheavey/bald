@@ -2,7 +2,6 @@
 
 use crate::support::{assemble, link, linked};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::path::Path;
 use std::process::Command;
 
@@ -58,10 +57,7 @@ fn dynamic_relocations(image: &Path) -> Vec<(String, String)> {
 /// personalities) and `readelf -s` shows no `_DYNAMIC`.
 #[test]
 fn dynamic_outputs_list_dynamic_in_the_symbol_table() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     for (triple, tag) in [("x86_64-linux-gnu", "x86"), ("armv7a-linux-gnueabihf", "arm")] {
         assemble(dir, triple, tag, ".text\n.globl f\nf:\n nop\n");
@@ -91,10 +87,7 @@ fn dynamic_outputs_list_dynamic_in_the_symbol_table() {
 /// OBJECT at the GOT base) even when no input names it.
 #[test]
 fn gnu_mode_arm_got_lists_the_global_offset_table_symbol() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     assemble(
         dir,
@@ -122,10 +115,7 @@ fn gnu_mode_arm_got_lists_the_global_offset_table_symbol() {
 /// LoongArch keep the symbolic relocation).
 #[test]
 fn gnu_mode_data_word_to_a_library_function_uses_a_canonical_plt() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     let cases = [
         ("aarch64-linux-gnu", ".xword", "ret", "R_AARCH64_ABS64"),
@@ -172,10 +162,7 @@ fn gnu_mode_data_word_to_a_library_function_uses_a_canonical_plt() {
 /// library compares a hidden alias (GNU ld PR 34151): Bald leaves that 0.
 #[test]
 fn sparc64_plain_calls_in_executables_give_a_canonical_address() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     let cases: [(&str, &str, &str, &[&str]); 2] = [
         ("sparc64-linux-gnu", "retl\n nop", "call lib_func\n nop", &["ld", "ld.lld"]),
@@ -212,10 +199,7 @@ fn sparc64_plain_calls_in_executables_give_a_canonical_address() {
 /// them with `PPC64_OPT_LOCALENTRY`.
 #[test]
 fn ppc64_undefined_dynamic_symbols_keep_the_library_local_entry_bits() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     let triple = "powerpc64le-linux-gnu";
     assemble(
@@ -242,10 +226,7 @@ fn ppc64_undefined_dynamic_symbols_keep_the_library_local_entry_bits() {
 /// and reads 0 at run time.
 #[test]
 fn lld_mode_ppc32_sda_base_is_absolute_zero() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     assemble(dir, "powerpc-linux-gnu", "a", ".text\n.globl _start\n_start:\n blr\n.data\n.long _SDA_BASE_\n");
     linked(dir, "ld.lld", &["-pie", "a.o", "-o", "a.out"]);
@@ -262,10 +243,7 @@ fn lld_mode_ppc32_sda_base_is_absolute_zero() {
 /// whenever an input names them.
 #[test]
 fn gnu_mode_ppc32_provides_sda2_base() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     assemble(dir, "powerpc-linux-gnu", "a", ".text\n.globl _start\n_start:\n blr\n.data\n.long _SDA2_BASE_\n");
     let out = link(dir, "ld", &["a.o", "-o", "a.out"]);
@@ -279,10 +257,7 @@ fn gnu_mode_ppc32_provides_sda2_base() {
 /// 8-byte word. GNU ld 2.42 writes exactly that.
 #[test]
 fn ppc64_elfv1_non_pie_ifunc_data_word_uses_irelative() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     let triple = "powerpc64-linux-gnu";
     assemble(dir, triple, "lib", ".section .opd,\"aw\"\n.globl g\ng: .quad 0, 0, 0\n");
@@ -341,10 +316,7 @@ m_ifn_p:
 /// `LD_PRELOAD`) that defines the name does not change the word.
 #[test]
 fn gnu_mode_executable_undefined_weak_words_resolve_to_zero() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     let cases: [(&str, &str, &[&str]); 7] = [
         ("aarch64-linux-gnu", ".xword", &[]),
@@ -399,10 +371,7 @@ fn gnu_mode_executable_undefined_weak_words_resolve_to_zero() {
 /// `DT_TEXTREL`.
 #[test]
 fn gnu_mode_ppc64_uncopyable_objects_become_text_relocations() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "llvm-readelf"]) else { return };
     let dir = scratch.dir.path();
     for (triple, tag) in [("powerpc64le-linux-gnu", "le"), ("powerpc64-linux-gnu", "be")] {
         for (protected, extra) in [(true, &[][..]), (false, &["-z", "nocopyreloc"][..])] {

@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -57,10 +56,7 @@ fn run(dir: &Path, exe: &str) -> String {
 /// member and for the bitcode member without the version script).
 #[test]
 fn lld_exclude_libs_keeps_a_bitcode_member_definition_local_under_an_executable_version_script() {
-    if !tools_available(&["clang", "clang++", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "clang++", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "d.c", "__attribute__((weak)) int shared_v = 3;\nint dso_get(void) { return shared_v; }\n", &[]);
     compile(
@@ -95,10 +91,7 @@ fn lld_exclude_libs_keeps_a_bitcode_member_definition_local_under_an_executable_
 /// library's `foo@@V2` is "foo E", with `c.o` first it is "foo C".
 #[test]
 fn lld_default_version_definition_and_its_plain_name_resolve_in_input_order_across_bitcode() {
-    if !tools_available(&["clang", "clang++"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "clang++"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,

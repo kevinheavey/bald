@@ -12,10 +12,7 @@ fn clang_link(t: &TestDir) -> Command {
 /// read thread-pointer offset 0; GNU ld rejects it.
 #[test]
 fn lld_248619_local_dynamic_access_to_shared_library_tls_is_an_error() {
-    if !host_has(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["clang"]).then(TestDir::new) else { return };
     write(&t, "provider.c", "_Thread_local int tvar = 37;\n");
     write(&t, "consumer.c", "extern _Thread_local int tvar;\nint main(void) { return tvar == 37 ? 0 : 1; }\n");
     tool(&t, "clang", &["-O0", "-fPIC", "-c", "provider.c", "-o", "provider.o"]);
@@ -33,10 +30,7 @@ fn lld_248619_local_dynamic_access_to_shared_library_tls_is_an_error() {
 /// the call to memcpy was materialized. GNU ld links and wraps it.
 #[test]
 fn lld_225546_wrap_of_memcpy_lowered_by_lto_resolves_the_wrapper() {
-    if !host_has(&["clang"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["clang"]).then(TestDir::new) else { return };
     write(
         &t,
         "fail.c",
@@ -64,10 +58,7 @@ fn lld_225546_wrap_of_memcpy_lowered_by_lto_resolves_the_wrapper() {
 /// with different profile data.
 #[test]
 fn lld_148805_conflicting_profile_summaries_name_the_profile_mismatch() {
-    if !host_has(&["clang", "llvm-profdata"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["clang", "llvm-profdata"]).then(TestDir::new) else { return };
     write(&t, "a.c", "extern int bar(int argc);\nint main(int argc, char **argv) { return bar(argc); }\n");
     write(
         &t,

@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -80,10 +79,7 @@ const MAIN_PRINTS_S: &str =
 /// variable, and `main.o common.o compat.o` prints `0`.
 #[test]
 fn lld_common_is_not_combined_with_a_non_default_version_of_its_name() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "main", MAIN_PRINTS_S);
     compile(&dir, "common", "__attribute__((common)) int s[4];\nint *common_s(void) { return s; }\n");
@@ -108,10 +104,7 @@ fn lld_common_is_not_combined_with_a_non_default_version_of_its_name() {
 /// `101`.
 #[test]
 fn lld_excluded_archive_definition_is_not_combined_with_a_non_default_version_of_its_name() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "main", MAIN_PRINTS_S);
     compile(&dir, "a", "int s[1] = {101};\n");
@@ -145,10 +138,7 @@ fn lld_excluded_archive_definition_is_not_combined_with_a_non_default_version_of
 /// prints `3 3`.
 #[test]
 fn lld_shared_definition_does_not_satisfy_a_hidden_reference_so_a_later_archive_member_is_extracted() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,

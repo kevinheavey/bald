@@ -1,4 +1,4 @@
-use crate::support::{Ld64Pairs, MACOS13, command_string, macho_tools};
+use crate::support::{Ld64Pairs, MACOS13, command_string};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{LC_ID_DYLIB, symbol_table};
 use bald_test_support_macho::lld_pairs::Image;
@@ -14,10 +14,7 @@ fn cpu_subtype(image: &Image) -> u32 {
 
 #[test]
 fn header_symbols_can_name_an_absent_text_section() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let data = t.c("arm64", "int dd=5; int *pd=&dd;", &[]);
     for flags in [&["-dylib", "-dead_strip"][..], &["-bundle", "-dead_strip", "-no_exported_symbols"]] {
         for reference in [false, true] {
@@ -36,10 +33,7 @@ fn header_symbols_can_name_an_absent_text_section() {
 
 #[test]
 fn bundle_loader_requires_bundle_output() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("arm64", "int main(void){return 0;}", &[]);
     let loader = t.path("loader");
     std::fs::copy(t.link_as(true, "arm64", MACOS13, &[&obj], &["-export_dynamic"], true), &loader).unwrap();
@@ -56,10 +50,7 @@ fn bundle_loader_requires_bundle_output() {
 
 #[test]
 fn final_output_and_dylinker_install_name_name_a_dylib() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("arm64", "int x;", &[]);
     for (flags, expected) in [
         (&["-final_output", "/f/g"][..], "/f/g"),
@@ -79,10 +70,7 @@ fn final_output_and_dylinker_install_name_name_a_dylib() {
 /// and a pre-10.5 executable's do not.
 #[test]
 fn x86_64_dynamic_executables_set_lib64() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("x86_64", "int main(void){return 0;}", &[]);
     for (flags, expected) in [
         (&[][..], CPU_SUBTYPE_X86_64_LIB64),
@@ -99,10 +87,7 @@ fn x86_64_dynamic_executables_set_lib64() {
 
 #[test]
 fn an_explicit_arch_is_not_upgraded_by_one_special_object() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let mut ordinary = None;
     for (arch, special, expected) in [("arm64", "arm64e", 0), ("x86_64", "x86_64h", CPU_SUBTYPE_X86_64_LIB64)] {
         let main = t.c(arch, "int global; void *ptr=&global; int main(void){return global;}", &[]);
@@ -126,10 +111,7 @@ fn an_explicit_arch_is_not_upgraded_by_one_special_object() {
 
 #[test]
 fn an_executables_own_weak_slots_coalesce() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.c(
             arch,

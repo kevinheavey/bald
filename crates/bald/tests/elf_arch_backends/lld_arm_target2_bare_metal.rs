@@ -3,16 +3,14 @@
 //! bare-metal `armelf` emulation makes it `rel`.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
 #[test]
 fn lld_target2_is_got_relative_under_armelf() {
-    if !available("clang") {
-        eprintln!("skipping: clang required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("a.s"),
         ".syntax unified\n.text\n.globl _start\n_start: bx lr\n.data\n.word sym(target2)\n.data\n.globl sym\nsym: .word 1\n",

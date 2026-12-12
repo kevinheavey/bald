@@ -3,16 +3,13 @@
 //! `___imp_<name>` pointers.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn i386_import_library_symbols_follow_gnu_ld() {
-    if !available("i686-w64-mingw32-gcc") || !available("nm") {
-        eprintln!("skipping: i686 MinGW compiler required");
+    let Some(t) = TestDir::requiring(&["i686-w64-mingw32-gcc", "nm"], "i686 MinGW compiler required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(t.path("d.c"), "int dv = 1;\nint ca(int a) { return a; }\n").unwrap();
     output_ok(Command::new("i686-w64-mingw32-gcc").current_dir(t.dir.path()).args(["-c", "d.c", "-o", "d.o"]), "gcc");
     output_ok(

@@ -130,10 +130,7 @@ fn assert_stable(what: &str, expected: &[String], results: &[(Vec<String>, Vec<u
 /// project).
 #[test]
 fn pe_inputs_are_recorded_in_command_line_order() {
-    if !tools(&[]) {
-        return;
-    }
-    let msvc = P::new();
+    let Some(msvc) = tools(&[]).then(P::new) else { return };
     let names = objects(&msvc, "x86_64-pc-windows-msvc", "obj");
     let lld_link = |side: &Path| {
         let mut command = bald_as(&msvc, "lld-link");
@@ -185,10 +182,7 @@ fn pe_inputs_are_recorded_in_command_line_order() {
 /// (ELF's loader numbers its inputs and stays ordered).
 #[test]
 fn macho_reproduce_tarball_keeps_command_line_order() {
-    if !tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools(&[]).then(P::new) else { return };
     let names = objects(&t, "arm64-apple-macos12", "o");
     let base =
         ["-arch", "arm64", "-platform_version", "macos", "12.0", "12.0", "-dylib", "-undefined", "dynamic_lookup"];

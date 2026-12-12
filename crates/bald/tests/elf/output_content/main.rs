@@ -1,7 +1,7 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::cross::gnu_and_qemu;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use std::path::{Path, PathBuf};
@@ -476,14 +476,11 @@ fn discard_section_drops_named_input_sections() {
 #[test]
 fn a_relinked_shared_library_in_use_gets_a_new_file() {
     use std::os::unix::fs::MetadataExt as _;
-    if !elf_x86_64_host() {
-        return;
-    }
     // Overwriting an output in place keeps its page-cache storage, but every
     // process with the old file mapped sees the new bytes. A running
     // executable is protected by ETXTBSY; a loaded shared library is not, so
     // one is overwritten only while nothing has it open or mapped.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.compile("lib.c", "int f(void) { return 42; }\n", &["-fPIC"]);
     let link = || {
         let status = Command::new(bald_test_support_base::bald_bfd_executable())
@@ -510,12 +507,9 @@ fn a_relinked_shared_library_in_use_gets_a_new_file() {
 
 #[test]
 fn strip_all_leaves_out_the_symbol_table_headers() {
-    if !elf_x86_64_host() {
-        return;
-    }
     // GNU ld and lld write no `.symtab`/`.strtab` headers under -s; the
     // section-name table stays last and is still found.
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     std::fs::write(t.path("m.c"), "int main(void) { return 3; }\n").unwrap();
     for flags in [&["-s"][..], &["-s", "-static"], &["-s", "-shared", "-fPIC"]] {
         let out = t.path("m.out");

@@ -38,11 +38,9 @@ fn cxx_exceptions_unwind_and_catch_native() {
     if !x86_64_host() {
         return;
     }
-    if !available("g++") {
-        eprintln!("skipping: g++ not available");
+    let Some(t) = TestDir::requiring(&["g++"], "g++ not available") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write_file(&t, "exc.cpp", EXC_CPP);
     let exe = t.path("exc.out");
     output_ok(driver(&t, "g++").args(["-O2", "-o"]).arg(&exe).arg(&src), "g++ -> bald link");

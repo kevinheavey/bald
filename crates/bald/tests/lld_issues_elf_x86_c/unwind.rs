@@ -32,10 +32,7 @@ fn eh_source(index: u32, exception: &str) -> String {
 /// CIE, which then pointed into the next record's length field.
 #[test]
 fn lld_158011_emit_relocs_eh_frame_relocations_avoid_record_headers() {
-    if !host_has(&["clang++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["clang++"]).then(TestDir::new) else { return };
     let flags = ["-O2", "-fPIC", "-mcmodel=large"];
     let first = clangxx(&t, "test1", &eh_source(1, "invalid_argument"), &flags);
     let second = clangxx(&t, "test2", &eh_source(2, "runtime_error"), &flags);
@@ -83,10 +80,7 @@ fn lld_158011_emit_relocs_eh_frame_relocations_avoid_record_headers() {
 /// the relocation (R_X86_64_PC32) to match the relaxed instruction.
 #[test]
 fn lld_162610_emit_relocs_rewrites_relaxed_gotpcrel() {
-    if !host_has(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["llvm-mc", "readelf"]).then(TestDir::new) else { return };
     let object = mc(
         &t,
         "relcheck",
@@ -111,10 +105,7 @@ fn lld_162610_emit_relocs_rewrites_relaxed_gotpcrel() {
 /// drops the CIE and the personality.
 #[test]
 fn lld_165097_gc_drops_the_personality_of_a_dead_cie() {
-    if !host_has(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["llvm-mc", "readelf"]).then(TestDir::new) else { return };
     let object = mc(
         &t,
         "main",
@@ -133,10 +124,7 @@ fn lld_165097_gc_drops_the_personality_of_a_dead_cie() {
 /// unused foo.
 #[test]
 fn lld_165139_gc_collects_a_dead_function_with_split_eh_code() {
-    if !host_has(&["clang++", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["clang++", "readelf"]).then(TestDir::new) else { return };
     let flags = [
         "-O1",
         "-ffunction-sections",
@@ -176,10 +164,7 @@ fn lld_165139_gc_collects_a_dead_function_with_split_eh_code() {
 /// ld.lld errored "relocation refers to a discarded section" for `.sframe`.
 #[test]
 fn lld_156667_sframe_reference_to_discarded_comdat_links() {
-    if !host_has(&["g++", "clang++"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["g++", "clang++"]).then(TestDir::new) else { return };
     let flags = ["-O2", "-ffunction-sections", "-Wa,--gsframe"];
     let probe =
         Command::new("g++").args(flags).args(["-c", "-x", "c++", "/dev/null", "-o"]).arg(t.path("probe.o")).output();

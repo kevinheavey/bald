@@ -113,10 +113,7 @@ fn assert_same(stem: &str, [reference, bald]: &[Linked; 2], names: &[&str], expe
 /// blank lines, CRLF and `#` comments are not names.
 #[test]
 fn listed_leaders_lead_their_sections_in_file_order() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let program = compile(&t, X64, "m.c", PROGRAM);
     let other = compile(&t, X64, "o.c", "int fo(void) { return 5; }\n");
     let functions = ["fa", "fb", "fc", "fo", "main"];
@@ -133,10 +130,7 @@ fn listed_leaders_lead_their_sections_in_file_order() {
 /// names ordered before that line; equal places keep the input order.
 #[test]
 fn repeated_names_take_their_last_place() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let program = compile(&t, X64, "m.c", PROGRAM);
     let names = ["fa", "fb", "fc"];
     for (index, (order, expected)) in [
@@ -161,10 +155,7 @@ fn repeated_names_take_their_last_place() {
 /// missing; a static function's COMDAT and one `/OPT:REF` drops are not.
 #[test]
 fn missing_names_follow_lld_link() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let program = compile(
         &t,
         X64,
@@ -194,10 +185,7 @@ fn missing_names_follow_lld_link() {
 /// C++ names are matched as mangled.
 #[test]
 fn decorated_and_mangled_names_match_as_lld_link_matches_them() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let program = compile(&t, I386, "m32.c", PROGRAM);
     let linked = link_both(&t, "i386", "fb\nmain\nfa\n", &["/machine:x86"], &[&program]);
     assert_same("i386", &linked, &["_fa", "_fb", "_fc", "_main"], &["_fb", "_main", "_fa", "_fc"]);
@@ -238,10 +226,7 @@ fn decorated_and_mangled_names_match_as_lld_link_matches_them() {
 /// ARM64 code and its `.pdata` follow the order as on x64.
 #[test]
 fn arm64_and_unwind_data_follow_the_order() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let program = compile(&t, "aarch64-pc-windows-msvc", "ma.c", PROGRAM);
     let linked = link_both(&t, "arm64", "fc\nmain\nfa\n", &["/machine:arm64"], &[&program]);
     assert_same("arm64", &linked, &["fa", "fb", "fc", "main"], &["fc", "main", "fa", "fb"]);

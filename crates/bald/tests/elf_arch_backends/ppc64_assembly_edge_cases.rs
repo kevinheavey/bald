@@ -57,10 +57,7 @@ fn words_le(image: &Path, va: u64, count: usize) -> Vec<u32> {
 
 #[test]
 fn tls_relaxation_preserves_the_argument_setup_register() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     for (target, qemu, big_endian) in
         [("powerpc64le-linux-gnu", "qemu-ppc64le-static", false), ("powerpc64-linux-gnu", "qemu-ppc64-static", true)]
     {
@@ -101,10 +98,7 @@ fn tls_relaxation_preserves_the_argument_setup_register() {
 
 #[test]
 fn got_addends_apply_to_the_stored_address_and_dtp_offset() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     for (target, qemu) in
         [("powerpc64le-linux-gnu", "qemu-ppc64le-static"), ("powerpc64-linux-gnu", "qemu-ppc64-static")]
     {
@@ -165,10 +159,7 @@ fn got_addends_apply_to_the_stored_address_and_dtp_offset() {
 /// rather than a load from four bytes past the symbol's slot.
 #[test]
 fn got_pcrel34_with_an_addend_addresses_the_symbol_directly() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     let object = clang_object(
         &t.path("start.s"),
         ".abiversion 2\n.text\n.globl _start\n_start:\n\
@@ -203,10 +194,7 @@ fn got_pcrel34_with_an_addend_addresses_the_symbol_directly() {
 /// and points r2 at its start + 0x8000 runs.
 #[test]
 fn toc_relative_references_alone_give_the_link_a_got() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     let object = clang_object(
         &t.path("toc.s"),
         ".abiversion 2\n.text\n.globl _start\n_start:\n\
@@ -253,10 +241,7 @@ fn toc_relative_references_alone_give_the_link_a_got() {
 /// entry, as lld does.
 #[test]
 fn script_alias_keeps_the_local_entry_point_in_gnu_mode() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     let object = clang_object(
         &t.path("alias.s"),
         ".abiversion 2\n.text\n.globl _start\n.type _start,@function\n_start:\n\
@@ -284,10 +269,7 @@ fn script_alias_keeps_the_local_entry_point_in_gnu_mode() {
 /// bald in its dialect. lld has no such relocations, and refuses them.
 #[test]
 fn static_thread_pointer_words_are_written_in_executables() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     for (target, word, big) in [
         ("powerpc64le-linux-gnu", ".quad", false),
         ("powerpc64-linux-gnu", ".quad", true),
@@ -336,10 +318,7 @@ fn static_thread_pointer_words_are_written_in_executables() {
 /// unwind record size while removing the dependency on canonical call stubs.
 #[test]
 fn absolute_personality_pointer_to_an_import_uses_indirect_encoding() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     let lib =
         clang_object(&t.path("lib.s"), ".abiversion 2\n.text\n.globl lf\n.type lf,@function\nlf:\nli 3, 1\nblr\n", LE);
     let (dso, out) = link(&t, false, &[&lib], &["-shared"]);
@@ -365,10 +344,7 @@ fn absolute_personality_pointer_to_an_import_uses_indirect_encoding() {
 /// Decode the resulting instructions and compare GNU ld at both HA limits.
 #[test]
 fn non_pic_toc_setup_preserves_full_width_addresses() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready().then(TestDir::new) else { return };
     let object = clang_object(
         &t.path("full_toc.s"),
         ".abiversion 2\n.text\n.p2align 4\n.globl _start\n.type _start,@function\n_start:\n\

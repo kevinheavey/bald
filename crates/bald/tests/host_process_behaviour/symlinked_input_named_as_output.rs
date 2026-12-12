@@ -4,14 +4,10 @@
 //! and PE, with and without a cache, whether or not the link would resolve.
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
-use bald_test_support_host_tools::have;
 
 #[test]
 fn symlinked_input_named_as_output_survives_the_refusal() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let bald = t.bald("ld.bfd");
     for (target, flags) in
         [("x86_64-linux-gnu", &[][..]), ("x86_64-w64-windows-gnu", &["-m", "i386pep", "--entry=_start"][..])]

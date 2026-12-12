@@ -93,12 +93,9 @@ fn lld_nonallocated_sections_keep_input_types() {
 /// A writable LOAD on the entry page would replace the executable mapping.
 #[test]
 fn ppc32_got2_orphan_shares_the_data_load() {
-    use bald_test_support_base::elf_tools::{available, clang_object, tools_available};
+    use bald_test_support_base::elf_tools::{available, clang_object};
 
-    if !tools_available(&["clang", "readelf"]) {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::with_tools(&["clang", "readelf"]) else { return };
     let obj = clang_object(
         &t.path("start.s"),
         ".globl _start\n_start:\n li 3,42\n li 0,1\n sc\n.section .got2,\"aw\",@progbits\n.long 1\n.data\n.long 2\n",

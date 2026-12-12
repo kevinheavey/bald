@@ -4,15 +4,11 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn rwx_text_input_stays_before_data() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let source = ".section .text.patch,\"awx\",@progbits\n.globl _start\n_start: nop\n.data\n.quad 7\n";
     let obj = t.obj_for("rwx", "aarch64-linux-gnu", &[], source);
     for linker in [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")] {

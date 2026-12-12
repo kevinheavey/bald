@@ -70,10 +70,7 @@ const WTAB: &str = "SECTIONS { .w : { KEEP(*(.wtab)) } } INSERT ";
 /// program may write into it.
 #[test]
 fn a34_insertrun3_01_gnu_sh4_insert_at_got_stays_writable() {
-    if !tools_available(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let i386 = llvm_mc(
         &dir,
@@ -111,10 +108,7 @@ fn a34_insertrun3_01_gnu_sh4_insert_at_got_stays_writable() {
 /// a program may write into it.
 #[test]
 fn a34_insertrun3_02_gnu_ppc64_insert_after_relro_end_stays_writable() {
-    if !tools_available(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let triple = "powerpc64le-linux-gnu";
     let lib = llvm_mc(&dir, triple, "lib", ".abiversion 2\n.text\n.globl f\n.type f,@function\nf: blr\n");
@@ -155,10 +149,7 @@ fn a34_insertrun3_02_gnu_ppc64_insert_after_relro_end_stays_writable() {
 /// qemu-ppc.
 #[test]
 fn a34_insertrun3_03_gnu_ppc32_insert_at_branch_lt_links() {
-    if !tools_available(&["llvm-mc", "qemu-ppc-static"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "qemu-ppc-static"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = llvm_mc(
         &dir,
@@ -195,10 +186,7 @@ fn a34_insertrun3_03_gnu_ppc32_insert_at_branch_lt_links() {
 /// magic through `__ehdr_start`, exits 0.
 #[test]
 fn a34_insertrun3_04_lld_addressed_insert_section_keeps_headers_mapped() {
-    if !tools_available(&["llvm-mc"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = llvm_mc(
         &dir,
@@ -241,10 +229,7 @@ fn a34_insertrun3_04_lld_addressed_insert_section_keeps_headers_mapped() {
 /// `.w` at 0x80004000, RELRO ends 0x80004000, `-static`).
 #[test]
 fn a34_insertrun3_05_gnu_m68k_insert_after_got_stays_writable() {
-    if !tools_available(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = llvm_mc(
         &dir,
@@ -275,10 +260,7 @@ fn a34_insertrun3_05_gnu_m68k_insert_after_got_stays_writable() {
 /// refuses ("unable to insert .xx after .eh_frame_hdr").
 #[test]
 fn a34_insertrun3_06_lld_insert_at_eh_frame_hdr_without_eh_frame_links() {
-    if !tools_available(&["llvm-mc"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = llvm_mc(&dir, "x86_64-linux-gnu", "x", ".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n");
     let mut failures = Vec::new();
@@ -314,10 +296,7 @@ fn a34_insertrun3_06_lld_insert_at_eh_frame_hdr_without_eh_frame_links() {
 /// under qemu-riscv64.
 #[test]
 fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable() {
-    if !tools_available(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(dir.join("w.ld"), "SECTIONS { .w : { . = ALIGN(16); KEEP(*(.wtab)) } } INSERT BEFORE .data;\n")
         .unwrap();
@@ -413,10 +392,7 @@ fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable()
 /// (the program reading `__ehdr_start`), and both programs exit 7.
 #[test]
 fn a34_insertrun3_08_gnu_insert_reflow_with_tbss_below_base_links() {
-    if !tools_available(&["as"]) {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(dir.join("a.ld"), "SECTIONS { .w : { . = ALIGN(16); KEEP(*(.wtab)) } } INSERT AFTER .data;\n")
         .unwrap();

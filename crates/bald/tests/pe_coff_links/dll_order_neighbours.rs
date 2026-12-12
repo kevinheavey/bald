@@ -52,10 +52,7 @@ fn dll_names(image: &Path) -> Vec<String> {
 }
 
 fn check_order(dlls: [&str; 2], delayed: bool) {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     for reverse in [false, true] {
         let library = umbrella(&t, dlls, reverse);
         for reverse_calls in [false, true] {

@@ -16,13 +16,10 @@ fn archive(t: &TestDir, name: &str, members: &[&Path]) -> PathBuf {
 
 #[test]
 fn ir_strong_references_extract_after_codegen_weakens_them() {
-    if !gcc_lto_host() {
-        return;
-    }
     // main declares the names weak, file1 references them strongly: GCC's
     // merged module keeps only weak references, yet the IR's strong ones
     // extract the archive member, as in GNU ld.
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
     let ir = |name: &str, src: &str| compile_with(&t, "gcc", &["-O1", "-flto"], name, src);
     let main = ir(
         "main.c",
@@ -56,11 +53,8 @@ int main(void) {
 
 #[test]
 fn gcc_ir_members_with_several_symbol_tables_extract_for_each() {
-    if !gcc_lto_host() {
-        return;
-    }
     // `ld -r` of two GCC IR objects keeps a `.gnu.lto_.symtab` for each.
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
     let ir = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
     let a = ir("a.c", "int first(void) { return 1; }\n");
     let b = ir("b.c", "int second(void) { return 2; }\n");
@@ -76,11 +70,8 @@ fn gcc_ir_members_with_several_symbol_tables_extract_for_each() {
 
 #[test]
 fn plugin_pass_through_libraries_add_no_unneeded_dt_needed() {
-    if !gcc_lto_host() {
-        return;
-    }
     // GCC's plugin passes -lgcc_s back; nothing here needs it.
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
     let main = compile_with(
         &t,
         "gcc",
@@ -97,13 +88,10 @@ fn plugin_pass_through_libraries_add_no_unneeded_dt_needed() {
 
 #[test]
 fn exclude_libs_hides_symver_aliases_of_gcc_ir() {
-    if !gcc_lto_host() {
-        return;
-    }
     // GCC's IR symbol table omits `.symver` aliases. GNU ld tells the
     // plugin an excluded archive's definitions are IR-only, so they and
     // their aliases are gone.
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
     let member = compile_with(
         &t,
         "gcc",
@@ -205,13 +193,10 @@ fn ld_lld_defsym_and_script_assignments_preempt_ir_definitions() {
 
 #[test]
 fn plugin_libraries_follow_a_positional_bstatic() {
-    if !gcc_lto_host() {
-        return;
-    }
     // No leading -static, but -Bstatic is in effect at the end of the line
     // (as GCC's -static passes it on some targets): GNU ld adds the
     // plugin's -lc as libc.a, not libc.so.
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
     let main = compile_with(
         &t,
         "gcc",

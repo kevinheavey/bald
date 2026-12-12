@@ -11,10 +11,7 @@ const TARGET: &str = "x86_64-apple-macos";
 
 #[test]
 fn a_common_does_not_extract_an_archive_definition() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let common = t.obj_for("common", TARGET, &[], ".comm _value,8,3\n");
     let strong = t.obj_for("strong", TARGET, &[], ".data\n.globl _value\n_value: .quad 123\n");
     t.tool("llvm-ar", &["rcs", "strong.a", &strong]);
@@ -27,10 +24,7 @@ fn a_common_does_not_extract_an_archive_definition() {
 
 #[test]
 fn commons_option_chooses_between_the_common_and_a_dylib_export() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let common = t.obj_for("common", TARGET, &[], ".comm _value,8,3\n.data\n.quad _value\n");
     t.write(
         "lib.tbd",

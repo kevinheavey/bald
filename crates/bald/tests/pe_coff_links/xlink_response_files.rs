@@ -1,6 +1,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld_dir, reference_lld_path};
-use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run, stderr, tools};
+use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run, stderr};
 use std::process::Command;
 use std::time::Duration;
 
@@ -150,10 +150,7 @@ fn mingw_generated_runtime_lists_allow_native_body_patches_and_response_changes(
 
 #[test]
 fn mingw_input_constructor_insert_and_delete_keep_runtime_behavior() {
-    if !tools() || !has("x86_64-w64-mingw32-gcc") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["x86_64-w64-mingw32-gcc"]) else { return };
     for (name, source) in [
         ("main", "extern volatile int value; int main(void) { return value; }"),
         ("state", "volatile int value=10;"),

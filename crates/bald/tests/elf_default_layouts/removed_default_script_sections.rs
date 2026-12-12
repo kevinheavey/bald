@@ -1,7 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_bin;
 use std::path::Path;
 use std::process::Command;
@@ -42,11 +41,9 @@ fn symbol(dir: &Path, image: &str, name: &str) -> Option<u64> {
 /// `_end` runs under GNU ld and dies with SIGSEGV under bald.
 #[test]
 fn gnu_end_after_removed_large_data_sections_of_the_default_script() {
-    if !available("gcc") || !available("ld") || !available("nm") {
-        eprintln!("skipping: gcc, ld or nm not available");
+    let Some(scratch) = TestDir::requiring(&["gcc", "ld", "nm"], "gcc, ld or nm not available") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path().to_path_buf();
 
     // Minimal script: the `_end` value.
@@ -105,11 +102,9 @@ fn gnu_end_after_removed_large_data_sections_of_the_default_script() {
 /// for the next real output. Compare the whole sequence with GNU directly.
 #[test]
 fn gnu_consecutive_removed_outputs_keep_live_and_sizing_counters_distinct() {
-    if !available("as") || !available("ld") || !available("nm") {
-        eprintln!("skipping: as, ld or nm unavailable");
+    let Some(scratch) = TestDir::requiring(&["as", "ld", "nm"], "as, ld or nm unavailable") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(dir.join("input.s"), ".data\n.quad 1\n.bss\n.zero 12\n").unwrap();
     run_ok(&dir, "as", &["input.s", "-o", "input.o"]);

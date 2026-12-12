@@ -1008,11 +1008,9 @@ fn pdb_public_function_flags_follow_each_linker() {
 /// first 65265 bytes, as lld-link writes it, rather than failing the link.
 #[test]
 fn pdb_publics_truncate_overlong_names() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let long = format!("long_{}", "x".repeat(70_000));
     let object = t.cc("long.s", &format!(".text\n.globl entry\nentry:\nret\n.globl {long}\n{long}:\nret\n"));
     let publics = |command: &mut Command, name: &str| {
@@ -1035,11 +1033,9 @@ fn pdb_publics_truncate_overlong_names() {
 /// duplicate.
 #[test]
 fn incremental_pdb_patches_replace_overlong_publics() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let long = "L".repeat(70_000);
     let big = format!("int big(void) __asm__(\"{long}\");\n");
     let versions = [
@@ -1097,11 +1093,9 @@ fn fpo_dump(t: &P, command: &mut Command, name: &str, objects: &[std::path::Path
 /// with, as lld-link writes it.
 #[test]
 fn i386_pdbs_carry_new_fpo_frame_data() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc_flags(
         "i686-pc-windows-msvc",
         "fpo.c",
@@ -1119,11 +1113,9 @@ fn i386_pdbs_carry_new_fpo_frame_data() {
 /// FPO stream takes them, relocated and in input order, as lld-link's does.
 #[test]
 fn i386_pdbs_carry_old_fpo_records() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let fpo = |name: &str, symbol: &str, fields: &str| {
         format!(
             ".section .debug$F,\"dr\"\n.long {symbol}@IMGREL\n{fields}\n.text\n\
@@ -1144,11 +1136,9 @@ fn i386_pdbs_carry_old_fpo_records() {
 /// as lld-link writes it, instead of failing the link.
 #[test]
 fn pdbs_keep_separated_code_and_skip_unknown_symbols() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc(
         "sep.s",
         ".text\n.globl entry\nentry:\nret\ncold:\nret\n\
@@ -1393,11 +1383,9 @@ fn gnu_build_id_guid_after_a_new_import_matches_a_fresh_link() {
 /// a fresh link's.
 #[test]
 fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let guid = |image: &Path| {
         let text = readobj(&["--coff-debug-directory"], image);
         let line = text.lines().find(|line| line.contains("PDBGUID"));
@@ -1439,11 +1427,9 @@ fn build_id_guid_after_pulling_members_matches_a_fresh_link() {
 /// makes `.text` writable.
 #[test]
 fn gnu_discard_retain_and_omagic_apply_to_pe() {
-    if !tools() || !has("llvm-nm") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc_flags(
         "x86_64-w64-mingw32",
         "m.c",
@@ -1536,11 +1522,9 @@ fn incremental_relink_defining_a_missing_entry_starts_there() {
 /// ld copy it, not the path the link read it from.
 #[test]
 fn pdb_object_names_come_from_the_object() {
-    if !tools() || !has("llvm-pdbutil") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     for (target, link) in [("x86_64-pc-windows-msvc", true), ("x86_64-w64-mingw32", false)] {
         let object = t.cc_flags(target, "o.c", "int start(void){ return 0; }\n", &["-g", "-gcodeview"]);
         let moved = t.path("moved.obj");

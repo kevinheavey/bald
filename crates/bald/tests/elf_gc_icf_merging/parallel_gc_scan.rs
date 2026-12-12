@@ -6,7 +6,6 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -56,10 +55,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> 
 
 #[test]
 fn parallel_gc_scan_matches_one_worker() {
-    if !available("gcc") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
     output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]), "gcc -c");
     for personality in ["gnu", "lld"] {

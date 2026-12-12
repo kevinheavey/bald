@@ -15,10 +15,7 @@ fn exports(path: &Path, name: &str) -> bool {
 
 #[test]
 fn export_dynamic_gc_keeps_unreferenced_tls_and_function() {
-    if !supported() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = supported().then(TestDir::new) else { return };
     let object = t.compile(
         "exports.c",
         r#"
@@ -46,10 +43,7 @@ int main(void) {
 
 #[test]
 fn archive_before_dso_keeps_its_implementation() {
-    if !supported() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = supported().then(TestDir::new) else { return };
     let main = t.compile("main.c", "int top(void); int main(void) { return top(); }", &[]);
     let top = t.compile("top.c", "int collision(void); int top(void) { return collision(); }", &[]);
     let collision = t.compile("archive.c", "int collision(void) { return 42; }", &[]);
@@ -71,10 +65,7 @@ fn archive_before_dso_keeps_its_implementation() {
 
 #[test]
 fn lto_definition_is_not_preempted_by_unselected_native_archive() {
-    if !supported() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = supported().then(TestDir::new) else { return };
     let ir = t.compile(
         "ir.c",
         r"

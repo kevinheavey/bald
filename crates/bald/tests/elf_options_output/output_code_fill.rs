@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 use bald_test_support_base::elf_core::TestDir;
@@ -54,11 +53,9 @@ fn hex(bytes: &[u8]) -> String {
 /// trapping at once, and the bytes differ from LLD 23's output.
 #[test]
 fn lld_non_x86_code_padding_is_the_target_trap() {
-    if !available("clang") || !available("llvm-objcopy") {
-        eprintln!("skipping: clang or llvm-objcopy is missing");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-objcopy"], "clang or llvm-objcopy is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let mut failures = Vec::new();
     for (target, object, first_len, trap) in [
         ("powerpc64le-linux-gnu", "ppc.o", 8, [0x08, 0x00, 0xe0, 0x7f]),
@@ -88,11 +85,11 @@ fn lld_non_x86_code_padding_is_the_target_trap() {
 /// surviving trap bytes retain the original gap's phase on reused outputs too.
 #[test]
 fn lld_code_padding_keeps_phase_under_script_data_and_output_reuse() {
-    if !available("clang") || !available("llvm-objcopy") || !available("llvm-nm") {
-        eprintln!("skipping: clang, llvm-objcopy or llvm-nm is missing");
+    let Some(t) =
+        TestDir::requiring(&["clang", "llvm-objcopy", "llvm-nm"], "clang, llvm-objcopy or llvm-nm is missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(t.path("phase.s"), ".section .text.a,\"ax\"\n.globl first\nfirst:\n.byte 0xa1,0xa1,0xa1,0xa1,0xa1\n.section .text.b,\"ax\"\n.p2align 5\n.globl second\nsecond:\n.byte 0xb1\n").unwrap();
     run_ok(
         Command::new("clang")

@@ -3,14 +3,10 @@
 //! it succeeds, and treats the link the same with and without a cache.
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
-use bald_test_support_host_tools::have;
 
 #[test]
 fn macho_output_through_a_dangling_symlink_is_written_alike_with_and_without_a_cache() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let ld64 = t.bald("ld64.lld");
     let obj = t.obj_for("main", "x86_64-apple-darwin", &[], ".globl _main\n_main: ret\n");
     let args = ["-static", "-e", "_main", "-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0", &obj];

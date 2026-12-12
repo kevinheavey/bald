@@ -31,11 +31,9 @@ fn link(t: &TestDir, program: &Path, args: &[&str], object: &Path, name: &str) -
 /// gives 0.
 #[test]
 fn gnu_stack_alignment_follows_each_personality() {
-    if !available("clang") {
-        eprintln!("skipping: no clang");
+    let Some(t) = TestDir::requiring(&["clang"], "no clang") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let ld_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld_lld).unwrap();
     let lld = reference_lld_path(Flavor::LdLld);
