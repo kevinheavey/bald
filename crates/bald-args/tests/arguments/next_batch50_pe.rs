@@ -88,7 +88,7 @@ fn mingw_numeric_version_presence_preserves_its_positional_history() {
     ] {
         let mut options = vec!["-m", "i386pep"];
         options.extend(flags);
-        assert_eq!(parse("ld.lld", &options).pe.subsystem_version, want);
+        assert_eq!(parse("ld.lld", &options).pe.header.subsystem_version, want);
     }
 }
 
@@ -106,9 +106,9 @@ fn automatic_driver_accepts_known_coff_question_prefixes_and_preserves_literal_p
         let image = format!("{prefix}VERSION:1.2");
         let subsystem = format!("{prefix}SUBSYSTEM:windows,7.9");
         let args = parse("bald", &[&os, &image, &subsystem, "/?ordinary.obj", "/?dir/file.obj"]);
-        assert_eq!(args.pe.os_version, (12, 3));
-        assert_eq!(args.pe.image_version, (1, 2));
-        assert_eq!(args.pe.subsystem_version, (7, 9));
+        assert_eq!(args.pe.header.os_version, (12, 3));
+        assert_eq!(args.pe.header.image_version, (1, 2));
+        assert_eq!(args.pe.header.subsystem_version, (7, 9));
         assert_eq!(args.common.inputs.len(), 3);
         for (input, expected) in args.common.inputs.iter().zip(["/?ordinary.obj", "/?dir/file.obj", "dir/input.obj"]) {
             assert!(matches!(&input.kind, bald_args_common::InputKind::File(path) if path.as_ref() == expected));

@@ -104,8 +104,8 @@ fn gnu_pe_option_prefixes_use_the_emulation_union() {
         let a = parsed("ld.bfd", &["-m", "i386pep", short, value, "a.o"]).unwrap();
         let b = parsed("ld.bfd", &["-m", "i386pep", full, value, "a.o"]).unwrap();
         assert_eq!(a.common.image_base, b.common.image_base);
-        assert_eq!(a.pe.file_alignment, b.pe.file_alignment);
-        assert_eq!(a.pe.section_alignment, b.pe.section_alignment);
+        assert_eq!(a.pe.header.file_alignment, b.pe.header.file_alignment);
+        assert_eq!(a.pe.header.section_alignment, b.pe.header.section_alignment);
         assert_eq!(a.pe.subsystem, b.pe.subsystem);
     }
     for flag in ["--export-all", "--enable-auto-imp", "--disable-auto-imp", "--high-entropy", "--dynamicb"] {
@@ -138,7 +138,7 @@ fn gnu_pe_exact_and_abbreviated_long_options_keep_their_values() {
         &["-m", "i386pep", "--section-align", "0x2000", "a.o"],
     ] {
         let args = parsed("ld.bfd", argv).unwrap();
-        assert_eq!(args.pe.section_alignment, 0x2000, "{argv:?}");
+        assert_eq!(args.pe.header.section_alignment, 0x2000, "{argv:?}");
         assert_eq!(args.common.inputs.len(), 1, "{argv:?}");
     }
 }

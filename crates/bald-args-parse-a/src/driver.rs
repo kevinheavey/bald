@@ -4,7 +4,7 @@ use bald_args_threads::{Grammar, Threads};
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
     pub formats: &'state mut Vec<(usize, bool)>,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub macho: &'state mut MachoArgs,
     pub elf_link: &'state mut bald_args_state::ElfLinkState,
     pub elf_dynamic: &'state mut bald_args_state::ElfDynamicState,
@@ -35,23 +35,23 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-o" | "--output" => {
             let output = next("-o")?;
             let path = if output.is_empty() && state.common.mode.lld() { "a.out" } else { output };
-            state.common.output = state.input.native_argv.output(path).map_err(anyhow::Error::msg)?;
-            state.common.output_explicit = !state.common.mode.lld() || !output.is_empty();
+            state.common.args.output = state.input.native_argv.output(path).map_err(anyhow::Error::msg)?;
+            state.common.args.output_explicit = !state.common.mode.lld() || !output.is_empty();
         }
         "-e" | "--entry" => {
             let symbol = next("-e")?;
             if symbol.is_empty() && state.macho.ld64_syntax {
                 bail!("undefined entry symbol: empty -e");
             }
-            state.common.entry.set_cli(symbol, state.common.mode.lld());
+            state.common.args.entry.set_cli(symbol, state.common.mode.lld());
         }
         s if s.starts_with("--thumb-entry=") || s == "--thumb-entry" => {
             let symbol = match s.strip_prefix("--thumb-entry=") {
                 Some(symbol) => symbol,
                 None => next(s)?,
             };
-            state.common.entry.set_explicit(symbol);
-            state.common.thumb_entry = true;
+            state.common.args.entry.set_explicit(symbol);
+            state.common.args.thumb_entry = true;
         }
         // GNU interprets a directory as an rpath. LLD always treats -R as an rpath.
         "-R" | "--just-symbols" => {
@@ -60,7 +60,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 && arg == "-R"
                 && (!state.common.gold
                     || !bald_args_script::r_is_just_symbols(
-                        state.common.chroot.as_deref(),
+                        state.common.args.chroot.as_deref(),
                         &value,
                         &mut state.common.aux_hash,
                     ));
@@ -88,37 +88,39 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-b") && s.len() > 2 => set_input_format(&mut state, &s[2..])?,
         "-l" if state.macho.ld64_syntax => state.input.push(InputKind::Lib(String::new())),
         "-l" | "--library" => state.input.push(InputKind::Lib(next("-l")?.to_string())),
-        "--stats" => state.common.stats = true,
         // BALD_CACHE as an option, which wins over the variable.
-        "--cache" => bald_env::set_cache_option(&mut state.common.cache, next(arg)?).map_err(anyhow::Error::msg)?,
+        "--cache" => {
+            bald_env::set_cache_option(&mut state.common.args.cache, next(arg)?).map_err(anyhow::Error::msg)?
+        }
         s if s.starts_with("--cache=") => {
-            bald_env::set_cache_option(&mut state.common.cache, &s["--cache=".len()..]).map_err(anyhow::Error::msg)?;
+            let value = &s["--cache=".len()..];
+            bald_env::set_cache_option(&mut state.common.args.cache, value).map_err(anyhow::Error::msg)?;
         }
         "-s" if state.macho.ld64_syntax => {
             state.macho.warnings.push("Option `-s' is obsolete. Please modernize your usage.".into())
         }
         "-s" | "--strip-all" => {
-            state.common.strip_all = true;
+            state.common.args.strip_all = true;
             bald_args_values::retain_mode::<false>(state.common, state.elf_link);
         }
         // GNU ld and lld keep one strip mode: a later -S undoes -s. ld64
         // ignores its obsolete -s anyway.
         "-S" | "--strip-debug" => {
-            state.common.strip_debug = true;
+            state.common.args.strip_debug = true;
             bald_args_values::retain_mode::<false>(state.common, state.elf_link);
-            state.common.strip_all &= state.macho.ld64_syntax;
+            state.common.args.strip_all &= state.macho.ld64_syntax;
         }
-        "--no-fork" | "-no-fork" => state.common.fork = false,
-        "--fork" | "-fork" => state.common.fork = true,
+        "--no-fork" | "-no-fork" => state.common.args.fork = false,
+        "--fork" | "-fork" => state.common.args.fork = true,
         // mold's --perf prints its per-pass timers; bald's per-phase timers
         // are --stats.
-        "--perf" | "-perf" => state.common.stats = true,
+        "--stats" | "--perf" | "-perf" => state.common.args.stats = true,
         // mold's --quick-exit skips teardown; bald's fast exit discards the
         // link arenas and leaves without exit handlers. --no-quick-exit
         // returns through `exit`, so atexit handlers (profilers, coverage,
         // leak checkers) run.
-        "--quick-exit" | "-quick-exit" => state.common.quick_exit = true,
-        "--no-quick-exit" | "-no-quick-exit" => state.common.quick_exit = false,
+        "--quick-exit" | "-quick-exit" => state.common.args.quick_exit = true,
+        "--no-quick-exit" | "-no-quick-exit" => state.common.args.quick_exit = false,
         // Thread control, spelled as mold and lld spell it. Build systems
         // do pass these through; an unknown-flag bail on `--threads=N`
         // fails the link outright.
@@ -261,7 +263,7 @@ fn input_format_checked(name: &str, lld: bool) -> Result<bool> {
     }
     check_input_format(if lld && name == "elf" { "default" } else { name })
 }
-fn set_threads(common: &mut CommonState, value: &str) -> Result<()> {
+fn set_threads(common: &mut CommonState<'_>, value: &str) -> Result<()> {
     let grammar = if common.mode.lld() {
         Grammar::ElfLld
     } else if common.llvm_grammar {
@@ -277,11 +279,11 @@ fn set_threads(common: &mut CommonState, value: &str) -> Result<()> {
 
 #[cold]
 fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) {
-    let root = state.common.chroot.as_deref();
+    let root = state.common.args.chroot.as_deref();
     if rpath
         || !state.common.mode.lld() && !bald_args_script::r_is_just_symbols(root, &value, &mut state.common.aux_hash)
     {
-        state.common.rpath.push(value);
+        state.common.args.rpath.push(value);
     } else if !state.common.mode.lld() && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
         let mut input = state.input.input::<true>(InputKind::File(value.into()));
         input.binary = false;

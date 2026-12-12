@@ -80,8 +80,8 @@ fn first_object_and_explicit_out_determine_pe_image_and_import_library_names() {
     state.pe.driver = driver;
     state.pe.no_implib = no_implib;
     if explicit {
-        state.common.output = "d/chosen.bin".into();
-        state.common.output_explicit = true;
+        state.common.args.output = "d/chosen.bin".into();
+        state.common.args.output_explicit = true;
     }
 
     bald_args_pe_defaults::apply(&mut state);
@@ -95,7 +95,7 @@ fn first_object_and_explicit_out_determine_pe_image_and_import_library_names() {
         (false, false, false, true) => b"text.sys",
         (false, false, false, false) => b"text.exe",
     };
-    assert!(state.common.output.as_os_str().as_bytes() == image);
+    assert!(state.common.args.output.as_os_str().as_bytes() == image);
     if dll && !no_implib {
         let library: &[u8] = if explicit {
             b"d/chosen.lib"

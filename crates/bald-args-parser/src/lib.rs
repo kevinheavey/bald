@@ -36,7 +36,7 @@ pub fn parse_options<'arg>(
     if let Some(on) = requested_incremental {
         state.elf_link.set_incremental(on);
     }
-    state.common.chroot = chroot;
+    state.common.args.chroot = chroot;
     state.script.file_remap = script_remap;
     state.input.native_argv = native_argv;
     let directories = || selected.script_directories(words);
@@ -49,7 +49,7 @@ pub fn parse_options<'arg>(
     state.common.llvm_grammar = driver.llvm();
     // The native driver follows LLD, which reads LLD_REPRODUCE.
     if driver.llvm() || driver == Driver::Native {
-        state.common.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
+        state.common.args.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
     }
     state.common.cross_driver_options = driver == Driver::Native;
     state.common.gold_or_mold =
@@ -166,7 +166,7 @@ pub fn parse_options<'arg>(
             continue;
         }
         if driver == Driver::Coff && arg[1..].eq_ignore_ascii_case("summary") {
-            state.common.stats = true;
+            state.common.args.stats = true;
             continue;
         }
         // Record token identity after operands/`--`: text alone cannot classify a switch.
@@ -265,7 +265,7 @@ pub fn parse_options<'arg>(
             if name.is_empty() && !lld {
                 diagnostics.warn(format_args!("SONAME must not be empty string; ignored"));
             } else {
-                state.common.soname = (!name.is_empty()).then(|| name.to_owned());
+                state.common.args.soname = (!name.is_empty()).then(|| name.to_owned());
             }
             continue;
         }
@@ -502,15 +502,14 @@ pub fn parse_options<'arg>(
         bald_args_pe_defaults::gnu::finish(&mut state);
     }
     if pe_gnu && syntax {
-        // The MinGW driver adds -build-id by default, including with a
-        // PDB; stripping suppresses only that default, not an explicit ID.
-        state.pe.build_id = mingw_build_id
-            .finish(!state.common.strip_all && !state.common.strip_debug || state.pe.pdb.is_some(), diagnostics);
+        // Stripping suppresses MinGW's default build ID unless a PDB was requested.
+        let stripped = state.common.args.strip_all || state.common.args.strip_debug;
+        state.pe.build_id = mingw_build_id.finish(!stripped || state.pe.pdb.is_some(), diagnostics);
     }
-    if state.common.fatal_warnings && (lld || driver == Driver::Coff) {
+    if state.common.args.fatal_warnings && (lld || driver == Driver::Coff) {
         diagnostics.report_warnings_as_errors();
     }
-    if driver == Driver::Coff && state.common.fatal_warnings && diagnostics.warnings() != 0 {
+    if driver == Driver::Coff && state.common.args.fatal_warnings && diagnostics.warnings() != 0 {
         // lld-link reported each warning as an error and adds nothing more.
         return Err(bald_error::fatal_warnings().into_anyhow());
     }

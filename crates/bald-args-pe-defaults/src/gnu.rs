@@ -6,12 +6,12 @@ use bald_error::implementation::message;
 pub fn option<'a>(state: &mut ParseState<'a>, arg: &str, mut next: impl FnMut() -> Option<&'a str>) -> Result<bool> {
     if state.common.mode.lld() && matches!(arg, "-o" | "--output") {
         let output = next().ok_or_else(|| message(format!("{arg}: missing argument")))?;
-        state.common.output = state.input.native_argv.output(output).map_err(message)?;
-        state.common.output_explicit = !output.is_empty();
+        state.common.args.output = state.input.native_argv.output(output).map_err(message)?;
+        state.common.args.output_explicit = !output.is_empty();
         return Ok(true);
     }
     if arg == "--dll" {
-        state.common.pe_dll_option = Some("--dll");
+        state.common.args.pe_dll_option = Some("--dll");
         state.pe.gnu_dll = true;
         if state.common.mode.lld() {
             state.common.mode.set_platform_shared::<true>();
@@ -25,7 +25,7 @@ pub fn option<'a>(state: &mut ParseState<'a>, arg: &str, mut next: impl FnMut() 
         }
         .ok_or_else(|| message(format!("{arg}: missing argument")))?;
         state.pe_entry.mingw_name(entry);
-        state.common.entry.set_explicit(entry);
+        state.common.args.entry.set_explicit(entry);
         return Ok(true);
     }
     Ok(false)
@@ -40,22 +40,23 @@ pub fn finish(state: &mut ParseState<'_>) {
             state.common.mode.set_platform_shared::<true>();
         }
     }
-    if state.common.mode.lld() && !state.common.output_explicit && state.common.output.as_os_str().is_empty() {
+    if state.common.mode.lld() && !state.common.args.output_explicit && state.common.args.output.as_os_str().is_empty()
+    {
         super::apply(state);
-        state.common.output_explicit = true;
+        state.common.args.output_explicit = true;
     }
-    if !state.common.output_explicit {
-        state.common.output =
+    if !state.common.args.output_explicit {
+        state.common.args.output =
             if state.common.mode.lld() && state.common.mode.shared() { "a.dll" } else { "a.exe" }.into();
     }
     if !state.common.mode.lld() && !state.common.mode.relocatable() && state.pe.force_exe_suffix {
-        let extension = state.common.output.extension().and_then(|value| value.to_str());
+        let extension = state.common.args.output.extension().and_then(|value| value.to_str());
         if !extension.is_some_and(|value| value.eq_ignore_ascii_case("exe") || value.eq_ignore_ascii_case("dll")) {
-            state.common.output.as_mut_os_string().push(".exe");
+            state.common.args.output.as_mut_os_string().push(".exe");
         }
     }
-    if state.common.mode.lld() && state.common.strip_debug {
-        state.common.strip_all = false;
+    if state.common.mode.lld() && state.common.args.strip_debug {
+        state.common.args.strip_all = false;
     }
 }
 

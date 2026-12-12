@@ -11,7 +11,7 @@ pub(super) struct State<'state, 'arg> {
     pub input: InputScope<'state, 'arg>,
     pub input_position: usize,
     pub input_group: u32,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub elf_layout: &'state mut ElfLayoutState,
@@ -121,8 +121,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s == "--retain-symbols-file" || s.starts_with("--retain-symbols-file=") => {
             let path = if s == "--retain-symbols-file" { next(arg)? } else { &s["--retain-symbols-file=".len()..] };
             linking.retain_symbols = Some(read_symbol_list(
-                &mut state.common.aux_files,
-                state.common.chroot.as_deref(),
+                &mut state.common.args.aux_files,
+                state.common.args.chroot.as_deref(),
                 path,
                 &mut state.common.aux_hash,
                 !state.common.mode.lld(),
@@ -153,16 +153,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // GNU ld and lld keep one discard mode, so either undoes an earlier
         // -x; ld64's -X does nothing.
         "-X" | "--discard-locals" | "-discard-locals" => {
-            state.common.temporaries = bald_args_common::Temporaries::None;
-            state.common.discard_locals &= state.macho.ld64_syntax;
+            state.common.args.temporaries = bald_args_common::Temporaries::None;
+            state.common.args.discard_locals &= state.macho.ld64_syntax;
         }
         "--discard-none" => {
-            state.common.temporaries = bald_args_common::Temporaries::All;
-            state.common.discard_locals = false;
+            state.common.args.temporaries = bald_args_common::Temporaries::All;
+            state.common.args.discard_locals = false;
         }
         // -x keeps the static globals but discards all ordinary locals.
         // Every backend reads this shared setting once the input format is known.
-        "-x" | "--discard-all" | "-discard-all" => state.common.discard_locals = true,
+        "-x" | "--discard-all" | "-discard-all" => state.common.args.discard_locals = true,
         "-m" => emulation(&mut state, next("-m")?),
         s if s.starts_with("-m") && s.len() > 2 => {
             if state.common.llvm_grammar || !bald_driver_options::scan::gnu_cpu_hint(s) {
@@ -183,29 +183,29 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let v = next(arg)?;
             dynamic.exclude_libs.extend(v.split([',', ':']).map(str::to_string));
         }
-        "-init" | "--init" => state.common.init = Some(next(arg)?.to_string()),
+        "-init" | "--init" => state.common.args.init = Some(next(arg)?.to_string()),
         "-fini" | "--fini" => linking.fini = Some(next(arg)?.to_string()),
         "--incremental" => state.elf_link.set_incremental(true),
         "--no-incremental" => state.elf_link.set_incremental(false),
         "-Map" | "--Map" => {
             state.common.select_map_file(state.diagnostics, next(arg)?);
-            if state.common.map_file.is_none() && !state.common.mode.lld() && !state.common.llvm_grammar {
+            if state.common.args.map_file.is_none() && !state.common.mode.lld() && !state.common.llvm_grammar {
                 diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
             }
         }
         s if s.starts_with("-Map=") => {
             state.common.select_map_file(state.diagnostics, &s["-Map=".len()..]);
-            if state.common.map_file.is_none() && !state.common.mode.lld() && !state.common.llvm_grammar {
+            if state.common.args.map_file.is_none() && !state.common.mode.lld() && !state.common.llvm_grammar {
                 diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
             }
         }
         "-M" | "--print-map" => {
-            state.common.map_file = None;
+            state.common.args.map_file = None;
             state.diagnostics.args.print_map = true;
         }
         // ld64 and GNU ld both spell "name each input as it is read" -t;
         // GNU ld names the archive members it extracts too under -t -t.
-        "-t" | "--trace" => state.common.trace = state.common.trace.saturating_add(1),
+        "-t" | "--trace" => state.common.args.trace = state.common.args.trace.saturating_add(1),
         "-why_load" | "-whyload" => state.macho.why_load = true,
         "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<true>(),
         "--defsym" => push_defsym(

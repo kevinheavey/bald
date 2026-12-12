@@ -25,7 +25,7 @@ use std::path::PathBuf;
 pub struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
     pub formats: &'state mut Vec<(usize, bool)>,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub elf_layout: &'state mut ElfLayoutState,
     pub elf_link: &'state mut ElfLinkState,
     pub elf_dynamic: &'state mut ElfDynamicState,

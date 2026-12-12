@@ -111,7 +111,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
     state.elf_link.args.incremental = allowed
         && !(compiler_optimized
             || state.common.mode.relocatable()
-            || state.common.strip_all
+            || state.common.args.strip_all
             || state.common.icf.mode() != IcfArg::None
             || state.macho.optimize > 0
             || lto_optimized(state)
@@ -119,7 +119,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             || !state.elf_layout.args.section_start.is_empty()
             || cargo_target == CargoTarget::TestOrScript && state.macho.ld64_syntax && !state.common.mode.shared());
     if state.elf_link.args.incremental
-        && state.common.chroot.is_none()
+        && state.common.args.chroot.is_none()
         && let Some(probe) = debug_info
     {
         let paths: Vec<_> = (state.input.inputs.iter())
@@ -158,5 +158,5 @@ fn lto_optimized(state: &ParseState<'_>) -> bool {
         _ => None,
     };
     let last = |options: &[String]| options.iter().rev().find_map(|option| level(option));
-    last(&state.elf_link.args.plugin_opts).or_else(|| last(&state.common.llvm_options)).unwrap_or(false)
+    last(&state.elf_link.args.plugin_opts).or_else(|| last(&state.common.args.llvm_options)).unwrap_or(false)
 }

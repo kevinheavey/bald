@@ -165,7 +165,8 @@ fn global_state_matches(s: &ParseState<'_>, d: &Diagnostics, m: Contract) -> boo
             == (m.shared, m.pie, m.partial, m.shared_seen)
         && !s.elf_layout.static_mode
         && s.input.link_static == m.search_archive
-        && (s.common.fatal_warnings, s.common.no_warnings, policy.retains_output()) == (m.fatal, m.quiet, m.keep)
+        && (s.common.args.fatal_warnings, s.common.args.no_warnings, policy.retains_output())
+            == (m.fatal, m.quiet, m.keep)
         && (d.silenced(), d.recovering_errors()) == (m.quiet, m.keep)
         && (policy.severity == Severity::Warning) == m.warn
         && (policy.action(s.common.mode.lld()) == UndefAction::ReportOnly)
@@ -214,7 +215,7 @@ fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: &mut Contract, lld: 
     link.z.unresolved = kani::any();
     m.objects = request(link.z.unresolved.objects());
     m.libraries = request(link.z.unresolved.libraries());
-    (s.common.fatal_warnings, s.common.no_warnings) = (m.fatal, m.quiet);
+    (s.common.args.fatal_warnings, s.common.args.no_warnings) = (m.fatal, m.quiet);
     if m.quiet {
         d.silence();
     }
@@ -401,13 +402,13 @@ fn cli_contract_outcome() {
     let warnings = if level == UndefAction::Warn && !diag.silenced() { reports } else { 0 };
     let counted = warnings != 0;
     let hard_error = report && level == UndefAction::Fail;
-    let blocked = warnings_block_output(s.common.fatal_warnings, warnings, !lld && severity.retains_output());
+    let blocked = warnings_block_output(s.common.args.fatal_warnings, warnings, !lld && severity.retains_output());
     let warn = m.warn || (lld && m.keep);
     let silent = !expected_report || (m.quiet && (!lld || warn));
     let published = !expected_report || if lld { warn && (m.quiet || !m.fatal) } else { m.keep || (warn && !m.fatal) };
     assert_eq!(!hard_error && !blocked, published);
     assert_eq!(!report || (level != UndefAction::Fail && diag.silenced()), silent);
-    assert_eq!(counted && !(lld && s.common.fatal_warnings), !silent && warn && (!lld || !m.fatal));
+    assert_eq!(counted && !(lld && s.common.args.fatal_warnings), !silent && warn && (!lld || !m.fatal));
     kani::cover!(
         m.operands.len == LIMIT && saw_archive && saw_dso && warnings == 2 && !blocked,
         "four operands with mixed providers and two warnings"

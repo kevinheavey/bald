@@ -16,20 +16,20 @@ use bald_error::implementation::io_context_message as io_msg;
 use operands::required_operands;
 use std::path::PathBuf;
 
-pub struct State<'state> {
-    pub common: &'state mut CommonState,
+pub struct State<'state, 'arg> {
+    pub common: &'state mut CommonState<'arg>,
     pub elf_link: &'state mut ElfLinkState,
     pub macho: &'state mut MachoArgs,
 }
 
-pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_>) -> Result<bool> {
+pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_, '_>) -> Result<bool> {
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         "-help" if state.macho.uses_macho_options() => {
             state.common.deferred_print = Some(bald_args_state::PrintRequest::Help);
         }
-        "--call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.call_graph_profile_sort = true,
-        "--no-call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.call_graph_profile_sort = false,
+        "--call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.no_call_graph_profile_sort = false,
+        "--no-call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.no_call_graph_profile_sort = true,
         // Mach-O flags beginning with `-m` must be claimed here, ahead of
         // the generic `-m<emulation>` prefix rule.
         // Obsolete: ld64 reads and ignores the treatment.
@@ -57,7 +57,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.max_default_common_align = Some(align.max(1).trailing_zeros() as u8);
         }
         // ld64 spells the link map `-map <file>`; GNU spells it `-Map`.
-        "-map" => state.common.map_file = bald_driver_options::report_path(next(arg)?),
+        "-map" => state.common.args.map_file = bald_driver_options::report_path(next(arg)?),
         // ld64 replaces the current output kind with these options.
         "-dylib" | "--dylib" | "-bundle" | "-execute" => {
             state.macho.output_option = Some(match arg {
@@ -71,7 +71,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.static_executable &= arg == "-execute";
         }
         "-install_name" | "--install_name" | "-dylib_install_name" | "-dylinker_install_name" => {
-            state.common.soname = Some(next(arg)?.to_string())
+            state.common.args.soname = Some(next(arg)?.to_string())
         }
         // Select the Mach-O target and the slice of universal inputs.
         "-arch" => {
@@ -92,7 +92,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 parse_deployment_version(next(arg)?).map_err(|e| context_error_literal(e, "-platform_version SDK"))?;
             state.macho.set_platform_version((platform, minos, sdk))?;
         }
-        "-soname" | "-h" | "--soname" => state.common.soname = Some(next(arg)?.to_string()),
+        "-soname" | "-h" | "--soname" => state.common.args.soname = Some(next(arg)?.to_string()),
         "-E" | "--export-dynamic" | "-export-dynamic" => state.elf_link.args.export_dynamic = true,
         "--no-export-dynamic" => state.elf_link.args.export_dynamic = false,
         "-syslibroot" => state.macho.syslibroot.push(PathBuf::from(next("-syslibroot")?)),
@@ -157,7 +157,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         "-no_warn_duplicate_libraries" => state.macho.warn_duplicate_libraries = false,
         "-warn_unused_dylibs" => state.macho.warn_unused_dylibs = true,
         "-no_warn_unused_dylibs" => state.macho.warn_unused_dylibs = false,
-        "-print_statistics" => state.common.stats = true,
+        "-print_statistics" => state.common.args.stats = true,
         // Namespace and undefined-symbol treatment are independent. The
         // last namespace option wins without changing the error policy.
         "-twolevel_namespace" => state.macho.flat_namespace = false,
@@ -248,7 +248,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 std::fs::read(&path).map_err(|error| io_msg(error, format!("cannot read {arg} {}", path.display())))?;
             state.common.aux_hash = state.common.aux_hash.rotate_left(15) ^ bald_args_values::content_hash(&bytes);
             state.macho.sectcreate_paths.push(path.clone());
-            state.common.aux_files.push(path);
+            state.common.args.aux_files.push(path);
             state.macho.sectcreate.push((seg, sect, bytes));
         }
         "-exported_symbols_list" => {
@@ -274,7 +274,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         "-no_fixup_chains" => state.macho.fixup_chains = Some(false),
         "-fixup_chains" => state.macho.fixup_chains = Some(true),
         "-ignore_optimization_hints" => state.macho.ignore_optimization_hints = true,
-        "-rpath" | "--rpath" => state.common.rpath.push(next(arg)?.to_string()),
+        "-rpath" | "--rpath" => state.common.args.rpath.push(next(arg)?.to_string()),
         // One name at a time, the same lists as the `_list` files.
         "-exported_symbol" => {
             let name = next(arg)?;
@@ -299,12 +299,12 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         // the SDK itself.
         "-sdk_version" => {
             let sdk = parse_deployment_version(next(arg)?).map_err(|e| context_error(e, arg.to_owned()))?;
-            if state.macho.platform_variant.is_some() {
+            if state.macho.platform.variant.is_some() {
                 bail!("-sdk_version may not be used for zippered binaries");
             }
-            state.macho.sdk_version = Some(sdk);
-            if state.macho.platform_source != bald_args_macho::PlatformSource::Explicit {
-                state.macho.platform_version.2 = sdk;
+            state.macho.platform.sdk_version = Some(sdk);
+            if state.macho.platform.source != bald_args_macho::PlatformSource::Explicit {
+                state.macho.platform.version.2 = sdk;
             }
         }
         // Only version 2 exists on 64-bit targets; nothing to choose.
@@ -314,8 +314,8 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 bail!("-objc_abi_version {version}: only version 2 exists for 64-bit targets");
             }
         }
-        "-fatal_warnings" => state.common.fatal_warnings = true,
-        "-stats" => state.common.stats = true,
+        "-fatal_warnings" => state.common.args.fatal_warnings = true,
+        "-stats" => state.common.args.stats = true,
         "-thread_count" => {
             let value = next(arg)?;
             match value.parse::<usize>() {
@@ -418,8 +418,8 @@ fn hex_size(option: &str, value: &str) -> Result<u64> {
 
 /// The non-empty, `#`-comment-stripped lines of a symbol list file. Its
 /// content is folded into the aux hash so edits relink.
-fn read_name_list(common: &mut CommonState, option: &str, path: &str) -> Result<Vec<String>> {
-    common.aux_files.push(path.into());
+fn read_name_list(common: &mut CommonState<'_>, option: &str, path: &str) -> Result<Vec<String>> {
+    common.args.aux_files.push(path.into());
     let text = std::fs::read_to_string(path).map_err(|error| io_msg(error, format!("cannot read {option} {path}")))?;
     common.aux_hash = common.aux_hash.rotate_left(15) ^ fnv1a(text.as_bytes());
     Ok(text
@@ -431,13 +431,13 @@ fn read_name_list(common: &mut CommonState, option: &str, path: &str) -> Result<
 }
 
 fn read_symbol_list(
-    common: &mut CommonState,
+    common: &mut CommonState<'_>,
     flag: &str,
     file: &str,
     rotate: u32,
 ) -> Result<Vec<bald_symbol_pattern::bytes::BytePattern>> {
     let path = PathBuf::from(file);
-    common.aux_files.push(path.clone());
+    common.args.aux_files.push(path.clone());
     let bytes = std::fs::read(&path).map_err(|error| io_msg(error, format!("cannot read {flag} {file}")))?;
     common.aux_hash = common.aux_hash.rotate_left(rotate) ^ bald_args_values::content_hash(&bytes);
     Ok(bytes
@@ -456,7 +456,7 @@ fn parse_pattern(bytes: Vec<u8>) -> Result<bald_symbol_pattern::bytes::BytePatte
 }
 
 fn read_pattern_list<const ROTATE: u32>(
-    common: &mut CommonState,
+    common: &mut CommonState<'_>,
     flag: &str,
     file: &str,
 ) -> Result<Vec<bald_symbol_pattern::bytes::BytePattern>> {

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 pub struct State<'state, 'arg> {
     pub script_dirs: &'state dyn Fn() -> &'state [PathBuf],
     pub input: &'state mut InputState<'arg>,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub elf_layout: &'state mut ElfLayoutState,

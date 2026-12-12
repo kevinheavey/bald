@@ -46,12 +46,12 @@ fn component(pe: &mut PeArgs, selector: u8) {
 fn mingw_version_components_survive_a_later_subsystem_name() {
     let mut state = ManuallyDrop::new(ParseState::default());
     state.set_lld(true, Vec::new());
-    state.common.output_explicit = true;
+    state.common.args.output_explicit = true;
     let diagnostics = ManuallyDrop::new(Diagnostics::default());
     // A preceding --subsystem windows:M.m can set either 16-bit component.
     let prior: (u16, u16) = kani::any();
-    state.pe.subsystem_version = prior;
-    state.pe.mingw_subsystem_version = prior;
+    state.pe.header.subsystem_version = prior;
+    state.pe.header.mingw_subsystem_version = prior;
 
     // With an OS or subsystem component anywhere in argv, LLVM builds one
     // /subsystem using the last assignment to each component. Otherwise it
@@ -88,9 +88,9 @@ fn mingw_version_components_survive_a_later_subsystem_name() {
         prior.1
     };
     let expected = if selector != 0 { (major, minor) } else { [(6, 0), (8, 0), (8, 3)][name as usize] };
-    assert_eq!(state.pe.subsystem_version, expected);
+    assert_eq!(state.pe.header.subsystem_version, expected);
     assert_eq!(state.pe.subsystem.map(|subsystem| subsystem.0), Some(3));
-    assert_eq!(state.pe.os_version, if selector == 1 { (12, 0) } else { (6, 0) });
+    assert_eq!(state.pe.header.os_version, if selector == 1 { (12, 0) } else { (6, 0) });
     kani::cover!(selector == 1 && after && name == 0 && prior == (7, 9));
     kani::cover!(selector == 2 && after && name == 1 && prior == (7, 9));
 }

@@ -30,7 +30,7 @@ pub fn unexpected_extension<S>(_: &std::path::Path, extension: S) -> std::path::
 #[kani::unwind(6)]
 fn relocation_conflict_precedes_incompatible_ordering_requests() {
     let mut state = ManuallyDrop::new(ParseState::default());
-    state.common.output_explicit = true;
+    state.common.args.output_explicit = true;
     state.pe.lld_link = true;
     let fixed: bool = kani::any();
     let dynamic: Option<bool> = kani::any();

@@ -39,7 +39,7 @@ fn rpath_deduplication_preserves_first_occurrences_of_distinct_native_paths() {
     let name = |a| String::from(if a { "\x0080" } else { "\x00bf" });
     let names = [name(picks[0]), name(picks[1]), name(picks[2])];
     let mut options = ManuallyDrop::new(MachoArgs::default());
-    options.warn_duplicate_rpath = false;
+    options.no_warn_duplicate_rpath = true;
     let paths = bald_macho_driver_ld64::rpaths(&Diagnostics::default(), &options, &names);
     let both = picks[1] != picks[0] || picks[2] != picks[0];
     let count = if both { 2 } else { 1 };

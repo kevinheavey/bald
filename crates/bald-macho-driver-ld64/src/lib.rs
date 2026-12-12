@@ -172,7 +172,7 @@ pub fn rpaths(diagnostics: &Diagnostics, args: &MachoArgs, rpaths: &[String]) ->
     for rpath in rpaths {
         let bytes = bald_input_file_name::decode(rpath);
         if unique.iter().any(|seen| seen.as_slice() == bytes.as_ref()) {
-            if args.warn_duplicate_rpath {
+            if !args.no_warn_duplicate_rpath {
                 diagnostics.warn(format_args!(
                     "duplicate -rpath '{}' ignored [--warn-duplicate-rpath]",
                     String::from_utf8_lossy(&bytes)
@@ -271,7 +271,7 @@ fn image_base(
 ) -> Result<u64> {
     let chained = !args.preload
         && args.fixup_chains.unwrap_or_else(|| {
-            arch.is_some_and(|arch| bald_macho_core::chained_fixups_by_default(arch, args.platform_version))
+            arch.is_some_and(|arch| bald_macho_core::chained_fixups_by_default(arch, args.platform.version))
         });
     let executable = matches!(kind, OutputKind::Executable);
     if executable && !no_pie && !args.static_executable {

@@ -25,8 +25,8 @@ fn strict_gnu_clusters_keep_warning_policy_and_pe_long_option_precedence() {
     .unwrap() else {
         panic!()
     };
-    assert!(!args.pe.nx_compat);
-    assert_eq!(args.pe.heap_reserve, 0x200000);
+    assert!(!args.pe.header.nx_compat);
+    assert_eq!(args.pe.header.heap_reserve, 0x200000);
     for (program, flag) in [("ld", "-sLfoo"), ("ld.lld", "-sx"), ("ld", "-sectcreate")] {
         assert!(
             parse_with_diagnostics_and_program(

@@ -87,9 +87,9 @@ fn pe_numbers_share_parse_numbers_and_resource_id_grammar() {
         ],
     )
     .unwrap();
-    assert_eq!((args.pe.section_alignment, args.pe.file_alignment), (8192, 1024));
-    assert_eq!(args.pe.stack_reserve, 0x100000);
-    assert_eq!(args.pe.heap_reserve, 0x200000);
+    assert_eq!((args.pe.header.section_alignment, args.pe.header.file_alignment), (8192, 1024));
+    assert_eq!(args.pe.header.stack_reserve, 0x100000);
+    assert_eq!(args.pe.header.heap_reserve, 0x200000);
     assert_eq!(args.pe.manifest_id, Some(8));
     assert_eq!(parsed("lld-link", &["/manifest:embed,id=0x2", "a.obj"]).unwrap().pe.manifest_id, Some(2));
     assert_eq!(parsed("lld-link", &["/threads:0x2", "a.obj"]).unwrap().common.threads, Some(2));

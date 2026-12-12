@@ -7,7 +7,7 @@ use bald_args_build_id::Request;
 pub(super) struct State<'state, 'arg> {
     pub script_dirs: &'state dyn Fn() -> &'state [PathBuf],
     pub input: &'state mut InputState<'arg>,
-    pub common: &'state mut CommonState,
+    pub common: &'state mut CommonState<'arg>,
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub elf_layout: &'state mut ElfLayoutState,
     pub elf_link: &'state mut ElfLinkState,
@@ -39,31 +39,31 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             layout.dynamic_linker_given = true;
         }
         s if state.common.gold_or_mold && s.starts_with("-output=") => {
-            state.common.output = state.input.native_argv.output(&s[8..]).map_err(anyhow::Error::msg)?;
-            state.common.output_explicit = true;
+            state.common.args.output = state.input.native_argv.output(&s[8..]).map_err(anyhow::Error::msg)?;
+            state.common.args.output_explicit = true;
         }
         s if s.starts_with("-o") && s.len() > 2 => {
-            state.common.output =
+            state.common.args.output =
                 state.input.native_argv.output(&s[2..]).map_err(bald_error::implementation::message)?;
-            state.common.output_explicit = true;
+            state.common.args.output_explicit = true;
         }
         s if s.starts_with("-e") && s.len() > 2 && !s.starts_with("--") => {
-            state.common.entry.set_cli(&s[2..], state.common.mode.lld());
+            state.common.args.entry.set_cli(&s[2..], state.common.mode.lld());
         }
         s if s.starts_with("--entry=") => {
-            state.common.entry.set_cli(&s["--entry=".len()..], state.common.mode.lld());
+            state.common.args.entry.set_cli(&s["--entry=".len()..], state.common.mode.lld());
         }
         s if s.starts_with("--version-script=") => load_version_script(
-            &mut state.common.aux_files,
-            (state.common.chroot.as_deref(), &state.input.lib_dirs),
+            &mut state.common.args.aux_files,
+            (state.common.args.chroot.as_deref(), &state.input.lib_dirs),
             &s["--version-script=".len()..],
             (&mut state.elf_dynamic.version_text, state.common.mode.lld()),
             &mut state.common.aux_hash,
         )?,
         s if s.starts_with("--dynamic-list=") => {
             load_dynamic_list(
-                &mut state.common.aux_files,
-                (state.common.chroot.as_deref(), &state.input.lib_dirs),
+                &mut state.common.args.aux_files,
+                (state.common.args.chroot.as_deref(), &state.input.lib_dirs),
                 &s["--dynamic-list=".len()..],
                 &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
@@ -74,8 +74,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("--export-dynamic-symbol-list=") => {
             load_dynamic_list(
-                &mut state.common.aux_files,
-                (state.common.chroot.as_deref(), &state.input.lib_dirs),
+                &mut state.common.args.aux_files,
+                (state.common.args.chroot.as_deref(), &state.input.lib_dirs),
                 &s["--export-dynamic-symbol-list=".len()..],
                 &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
@@ -100,7 +100,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--exclude-libs=") => {
             dynamic.exclude_libs.extend(s["--exclude-libs=".len()..].split([',', ':']).map(str::to_string));
         }
-        s if s.starts_with("-init=") => state.common.init = Some(s["-init=".len()..].to_string()),
+        s if s.starts_with("-init=") => state.common.args.init = Some(s["-init=".len()..].to_string()),
         s if s.starts_with("-fini=") => state.elf_link.args.fini = Some(s["-fini=".len()..].to_string()),
         s if s.starts_with("--defsym=") => push_defsym(
             state.elf_dynamic,
@@ -150,25 +150,25 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 other => bail!("--sort-section: expected name or alignment, got `{other}'"),
             };
         }
-        s if s.starts_with("-rpath=") => state.common.rpath.push(s["-rpath=".len()..].to_string()),
-        s if s.starts_with("--rpath=") => state.common.rpath.push(s["--rpath=".len()..].to_string()),
+        s if s.starts_with("-rpath=") => state.common.args.rpath.push(s["-rpath=".len()..].to_string()),
+        s if s.starts_with("--rpath=") => state.common.args.rpath.push(s["--rpath=".len()..].to_string()),
         s if s.starts_with("-rpath-link=") || s.starts_with("--rpath-link=") => {
             dynamic.rpath_link.push(s.split_once('=').unwrap().1.to_string());
         }
-        s if s.starts_with("-soname=") => state.common.soname = Some(s["-soname=".len()..].to_string()),
+        s if s.starts_with("-soname=") => state.common.args.soname = Some(s["-soname=".len()..].to_string()),
         // Under the ld.lld name LLD's grammar holds, which refuses it; the
         // GNU-style names take it as --image-base (gold PR 13162).
         s if state.common.llvm_grammar && (s == "-Ttext-segment" || s.starts_with("-Ttext-segment=")) => {
             bail!("-Ttext-segment is not supported. Use --image-base if you intend to set the base address");
         }
         "-Ttext-segment" => {
-            state.common.image_base = Some(
+            state.common.args.image_base = Some(
                 parse_section_address(next("-Ttext-segment")?, state.common.mode.lld())
                     .map_err(|_| anyhow::anyhow!("invalid address for -Ttext-segment"))?,
             )
         }
         s if s.starts_with("-Ttext-segment=") => {
-            state.common.image_base = Some(
+            state.common.args.image_base = Some(
                 parse_section_address(&s["-Ttext-segment=".len()..], state.common.mode.lld())
                     .map_err(|_| anyhow::anyhow!("invalid address for -Ttext-segment"))?,
             )
@@ -210,8 +210,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 .unwrap_or(&s["-T".len()..]);
             apply_script(&mut state, path, s.starts_with("--default-script="))?;
         }
-        s if s.starts_with("--soname=") => state.common.soname = Some(s["--soname=".len()..].to_string()),
-        s if s.starts_with("-h") && s.len() > 2 => state.common.soname = Some(s[2..].to_string()),
+        s if s.starts_with("--soname=") => state.common.args.soname = Some(s["--soname=".len()..].to_string()),
+        s if s.starts_with("-h") && s.len() > 2 => state.common.args.soname = Some(s[2..].to_string()),
         s if s.starts_with("-F") => {
             state.macho.framework_dirs.push(PathBuf::from(&s[2..]));
             state.elf_dynamic.push_filter(&s[2..], state.common.mode.lld());
@@ -244,14 +244,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("-u") && s.len() > 2 => dynamic.undefined.push(s[2..].into()),
         s if s.starts_with("-R") && s.len() > 2 => {
-            let root = state.common.chroot.as_deref();
+            let root = state.common.args.chroot.as_deref();
             if (!state.common.mode.lld() || state.common.gold)
                 && bald_args_script::r_is_just_symbols(root, &s[2..], &mut state.common.aux_hash)
             {
                 state.elf_link.args.just_symbols.push(s[2..].to_string());
                 state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
             } else {
-                state.common.rpath.push(s[2..].to_string());
+                state.common.args.rpath.push(s[2..].to_string());
             }
         }
         "-aarchive" => state.input.link_static = true,

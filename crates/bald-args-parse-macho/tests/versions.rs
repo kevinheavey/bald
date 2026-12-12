@@ -44,7 +44,7 @@ fn all_deployment_consumers_use_component_boundaries() {
         }
     }
     assert_eq!(
-        parse(&["-platform_version", "macos", "11.2.3", "12.3.4"]).unwrap().platform_version,
+        parse(&["-platform_version", "macos", "11.2.3", "12.3.4"]).unwrap().platform.version,
         (1, 0xb0203, 0xc0304)
     );
     for bad in ["", ".11", "11.", "11..2", "+11"] {
@@ -66,7 +66,8 @@ fn all_deployment_consumers_use_component_boundaries() {
             "15.4",
         ])
         .unwrap()
-        .platform_version,
+        .platform
+        .version,
         (1, 0xd0200, 0xe0300)
     );
 }

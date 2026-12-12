@@ -623,7 +623,7 @@ fn pe_gnu_options_take_one_dash() {
     assert!(a.pe.stdcall.fixup && !a.pe.stdcall.fixup_warnings);
     assert!(!a.common.entry.text().starts_with("nable"));
     assert_eq!(a.pe.out_implib.as_deref(), Some(Path::new("app.lib")));
-    assert_eq!(a.pe.os_version.0, 6);
+    assert_eq!(a.pe.header.os_version.0, 6);
     assert!(a.pe.export_all_symbols);
 }
 
@@ -647,16 +647,16 @@ fn pe_optional_header_controls() {
         "--subsystem=windows:7.5",
         "o.o",
     ]);
-    assert_eq!((a.pe.stack_reserve, a.pe.stack_commit), (0x300000, 0x8000));
-    assert_eq!((a.pe.heap_reserve, a.pe.heap_commit), (0x400000, 0x9000));
-    assert_eq!((a.pe.file_alignment, a.pe.section_alignment), (1024, 8192));
-    assert_eq!(a.pe.os_version, (10, 2));
-    assert_eq!(a.pe.image_version, (3, 4));
-    assert_eq!(a.pe.subsystem_version, (7, 5));
+    assert_eq!((a.pe.header.stack_reserve, a.pe.header.stack_commit), (0x300000, 0x8000));
+    assert_eq!((a.pe.header.heap_reserve, a.pe.header.heap_commit), (0x400000, 0x9000));
+    assert_eq!((a.pe.header.file_alignment, a.pe.header.section_alignment), (1024, 8192));
+    assert_eq!(a.pe.header.os_version, (10, 2));
+    assert_eq!(a.pe.header.image_version, (3, 4));
+    assert_eq!(a.pe.header.subsystem_version, (7, 5));
     assert_eq!(a.pe.subsystem, bald_args_pe::Subsystem::named("windows"));
     // GNU ld writes a commit above its reserve as given.
     let big = ok(&["--stack=4096,8192", "o.o"]);
-    assert_eq!((big.pe.stack_reserve, big.pe.stack_commit), (4096, 8192));
+    assert_eq!((big.pe.header.stack_reserve, big.pe.header.stack_commit), (4096, 8192));
     assert!(p(&["--file-alignment=768", "o.o"]).is_err());
     assert_eq!(ok(&["--pdb=app.pdb", "o.o"]).pe.pdb.as_deref(), Some(Path::new("app.pdb")));
     let pe = ok(&[
@@ -694,7 +694,7 @@ fn pe_explicit_exports_preserve_absolute_input_paths() {
 #[test]
 fn platform_version_is_parsed_and_validated() {
     assert_eq!(
-        ok(&["-arch", "x86_64", "-platform_version", "ios-simulator", "17.2", "18.1.3", "o.o"]).macho.platform_version,
+        ok(&["-arch", "x86_64", "-platform_version", "ios-simulator", "17.2", "18.1.3", "o.o"]).macho.platform.version,
         (7, (17 << 16) | (2 << 8), (18 << 16) | (1 << 8) | 3)
     );
     assert!(p(&["-arch", "x86_64", "-platform_version", "plan9", "1", "1", "o.o"]).is_err());
@@ -787,8 +787,8 @@ fn pe_emulation_long_options_take_one_dash() {
         "a.exe",
         "a.o",
     ]);
-    assert_eq!(args.pe.heap_reserve, 0x20_0000);
-    assert!(args.pe.high_entropy_va && !args.pe.nx_compat);
+    assert_eq!(args.pe.header.heap_reserve, 0x20_0000);
+    assert!(args.pe.header.high_entropy_va && !args.pe.header.nx_compat);
     assert_eq!(args.pe.dynamic_base, Some(true));
     assert_eq!(args.pe.pdb.as_deref(), Some(Path::new("a.pdb")));
     assert_eq!(args.pe.base_file.as_deref(), Some(Path::new("a.base")));
@@ -829,10 +829,10 @@ fn pe_debug_values_apply_in_order() {
 #[test]
 fn pe_manifest_uac_settings_and_ignored_options() {
     let args = ok(&["/manifestuac:level='requireAdministrator' uiAccess='true'", "a.obj"]);
-    assert!(args.pe.manifest_uac);
-    assert_eq!(args.pe.manifest_level, "'requireAdministrator'");
-    assert_eq!(args.pe.manifest_ui_access, "'true'");
-    assert!(!ok(&["/MANIFESTUAC:NO", "a.obj"]).pe.manifest_uac);
+    assert!(args.pe.uac.enabled);
+    assert_eq!(args.pe.uac.level, "'requireAdministrator'");
+    assert_eq!(args.pe.uac.ui_access, "'true'");
+    assert!(!ok(&["/MANIFESTUAC:NO", "a.obj"]).pe.uac.enabled);
     assert!(p(&["/manifestuac:bogus", "a.obj"]).is_err());
     for option in ["/delay:unload", "/DELAY:NOBIND", "/verbose", "/verbose:lib"] {
         assert!(p(&[option, "a.obj"]).is_ok(), "{option}");
@@ -859,13 +859,13 @@ fn native_pe_options_preserve_explicit_optimization_and_version_choices() {
         let args = ok(&flags);
         assert!(!args.elf.layout.gc_sections);
         assert_eq!(args.common.icf, IcfArg::All);
-        assert_eq!(args.pe.os_version, (6, 1));
-        assert_eq!(args.pe.subsystem_version, (10, 0));
+        assert_eq!(args.pe.header.os_version, (6, 1));
+        assert_eq!(args.pe.header.subsystem_version, (10, 0));
     }
     let args = ok(&["/pRoFiLe", "/sUbSyStEm:CoNsOlE,10.0", "/DEBUG:GHASH", "-out:app.exe", "input.obj"]);
     assert!(args.elf.layout.gc_sections);
     assert_eq!(args.common.icf, IcfArg::None);
-    assert_eq!(args.pe.os_version, (10, 0));
+    assert_eq!(args.pe.header.os_version, (10, 0));
     assert_eq!(args.pe.pdb, Some("app.pdb".into()));
     assert_eq!(paths(&ok(&["/tmp/input.obj"])), ["F:/tmp/input.obj"]);
 }
@@ -879,7 +879,7 @@ fn native_pe_cmake_image_options() {
     // lld-link 23 takes any other warning number and ignores it.
     assert!(!ok(&["/IGNORE:9999,4075", "a.obj"]).pe.ignore_local_imports());
     assert!(ok(&["/IGNORE:9999,4217", "a.obj"]).pe.ignore_local_imports());
-    assert_eq!(ok(&["/VERSION:7.42", "a.obj"]).pe.image_version, (7, 42));
+    assert_eq!(ok(&["/VERSION:7.42", "a.obj"]).pe.header.image_version, (7, 42));
     assert!(p(&["/VERSION:4294967296.0", "a.obj"]).is_err());
     for (flag, id) in [("/MANIFEST:EMBED,ID=1", 1), ("/manifest:embed,id=65535", 65535)] {
         let flags = [flag, "a.obj"];
@@ -1097,7 +1097,7 @@ fn dash_spellings_shared_with_gnu_and_ld64_stay_theirs() {
     assert_eq!(paths(&args), ["F:a.o"]);
     let args = ok(&["-map:pe.map", "-demangle:no", "a.obj"]);
     assert_eq!(args.pe.map, Some(PathBuf::from("pe.map")));
-    assert!(!args.pe.demangle);
+    assert!(args.pe.no_demangle);
 }
 
 /// lld-link options take effect; unknown and unsupported ones fail by name;
@@ -1138,7 +1138,7 @@ fn lld_link_options_parse() {
     ]);
     let pe = &args.pe;
     assert_eq!(pe.terminal_server_aware, Some(false));
-    assert!(!pe.high_entropy_va && !pe.allow_bind && pe.swaprun_cd && pe.swaprun_net);
+    assert!(!pe.header.high_entropy_va && !pe.header.allow_bind && pe.swaprun_cd && pe.swaprun_net);
     assert!(pe.driver && pe.driver_wdm && pe.driver_uponly && pe.release && pe.repro);
     assert_eq!(pe.function_pad_min, Some(16));
     assert_eq!(pe.dependent_load_flags.map(std::num::NonZeroU16::get), Some(0x800));

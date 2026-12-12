@@ -1,7 +1,7 @@
 use super::{CommonState, ElfLayoutState, ElfLinkState, Result, bail, parse_u64};
 
-pub(super) struct State<'state> {
-    pub common: &'state mut CommonState,
+pub(super) struct State<'state, 'arg> {
+    pub common: &'state mut CommonState<'arg>,
     pub elf_layout: &'state mut ElfLayoutState,
     pub elf_link: &'state mut ElfLinkState,
 }
@@ -10,7 +10,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
     argv: &mut I,
-    state: State<'_>,
+    state: State<'_, '_>,
 ) -> Result<bool> {
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
@@ -96,7 +96,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         ),
         // Only the DWARF sections gdb 7.4 read (gold's list): the rest of a
         // `.debug_*` family is dropped as --strip-debug drops it all.
-        "--strip-debug-gdb" => state.common.strip_debug_gdb = true,
+        "--strip-debug-gdb" => state.common.args.strip_debug_gdb = true,
         // gold: a reference nothing defines becomes a weak one.
         "--weak-unresolved-symbols" => state.elf_link.z.flags.symbols.weak_unresolved = true,
         "--strip-debug-non-line" => {
