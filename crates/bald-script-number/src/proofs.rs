@@ -77,3 +77,36 @@ fn ascii(bytes: &[u8]) -> Result<&str, std::str::Utf8Error> {
     // SAFETY: Every ASCII byte is a valid single-byte UTF-8 code point.
     Ok(unsafe { std::str::from_utf8_unchecked(bytes) })
 }
+
+// The table specifies token boundaries, including radix letters that are
+// themselves hex digits and dollar-prefixed strings that are identifiers.
+#[kani::proof]
+#[kani::stub(std::str::from_utf8, ascii)]
+#[kani::stub(super::malformed, invalid_text)]
+#[kani::stub(super::overflow, error_text)]
+#[kani::unwind(6)]
+fn gnu_longest_token_and_value() {
+    let digit = kani::any_where(|d: &u8| *d < 10);
+    let a = b'0' + digit;
+    let n = u64::from(digit);
+    let (text, expected) = match kani::any::<u8>() {
+        0 => ([a, b'b', b'd', b'+'], Some((n, 3))),
+        1 => ([a, b'd', b'H', b'+'], Some((16 * n + 13, 3))),
+        2 => ([a, b'b', b'F', b'+'], Some((if n <= 1 { n } else { 0 }, 2))),
+        3 => ([a, b'B', b'x', b'+'], Some((16 * n + 11, 3))),
+        4 => ([b'0', a, b'K', b'+'], Some((if n < 8 { n * 1024 } else { 0 }, 3))),
+        5 => ([b'0', a, b'D', b'+'], Some((n, 3))),
+        6 => ([b'0', b'x', a, b'M'], Some((n * 1048576, 4))),
+        7 => ([b'$', a, b'K', b'+'], Some((n * 1024, 3))),
+        8 => ([b'$', a, b'd', b'm'], Some(((16 * n + 13) * 1048576, 4))),
+        9 => ([b'$', a, b'K', b'_'], None),
+        10 => ([b'$', a, b'.', b'+'], None),
+        11 => ([b'$', a, b'G', b'+'], None),
+        _ => ([b'$', a, b'B', b'$'], None),
+    };
+    let got = super::scan_for(&text, super::Dialect::Gnu).unwrap();
+    assert!(got == expected);
+    kani::cover!(text[1..3] == *b"bd" && digit > 1, "last suffix wins");
+    kani::cover!(text[3] == b'_' && got.is_none(), "symbol outgrows multiplier");
+    kani::cover!(text[3] == b'm' && got.is_some(), "dollar hex scaled");
+}
