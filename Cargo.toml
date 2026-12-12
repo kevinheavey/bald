@@ -1333,6 +1333,10 @@ bald-temporal-text = { path = "crates/bald-temporal-text", version = "1.0.0" }
 bald-test-support-base = { path = "crates/bald-test-support-base", version = "1.0.0" }
 bald-test-support-par = { path = "crates/bald-test-support-par" }
 bald-test-support-python = { path = "crates/bald-test-support-python", version = "1.0.0" }
+bald-test-support-cli-audit-contracts = { path = "crates/bald-test-support-cli-audit-contracts", version = "1.0.0" }
+bald-test-support-cli-audit-modes = { path = "crates/bald-test-support-cli-audit-modes", version = "1.0.0" }
+bald-test-support-cli-audit-oracle = { path = "crates/bald-test-support-cli-audit-oracle", version = "1.0.0" }
+bald-test-support-cli-audit-runner = { path = "crates/bald-test-support-cli-audit-runner", version = "1.0.0" }
 bald-test-support-lld = { path = "crates/bald-test-support-lld", version = "1.0.0" }
 bald-test-support-relink = { path = "crates/bald-test-support-relink", version = "1.0.0" }
 bald-test-support-relink-program = { path = "crates/bald-test-support-relink-program", version = "1.0.0" }

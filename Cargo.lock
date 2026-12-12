@@ -21565,6 +21565,52 @@ name = "bald-test-support-bitcode"
 version = "1.0.0"
 
 [[package]]
+name = "bald-test-support-cli-audit"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-test-support-cli-audit-contracts",
+ "bald-test-support-cli-audit-modes",
+ "bald-test-support-cli-audit-oracle",
+ "bald-test-support-cli-audit-runner",
+ "serde_json",
+]
+
+[[package]]
+name = "bald-test-support-cli-audit-contracts"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-cli-audit-oracle",
+ "bald-test-support-cli-audit-runner",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-test-support-cli-audit-modes"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-cli-audit-oracle",
+ "bald-test-support-cli-audit-runner",
+]
+
+[[package]]
+name = "bald-test-support-cli-audit-oracle"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-lld",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-test-support-cli-audit-runner"
+version = "1.0.0"
+dependencies = [
+ "bald-sha256",
+ "bald-test-support-cli-audit-oracle",
+ "serde_json",
+]
+
+[[package]]
 name = "bald-test-support-codecs"
 version = "1.0.0"
 dependencies = [

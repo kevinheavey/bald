@@ -42,7 +42,7 @@ Each script's `--help` (or docstring) has its options.
 | Check standalone format binaries | `BALD_TEST_RELEASE_DIR=target/release cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored` | Build all five binaries first. Requires Clang and tar. Run `cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored` for package dependency isolation. |
 | Check ELF version bytes against GNU and LLD | `cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_references -- --ignored` | See [ELF version bytes](#elf-version-bytes) for candidate and retained-link checks. |
 | Compare native CTF links with GNU | `cargo test --locked -p bald --test elf_debug_unwind native_ctf_ -- --nocapture` | See [Native CTF differential tests](#native-ctf-differential-tests) for toolchain and artifact options. |
-| Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
+| Survey CLI contracts across drivers | `cargo run --release -p bald-test-support-cli-audit -- target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
 | Gate performance | `scripts/perf-gate.sh [--synthetic-only] CONTROL_BINARY` | Needs the benchmark corpus, except with `--synthetic-only`, which runs only the generated 2000-input rows (cold, and a warm relink with explicit `--cache`) at a 0.05% tolerance. |
 | Measure Wasm final links | `scripts/bench-wasm-final.py` | |
@@ -181,16 +181,25 @@ dejasu --json > fixed-parameters.json
 
 ## CLI audit
 
-`difftest-cli.py` exercises GNU ELF (both `ld` aliases and native Bald names),
-LLVM ELF, Mach-O, COFF, GNU/LLVM MinGW and Wasm through the universal and
-standalone binaries, with direct arguments and response files. Run it manually
-when auditing CLI changes; it is not a
-required release gate. Build all five binaries first:
+`bald-cli-audit` (crate `bald-test-support-cli-audit`) exercises GNU ELF
+(both `ld` aliases and native Bald names), LLVM ELF, Mach-O, COFF, GNU/LLVM
+MinGW and Wasm through the universal and standalone binaries, with direct
+arguments and response files. Run it manually when auditing CLI changes; it
+is not a required release gate. Build all five binaries first:
 
 ```sh
 cargo build --locked --profile ci-test -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
-uv run --script scripts/difftest-cli.py target/ci-test --work /tmp/bald-cli-audit
+cargo run --locked --release -p bald-test-support-cli-audit -- target/ci-test --work /tmp/bald-cli-audit
 ```
+
+Each driver's contracts run as separate tasks, each in its own directory
+under the work directory, on `--jobs` threads (default: every CPU); the
+operand sweep is split into slices of about 240 commands. Results merge in
+the serial order, so reports from different job counts are identical apart
+from timings and the task directory in paths. A full run takes about 18
+seconds on four cores. It replaced `scripts/difftest-cli.py`, which took 72:
+40 of those were linker time that only parallelism shortens, and the rest
+was Python's process spawning and checks.
 
 It generates flag-looking operands from the pinned LLVM arity tables and GNU
 ld's help, including every position of multiargument options. Bald and Gold
@@ -234,7 +243,7 @@ contract rather than a reference that rejects the extension. In particular,
 Wasm's `--no-warnings` has its own oracle. There is no blanket failure
 allowlist. Promote confirmed bugs into the normal regression suites as they
 are fixed; the discovery runner itself can remain useful while findings are
-open. Its oracle tests run in `test-all.sh`.
+open. Its oracle and mock-driver tests run with the workspace tests.
 
 This is a deterministic contract sweep, not exhaustive option fuzzing or a
 complete review of the public interface. Extend it by whole contract classes
