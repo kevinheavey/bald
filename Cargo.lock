@@ -11431,6 +11431,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-symbol-pattern",
  "bald-test-support-lld",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

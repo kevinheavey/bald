@@ -7,6 +7,7 @@ use bald_fast_relink_plan::ForeignChanges;
 use bald_input_load::InputContext;
 use bald_macho_incr_state::{GlobalState, StateView};
 use bald_macho_patch_snapshot::Snapshot;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::path::Path;
@@ -55,26 +56,21 @@ pub fn retained(
     let changed = |path: &str| changes.files.iter().find(|file| file.path == path).map(|file| file.data);
     // Unnoted inputs map in parallel; others keep the loader's order.
     let early: Vec<_> = (par.iter(&paths))
-        .map(|&path| {
-            changed(path).map_or_else(
-                || bald_par::temp_root(|par| bald_input_load::map_unnoted(par, context, Path::new(path))),
-                |d| Some(Ok(d)),
-            )
+        .map_par(|par, &path| {
+            changed(path).map_or_else(|| bald_input_load::map_unnoted(par, context, Path::new(path)), |d| Some(Ok(d)))
         })
         .collect();
     let mut units = Vec::new();
     for ((file, &path), early) in snapshot.files.iter().zip(&paths).zip(early) {
         let data = match early {
             Some(data) => data.ok()?,
-            None => bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, Path::new(path))).ok()?,
+            None => bald_input_load::mmap_input(par, context, Path::new(path)).ok()?,
         };
         if file.archive {
             let name = context.storage().retain(path.to_owned());
             let thin = data.starts_with(bald_ar::THIN_MAGIC);
-            let members = bald_par::temp_root(|par| {
-                bald_input_archive::parse_archive_at_path(par, context, name, Path::new(path), data, thin)
-            })
-            .ok()?;
+            let members =
+                bald_input_archive::parse_archive_at_path(par, context, name, Path::new(path), data, thin).ok()?;
             for member in members {
                 let old = previous.get(member.name).copied().unwrap_or(member.name);
                 units.push((member.name, member.data, indices.get(old).copied(), false));

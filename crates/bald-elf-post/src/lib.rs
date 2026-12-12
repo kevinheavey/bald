@@ -138,7 +138,7 @@ fn build_gdb_index<'a>(
         return Ok(bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint))?
             .map(bald_output_gdb_reuse::Payload::Fresh));
     }
-    bald_output_gdb_reuse::prepare(&sections, input_pubs, size_hint, reuse)
+    bald_par::temp_root(|par| bald_output_gdb_reuse::prepare(par, &sections, input_pubs, size_hint, reuse))
 }
 
 /// Pubtypes for the class-nested C++ types GCC leaves out of its GNU
@@ -293,7 +293,7 @@ fn add_gdb_index_in_place(
     head.copy_from_slice(&tail.head);
     let (body, trailer) = rest.split_at_mut(tail.body_len);
     trailer.copy_from_slice(&tail.rest);
-    index.write(body);
+    bald_par::temp_root(|par| index.write(par, body));
     // Unmapping re-marks every written page dirty under the file's lock:
     // let it run beside the header updates and rehash, then wait for it
     // (a writable mapping keeps the output from executing).
@@ -437,7 +437,7 @@ pub fn post_process_debug(
             (&image, storage, args.linking.ld_lld),
             tombstones,
         )?
-        .map(bald_output_gdb_reuse::Payload::into_vec)
+        .map(|payload| bald_par::temp_root(|par| payload.into_vec(par)))
     {
         image = debug_split::add_section(&image, GDB_INDEX_REPLACES, b".gdb_index", &index)?;
         rewritten = true;

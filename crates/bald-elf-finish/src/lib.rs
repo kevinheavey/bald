@@ -854,23 +854,26 @@ pub fn finish_link_expanded<'link>(
         if opts.sections.compress_debug == Default::default() && opts.sections.compress_sections.is_empty() {
             Vec::new()
         } else {
-            let blobs = bald_output_compress::compress_sections(
-                storage,
-                &files,
-                &resolution,
-                bald_output_compress::CompressionLayout {
-                    jobs: bald_output_build::JobLayout {
-                        linker_contents: &[],
-                        script_writes: &[],
-                        ..bald_output_build::JobLayout::of(&layout)
+            let blobs = bald_par::temp_root(|par| {
+                bald_output_compress::compress_sections(
+                    par,
+                    storage,
+                    &files,
+                    &resolution,
+                    bald_output_compress::CompressionLayout {
+                        jobs: bald_output_build::JobLayout {
+                            linker_contents: &[],
+                            script_writes: &[],
+                            ..bald_output_build::JobLayout::of(&layout)
+                        },
+                        relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
+                        merge_inputs: &layout.sections.merge_inputs,
                     },
-                    relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
-                    merge_inputs: &layout.sections.merge_inputs,
-                },
-                opts.sections.compress_debug,
-                &opts.sections.compress_sections,
-                (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
-            )?;
+                    opts.sections.compress_debug,
+                    &opts.sections.compress_sections,
+                    (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
+                )
+            })?;
             bald_output_compress::apply_compressed_sections(
                 &blobs,
                 &mut layout.sections.outsecs,

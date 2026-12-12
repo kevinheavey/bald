@@ -153,7 +153,7 @@ pub fn patch(
     let init_target = request.init.map(|name| roots.target(name));
     phase("patch-load");
     let Changes { objects: mut changed, removed, mut archives, renamed, unlinked_defines, mut candidates } =
-        changed_objects(request.context, &state, &snapshot, changes)?;
+        bald_par::temp_root(|par| changed_objects(par, request.context, &state, &snapshot, changes))?;
     // An edit large enough that patching would not beat a full link links in full, which also restores the reserves.
     let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
     // Object bytes are mostly debug information in a build with it, which a
@@ -233,17 +233,28 @@ pub fn patch(
         ..request.split
     };
     let parse = |changed: &[Changed]| {
-        bald_macho_incr_changed::parse(changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
+        bald_par::temp_root(|par| {
+            bald_macho_incr_changed::parse(
+                par,
+                changed,
+                request.hidden_archives,
+                request.no_inits,
+                request.dylibs.platform,
+            )
+        })
     };
     let mut parsed = parse(&changed)?;
-    bald_macho_incr_changed::selection::check(
-        &state,
-        &changed,
-        &parsed,
-        &removed,
-        (request.context, &snapshot, changes, &renamed),
-        &roots.required().chain(entry_target).chain(init_target).collect::<Vec<_>>(),
-    )?;
+    bald_par::temp_root(|par| {
+        bald_macho_incr_changed::selection::check(
+            par,
+            &state,
+            &changed,
+            &parsed,
+            &removed,
+            (request.context, &snapshot, changes, &renamed),
+            &roots.required().chain(entry_target).chain(init_target).collect::<Vec<_>>(),
+        )
+    })?;
     let pulled = bald_macho_incr_pull::dropped_definers(&changed, &parsed, &state, &removed);
     if !pulled.is_empty() {
         let loaded = bald_macho_incr_pull::load_objects(request.context, &state, &pulled, &renamed)?;
@@ -308,14 +319,17 @@ pub fn patch(
                     return Err(format!("{name} is newly needed, and a member the link left out defines it").into());
                 }
                 if !imports.is_empty() {
-                    bald_macho_incr_changed::check_archive_imports(
-                        request.context,
-                        &snapshot,
-                        changes,
-                        &archives,
-                        &renamed,
-                        &imports,
-                    )?;
+                    bald_par::temp_root(|par| {
+                        bald_macho_incr_changed::check_archive_imports(
+                            par,
+                            request.context,
+                            &snapshot,
+                            changes,
+                            &archives,
+                            &renamed,
+                            &imports,
+                        )
+                    })?;
                     let optional = if header_flags & 0x80 == 0 {
                         state
                             .imports()
@@ -400,14 +414,17 @@ pub fn patch(
         .map(|(&index, _)| state.import_at(index).name.to_owned())
         .collect();
     if !newly_used.is_empty() {
-        bald_macho_incr_changed::check_archive_imports(
-            request.context,
-            &snapshot,
-            changes,
-            &archives,
-            &renamed,
-            &newly_used,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_macho_incr_changed::check_archive_imports(
+                par,
+                request.context,
+                &snapshot,
+                changes,
+                &archives,
+                &renamed,
+                &newly_used,
+            )
+        })?;
     }
     let strengths = bald_macho_incr_imports::strength::update(
         (request.context, &request.dylibs, &flat_providers),

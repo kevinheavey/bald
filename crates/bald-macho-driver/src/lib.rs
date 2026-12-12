@@ -582,15 +582,18 @@ fn link_inner(
                 .find_map(bald_macho_input::MachoObject::build_version)
                 .unwrap_or(macho_args.platform_version),
         };
-        let image = bald_macho_rel::build_reusing(
-            &mut objects,
-            platform_version,
-            macho_args.demangle,
-            discard_locals,
-            macho_args.keep_private_externs,
-            (force_common, macho_args.max_default_common_align.unwrap_or(15)),
-            reuse.as_deref(),
-        )?;
+        let image = bald_par::temp_root(|par| {
+            bald_macho_rel::build_reusing(
+                par,
+                &mut objects,
+                platform_version,
+                macho_args.demangle,
+                discard_locals,
+                macho_args.keep_private_externs,
+                (force_common, macho_args.max_default_common_align.unwrap_or(15)),
+                reuse.as_deref(),
+            )
+        })?;
         bald_par::temp_root(|par| write_file(par, output, &image, output_transaction, OutputMode::Regular))?;
         bald_par::temp_root(|par| {
             bald_macho_dependency_info::write(par, macho_args, &paths, output_name, output_transaction)

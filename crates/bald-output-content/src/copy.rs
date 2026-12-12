@@ -83,7 +83,7 @@ impl<'link> JobWriter<'_, 'link> {
         // parallel iterator assigns this job to one worker.
         let destination = unsafe { self.output.range(start..end) };
         let relaxed = self.context.layout.deletions.relaxed(job.section, source);
-        let result = self.context.materialize::<true>(job, object, destination, source, &relaxed, |to, from| {
+        let result = self.context.materialize::<true>(par, job, object, destination, source, &relaxed, |to, from| {
             // SAFETY: the validated job and immutable deletions prove equal lengths.
             unsafe { copy_section_bytes(par, to, from, self.cache) };
         });
@@ -562,13 +562,16 @@ fn run_compared(writer: &JobWriter<'_, '_>, request: &CopyRequest<'_, '_>, outpu
     // and their ownership before selecting either writer. Fallback jobs use
     // the same proof and original writer without an alternate destination.
     unsafe {
-        bald_output_compare::run(
-            &writer.context,
-            (request.plan.jobs, request.plan.spans, request.plan.job_gaps),
-            output,
-            writer.error,
-            // Phase B: this callback gets no `Par`.
-            |job, gap| bald_par::temp_root(|par| writer.run(par, job, Some(gap), None)),
-        );
+        bald_par::temp_root(|par| {
+            bald_output_compare::run(
+                par,
+                &writer.context,
+                (request.plan.jobs, request.plan.spans, request.plan.job_gaps),
+                output,
+                writer.error,
+                // Phase B: this callback gets no `Par`.
+                |job, gap| bald_par::temp_root(|par| writer.run(par, job, Some(gap), None)),
+            )
+        });
     }
 }

@@ -157,19 +157,24 @@ pub fn plan(input: DyldInput<'_>) -> Result<DyldPlan<'_>> {
     let mut seen_imports: FxHashSet<NameId> = FxHashSet::default();
 
     if output_mode.has_dyld() {
-        let DataPointers { mut rebases, mut weak_binds } = collect_rebases(&RebaseInputs {
-            out_sections: sections,
-            placements,
-            objects,
-            globals,
-            object_names,
-            imports: &import_set,
-            text_segment_index: text_segment,
-            data_segments,
-            image_base: base,
-            text_vmsize,
-            weak_defs,
-            no_pie,
+        let DataPointers { mut rebases, mut weak_binds } = bald_par::temp_root(|par| {
+            collect_rebases(
+                par,
+                &RebaseInputs {
+                    out_sections: sections,
+                    placements,
+                    objects,
+                    globals,
+                    object_names,
+                    imports: &import_set,
+                    text_segment_index: text_segment,
+                    data_segments,
+                    image_base: base,
+                    text_vmsize,
+                    weak_defs,
+                    no_pie,
+                },
+            )
         })?;
         // GOT and TLVP slots for coalescible definitions are weak-bound;
         // dyld points them at whichever image's copy wins.
@@ -216,16 +221,21 @@ pub fn plan(input: DyldInput<'_>) -> Result<DyldPlan<'_>> {
                 weak: weak_imports.contains(name),
             });
         }
-        for NamedBind { name, bind } in collect_direct_binds(&DirectBindInputs {
-            out_sections: sections,
-            placements,
-            objects,
-            object_names,
-            names,
-            imports: &import_set,
-            text_segment_index: text_segment,
-            data_segments,
-            weak_imports,
+        for NamedBind { name, bind } in bald_par::temp_root(|par| {
+            collect_direct_binds(
+                par,
+                &DirectBindInputs {
+                    out_sections: sections,
+                    placements,
+                    objects,
+                    object_names,
+                    names,
+                    imports: &import_set,
+                    text_segment_index: text_segment,
+                    data_segments,
+                    weak_imports,
+                },
+            )
         })? {
             push_import(name, &mut import_symbols, &mut seen_imports);
             binds.push(bind);

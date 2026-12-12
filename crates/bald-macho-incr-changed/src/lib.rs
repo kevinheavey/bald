@@ -73,6 +73,7 @@ pub struct Changes {
 /// when an edit introduces imports, using current bytes even for unchanged
 /// archives. Existing imports and ordinary body patches do not scan members.
 pub fn check_archive_imports(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     snapshot: &Snapshot,
     changes: &ForeignChanges,
@@ -106,15 +107,14 @@ pub fn check_archive_imports(
         let data = if let Some(changed) = changes.files.iter().find(|c| c.path == current) {
             changed.data
         } else {
-            bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, std::path::Path::new(current)))
+            bald_input_load::mmap_input(par, context, std::path::Path::new(current))
                 .map_err(|_| "an archive's current providers cannot be read")?
         };
         let path = context.storage().retain(file.path.clone());
         let thin = data.starts_with(bald_ar::THIN_MAGIC);
-        let members = bald_par::temp_root(|par| {
+        let members =
             bald_input_archive::parse_archive_at_path(par, context, path, std::path::Path::new(current), data, thin)
-        })
-        .map_err(|_| "an archive's current providers cannot be parsed")?;
+                .map_err(|_| "an archive's current providers cannot be parsed")?;
         for member in members {
             let defined = bald_macho_input::archive::scan_archive_symbols(member.name, member.data)
                 .map_err(|_| "an archive's current symbols cannot be read")?;
@@ -172,15 +172,6 @@ pub fn selected_first(
 /// in `state`, and every archive member's change is proven with the
 /// same-size snapshot's per-member hashes.
 pub fn changed_objects(
-    context: &InputContext<'_>,
-    state: &StateView<'_>,
-    snapshot: &Snapshot,
-    changes: &ForeignChanges,
-) -> Result<Changes, String> {
-    bald_par::temp_root(|par| changed_objects_in(par, context, state, snapshot, changes))
-}
-
-fn changed_objects_in(
     par: &bald_par::Par,
     context: &InputContext<'_>,
     state: &StateView<'_>,
@@ -264,7 +255,7 @@ fn changed_objects_in(
             return Err("a changed archive is no longer an archive".into());
         }
         let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
-        let members = bald_par::temp_root(|par| bald_input_archive::parse_archive::<false>(par, context, name, data))
+        let members = bald_input_archive::parse_archive::<false>(par, context, name, data)
             .map_err(|_| "a changed archive does not parse")?;
         // Members match by codegen unit (`bald_rustc_unit_name`): a rustc
         // rebuild renames only its per-invocation component. Others match
@@ -418,18 +409,18 @@ fn changed_objects_in(
 
 /// Parse changed inputs and apply the same archive visibility as a full link.
 pub fn parse(
+    par: &bald_par::Par,
     changed: &[Changed],
     hidden_archives: &[std::path::PathBuf],
     no_inits: bool,
     platform: u32,
 ) -> Result<Vec<bald_macho_input::MachoObject<'static>>, String> {
     use rayon::prelude::*;
-    let mut objects: Vec<_> = bald_par::temp_root(|par| {
-        par.iter(changed)
-            .map(|object| bald_macho_input::parse_bytes(object.name.clone(), object.data))
-            .collect::<Result<_, _>>()
-    })
-    .map_err(|error| error.to_string())?;
+    let mut objects: Vec<_> = par
+        .iter(changed)
+        .map(|object| bald_macho_input::parse_bytes(object.name.clone(), object.data))
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
     for object in &objects {
         object.validate_platform(platform).map_err(|error| error.to_string())?;
     }

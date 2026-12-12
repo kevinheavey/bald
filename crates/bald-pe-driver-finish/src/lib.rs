@@ -638,8 +638,10 @@ pub fn finish<'link>(
         Ok(if let Some(path) = &pe_args.pdb {
             // Mapped and faulted in as its size becomes known (Windows).
             let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
-            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(size, populate);
-            let hint = |lower| pdb.hint(lower);
+            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+                bald_par::temp_root(|par| pdb.write(par, size, populate))
+            };
+            let hint = |lower| bald_par::temp_root(|par| pdb.hint(par, lower));
             let mut write_stripped = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
                 let path = pe_args.pdb_stripped.as_ref().expect("stripped PDB output was requested");
                 bald_par::temp_root(|par| {

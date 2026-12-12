@@ -62,26 +62,31 @@ pub fn relocate(
     for thunk in &mini.thunks {
         globals.to_mut().insert(thunk.name, bald_macho_core::Def::Common { addr: thunk.at });
     }
-    bald_macho_finish_relocate::relocate(bald_macho_finish_relocate::RelocateInput {
-        output: &mut buffer,
-        sections: &mini.out_secs,
-        placements: &mini.placements,
-        objects: &mini.objects,
-        folds: &no_folds,
-        object_names: &mini.object_names,
-        globals: &globals,
-        imports: &mini.imports,
-        arch: image.arch,
-        // The hints may rewrite the instructions the thunks' references
-        // are patched in afterwards.
-        optimize_hints: optimize_hints && mini.thunks.is_empty(),
-        demangle: false,
-        weak_defs: &no_weak,
-        // The scratch buffer holds no GOT, so GOT loads stay as they are.
-        rebased_got: &[],
-        // The recorded image has no thunk islands: a full link with them
-        // records no incremental state.
-        thunks: &bald_macho_thunks::BranchThunks::default(),
+    bald_par::temp_root(|par| {
+        bald_macho_finish_relocate::relocate(
+            par,
+            bald_macho_finish_relocate::RelocateInput {
+                output: &mut buffer,
+                sections: &mini.out_secs,
+                placements: &mini.placements,
+                objects: &mini.objects,
+                folds: &no_folds,
+                object_names: &mini.object_names,
+                globals: &globals,
+                imports: &mini.imports,
+                arch: image.arch,
+                // The hints may rewrite the instructions the thunks' references
+                // are patched in afterwards.
+                optimize_hints: optimize_hints && mini.thunks.is_empty(),
+                demangle: false,
+                weak_defs: &no_weak,
+                // The scratch buffer holds no GOT, so GOT loads stay as they are.
+                rebased_got: &[],
+                // The recorded image has no thunk islands: a full link with them
+                // records no incremental state.
+                thunks: &bald_macho_thunks::BranchThunks::default(),
+            },
+        )
     })
     .map_err(|error| error.to_string())?;
     if !mini.thunks.is_empty() {
@@ -127,35 +132,45 @@ pub fn relocate(
         .collect();
     let text = &image.segments[text_index];
     let text_segment_index = OutputSegmentId::from_usize_unchecked(text_index);
-    let DataPointers { rebases, weak_binds } = bald_macho_link_util::collect_rebases(&RebaseInputs {
-        out_sections: &mini.out_secs,
-        placements: &mini.placements,
-        objects: &mini.objects,
-        globals: &mini.globals,
-        object_names: &mini.object_names,
-        imports: &mini.import_ordinal,
-        text_segment_index,
-        data_segments: &data_segments,
-        image_base: text.vmaddr,
-        text_vmsize: text.vmsize,
-        weak_defs: &no_weak,
-        // An image linked -no_pie is not patchable.
-        no_pie: false,
+    let DataPointers { rebases, weak_binds } = bald_par::temp_root(|par| {
+        bald_macho_link_util::collect_rebases(
+            par,
+            &RebaseInputs {
+                out_sections: &mini.out_secs,
+                placements: &mini.placements,
+                objects: &mini.objects,
+                globals: &mini.globals,
+                object_names: &mini.object_names,
+                imports: &mini.import_ordinal,
+                text_segment_index,
+                data_segments: &data_segments,
+                image_base: text.vmaddr,
+                text_vmsize: text.vmsize,
+                weak_defs: &no_weak,
+                // An image linked -no_pie is not patchable.
+                no_pie: false,
+            },
+        )
     })
     .map_err(|error| error.to_string())?;
     if !weak_binds.is_empty() {
         return Err("a changed object points at a weak definition".into());
     }
-    let binds = bald_macho_link_util::collect_direct_binds(&DirectBindInputs {
-        out_sections: &mini.out_secs,
-        placements: &mini.placements,
-        objects: &mini.objects,
-        object_names: &mini.object_names,
-        names: &mini.names,
-        imports: &mini.import_ordinal,
-        text_segment_index,
-        data_segments: &data_segments,
-        weak_imports: &mini.weak_imports,
+    let binds = bald_par::temp_root(|par| {
+        bald_macho_link_util::collect_direct_binds(
+            par,
+            &DirectBindInputs {
+                out_sections: &mini.out_secs,
+                placements: &mini.placements,
+                objects: &mini.objects,
+                object_names: &mini.object_names,
+                names: &mini.names,
+                imports: &mini.import_ordinal,
+                text_segment_index,
+                data_segments: &data_segments,
+                weak_imports: &mini.weak_imports,
+            },
+        )
     })
     .map_err(|error| error.to_string())?;
     let address = |segment: OutputSegmentId, offset: u64| -> Result<u64, String> {

@@ -209,43 +209,47 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
         par.in_place_scope(|par, scope| {
             let replan = context.replan;
             let export = &mut export;
-            scope.spawn(move |_, _| {
-                *export = Some(bald_par::temp_root(|par| bald_macho_dyld::encode_exports_reusing(par, exports, replan)))
-            });
+            scope.spawn(move |par, _| *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan)));
             (|| -> Result<_> {
                 // Planning the dyld blobs reads only the layout, so it runs while
                 // the image is relocated and its unwind info written; only the
                 // chained fixups wait for the relocated image.
                 let (written, plan) = par.join(
-                    |_| -> Result<()> {
-                        relocate(RelocateInput {
-                            output: &mut image.out,
-                            sections: &image.out_secs,
-                            placements: context.link.placements,
-                            objects: context.link.objects,
-                            folds: context.link.folds,
-                            object_names: context.link.object_names,
-                            globals: context.link.globals,
-                            imports: &fixups.imports,
-                            arch: config.arch,
-                            optimize_hints: context.policies.optimize_hints,
-                            demangle: context.policies.demangle,
-                            weak_defs: context.dynamic.weak_defs,
-                            rebased_got: &fixups.local_got_rebases,
-                            thunks: &fixups.thunks,
-                        })?;
-                        write_unwind(UnwindInput {
-                            arch: config.arch,
-                            output: &mut image.out,
-                            sections: &image.out_secs,
-                            placements: context.link.placements,
-                            objects: context.link.objects,
-                            imports: &fixups.imports,
-                            object_names: context.link.object_names,
-                            personality_indices: context.dynamic.pers_idx,
-                            unwind_section: fixups.unwind_sec,
-                            base,
-                        })
+                    |par| -> Result<()> {
+                        relocate(
+                            par,
+                            RelocateInput {
+                                output: &mut image.out,
+                                sections: &image.out_secs,
+                                placements: context.link.placements,
+                                objects: context.link.objects,
+                                folds: context.link.folds,
+                                object_names: context.link.object_names,
+                                globals: context.link.globals,
+                                imports: &fixups.imports,
+                                arch: config.arch,
+                                optimize_hints: context.policies.optimize_hints,
+                                demangle: context.policies.demangle,
+                                weak_defs: context.dynamic.weak_defs,
+                                rebased_got: &fixups.local_got_rebases,
+                                thunks: &fixups.thunks,
+                            },
+                        )?;
+                        write_unwind(
+                            par,
+                            UnwindInput {
+                                arch: config.arch,
+                                output: &mut image.out,
+                                sections: &image.out_secs,
+                                placements: context.link.placements,
+                                objects: context.link.objects,
+                                imports: &fixups.imports,
+                                object_names: context.link.object_names,
+                                personality_indices: context.dynamic.pers_idx,
+                                unwind_section: fixups.unwind_sec,
+                                base,
+                            },
+                        )
                     },
                     |_| {
                         plan_dyld(DyldInput {

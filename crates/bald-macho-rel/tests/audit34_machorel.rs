@@ -39,8 +39,10 @@ fn coalesced_cfstring_keeps_one_copy_of_its_relocations() {
         compile(&dir, "second", "const void *c(void) { return __builtin___CFStringMakeConstantString(\"hello\"); }\n");
     let mut objects =
         [parse_bytes("first.o".into(), &first).unwrap(), parse_bytes("second.o".into(), &second).unwrap()];
-    let bytes =
-        build_reusing(&mut objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None).unwrap();
+    let bytes = bald_test_support_par::par(|par| {
+        build_reusing(par, &mut objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+    })
+    .unwrap();
     let merged = parse_bytes("merged.o".into(), &bytes).unwrap();
     let cfstring = merged.sections.iter().find(|section| section.sectname == "__cfstring").unwrap();
     let cstring = merged.sections.iter().find(|section| section.sectname == "__cstring").unwrap();

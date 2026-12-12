@@ -33,7 +33,9 @@ pub struct CompressionLayout<'a, 'link> {
 /// byte; only the file offsets of the non-allocated tail change. On any
 /// assembly error a section is left raw: compression is an opt-in size
 /// optimization, never a correctness dependency.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn compress_sections<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -95,16 +97,14 @@ pub fn compress_sections<'link>(
     for &index in &candidates {
         wanted[index] = true;
     }
-    let Ok((all_jobs, spans)) = bald_par::temp_root(|par| {
-        build_jobs::<false>(
-            par,
-            storage,
-            cache::CacheRecorder::disabled(),
-            files,
-            JobLayout { only: Some(&wanted), ..layout.jobs },
-            false,
-        )
-    }) else {
+    let Ok((all_jobs, spans)) = build_jobs::<false>(
+        par,
+        storage,
+        cache::CacheRecorder::disabled(),
+        files,
+        JobLayout { only: Some(&wanted), ..layout.jobs },
+        false,
+    ) else {
         return Ok(Vec::new());
     };
     // Index the spans by output section so each candidate can find its jobs.
@@ -135,58 +135,56 @@ pub fn compress_sections<'link>(
             }
         }
     }
-    // Phase B: `compress_sections` takes the caller's `Par`.
-    let blobs: Vec<Option<DebugBlob>> = bald_par::temp_root(|par| {
-        par.iter(&candidates)
-            .map_par(|par, &idx| {
-                let osec = &layout.relocation.outsecs[idx];
-                let scheme = scheme_of(&osec.name);
-                let ch_type =
-                    if scheme == bald_args_elf::DebugCompress::Zstd { ELFCOMPRESS_ZSTD } else { ELFCOMPRESS_ZLIB };
-                let (job_start, job_end) = span_of[idx];
-                let jobs = all_jobs.get(job_start..job_end)?;
-                let output_section = OutputSectionId::from_usize_unchecked(idx);
-                let is_merge = merge_targets.contains(&output_section);
-                if jobs.is_empty() && !is_merge {
-                    return None; // no content
+    let blobs: Vec<Option<DebugBlob>> = par
+        .iter(&candidates)
+        .map_par(|par, &idx| {
+            let osec = &layout.relocation.outsecs[idx];
+            let scheme = scheme_of(&osec.name);
+            let ch_type =
+                if scheme == bald_args_elf::DebugCompress::Zstd { ELFCOMPRESS_ZSTD } else { ELFCOMPRESS_ZLIB };
+            let (job_start, job_end) = span_of[idx];
+            let jobs = all_jobs.get(job_start..job_end)?;
+            let output_section = OutputSectionId::from_usize_unchecked(idx);
+            let is_merge = merge_targets.contains(&output_section);
+            if jobs.is_empty() && !is_merge {
+                return None; // no content
+            }
+            let scratch = assemble(par, files, resolution, layout, osec, output_section, jobs, is_merge)?;
+            // Fixed shard boundaries and a fixed level keep the stream, and so
+            // the whole link, byte-identical across runs and thread counts.
+            let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
+                compression.zstd(par, &scratch)
+            } else {
+                compression.zlib(par, &scratch, bald_debug_compress::ZLIB_LEVEL)
+            };
+            let chdr = Chdr {
+                ch_type,
+                ch_reserved: 0,
+                ch_size: osec.size,       // uncompressed length
+                ch_addralign: osec.align, // ORIGINAL alignment
+            };
+            let arch = layout.relocation.arch;
+            let mut blob = Vec::with_capacity(24 + stream.len());
+            if arch.is_32bit() {
+                // Elf32_Chdr: type, size and alignment words, no padding.
+                for word in [ch_type, osec.size as u32, osec.align as u32] {
+                    blob.extend_from_slice(&word.to_le_bytes());
                 }
-                let scratch = assemble(par, files, resolution, layout, osec, output_section, jobs, is_merge)?;
-                // Fixed shard boundaries and a fixed level keep the stream, and so
-                // the whole link, byte-identical across runs and thread counts.
-                let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
-                    bald_par::temp_root(|par| compression.zstd(par, &scratch))
-                } else {
-                    bald_par::temp_root(|par| compression.zlib(par, &scratch, bald_debug_compress::ZLIB_LEVEL))
-                };
-                let chdr = Chdr {
-                    ch_type,
-                    ch_reserved: 0,
-                    ch_size: osec.size,       // uncompressed length
-                    ch_addralign: osec.align, // ORIGINAL alignment
-                };
-                let arch = layout.relocation.arch;
-                let mut blob = Vec::with_capacity(24 + stream.len());
-                if arch.is_32bit() {
-                    // Elf32_Chdr: type, size and alignment words, no padding.
-                    for word in [ch_type, osec.size as u32, osec.align as u32] {
-                        blob.extend_from_slice(&word.to_le_bytes());
-                    }
-                } else {
-                    blob.extend_from_slice(bytemuck::bytes_of(&chdr));
-                }
-                if arch.big_endian() {
-                    let class = bald_elf_byteorder::Class::of(arch.is_32bit());
-                    bald_elf_byteorder::swap_records(par, &mut blob, class.chdr);
-                }
-                blob.extend_from_slice(&stream);
-                // GNU ld's rule: keep it only if it shrank. A section that would
-                // grow stays raw (no flag), so its normal copy jobs still run in
-                // `write`.
-                (u64::try_from(blob.len()).expect("buffer length fits u64") < osec.size)
-                    .then_some(DebugBlob { section: output_section, bytes: blob })
-            })
-            .collect()
-    });
+            } else {
+                blob.extend_from_slice(bytemuck::bytes_of(&chdr));
+            }
+            if arch.big_endian() {
+                let class = bald_elf_byteorder::Class::of(arch.is_32bit());
+                bald_elf_byteorder::swap_records(par, &mut blob, class.chdr);
+            }
+            blob.extend_from_slice(&stream);
+            // GNU ld's rule: keep it only if it shrank. A section that would
+            // grow stays raw (no flag), so its normal copy jobs still run in
+            // `write`.
+            (u64::try_from(blob.len()).expect("buffer length fits u64") < osec.size)
+                .then_some(DebugBlob { section: output_section, bytes: blob })
+        })
+        .collect();
     let blobs: Vec<DebugBlob> = blobs.into_iter().flatten().collect();
     Ok(blobs)
 }
@@ -217,7 +215,7 @@ fn assemble<'link>(
         (end <= scratch.len()).then_some(())?;
         places.push(relative..end);
     }
-    let copy = |job: &Job, dst: &mut [u8]| -> Option<()> {
+    let copy = |par: &Par, job: &Job, dst: &mut [u8]| -> Option<()> {
         let obj = files.get(job.section.file().index())?;
         let src = obj.section_bytes(job.section.section().index()).ok()?;
         let relaxed = layout.relocation.deletions.relaxed(job.section, src);
@@ -225,19 +223,23 @@ fn assemble<'link>(
             return None;
         }
         copy_bytes(dst, &relaxed);
-        bald_par::temp_root(|par| apply_relocations(par, job, dst, obj, resolution, &layout.relocation, src)).ok()
+        apply_relocations(par, job, dst, obj, resolution, &layout.relocation, src).ok()
     };
     // A large section's jobs, in order and apart, relocate on several workers.
     let apart = places.windows(2).all(|pair| pair[0].end <= pair[1].start);
     if apart && jobs.len() > 1 && scratch_len >= 256 << 10 {
         let output = bald_parallel_write::SharedMut::new(&mut scratch);
-        par.iter(jobs).zip(par.iter(&places)).with_max_len(1).try_for_each(|(job, place)| {
-            // SAFETY: the places are in bounds and in increasing, disjoint order.
-            copy(job, unsafe { output.range(place.clone()) })
-        })?;
+        par.iter(jobs)
+            .zip(par.iter(&places))
+            .with_max_len(1)
+            .try_for_each_par(|par, (job, place)| {
+                // SAFETY: the places are in bounds and in increasing, disjoint order.
+                copy(par, job, unsafe { output.range(place.clone()) }).ok_or(())
+            })
+            .ok()?;
     } else {
         for (job, place) in jobs.iter().zip(places) {
-            copy(job, scratch.get_mut(place)?)?;
+            copy(par, job, scratch.get_mut(place)?)?;
         }
     }
     if !is_merge {
