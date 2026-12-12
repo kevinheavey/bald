@@ -19,9 +19,31 @@ pub struct Entry<'a> {
     pub name: &'a [u8],
     pub offset: u32,
 }
+pub struct Records {
+    bytes: Vec<u8>,
+    public_end: usize,
+}
+pub struct InstalledRecords {
+    slot: usize,
+    public_end: usize,
+}
+impl Records {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub fn install(self, streams: &mut Vec<Vec<u8>>) -> InstalledRecords {
+        let slot = streams.len();
+        streams.push(self.bytes);
+        InstalledRecords { slot, public_end: self.public_end }
+    }
+}
+impl InstalledRecords {
+    pub fn publics<'a>(&self, streams: &'a [Vec<u8>]) -> &'a [u8] {
+        &streams[self.slot][..self.public_end]
+    }
+}
 pub struct Streams {
-    pub records: Vec<u8>,
-    pub public_record_bytes: usize,
+    pub records: Records,
     pub globals: Vec<u8>,
     pub publics: Vec<u8>,
     /// Per module, the global-record offsets of its file-scope S_UDT and
@@ -533,8 +555,7 @@ pub fn build(
     let (globals, globals_ascii) = hash_stream_ascii(par, &globals)?;
     phase("pe-pdb-global-index");
     Ok(Streams {
-        records,
-        public_record_bytes: public_size,
+        records: Records { bytes: records, public_end: public_size },
         globals,
         publics: psi,
         module_refs,
@@ -650,7 +671,7 @@ mod tests {
             build(par, &[module], &[], &[stream], &[size], &[Vec::new()], &mut |_| {})
         })
         .unwrap();
-        let output = records(&indexes.records).unwrap();
+        let output = records(indexes.records.bytes()).unwrap();
         assert_eq!(output.len(), 2);
         assert_eq!(u16_at(output[0], 2).unwrap(), 0x110e);
         assert_eq!(u32_at(output[0], 4).unwrap(), 2);
@@ -693,7 +714,7 @@ mod tests {
         let globals = vec![[udt.clone(), constant].concat(), [other, udt.clone()].concat()];
         let indexes =
             bald_test_support_par::par(|par| build(par, &[], &[], &streams, &sizes, &globals, &mut |_| {})).unwrap();
-        let output = records(&indexes.records).unwrap();
+        let output = records(indexes.records.bytes()).unwrap();
         // Each distinct record appears once; procedures still get references.
         assert_eq!(
             output.iter().map(|r| u16_at(r, 2).unwrap()).collect::<Vec<_>>(),
@@ -751,7 +772,7 @@ mod tests {
             build(par, &[], &[], &streams, &sizes, &[Vec::new(), Vec::new()], &mut |_| {})
         })
         .unwrap();
-        let output = records(&indexes.records).unwrap();
+        let output = records(indexes.records.bytes()).unwrap();
         assert_eq!(
             output.iter().map(|record| u16_at(record, 2).unwrap()).collect::<Vec<_>>(),
             [0x1108, 0x1125, 0x110d, 0x110c, 0x1107, 0x110c, 0x1127]

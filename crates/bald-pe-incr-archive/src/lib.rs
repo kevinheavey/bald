@@ -458,7 +458,7 @@ mod tests {
                 members: vec![(1, Member::Coff(bytes))],
                 names: vec!["fat".into()],
                 index: vec![(b"value", 1)],
-                sorted_index: false,
+                sorted_index: Default::default(),
             };
             let proof = digest_and_selection(&archive);
             assert_eq!(proof.0, digest(&archive));
@@ -525,13 +525,13 @@ mod tests {
             members: vec![(1, Member::Import(body))],
             names: vec!["import".into()],
             index: vec![(b"__imp_value", 1)],
-            sorted_index: false,
+            sorted_index: Default::default(),
         };
         let real = |name: &'static [u8]| Archive {
             members: vec![(1, Member::Coff(b"real"))],
             names: vec!["real".into()],
             index: vec![(name, 1)],
-            sorted_index: false,
+            sorted_index: Default::default(),
         };
         let expected = vec![(super::name_key(b"value"), super::name_key(b"__imp_value"), b"__imp_value".to_vec())];
         assert_eq!(candidates(&[("import".into(), import())], &[], true).1, expected);

@@ -22,7 +22,7 @@ pub struct Table<'a> {
     entries: Vec<Entry<'a>>,
     runtime_relocator_known: bool,
     relocator_reference: Option<(OutputSectionId, u64)>,
-    loader: Option<Box<bald_pe_auto_import_loader::Plan<'a>>>,
+    loader: Option<Box<bald_pe_auto_import_loader::Reserved<'a>>>,
     record: Option<Box<record::Recorder<'a>>>,
 }
 pub fn reserve<'a>(
@@ -32,6 +32,7 @@ pub fn reserve<'a>(
     opts: &'a PeOptions,
     record_candidate: bool,
 ) -> Result<Table<'a>> {
+    let mut pending = bald_pe_auto_import_loader::Plan::default();
     let mut table = Table {
         entries: Vec::new(),
         runtime_relocator_known: opts.runtime_relocator_known,
@@ -233,11 +234,7 @@ pub fn reserve<'a>(
                                 .all(|&byte| byte == 0),
                         "auto-import of `{display}` requires runtime pseudo-relocations; remove --disable-runtime-pseudo-reloc"
                     );
-                    table.loader.get_or_insert_with(Default::default).push(
-                        import,
-                        placement.out,
-                        placement.off + off as u64,
-                    );
+                    pending.push(import, placement.out, placement.off + off as u64);
                     continue;
                 }
                 if let Some(recorder) = &mut table.record {
@@ -262,8 +259,8 @@ pub fn reserve<'a>(
             }
         }
     }
-    if let Some(loader) = &mut table.loader {
-        loader.reserve(prepared)?;
+    if let Some(loader) = pending.reserve(prepared)? {
+        table.loader = Some(Box::new(loader));
         return Ok(table);
     }
     if table.entries.is_empty() && !opts.gnu_ld && !opts.incremental {

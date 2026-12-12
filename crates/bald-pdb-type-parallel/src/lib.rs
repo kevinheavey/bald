@@ -34,17 +34,37 @@ enum Input<'a> {
     Embedded(&'a [u8]),
     Server(Server),
 }
+#[derive(Clone, Copy)]
+enum Numbering {
+    Embedded,
+    Server { types: usize },
+}
+impl Numbering {
+    fn id_base(self) -> Option<usize> {
+        match self {
+            Self::Embedded => None,
+            Self::Server { types } => Some(types),
+        }
+    }
+    fn dependency(self, value: u32, space: Space) -> usize {
+        (value - FIRST) as usize
+            + match (space, self) {
+                (Space::Id, Self::Server { types }) => types,
+                _ => 0,
+            }
+    }
+}
 /// One source's records and references, as `fingerprint` reads them.
 struct View<'v, 'a> {
     records: &'v [Record<'a>],
     references: &'v [Reference],
-    id_start: Option<usize>,
+    numbering: Numbering,
 }
 /// A parsed source, borrowed from the merge's `Buffers`.
 struct Parsed<'v, 'a> {
     records: &'v [Record<'a>],
     references: &'v [Reference],
-    id_start: Option<usize>,
+    numbering: Numbering,
     /// Record indices in the scalar merger's order; a source has fewer than
     /// 2^32 records, as its references are numbered in `u32`.
     order: &'v [u32],
@@ -76,10 +96,6 @@ const SHARDS: usize = 1 << SHARD_BITS;
 
 fn shard(hash: u64) -> usize {
     (hash >> (u64::BITS - SHARD_BITS)) as usize
-}
-
-fn dependency(value: u32, space: Space, id_start: Option<usize>) -> usize {
-    (value - FIRST) as usize + if space == Space::Id { id_start.unwrap_or(0) } else { 0 }
 }
 
 fn normalized(record: &Record<'_>, bytes: &mut Vec<u8>) -> Result<()> {
@@ -124,7 +140,7 @@ fn record_hash(
         if value < FIRST {
             value.hash(hash);
         } else {
-            let target = dependency(value, reference.space, parsed.id_start);
+            let target = parsed.numbering.dependency(value, reference.space);
             match cycle.binary_search(&target) {
                 Ok(position) => (u64::MAX, position).hash(hash),
                 Err(_) => hashes[target].hash(hash),
@@ -174,7 +190,7 @@ fn fingerprint_in_order(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [
                 }
                 value.hash(&mut hash);
             } else {
-                let target = dependency(value, reference.space, parsed.id_start);
+                let target = parsed.numbering.dependency(value, reference.space);
                 if target >= index || parsed.records[target].space != reference.space {
                     return Ok(false);
                 }
@@ -231,7 +247,7 @@ fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> 
                     ensure!(reference.space == Space::Type || value == 0, "nonzero simple item ID {value:#x}");
                     continue;
                 }
-                let target = dependency(value, reference.space, parsed.id_start);
+                let target = parsed.numbering.dependency(value, reference.space);
                 let target_record = parsed.records.get(target).context("CodeView type index is out of range")?;
                 ensure!(target_record.space == reference.space, "CodeView type/item index namespace mismatch");
                 if states[target] == 1 {
@@ -269,7 +285,7 @@ fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> 
         // first and hash afterwards, in the same order.
         flat.clear();
         emitted.clear();
-        let (records, references, id_start) = (&parsed.records, &parsed.references, parsed.id_start);
+        let (records, references, id_start) = (&parsed.records, &parsed.references, parsed.numbering.id_base());
         search_components(state, records, references, id_start, root, done, |members, cycle| {
             flat.extend_from_slice(members);
             emitted.push((flat.len(), cycle));
@@ -341,10 +357,10 @@ fn each_record<'a>(
     Ok(true)
 }
 
-fn id_start(source: &Source<'_>) -> Option<usize> {
+fn numbering(source: &Source<'_>) -> Numbering {
     match &source.input {
-        Input::Embedded(_) => None,
-        Input::Server(server) => Some(server.types.len()),
+        Input::Embedded(_) => Numbering::Embedded,
+        Input::Server(server) => Numbering::Server { types: server.types.len() },
     }
 }
 
@@ -420,7 +436,7 @@ fn source_buffers<'a>(
 ) -> Result<SourceBuffers<'a>> {
     let mut order = vec![0u32; records.len()].into_boxed_slice();
     let mut hashes = vec![0u64; records.len()].into_boxed_slice();
-    let view = View { records: &records, references: &references, id_start: id_start(source) };
+    let view = View { records: &records, references: &references, numbering: numbering(source) };
     fingerprint(&view, &mut order, &mut hashes)?;
     Ok(SourceBuffers { records, references, order, hashes })
 }
@@ -464,7 +480,7 @@ impl<'a> Buffers<'a> {
             .map(|(source, buffers)| Parsed {
                 records: &buffers.records,
                 references: &buffers.references,
-                id_start: id_start(source),
+                numbering: numbering(source),
                 order: &buffers.order,
                 hashes: &buffers.hashes,
             })
@@ -669,7 +685,7 @@ fn grouped<const FORCE_COLLISION: bool>(
                     value: indices[representatives[start + rank] as usize],
                 };
             }
-            Map { records: records.into(), id_start: source.id_start }
+            Map { records: records.into(), id_start: source.numbering.id_base() }
         })
         .collect();
     drop(indices);

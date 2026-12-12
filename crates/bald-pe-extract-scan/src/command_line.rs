@@ -74,11 +74,9 @@ pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(u
             }
             let (time, key) = if archive > slot {
                 let rank = ranks.get(id).copied().unwrap_or(u32::MAX);
-                let name = archives
-                    .get(&archive)
-                    .filter(|archive| by_name && archive.sorted_index)
-                    .and_then(|archive| archive.index.get(rank as usize));
-                (archive, name.map_or(Key::Rank(rank), |&(name, _)| name_key(name)))
+                let name =
+                    archives.get(&archive).filter(|_| by_name).and_then(|archive| archive.name_at_rank(rank as usize));
+                (archive, name.map_or(Key::Rank(rank), name_key))
             } else {
                 (slot, Key::Reference(at))
             };

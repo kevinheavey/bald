@@ -33,15 +33,13 @@ fn main() {
             module_name: "old.obj",
             obj_name: "old.obj",
             stream: None,
-            symbols_size: 0,
-            c13_size: 0,
             sources: s,
             first: None,
             ec_name: 0,
         })
         .collect();
     let extra = DbiExtra {
-        global_index: 4,
+        indexes: bald_pdb_dbi::IndexStreams::new(4).unwrap(),
         section_contributions: &[],
         section_map: &[],
         linker_pdb: None,

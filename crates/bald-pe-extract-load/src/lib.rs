@@ -118,7 +118,7 @@ pub fn prepare<'a>(
                 vec![(0, coff_archive::Member::Coff(d))],
                 vec![std::borrow::Cow::Borrowed("")],
             );
-            parsed.push((i, (Arc::new(index), false, members), true));
+            parsed.push((i, (Arc::new(index), coff_archive::Traversal::MemberOrder, members), true));
         } else if coff::is_coff(d) {
             object_slots.push(i);
         } else if bald_llvm_lto::is_bitcode(d) {
@@ -253,9 +253,9 @@ pub fn prepare<'a>(
 
 /// An archive's symbol index, whether a sorted second linker member follows,
 /// and its members.
-type Indexed<'a> = (coff_archive::SymbolIndex<'a>, bool, coff_archive::Members<'a>);
+type Indexed<'a> = (coff_archive::SymbolIndex<'a>, coff_archive::Traversal, coff_archive::Members<'a>);
 /// [`Indexed`], its index shared with the library's repeats.
-type Shared<'a> = (Arc<coff_archive::SymbolIndex<'a>>, bool, coff_archive::Members<'a>);
+type Shared<'a> = (Arc<coff_archive::SymbolIndex<'a>>, coff_archive::Traversal, coff_archive::Members<'a>);
 
 /// `data`'s symbol index, with members read as extraction pulls them in, as
 /// lld reads an archive. Rewritten members (`MemberRewrite`) are walked and

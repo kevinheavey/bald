@@ -32,7 +32,7 @@ fn check(names: &[String], gnu: bool, metadata: usize, thin: bool) {
     }
     let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
     assert!(archive.index.is_empty());
-    assert!(!archive.sorted_index);
+    assert!(!archive.sorted_index.by_name());
     assert_eq!(archive.names.len(), names.len() + metadata);
     assert_eq!(archive.members.len(), names.len() + metadata);
     for i in 0..metadata {

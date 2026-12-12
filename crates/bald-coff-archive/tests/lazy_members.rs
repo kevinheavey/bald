@@ -33,7 +33,7 @@ fn index_only_parsing_reads_each_member_with_its_own_name() {
     let (bytes, offsets) = archive();
     let (index, sorted, members) = bald_test_support_par::par(|par| Archive::parse_index(par, &bytes)).unwrap();
     assert_eq!(index, vec![(b"one".as_slice(), offsets[0]), (b"two".as_slice(), offsets[1])]);
-    assert!(!sorted);
+    assert!(!sorted.by_name());
     assert!(members.all().is_none(), "members are read as asked for");
     for (offset, body) in offsets.into_iter().zip([b"first", b"other", b"third"]) {
         let (member, name) = members.get(offset).unwrap();

@@ -17,7 +17,7 @@ fn references_choose_forward_provider_and_group_rescans() {
                     lazy_object: false,
                     index: vec![(b"answer".as_slice(), 42)].into(),
                     index_ids: vec![id].into(),
-                    sorted_index: false,
+                    sorted_index: Default::default(),
                 },
             )
         })
@@ -105,7 +105,7 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
         lazy_object: false,
         index: vec![(b"f".as_slice(), 42)].into(),
         index_ids: vec![id].into(),
-        sorted_index: false,
+        sorted_index: Default::default(),
     };
     let archives = [(0, archive()), (2, archive())].into_iter().collect();
     let summaries = [Arc::new(ArchiveSymbols { undefined: vec![id], ..Default::default() })];
@@ -138,7 +138,7 @@ fn shared_repeats_provide_as_copied_ones() {
         lazy_object: false,
         index: if share { index.clone() } else { Arc::new(index.to_vec()) },
         index_ids: ids.clone(),
-        sorted_index: false,
+        sorted_index: Default::default(),
     };
     let fallback = [Some((0, 10)), Some((0, 20))];
     let providers = |share: bool| {

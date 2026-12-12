@@ -14,13 +14,37 @@ use rayon::prelude::*;
 pub const NO_CONTRIBUTION: [u8; 28] =
     [0xff, 0xff, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+pub struct ModuleStream {
+    pub index: u16,
+    pub symbols_size: u32,
+    pub c13_size: u32,
+}
+/// Four consecutive streams for globals, publics, symbol records and section headers.
+#[derive(Clone, Copy)]
+pub struct IndexStreams(u16);
+impl IndexStreams {
+    pub fn new(first: u16) -> Result<Self> {
+        anyhow::ensure!(first < u16::MAX - 3, "DBI stream indexes reach the nil stream");
+        Ok(Self(first))
+    }
+    pub fn globals(self) -> u16 {
+        self.0
+    }
+    pub fn publics(self) -> u16 {
+        self.0 + 1
+    }
+    pub fn records(self) -> u16 {
+        self.0 + 2
+    }
+    pub fn headers(self) -> u16 {
+        self.0 + 3
+    }
+}
 pub struct DbiModule<'a> {
     pub module_name: &'a str,
     pub obj_name: &'a str,
     /// Its stream, or none (an import library's `<dll>` module).
-    pub stream: Option<u16>,
-    pub symbols_size: u32,
-    pub c13_size: u32,
+    pub stream: Option<ModuleStream>,
     pub sources: &'a [String],
     /// Its first section contribution's record; zeros when `None`.
     pub first: Option<[u8; 28]>,
@@ -30,7 +54,7 @@ pub struct DbiModule<'a> {
 
 #[derive(Clone, Copy)]
 pub struct DbiExtra<'a> {
-    pub global_index: u16,
+    pub indexes: IndexStreams,
     pub section_contributions: &'a [u8],
     pub section_map: &'a [u8],
     /// The PDB path the linker module names in the EC table.
@@ -66,9 +90,9 @@ fn write_dbi<const STRIPPED: bool>(
         if STRIPPED {
             Le::put_at::<u16>(&mut out, start + 34, u16::MAX);
         } else {
-            Le::put_at::<u16>(&mut out, start + 34, module.stream.unwrap_or(u16::MAX));
-            Le::put_at::<u32>(&mut out, start + 36, module.symbols_size);
-            Le::put_at::<u32>(&mut out, start + 44, module.c13_size);
+            Le::put_at::<u16>(&mut out, start + 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index));
+            Le::put_at::<u32>(&mut out, start + 36, module.stream.as_ref().map_or(0, |s| s.symbols_size));
+            Le::put_at::<u32>(&mut out, start + 44, module.stream.as_ref().map_or(0, |s| s.c13_size));
             Le::put_at::<u16>(
                 &mut out,
                 start + 48,
@@ -95,12 +119,12 @@ fn write_dbi<const STRIPPED: bool>(
     Le::put_at::<u32>(&mut out, 0, u32::MAX); // version signature
     Le::put_at::<u32>(&mut out, 4, 19_990_903); // V70 DBI
     Le::put_at::<u32>(&mut out, 8, 1); // age
-    Le::put_at::<u16>(&mut out, 12, extra.global_index); // globals stream
+    Le::put_at::<u16>(&mut out, 12, extra.indexes.globals()); // globals stream
     // Build 14.11 in the new version format (the high bit), as lld-link
     // writes it.
     Le::put_at::<u16>(&mut out, 14, 0x8e0b);
-    Le::put_at::<u16>(&mut out, 16, extra.global_index + 1); // publics stream
-    Le::put_at::<u16>(&mut out, 20, extra.global_index + 2); // symbol-record stream
+    Le::put_at::<u16>(&mut out, 16, extra.indexes.publics()); // publics stream
+    Le::put_at::<u16>(&mut out, 20, extra.indexes.records()); // symbol-record stream
     Le::put_at::<u32>(
         &mut out,
         24,
@@ -138,7 +162,7 @@ fn write_dbi<const STRIPPED: bool>(
         push16(
             &mut out,
             match i {
-                5 if !extra.section_map.is_empty() => extra.global_index + 3,
+                5 if !extra.section_map.is_empty() => extra.indexes.headers(),
                 0 => extra.old_fpo.unwrap_or(u16::MAX),
                 9 => extra.new_fpo.unwrap_or(u16::MAX),
                 _ => u16::MAX,
@@ -267,8 +291,6 @@ mod tests {
                 module_name: "m.obj",
                 obj_name: "m.obj",
                 stream: None,
-                symbols_size: 0,
-                c13_size: 0,
                 sources: &sources,
                 first: None,
                 ec_name: 0,
@@ -288,4 +310,10 @@ mod tests {
             assert!(table[names_at + offset..].starts_with(format!("{i}.h\0").as_bytes()));
         }
     }
+}
+
+#[test]
+fn index_streams_reserve_nil() {
+    assert_eq!(IndexStreams::new(u16::MAX - 4).unwrap().headers(), u16::MAX - 1);
+    assert!(IndexStreams::new(u16::MAX - 3).is_err());
 }

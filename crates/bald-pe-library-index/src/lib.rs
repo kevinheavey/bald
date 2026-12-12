@@ -27,7 +27,7 @@ pub fn library_index(
 ) -> LibraryIndex {
     let index = &archive.index;
     let ids = (archive.index_ids.len() == index.len()).then_some(&archive.index_ids[..]);
-    let by_name = archive.sorted_index;
+    let by_name = archive.sorted_index.by_name();
     let mut library = LibraryIndex {
         entries: Vec::with_capacity(index.len()),
         positions: Vec::with_capacity(if by_name { index.len() } else { 0 }),

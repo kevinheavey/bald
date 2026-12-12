@@ -57,7 +57,7 @@ pub fn run() {
     // The reader preserves the first index's input order. Its flag only
     // records the presence of a COFF second linker member.
     assert_eq!(archive.index, expected);
-    assert!(archive.sorted_index);
+    assert!(archive.sorted_index.by_name());
     let header = archive.members[1].0 as usize;
     let size: usize = std::str::from_utf8(&output[header + 48..header + 58]).unwrap().trim().parse().unwrap();
     let second = &output[header + 60..header + 60 + size];

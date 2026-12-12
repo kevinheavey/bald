@@ -129,7 +129,7 @@ pub struct Archive<'a> {
     /// Whether a COFF second linker member follows the first. lld-link (and
     /// link.exe) then walk the symbol table in its name-sorted order; `index`
     /// keeps the first member's order.
-    pub sorted_index: bool,
+    pub sorted_index: Traversal,
 }
 
 impl<'a> Archive<'a> {
@@ -150,7 +150,7 @@ impl<'a> Archive<'a> {
         }
         let mut index = Vec::new();
         let mut linker_member_seen = false;
-        let mut sorted_index = false;
+        let mut sorted_index = Traversal::MemberOrder;
         let thin = data.starts_with(THIN_MAGIC);
         let mut long_names = &[][..];
         let mut linker = Linker::Read { index: &mut index, seen: &mut linker_member_seen, sorted: &mut sorted_index };
@@ -206,17 +206,28 @@ impl<'a> Archive<'a> {
 /// Members in file order, by header offset.
 pub type MemberList<'a> = Vec<(u64, Member<'a>)>;
 /// A symbol index: each name and its member's header offset.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Traversal {
+    #[default]
+    MemberOrder,
+    NameOrder,
+}
+impl Traversal {
+    pub fn by_name(self) -> bool {
+        self == Self::NameOrder
+    }
+}
 pub type SymbolIndex<'a> = Vec<(&'a [u8], u64)>;
 
 /// An archive's members: all of them, walked, or read one at a time at the
 /// offsets its symbol index gives, as lld reads a member only when a link
 /// pulls it in (a ripgrep MinGW link pulls a few hundred of 30,000).
 #[derive(Clone)]
-pub struct Members<'a> {
-    data: &'a [u8],
-    long_names: &'a [u8],
-    thin: bool,
-    walked: Option<(MemberList<'a>, Vec<std::borrow::Cow<'a, str>>)>,
+pub struct Members<'a>(Storage<'a>);
+#[derive(Clone)]
+enum Storage<'a> {
+    Indexed { data: &'a [u8], long_names: &'a [u8], thin: bool },
+    Walked(MemberList<'a>, Vec<std::borrow::Cow<'a, str>>),
 }
 
 impl Default for Members<'_> {
@@ -229,37 +240,42 @@ impl Default for Members<'_> {
 impl<'a> Members<'a> {
     /// Members already walked, with their names (`Archive`'s).
     pub fn walked(members: MemberList<'a>, names: Vec<std::borrow::Cow<'a, str>>) -> Self {
-        Members { data: &[], long_names: &[], thin: false, walked: Some((members, names)) }
+        Members(Storage::Walked(members, names))
     }
 
     /// The member whose header is at `offset`, and its stable name: a walked
     /// archive's ("" for a name members share), or else this member's own.
     pub fn get(&self, offset: u64) -> Option<(Member<'a>, std::borrow::Cow<'a, str>)> {
-        if let Some((members, names)) = &self.walked {
-            let at = members.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
-            return Some((members[at].1, names[at].clone()));
-        }
-        let at = usize::try_from(offset).ok().filter(|&at| at >= ARCHIVE_MAGIC.len() && at < self.data.len())?;
-        let walked =
-            walk::<false>(self.data, at, at + 1, self.thin, &mut { self.long_names }, &mut Linker::Refuse).ok()??;
+        let (data, thin, long_names) = match &self.0 {
+            Storage::Indexed { data, thin, long_names } => (*data, *thin, *long_names),
+            Storage::Walked(members, names) => {
+                let at = members.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
+                return Some((members[at].1, names[at].clone()));
+            }
+        };
+        let at = usize::try_from(offset).ok().filter(|&at| at >= ARCHIVE_MAGIC.len() && at < data.len())?;
+        let walked = walk::<false>(data, at, at + 1, thin, &mut { long_names }, &mut Linker::Refuse).ok()??;
         let ((read, member), name) = walked.members.into_iter().zip(walked.names).next()?;
         (read == offset && !matches!(member, Member::Meta)).then_some((member, name))
     }
 
     /// Every member, in file order, when walked (`None` when read lazily).
     pub fn all(&self) -> Option<&[(u64, Member<'a>)]> {
-        self.walked.as_ref().map(|(members, _)| members.as_slice())
+        match &self.0 {
+            Storage::Walked(members, _) => Some(members),
+            Storage::Indexed { .. } => None,
+        }
     }
 }
 
 impl<'a> Archive<'a> {
     /// The symbol index and the members read lazily from it; a walk of every
     /// member (`Archive::parse`) for an archive without an index.
-    pub fn parse_index(par: &bald_par::Par, data: &'a [u8]) -> Result<(SymbolIndex<'a>, bool, Members<'a>)> {
+    pub fn parse_index(par: &bald_par::Par, data: &'a [u8]) -> Result<(SymbolIndex<'a>, Traversal, Members<'a>)> {
         if !is_archive(data) {
             bail!("not an archive");
         }
-        let (mut index, mut seen, mut sorted_index) = (Vec::new(), false, false);
+        let (mut index, mut seen, mut sorted_index) = (Vec::new(), false, Traversal::MemberOrder);
         let thin = data.starts_with(THIN_MAGIC);
         let mut long_names = &[][..];
         let mut linker = Linker::Read { index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
@@ -268,14 +284,14 @@ impl<'a> Archive<'a> {
             let archive = Archive::parse(par, data)?;
             return Ok((archive.index, archive.sorted_index, Members::walked(archive.members, archive.names)));
         }
-        Ok((index, sorted_index, Members { data, long_names, thin, walked: None }))
+        Ok((index, sorted_index, Members(Storage::Indexed { data, long_names, thin })))
     }
 }
 
 /// What the leading members (linker members, long names) set, for a walk.
 enum Linker<'s, 'a> {
     /// Read them, as the serial walk does.
-    Read { index: &'s mut Vec<(&'a [u8], u64)>, seen: &'s mut bool, sorted: &'s mut bool },
+    Read { index: &'s mut Vec<(&'a [u8], u64)>, seen: &'s mut bool, sorted: &'s mut Traversal },
     /// A chunk of a parallel walk: such a member stops it.
     Refuse,
 }
@@ -417,7 +433,9 @@ fn walk<'a, const LEADING: bool>(
                 }
                 **seen = true;
             } else if matches!(name, "/" | "/SYM64/" | "") {
-                **sorted |= **seen && name == "/";
+                if **seen && name == "/" {
+                    **sorted = Traversal::NameOrder;
+                }
                 if !**seen {
                     parse_first_linker_member(body, index, name == "/SYM64/")?;
                 }
