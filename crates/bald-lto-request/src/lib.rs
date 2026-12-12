@@ -40,14 +40,20 @@ pub const STRING_COUNT: usize = 13;
 const DISCARDED_COMDATS: u32 = 4096;
 /// Single wire order for encoded text and decoded byte slices.
 macro_rules! string_slots {
- ($($slot:ident),+) => {
- #[derive(Clone,Copy,Default)]
- pub struct Strings<T>{$(pub $slot:T),+}
- impl<T> Strings<T>{
- pub fn from_wire([$($slot),+]:[T;STRING_COUNT])->Self{Self{$($slot),+}}
- pub fn into_wire(self)->[T;STRING_COUNT]{[$(self.$slot),+]}
- }
- };
+    ($($slot:ident),+) => {
+        #[derive(Clone, Copy, Default)]
+        pub struct Strings<T> {
+            $(pub $slot: T),+
+        }
+        impl<T> Strings<T> {
+            pub fn from_wire([$($slot),+]: [T; STRING_COUNT]) -> Self {
+                Self { $($slot),+ }
+            }
+            pub fn into_wire(self) -> [T; STRING_COUNT] {
+                [$(self.$slot),+]
+            }
+        }
+    };
 }
 string_slots!(
     temps,
