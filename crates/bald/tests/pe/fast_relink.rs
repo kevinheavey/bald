@@ -256,7 +256,8 @@ fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
 }
 
 /// rustc's output, which cargo hard-links after each build (its uplift),
-/// is patched through that name: both names then hold the patched image.
+/// is patched through that name on Windows. Unix requires a single link
+/// and replaces the output while leaving the uplift intact.
 /// From `deps`, the uplift is the same name one directory up; from a newer
 /// cargo's build directory (`build/<package>/<hash>/out`), the profile
 /// directory under the binary's hyphenated name, its PDB as rustc names it.
@@ -297,12 +298,18 @@ fn a_rustc_output_patches_through_cargo_uplift() {
         for (linked, uplift) in uplifts {
             fs::hard_link(t.path(linked), t.path(uplift)).unwrap();
         }
+        let original = fs::read(t.path(uplifts[0].1)).unwrap();
         let relinked = link(&object("int entry(void){return 7;}"));
-        assert_patched(&relinked, &format!("an output with cargo's uplift ({output})"));
         if cfg!(windows) {
+            assert_patched(&relinked, &format!("an output with cargo's uplift ({output})"));
             for exe in [uplifts[0].1, uplifts[0].0] {
                 assert_eq!(Command::new(t.path(exe)).status().unwrap().code(), Some(7), "{exe}");
             }
+        } else {
+            assert_full(&relinked, "Unix preserves other hard links");
+            assert!(stderr(&relinked).contains("other hard links"));
+            assert_eq!(fs::read(t.path(uplifts[0].1)).unwrap(), original);
+            assert_ne!(fs::read(t.path(uplifts[0].0)).unwrap(), original);
         }
     }
 }
