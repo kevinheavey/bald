@@ -37,7 +37,7 @@ fn relocation_conflict_precedes_incompatible_ordering_requests() {
     state.pe.fixed = fixed;
     state.pe.dynamic_base = dynamic;
     state.pe.order = vec!["hot".into()];
-    state.optimization.call_graph_order = vec![NamedCallGraphEdge::new("a", "b", 1)];
+    state.optimization.args.call_graph_order = vec![NamedCallGraphEdge::new("a", "b", 1)];
     let result = ManuallyDrop::new(finish(&mut state, Flags::default()));
     let relocation_conflict = fixed && dynamic == Some(true);
     let expected = if relocation_conflict {

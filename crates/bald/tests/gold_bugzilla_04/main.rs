@@ -7,8 +7,9 @@
 #![cfg(not(windows))]
 
 mod support;
+use support::fde_ranges;
 
-use support::{Fixture, fde_ranges, no_crash, rejected, stderr};
+use bald_test_support_gold::{Fixture, no_crash, rejected, stderr};
 
 mod arm;
 mod objects;

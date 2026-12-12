@@ -234,10 +234,10 @@ pub fn parse_options<'arg>(
         if arg.starts_with("--")
             && let Some(name) = bald_args_targets::option(arg)
         {
-            state.elf_link.target_options.push(name);
+            state.elf_link.args.target_options.push(name);
         }
         if let Some(name) = bald_args_targets::negative_option(arg) {
-            state.elf_link.target_options.retain(|&item| item != name);
+            state.elf_link.args.target_options.retain(|&item| item != name);
         }
         state.input.lld_options |= bald_args_spelling::lld_only_option(arg);
         if matches!(arg, "--color-diagnostics" | "--no-color-diagnostics") {
@@ -314,7 +314,7 @@ pub fn parse_options<'arg>(
                 bald_args_spelling::gnu_abbreviation_target(
                     original_arg,
                     std::iter::empty(),
-                    bald_args_gnu_defaults::abbreviation_options(state.optimization.emulation),
+                    bald_args_gnu_defaults::abbreviation_options(state.optimization.args.emulation),
                 )
             })
             .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
@@ -440,7 +440,7 @@ pub fn parse_options<'arg>(
                 && let Some(expanded) = bald_args_spelling::gnu_abbreviation_target(
                     original_arg,
                     std::iter::empty(),
-                    bald_args_gnu_defaults::abbreviation_options(state.optimization.emulation),
+                    bald_args_gnu_defaults::abbreviation_options(state.optimization.args.emulation),
                 )
                 .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
             {
@@ -460,7 +460,7 @@ pub fn parse_options<'arg>(
         state.common.information.output_format.as_deref(),
     ) {
         state.common.information.output_format = None;
-        state.optimization.oformat_explicit = false;
+        state.optimization.args.oformat_explicit = false;
     }
     if let Some(name) = bald_args_native::rejected::format_to_check(&state, pe_gnu)
         && let Err(error) = bald_args_parse_c::optimization::oformat(lld, name)
@@ -484,7 +484,7 @@ pub fn parse_options<'arg>(
     }
     pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
     if pe_gnu && syntax {
-        state.pe.include_glob.append(&mut state.elf_dynamic.undefined_glob);
+        state.pe.include_glob.append(&mut state.elf_dynamic.args.undefined_glob);
     }
     let result = slash::finish(&mut state, pe_flags);
     if let Some(operand) = state.coff_limit_error.take() {

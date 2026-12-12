@@ -12,16 +12,18 @@ pub(super) struct State<'state> {
     pub optimization: &'state mut OptimizationState,
 }
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, state: State<'_>) -> Result<bool> {
+    let optimization = &mut state.optimization.args;
+    let reports = &mut state.diagnostics.args;
     let position = if state.common.mode.lld() { 0 } else { state.input_position };
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
-        "--optimize-bb-jumps" => state.optimization.optimize_bb_jumps = true,
-        "--no-optimize-bb-jumps" => state.optimization.optimize_bb_jumps = false,
+        "--optimize-bb-jumps" => optimization.optimize_bb_jumps = true,
+        "--no-optimize-bb-jumps" => optimization.optimize_bb_jumps = false,
         "--branch-to-branch" => state.optimization.branch_to_branch = Some(true),
         "--no-branch-to-branch" => state.optimization.branch_to_branch = Some(false),
-        "--bp-compression-sort-startup-functions" => state.optimization.balanced_order.startup_compression = true,
-        "--no-bp-compression-sort-startup-functions" => state.optimization.balanced_order.startup_compression = false,
-        "--verbose-bp-section-orderer" => state.optimization.balanced_order.verbose = true,
+        "--bp-compression-sort-startup-functions" => optimization.balanced_order.startup_compression = true,
+        "--no-bp-compression-sort-startup-functions" => optimization.balanced_order.startup_compression = false,
+        "--verbose-bp-section-orderer" => optimization.balanced_order.verbose = true,
         s if s == "--bp-compression-sort-section" || s.starts_with("--bp-compression-sort-section=") => {
             return Err(literal(
                 "--bp-compression-sort-section is not implemented: bald's balanced \
@@ -34,7 +36,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 Some((_, value)) => value,
                 None => next(arg)?,
             };
-            state.optimization.balanced_order.compression = match value {
+            optimization.balanced_order.compression = match value {
                 "none" => Compression::None,
                 "function" => Compression::Function,
                 "data" => Compression::Data,
@@ -49,7 +51,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 Some((_, value)) => value,
                 None => next(arg)?,
             };
-            state.optimization.balanced_order.startup = match value {
+            optimization.balanced_order.startup = match value {
                 "none" => false,
                 "function" => true,
                 _ => return Err(literal("--bp-startup-sort expects none or function")),
@@ -61,18 +63,18 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 None => next(arg)?,
             };
             let bytes = read_option_file(path, state.common)?;
-            state.optimization.balanced_order.traces =
+            optimization.balanced_order.traces =
                 Some(bald_temporal_profile::read(&bytes).with_context(|| format!("{path}: invalid temporal profile"))?);
         }
         // Call-graph ordering defaults on for profiled LLD inputs.
         "--call-graph-profile-sort" if !state.common.mode.lld() => {
-            state.optimization.call_graph_profile_sort = CallGraphProfileSort::Hfsort
+            optimization.call_graph_profile_sort = CallGraphProfileSort::Hfsort
         }
-        "--no-call-graph-profile-sort" => state.optimization.call_graph_profile_sort = CallGraphProfileSort::None,
+        "--no-call-graph-profile-sort" => optimization.call_graph_profile_sort = CallGraphProfileSort::None,
         s if s.starts_with("--call-graph-profile-sort=") => {
             // lld's algorithms: C^3, which it calls `hfsort`, and
             // Cache-Directed Sort.
-            state.optimization.call_graph_profile_sort = match &s["--call-graph-profile-sort=".len()..] {
+            optimization.call_graph_profile_sort = match &s["--call-graph-profile-sort=".len()..] {
                 "none" => CallGraphProfileSort::None,
                 "hfsort" | "c3" => CallGraphProfileSort::Hfsort,
                 "cdsort" => CallGraphProfileSort::Cdsort,
@@ -88,17 +90,17 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
             };
             call_graph_file(path, state.common, state.optimization)?;
         }
-        "--print-symbol-order" => state.diagnostics.print_symbol_order = Some(PathBuf::from(next(arg)?)),
+        "--print-symbol-order" => reports.print_symbol_order = Some(PathBuf::from(next(arg)?)),
         s if s.starts_with("--print-symbol-order=") => {
-            state.diagnostics.print_symbol_order = Some(PathBuf::from(&s["--print-symbol-order=".len()..]))
+            reports.print_symbol_order = Some(PathBuf::from(&s["--print-symbol-order=".len()..]))
         }
         s if s.starts_with("--remap-inputs=") => bald_args_script_files::push_remap_rule(
-            &mut state.optimization.remap_inputs,
+            &mut optimization.remap_inputs,
             &s["--remap-inputs=".len()..],
             (position, state.common.mode.lld()),
         )?,
         "--remap-inputs" => bald_args_script_files::push_remap_rule(
-            &mut state.optimization.remap_inputs,
+            &mut optimization.remap_inputs,
             next(arg)?,
             (position, state.common.mode.lld()),
         )?,
@@ -106,7 +108,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
             &mut state.common.aux_files,
             state.common.chroot.as_deref(),
             &s["--remap-inputs-file=".len()..],
-            &mut state.optimization.remap_inputs,
+            &mut optimization.remap_inputs,
             &mut state.common.aux_hash,
             (position, state.common.mode.lld()),
         )?,
@@ -126,27 +128,25 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         }
         "--oformat" => {
             let name = next("--oformat")?;
-            state.optimization.oformat = oformat(state.common.mode.lld(), name).unwrap_or(None);
-            state.optimization.oformat_explicit = true;
+            optimization.oformat = oformat(state.common.mode.lld(), name).unwrap_or(None);
+            optimization.oformat_explicit = true;
             state.common.information.output_format = Some(name.to_string());
         }
         s if s.starts_with("--oformat=") => {
             let name = &s["--oformat=".len()..];
-            state.optimization.oformat = oformat(state.common.mode.lld(), name).unwrap_or(None);
-            state.optimization.oformat_explicit = true;
+            optimization.oformat = oformat(state.common.mode.lld(), name).unwrap_or(None);
+            optimization.oformat_explicit = true;
             state.common.information.output_format = Some(name.to_string());
         }
-        "--print-memory-usage" => state.optimization.print_memory_usage = true,
-        "-y" | "--trace-symbol" => state.diagnostics.trace_symbols.push(next(arg)?.to_string()),
-        s if s.starts_with("--trace-symbol=") => {
-            state.diagnostics.trace_symbols.push(s["--trace-symbol=".len()..].to_string())
-        }
-        s if s.starts_with("-y") && s.len() > 2 => state.diagnostics.trace_symbols.push(s[2..].to_string()),
-        "--cref" | "--no-cref" => state.diagnostics.cref = arg == "--cref",
-        "--emit-relocs" | "-q" => state.optimization.emit_relocs = true,
-        "--check-sections" => state.optimization.check_sections = true,
-        "--no-check-sections" => state.optimization.check_sections = false,
-        "--gc-sections" => state.elf_layout.gc_sections = true,
+        "--print-memory-usage" => optimization.print_memory_usage = true,
+        "-y" | "--trace-symbol" => reports.trace_symbols.push(next(arg)?.to_string()),
+        s if s.starts_with("--trace-symbol=") => reports.trace_symbols.push(s["--trace-symbol=".len()..].to_string()),
+        s if s.starts_with("-y") && s.len() > 2 => reports.trace_symbols.push(s[2..].to_string()),
+        "--cref" | "--no-cref" => reports.cref = arg == "--cref",
+        "--emit-relocs" | "-q" => optimization.emit_relocs = true,
+        "--check-sections" => optimization.check_sections = true,
+        "--no-check-sections" => optimization.check_sections = false,
+        "--gc-sections" => state.elf_layout.args.gc_sections = true,
         "--icf=all" => state.common.icf = IcfRequest::Mode(IcfArg::All),
         "--icf=safe" => state.common.icf = IcfRequest::Mode(IcfArg::Safe),
         "--icf=none" | "--no-icf" => state.common.icf = IcfRequest::Mode(IcfArg::None),
@@ -158,7 +158,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 other => return Err(message(format!("unknown --icf mode: {other}"))),
             });
         }
-        "--no-gc-sections" => state.elf_layout.gc_sections = false,
+        "--no-gc-sections" => state.elf_layout.args.gc_sections = false,
         _ => return Ok(false),
     }
     Ok(true)
@@ -170,8 +170,8 @@ fn read_option_file(path: &str, common: &mut CommonState) -> Result<Vec<u8>> {
 
 pub fn call_graph_file(path: &str, common: &mut CommonState, optimization: &mut OptimizationState) -> Result<()> {
     let text = read_option_file(path, common)?;
-    optimization.call_graph_order_file = true;
-    optimization.call_graph_order.clear();
+    optimization.args.call_graph_order_file = true;
+    optimization.args.call_graph_order.clear();
     for (n, line) in text.split(|&byte| byte == b'\n').enumerate() {
         let line = trim_list_line(line);
         if line.is_empty() || line.starts_with(b"#") {
@@ -183,7 +183,7 @@ pub fn call_graph_file(path: &str, common: &mut CommonState, optimization: &mut 
                 let weight = profile_count(count).ok_or_else(|| {
                     message(format!("{path}:{}: bad count {:?}", n + 1, String::from_utf8_lossy(count)))
                 })?;
-                optimization.call_graph_order.push(bald_call_graph_types::NamedCallGraphEdge::new(
+                optimization.args.call_graph_order.push(bald_call_graph_types::NamedCallGraphEdge::new(
                     from.to_vec(),
                     to.to_vec(),
                     weight,

@@ -796,8 +796,8 @@ pub fn push_defsym(
 ) -> Result<()> {
     use bald_args_state::DefsymKind;
     if let Some(assign) = bald_args_defsym_lex::wrapper(text, lld)? {
-        state.extraction_definitions.push((assign.name.as_bytes().to_vec(), position, assign.provide, group));
-        bald_input_script::cli::start(&mut state.cli_script_order, state.defsyms.len());
+        state.args.extraction_definitions.push((assign.name.as_bytes().to_vec(), position, assign.provide, group));
+        bald_input_script::cli::start(&mut state.cli_script_order, state.args.defsyms.len());
         state
             .cli_script_order
             .as_mut()
@@ -808,22 +808,22 @@ pub fn push_defsym(
     }
     let (name, rhs) = parse_defsym_for(text, lld, Some(diagnostics))?;
     {
-        let number = (state.defsyms.len(), matches!(&rhs, DefsymRhs::Abs(_)));
+        let number = (state.args.defsyms.len(), matches!(&rhs, DefsymRhs::Abs(_)));
         bald_input_script::cli::push(&mut state.cli_script_order, position, text, number);
     }
     // `--defsym=sym=sym` defines nothing new: its read extracts a member.
     let self_alias = matches!(&rhs, DefsymRhs::Alias(target) if *target == name);
     if !lld && !self_alias {
-        state.extraction_definitions.push((name.as_bytes().to_vec(), position, false, group));
+        state.args.extraction_definitions.push((name.as_bytes().to_vec(), position, false, group));
     }
     match (name, rhs) {
         (n, DefsymRhs::Abs(v)) => {
-            record_defsym(state, DefsymKind::Absolute, state.defsyms.len());
-            state.defsyms.push((n, v));
+            record_defsym(state, DefsymKind::Absolute, state.args.defsyms.len());
+            state.args.defsyms.push((n, v));
         }
         (n, DefsymRhs::Alias(a)) => {
-            record_defsym(state, DefsymKind::Alias, state.defsym_aliases.len());
-            state.defsym_aliases.push((n, a));
+            record_defsym(state, DefsymKind::Alias, state.args.defsym_aliases.len());
+            state.args.defsym_aliases.push((n, a));
         }
         (n, DefsymRhs::Expr(e)) => {
             record_defsym(state, DefsymKind::Expression, state.defsym_exprs.len());
@@ -839,7 +839,7 @@ fn record_defsym(state: &mut bald_args_state::ElfDynamicState, kind: bald_args_s
         if kind == DefsymKind::Absolute {
             return;
         }
-        state.defsym_order.extend((0..state.defsyms.len()).map(|index| (DefsymKind::Absolute, index)));
+        state.defsym_order.extend((0..state.args.defsyms.len()).map(|index| (DefsymKind::Absolute, index)));
     }
     state.defsym_order.push((kind, index));
 }
@@ -932,8 +932,8 @@ pub fn set_error_limit(
 ) -> Result<()> {
     let value = bald_args_spelling::numbers::llvm_signed::<10>(text)
         .ok_or_else(|| msg(format!("--error-limit: number expected, but got {text}")))?;
-    state.error_limit = value as usize;
-    diagnostics.set_error_limit(state.error_limit);
+    state.args.error_limit = value as usize;
+    diagnostics.set_error_limit(state.args.error_limit);
     Ok(())
 }
 
@@ -957,20 +957,20 @@ pub fn retain_mode<const RETAINING: bool>(
         common.strip_all = false;
         common.strip_debug = false;
     } else {
-        link.retain_symbols = None;
+        link.args.retain_symbols = None;
     }
 }
 
 /// LLD keeps independent paging flags; GNU selects one positional mode.
 pub fn magic_mode<const OMAGIC: bool, const ENABLED: bool>(layout: &mut ElfLayoutState, lld: bool) {
     use bald_args_elf::Magic;
-    let mut o = layout.magic == Magic::OMagic;
+    let mut o = layout.args.magic == Magic::OMagic;
     if OMAGIC {
         o = ENABLED;
     } else {
         layout.lld_nmagic = ENABLED;
     }
-    layout.magic = if !lld {
+    layout.args.magic = if !lld {
         if !ENABLED {
             Magic::Normal
         } else if OMAGIC {

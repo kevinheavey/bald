@@ -11,12 +11,9 @@ rust-version.workspace = true
 [dependencies]
 bald-wasm-memory-types.workspace = true
 bald-wasm-output-kind.workspace = true
-bald-wasm-memory-policy.workspace = true
 bald-wasm-import-names.workspace = true
 bald-input-archive.workspace = true
 bald-wasm-incr-fingerprint.workspace = true
-bald-wasm-const-expr.workspace = true
-bald-wasm-inputs.workspace = true
 bald-wasm-resolution.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-tables.workspace = true
@@ -25,13 +22,11 @@ bald-wasm-segments.workspace = true
 bald-wasm-values.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-dso.workspace = true
-bald-wasm-definitions.workspace = true
 bald-wasm-compress.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
-bald-ragged-table.workspace = true
 bald-timing.workspace = true
 
 [lints]

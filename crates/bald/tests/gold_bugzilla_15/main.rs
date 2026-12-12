@@ -6,9 +6,7 @@
 
 #![cfg(not(windows))]
 
-mod support;
-
-use support::{Fixture, rejected, stderr, stdout};
+use bald_test_support_gold::{Fixture, rejected, stderr, stdout};
 
 mod objects;
 mod powerpc;

@@ -277,7 +277,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             bald_args_parse_c::optimization::call_graph_file(required()?, &mut state.common, &mut state.optimization)?
         }
         "call-graph-profile-sort" => {
-            state.optimization.call_graph_profile_sort = if boolean(value)? {
+            state.optimization.args.call_graph_profile_sort = if boolean(value)? {
                 bald_call_graph_types::CallGraphProfileSort::Hfsort
             } else {
                 bald_call_graph_types::CallGraphProfileSort::None

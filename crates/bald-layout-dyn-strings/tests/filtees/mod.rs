@@ -28,7 +28,7 @@ pub fn check_offsets(lld: bool, latest: &str) {
     let previous = "a";
     let soname = lld.then_some("so");
     let mut state = ManuallyDrop::new(ElfDynamicState::default());
-    state.filter.reserve(2);
+    state.args.filter.reserve(2);
     state.push_filter(previous, lld);
     state.push_filter(latest, lld);
     let auxiliary = [latest.to_owned(), previous.to_owned()];
@@ -46,7 +46,7 @@ pub fn check_offsets(lld: bool, latest: &str) {
             rpath: None,
             audit: None,
             depaudit: None,
-            filter: &state.filter,
+            filter: &state.args.filter,
             auxiliary: &auxiliary,
         },
     ));

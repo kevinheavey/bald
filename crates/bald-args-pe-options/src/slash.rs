@@ -196,29 +196,29 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     if state.pe.fixed && state.pe.dynamic_base == Some(true) {
         return Err(bald_args_pe_conflicts::Conflict::Relocation.error(state));
     }
-    if state.pe.lld_link && !state.elf_link.incremental_explicit {
+    if state.pe.lld_link && !state.elf_link.args.incremental_requested {
         // link.exe: /INCREMENTAL with /DEBUG, unless /OPT:REF or /OPT:ICF
         // was asked for.
-        let asked_ref = flags.explicit_ref && state.elf_layout.gc_sections;
+        let asked_ref = flags.explicit_ref && state.elf_layout.args.gc_sections;
         let asked_icf = flags.explicit_icf && state.common.icf.mode() != bald_args_common::IcfArg::None;
-        state.elf_link.incremental = state.pe.debug_keep_sections && !asked_ref && !asked_icf;
+        state.elf_link.args.incremental = state.pe.debug_keep_sections && !asked_ref && !asked_icf;
     }
     let incremental_ref =
         flags.program != pe::Syntax::LldLink && bald_args_pe_compat::incremental_ref_warning(state, flags.explicit_ref);
     state.pe.note_incremental_ref(incremental_ref);
     if incremental_ref {
-        state.elf_link.incremental = false;
+        state.elf_link.args.incremental = false;
     }
     if flags.program == pe::Syntax::LldLink {
         bald_args_pe_compat::lld_incremental_override(state, flags.explicit_ref, flags.explicit_icf);
     }
     bald_args_pe_defaults::optimization(state, flags.explicit_ref, flags.explicit_icf);
     if !state.pe.order.is_empty() {
-        if !state.optimization.call_graph_order.is_empty() {
+        if !state.optimization.args.call_graph_order.is_empty() {
             // lld-link stops on a malformed stack or heap size before reading the order files.
             return Err(bald_args_pe_conflicts::Conflict::Ordering.error(state));
         }
-        state.optimization.call_graph_profile_sort = bald_call_graph_types::CallGraphProfileSort::None;
+        state.optimization.args.call_graph_profile_sort = bald_call_graph_types::CallGraphProfileSort::None;
     }
     if state.pe.no_implib {
         state.pe.out_implib = None;

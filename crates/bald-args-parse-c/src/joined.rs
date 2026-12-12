@@ -20,6 +20,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     argv: &mut I,
     mut state: State<'_, 'arg>,
 ) -> Result<bool> {
+    let layout = &mut state.elf_layout.args;
+    let dynamic = &mut state.elf_dynamic.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         s if s.starts_with("--build-id=") => {
@@ -29,12 +31,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_link.push_plugin_option(s["-plugin-opt=".len()..].to_string(), state.common.mode.lld());
         }
         s if s.starts_with("--hash-style=") || s.starts_with("-hash-style=") => {
-            state.elf_layout.hash_style = parse_hash_style(s.split_once('=').unwrap().1)?;
+            layout.hash_style = parse_hash_style(s.split_once('=').unwrap().1)?;
         }
-        s if s.starts_with("--sysroot=") => state.elf_link.sysroot = Some(PathBuf::from(&s["--sysroot=".len()..])),
+        s if s.starts_with("--sysroot=") => state.elf_link.args.sysroot = Some(PathBuf::from(&s["--sysroot=".len()..])),
         s if s.starts_with("-dynamic-linker=") => {
-            state.elf_layout.dynamic_linker = s["-dynamic-linker=".len()..].to_string();
-            state.elf_layout.dynamic_linker_given = true;
+            layout.dynamic_linker = s["-dynamic-linker=".len()..].to_string();
+            layout.dynamic_linker_given = true;
         }
         s if state.common.gold_or_mold && s.starts_with("-output=") => {
             state.common.output = state.input.native_argv.output(&s[8..]).map_err(anyhow::Error::msg)?;
@@ -63,11 +65,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 &mut state.common.aux_files,
                 (state.common.chroot.as_deref(), &state.input.lib_dirs),
                 &s["--dynamic-list=".len()..],
-                &mut state.elf_dynamic.dynamic_list,
+                &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
                 state.common.mode.lld(),
             )?;
-            state.elf_dynamic.dynamic_list_symbolic = true;
+            dynamic.dynamic_list_symbolic = true;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
         s if s.starts_with("--export-dynamic-symbol-list=") => {
@@ -75,32 +77,31 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 &mut state.common.aux_files,
                 (state.common.chroot.as_deref(), &state.input.lib_dirs),
                 &s["--export-dynamic-symbol-list=".len()..],
-                &mut state.elf_dynamic.dynamic_list,
+                &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
                 state.common.mode.lld(),
             )?;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
         s if s.starts_with("--export-dynamic-symbol=") => {
-            state
-                .elf_dynamic
+            dynamic
                 .dynamic_list
                 .get_or_insert_with(Default::default)
                 .add_str_for(&s["--export-dynamic-symbol=".len()..], state.common.mode.lld())?;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
-        s if s.starts_with("--wrap=") => state.elf_dynamic.wrap.push(s["--wrap=".len()..].to_string()),
-        s if s.starts_with("--undefined=") => state.elf_dynamic.undefined.push(s["--undefined=".len()..].into()),
+        s if s.starts_with("--wrap=") => dynamic.wrap.push(s["--wrap=".len()..].to_string()),
+        s if s.starts_with("--undefined=") => dynamic.undefined.push(s["--undefined=".len()..].into()),
         s if s.starts_with("--require-defined=") => {
             let name = s["--require-defined=".len()..].to_string();
-            state.elf_dynamic.require_defined.push(name.clone());
-            state.elf_dynamic.undefined.push(name.into());
+            dynamic.require_defined.push(name.clone());
+            dynamic.undefined.push(name.into());
         }
         s if s.starts_with("--exclude-libs=") => {
-            state.elf_dynamic.exclude_libs.extend(s["--exclude-libs=".len()..].split([',', ':']).map(str::to_string));
+            dynamic.exclude_libs.extend(s["--exclude-libs=".len()..].split([',', ':']).map(str::to_string));
         }
         s if s.starts_with("-init=") => state.common.init = Some(s["-init=".len()..].to_string()),
-        s if s.starts_with("-fini=") => state.elf_link.fini = Some(s["-fini=".len()..].to_string()),
+        s if s.starts_with("-fini=") => state.elf_link.args.fini = Some(s["-fini=".len()..].to_string()),
         s if s.starts_with("--defsym=") => push_defsym(
             state.elf_dynamic,
             &s["--defsym=".len()..],
@@ -113,7 +114,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let value = s.strip_prefix("--compress-debug-sections=").map_or_else(|| next(s), Ok)?;
             // GNU ld compares the mode ignoring case.
             let lowered = (!state.common.mode.lld()).then(|| value.to_ascii_lowercase());
-            state.elf_layout.compress_debug = match lowered.as_deref().unwrap_or(value) {
+            layout.compress_debug = match lowered.as_deref().unwrap_or(value) {
                 "zlib" => DebugCompress::Zlib,
                 // gold and GNU ld spell gABI zlib `zlib-gabi`, and the GNU-style
                 // --help lists it; only the ld.lld name rejects it, as LLD does.
@@ -132,18 +133,18 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 Some(value) => value,
                 None => next(s)?,
             };
-            state.elf_layout.section_order = match value {
+            layout.section_order = match value {
                 "name" => bald_args_elf::SectionOrder::SortByName,
                 "alignment" => bald_args_elf::SectionOrder::SortByAlignment,
                 // ld.lld's getSortSection: empty is the default policy.
                 "" if state.common.mode.lld() => {
                     if matches!(
-                        state.elf_layout.section_order,
+                        layout.section_order,
                         bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment
                     ) {
                         bald_args_elf::SectionOrder::Input
                     } else {
-                        state.elf_layout.section_order.clone()
+                        layout.section_order.clone()
                     }
                 }
                 other => bail!("--sort-section: expected name or alignment, got `{other}'"),
@@ -152,7 +153,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-rpath=") => state.common.rpath.push(s["-rpath=".len()..].to_string()),
         s if s.starts_with("--rpath=") => state.common.rpath.push(s["--rpath=".len()..].to_string()),
         s if s.starts_with("-rpath-link=") || s.starts_with("--rpath-link=") => {
-            state.elf_dynamic.rpath_link.push(s.split_once('=').unwrap().1.to_string());
+            dynamic.rpath_link.push(s.split_once('=').unwrap().1.to_string());
         }
         s if s.starts_with("-soname=") => state.common.soname = Some(s["-soname=".len()..].to_string()),
         // Under the ld.lld name LLD's grammar holds, which refuses it; the
@@ -239,16 +240,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
         }
         s if s.starts_with("-f") && s.len() > 2 && (!state.common.mode.lld() || state.common.gold_or_mold) => {
-            state.elf_dynamic.auxiliary.push(s[2..].to_string())
+            dynamic.auxiliary.push(s[2..].to_string())
         }
-        s if s.starts_with("-u") && s.len() > 2 => state.elf_dynamic.undefined.push(s[2..].into()),
+        s if s.starts_with("-u") && s.len() > 2 => dynamic.undefined.push(s[2..].into()),
         s if s.starts_with("-R") && s.len() > 2 => {
             let root = state.common.chroot.as_deref();
             if (!state.common.mode.lld() || state.common.gold)
                 && bald_args_script::r_is_just_symbols(root, &s[2..], &mut state.common.aux_hash)
             {
-                state.elf_link.just_symbols.push(s[2..].to_string());
-                state.elf_link.just_symbol_positions.push(state.input.inputs.len());
+                state.elf_link.args.just_symbols.push(s[2..].to_string());
+                state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
             } else {
                 state.common.rpath.push(s[2..].to_string());
             }
@@ -290,8 +291,8 @@ fn apply_script(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<
 }
 fn segment_address(layout: &mut ElfLayoutState, option: &str, addr: u64) {
     if option == "-Trodata-segment" {
-        layout.control.rodata_segment = Some(addr);
+        layout.args.control.rodata_segment = Some(addr);
     } else {
-        layout.control.ldata_segment = Some(addr);
+        layout.args.control.ldata_segment = Some(addr);
     }
 }

@@ -81,10 +81,10 @@ fn check<const LAYOUT: bool>() {
     let mut parsed = ManuallyDrop::new(ParseState::default());
     let parsed = &mut *parsed;
     parsed.set_lld(true, Vec::new());
-    assert!(!parsed.elf_layout.control.lrodata_after_bss && !parsed.elf_link.z.flags.cet.pac_plt);
-    assert!(parsed.elf_link.target_options.is_empty());
+    assert!(!parsed.elf_layout.args.control.lrodata_after_bss && !parsed.elf_link.z.flags.cet.pac_plt);
+    assert!(parsed.elf_link.args.target_options.is_empty());
     let (layout, pac): (bool, bool) = kani::any();
-    parsed.elf_layout.control.lrodata_after_bss = layout;
+    parsed.elf_layout.args.control.lrodata_after_bss = layout;
     parsed.elf_link.z.flags.cet.pac_plt = pac;
     // Include the active PAC restriction at any position among two distinct
     // unrelated target restrictions, either of which may be absent.
@@ -92,8 +92,8 @@ fn check<const LAYOUT: bool>() {
     let after: bool = kani::any();
     let position = kani::any_where(|n: &u8| *n < 3);
     let (old, n) = targets(before, after, pac.then_some(position));
-    parsed.elf_link.target_options = Vec::from(old);
-    parsed.elf_link.target_options.truncate(n);
+    parsed.elf_link.args.target_options = Vec::from(old);
+    parsed.elf_link.args.target_options.truncate(n);
     let enabled: bool = kani::any();
     let mut state = core::State {
         input_position: 0,
@@ -117,11 +117,11 @@ fn check<const LAYOUT: bool>() {
     });
     assert!(action.is_ok());
     assert!(parsed.elf_link.ignored_z.is_empty());
-    assert_eq!(parsed.elf_layout.control.lrodata_after_bss, if LAYOUT { enabled } else { layout });
+    assert_eq!(parsed.elf_layout.args.control.lrodata_after_bss, if LAYOUT { enabled } else { layout });
     assert_eq!(parsed.elf_link.z.flags.cet.pac_plt, if LAYOUT { pac } else { enabled });
     let expected_slot = if LAYOUT { pac.then_some(position) } else { enabled.then_some(2) };
     let (expected, len) = targets(before, after, expected_slot);
-    assert!(parsed.elf_link.target_options.as_slice() == &expected[..len]);
+    assert!(parsed.elf_link.args.target_options.as_slice() == &expected[..len]);
     if LAYOUT {
         kani::cover!(before && after && pac && layout && !enabled);
         kani::cover!(!pac && !layout && enabled);

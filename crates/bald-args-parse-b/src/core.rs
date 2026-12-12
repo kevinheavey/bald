@@ -26,11 +26,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     argv: &mut I,
     mut state: State<'_, 'arg>,
 ) -> Result<ParseAction> {
+    let layout = &mut state.elf_layout.args;
+    let dynamic = &mut state.elf_dynamic.args;
+    let linking = &mut state.elf_link.args;
+    let optimization = &mut state.optimization.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
-        "--version-exports-section" => state.elf_dynamic.version_exports_section = Some(next(arg)?.to_owned()),
+        "--version-exports-section" => dynamic.version_exports_section = Some(next(arg)?.to_owned()),
         s if s.starts_with("--version-exports-section=") => {
-            state.elf_dynamic.version_exports_section = Some(s["--version-exports-section=".len()..].to_owned());
+            dynamic.version_exports_section = Some(s["--version-exports-section=".len()..].to_owned());
         }
 
         "-Bgroup" => {
@@ -39,11 +43,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-O" => {
             state.macho.optimize = opt_level(next("-O")?, state.common.mode.lld() || state.common.llvm_grammar)?;
-            state.optimization.merge_sections = state.macho.optimize != 0;
+            optimization.merge_sections = state.macho.optimize != 0;
         }
         s if s.starts_with("-O") && s.len() > 2 => {
             state.macho.optimize = opt_level(&s[2..], state.common.mode.lld() || state.common.llvm_grammar)?;
-            state.optimization.merge_sections = state.macho.optimize != 0;
+            optimization.merge_sections = state.macho.optimize != 0;
         }
         "--no-accept-unknown-input-arch" | "--accept-unknown-input-arch" => {}
         "--enable-non-contiguous-regions-warnings" => {
@@ -61,21 +65,21 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--target-help" => {
             return Ok(ParseAction::Print(PrintRequest::TargetHelp));
         }
-        "--verbose" => state.elf_link.verbose = true,
+        "--verbose" => linking.verbose = true,
         // GNU ld's lexsup.c alias of --verbose, in every emulation.
-        "--dll-verbose" if !state.common.mode.lld() => state.elf_link.verbose = true,
+        "--dll-verbose" if !state.common.mode.lld() => linking.verbose = true,
         s if s.starts_with("--verbose=") => {
             // lexsup.c: strtoul of the level, refusing anything left over.
             let level = &s["--verbose=".len()..];
             if !state.common.mode.lld() && bald_args_spelling::numbers::gnu_unsigned(level).is_none() {
                 bail!("invalid number `{level}'");
             }
-            state.elf_link.verbose = true;
+            linking.verbose = true;
         }
-        "--gc-keep-exported" => state.elf_link.gc_keep_exported = true,
-        "--ignore-unresolved-symbol" => state.elf_link.ignore_unresolved.push(next(arg)?.to_string()),
+        "--gc-keep-exported" => linking.gc_keep_exported = true,
+        "--ignore-unresolved-symbol" => linking.ignore_unresolved.push(next(arg)?.to_string()),
         s if s.starts_with("--ignore-unresolved-symbol=") => {
-            state.elf_link.ignore_unresolved.push(s["--ignore-unresolved-symbol=".len()..].to_string())
+            linking.ignore_unresolved.push(s["--ignore-unresolved-symbol=".len()..].to_string())
         }
         "--default-symver" => state.elf_link.default_symver = true,
         "-d" if state.common.mode.lld() && !state.common.gold_or_mold => {}
@@ -83,40 +87,40 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             if state.common.mode.lld() && !state.common.gold_or_mold {
                 return Err(msg(format!("unknown argument: {arg}")));
             }
-            state.elf_link.force_common = true
+            linking.force_common = true
         }
         "--no-define-common" => {
             if state.common.mode.lld() {
                 return Err(msg(format!("unknown argument: {arg}")));
             }
-            state.elf_link.inhibit_common = true;
+            linking.no_define_common = true;
         }
         "-I" => {
-            state.elf_layout.dynamic_linker = next("-I")?.to_string();
-            state.elf_layout.dynamic_linker_given = true;
+            layout.dynamic_linker = next("-I")?.to_string();
+            layout.dynamic_linker_given = true;
         }
         s if s.starts_with("-I") && s.len() > 2 => {
-            state.elf_layout.dynamic_linker = s[2..].to_string();
-            state.elf_layout.dynamic_linker_given = true;
+            layout.dynamic_linker = s[2..].to_string();
+            layout.dynamic_linker_given = true;
         }
         "--print-output-format" => {
             state.common.information.print_output_format = true;
         }
         "--print-sysroot" => {
-            return Ok(ParseAction::Print(PrintRequest::Sysroot(state.elf_link.sysroot.clone().unwrap_or_default())));
+            return Ok(ParseAction::Print(PrintRequest::Sysroot(linking.sysroot.clone().unwrap_or_default())));
         }
         "--print-gc-sections" => {
-            state.elf_link.gc_report = GcReport::DefaultStream;
+            linking.gc_report = GcReport::DefaultStream;
         }
         s if s.starts_with("--print-gc-sections=") && state.common.mode.lld() => {
             let file = &s["--print-gc-sections=".len()..];
-            state.elf_link.gc_report = GcReport::from_operand(file);
+            linking.gc_report = GcReport::from_operand(file);
         }
-        "--no-print-gc-sections" => state.elf_link.gc_report = GcReport::Disabled,
+        "--no-print-gc-sections" => linking.gc_report = GcReport::Disabled,
         "--start-stop" => state.elf_link.z.flags.symbols.start_stop_all = true,
         s if s == "--retain-symbols-file" || s.starts_with("--retain-symbols-file=") => {
             let path = if s == "--retain-symbols-file" { next(arg)? } else { &s["--retain-symbols-file=".len()..] };
-            state.elf_link.retain_symbols = Some(read_symbol_list(
+            linking.retain_symbols = Some(read_symbol_list(
                 &mut state.common.aux_files,
                 state.common.chroot.as_deref(),
                 path,
@@ -127,14 +131,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("--package-metadata=") => {
             let json = &s["--package-metadata=".len()..];
-            state.elf_layout.package_metadata = parse_package_metadata(json, state.common.mode.lld(), diagnostics)?;
+            layout.package_metadata = parse_package_metadata(json, state.common.mode.lld(), diagnostics)?;
         }
-        "--package-metadata" if !state.common.mode.lld() => state.elf_layout.package_metadata = None,
+        "--package-metadata" if !state.common.mode.lld() => layout.package_metadata = None,
         "--ld-generated-unwind-info" | "--no-ld-generated-unwind-info" => {
-            state.elf_layout.no_ld_generated_unwind_info = arg == "--no-ld-generated-unwind-info";
+            layout.no_ld_generated_unwind_info = arg == "--no-ld-generated-unwind-info";
         }
         "--eh-frame-hdr" | "--no-eh-frame-hdr" => {
-            state.elf_layout.eh_frame_hdr = arg == "--eh-frame-hdr";
+            layout.eh_frame_hdr = arg == "--eh-frame-hdr";
             state.elf_layout.eh_frame_hdr_explicit = true;
         }
         "-nostdlib" => {
@@ -169,18 +173,18 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
         "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
         s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(&mut state, &s["--pack-dyn-relocs=".len()..])?,
-        "-u" | "--undefined" => state.elf_dynamic.undefined.push(next(arg)?.into()),
+        "-u" | "--undefined" => dynamic.undefined.push(next(arg)?.into()),
         "--require-defined" => {
             let name = next(arg)?.to_string();
-            state.elf_dynamic.require_defined.push(name.clone());
-            state.elf_dynamic.undefined.push(name.into());
+            dynamic.require_defined.push(name.clone());
+            dynamic.undefined.push(name.into());
         }
         "--exclude-libs" => {
             let v = next(arg)?;
-            state.elf_dynamic.exclude_libs.extend(v.split([',', ':']).map(str::to_string));
+            dynamic.exclude_libs.extend(v.split([',', ':']).map(str::to_string));
         }
         "-init" | "--init" => state.common.init = Some(next(arg)?.to_string()),
-        "-fini" | "--fini" => state.elf_link.fini = Some(next(arg)?.to_string()),
+        "-fini" | "--fini" => linking.fini = Some(next(arg)?.to_string()),
         "--incremental" => state.elf_link.set_incremental(true),
         "--no-incremental" => state.elf_link.set_incremental(false),
         "-Map" | "--Map" => {
@@ -197,7 +201,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-M" | "--print-map" => {
             state.common.map_file = None;
-            state.diagnostics.print_map = true;
+            state.diagnostics.args.print_map = true;
         }
         // ld64 and GNU ld both spell "name each input as it is read" -t;
         // GNU ld names the archive members it extracts too under -t -t.
@@ -224,15 +228,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
             state.elf_link.set_plugin(path.to_string(), lld);
         }
-        "--sysroot" => state.elf_link.sysroot = Some(PathBuf::from(next(arg)?)),
+        "--sysroot" => linking.sysroot = Some(PathBuf::from(next(arg)?)),
         "-dynamic-linker" | "--dynamic-linker" => {
-            state.elf_layout.dynamic_linker = next(arg)?.to_string();
-            state.elf_layout.dynamic_linker_given = true;
+            layout.dynamic_linker = next(arg)?.to_string();
+            layout.dynamic_linker_given = true;
         }
-        "--relax" => state.optimization.relax = true,
-        "--no-relax" => state.optimization.relax = false,
-        "--relax-gp" => state.optimization.relax_gp = true,
-        "--no-relax-gp" => state.optimization.relax_gp = false,
+        "--relax" => optimization.relax = true,
+        "--no-relax" => optimization.relax = false,
+        "--relax-gp" => optimization.relax_gp = true,
+        "--no-relax-gp" => optimization.relax_gp = false,
         "--as-needed" => state.input.set_as_needed::<true>(),
         "--no-as-needed" => state.input.set_as_needed::<false>(),
         "--whole-archive" => state.input.set_whole_archive::<true>(),
@@ -244,8 +248,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
         }
         s if s == "--fix-cortex-a53-843419" || s.starts_with("--fix-cortex-a53-843419=") => {
-            state.optimization.fix_cortex_a53_843419 = true;
-            state.optimization.fix_cortex_a53_843419_adr = match s.split_once('=') {
+            optimization.fix_cortex_a53_843419 = true;
+            optimization.fix_cortex_a53_843419_adr = match s.split_once('=') {
                 None | Some((_, "full" | "adr")) => true,
                 Some((_, "adrp")) => false,
                 Some((_, other)) => {
@@ -253,33 +257,33 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 }
             };
         }
-        "--target1-rel" => state.optimization.arm.target1_rel = true,
-        "--target1-abs" => state.optimization.arm.target1_rel = false,
+        "--target1-rel" => optimization.arm.target1_rel = true,
+        "--target1-abs" => optimization.arm.target1_rel = false,
         s if s == "--target2" || s.starts_with("--target2=") => {
             let value = match s.strip_prefix("--target2=") {
                 Some(value) => value,
                 None => next(s)?,
             };
-            state.optimization.arm.target2 = Some(match value {
+            optimization.arm.target2 = Some(match value {
                 "rel" => bald_args_elf::ArmTarget2::Rel,
                 "abs" => bald_args_elf::ArmTarget2::Abs,
                 "got-rel" => bald_args_elf::ArmTarget2::GotRel,
                 other => bail!("--target2: expected rel, abs or got-rel, got `{other}'"),
             })
         }
-        "--fix-v4bx" => state.optimization.arm.fix_v4bx = bald_args_elf::FixV4bx::Rewrite,
-        "--fix-v4bx-interworking" => state.optimization.arm.fix_v4bx = bald_args_elf::FixV4bx::Interworking,
-        "--long-plt" => state.optimization.arm.long_plt = true,
-        "--pic-veneer" => state.optimization.arm.pic_veneer = true,
-        "--no-long-plt" => state.optimization.arm.long_plt = false,
-        "--fix-arm1176" => state.optimization.arm.fix_arm1176 = true,
-        "--fix-cortex-a8" => state.optimization.arm.fix_cortex_a8 = Some(true),
-        "--cmse-implib" => state.elf_link.cmse_implib = true,
-        "--in-implib" => state.elf_link.in_implib = Some(next(arg)?.into()),
-        s if s.starts_with("--in-implib=") => state.elf_link.in_implib = Some(s[12..].into()),
+        "--fix-v4bx" => optimization.arm.fix_v4bx = bald_args_elf::FixV4bx::Rewrite,
+        "--fix-v4bx-interworking" => optimization.arm.fix_v4bx = bald_args_elf::FixV4bx::Interworking,
+        "--long-plt" => optimization.arm.long_plt = true,
+        "--pic-veneer" => optimization.arm.pic_veneer = true,
+        "--no-long-plt" => optimization.arm.long_plt = false,
+        "--fix-arm1176" => optimization.arm.fix_arm1176 = true,
+        "--fix-cortex-a8" => optimization.arm.fix_cortex_a8 = Some(true),
+        "--cmse-implib" => linking.cmse_implib = true,
+        "--in-implib" => linking.in_implib = Some(next(arg)?.into()),
+        s if s.starts_with("--in-implib=") => linking.in_implib = Some(s[12..].into()),
         s if s.starts_with("--vfp11-denorm-fix=") => {
             use bald_aarch64_errata_types::Vfp11Fix;
-            state.optimization.arm.vfp11 = match &s[19..] {
+            optimization.arm.vfp11 = match &s[19..] {
                 "none" => Vfp11Fix::None,
                 "scalar" => Vfp11Fix::Scalar,
                 "vector" => Vfp11Fix::Vector,
@@ -288,25 +292,25 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s == "--fix-stm32l4xx-629360" || s.starts_with("--fix-stm32l4xx-629360=") => {
             use bald_aarch64_errata_types::Stm32l4xxFix;
-            state.optimization.arm.stm32l4xx = match s.strip_prefix("--fix-stm32l4xx-629360=") {
+            optimization.arm.stm32l4xx = match s.strip_prefix("--fix-stm32l4xx-629360=") {
                 Some("none") => Stm32l4xxFix::None,
                 None | Some("default") => Stm32l4xxFix::Default,
                 Some("all") => Stm32l4xxFix::All,
                 Some(other) => bail!("unrecognized STM32L4XX fix type '{other}'"),
             };
         }
-        "--no-fix-cortex-a8" => state.optimization.arm.fix_cortex_a8 = Some(false),
-        "--no-fix-arm1176" => state.optimization.arm.fix_arm1176 = false,
-        "--merge-exidx-entries" => state.optimization.arm.merge_exidx = true,
-        "--no-merge-exidx-entries" => state.optimization.arm.merge_exidx = false,
+        "--no-fix-cortex-a8" => optimization.arm.fix_cortex_a8 = Some(false),
+        "--no-fix-arm1176" => optimization.arm.fix_arm1176 = false,
+        "--merge-exidx-entries" => optimization.arm.merge_exidx = true,
+        "--no-merge-exidx-entries" => optimization.arm.merge_exidx = false,
         "--use-blx" => {}
-        "--no-fix-cortex-a53-843419" => state.optimization.fix_cortex_a53_843419 = false,
-        "--fix-cortex-a53-835769" => state.optimization.fix_cortex_a53_835769 = true,
-        "--no-fix-cortex-a53-835769" => state.optimization.fix_cortex_a53_835769 = false,
-        "-EL" => state.optimization.big_endian = Some(false),
-        "-EB" => state.optimization.big_endian = Some(true),
-        "--be8" => state.optimization.arm_be8 = Some(true),
-        "--be32" => state.optimization.arm_be8 = Some(false),
+        "--no-fix-cortex-a53-843419" => optimization.fix_cortex_a53_843419 = false,
+        "--fix-cortex-a53-835769" => optimization.fix_cortex_a53_835769 = true,
+        "--no-fix-cortex-a53-835769" => optimization.fix_cortex_a53_835769 = false,
+        "-EL" => optimization.big_endian = Some(false),
+        "-EB" => optimization.big_endian = Some(true),
+        "--be8" => optimization.arm_be8 = Some(true),
+        "--be32" => optimization.arm_be8 = Some(false),
         _ => return Ok(ParseAction::Unrecognized),
     }
     Ok(ParseAction::Handled)
@@ -342,8 +346,8 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) {
             if !state.common.mode.lld() && target.is_some() {
                 state.pe.machine = None;
             }
-            state.optimization.emulation = target;
-            state.optimization.osabi = selected.osabi;
+            state.optimization.args.emulation = target;
+            state.optimization.args.osabi = selected.osabi;
             state.optimization.emulation_error = None;
             selected
         }
@@ -353,7 +357,7 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) {
         }
     };
     state.common.generic_ppc = emulation == "elf32ppc";
-    state.optimization.arm.bare_metal = selected.bare_metal;
+    state.optimization.args.arm.bare_metal = selected.bare_metal;
     if let Some(machine) = selected.pe_machine {
         state.pe.machine = Some(machine);
     }
@@ -363,12 +367,12 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     if lld {
         match value {
             "lrodata-after-bss" | "nolrodata-after-bss" => {
-                state.elf_layout.control.lrodata_after_bss = value == "lrodata-after-bss";
+                state.elf_layout.args.control.lrodata_after_bss = value == "lrodata-after-bss";
                 return Ok(());
             }
             "nopac-plt" => {
                 link.z.flags.cet.pac_plt = false;
-                link.target_options.retain(|&option| option != bald_args_targets::TargetOption::PacPlt);
+                link.args.target_options.retain(|&option| option != bald_args_targets::TargetOption::PacPlt);
                 return Ok(());
             }
             _ => {}
@@ -377,7 +381,7 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     if state.common.gold_or_mold && matches!(value, "nodump" | "loadfltr" | "execstack-if-needed") {
         return bald_args_values::handle_z(diagnostics, value, &mut link.z, false);
     }
-    if lld && state.optimization.memtag.z_keyword(value)? {
+    if lld && state.optimization.args.memtag.z_keyword(value)? {
         return Ok(());
     }
     if (lld && bald_args_values::lld_ignores_z(value)) || (!lld && value == "nognustack") {
@@ -401,12 +405,12 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
                     | Target::ZicfilpFuncSigReport
             ))
     {
-        link.target_options.retain(|&item| item != name);
+        link.args.target_options.retain(|&item| item != name);
         if !lld
             || !matches!(value, "gcs=implicit" | "zicfilp=never" | "zicfilp=implicit" | "zicfiss=implicit")
                 && !value.ends_with("=none")
         {
-            link.target_options.push(name);
+            link.args.target_options.push(name);
         }
     }
     if value.starts_with("zicfilp=") {
