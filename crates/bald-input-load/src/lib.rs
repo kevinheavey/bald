@@ -838,7 +838,7 @@ fn mmap_opened_hinted<'link>(
     match staged {
         Ok(Some(staged)) => return Ok((staged.0, staged.1, true)),
         Ok(None) => {}
-        Err(error) if context.lld && error.kind() == std::io::ErrorKind::NotSeekable => {
+        Err(error) if error.kind() == std::io::ErrorKind::NotSeekable => {
             cache::veto_null(context.cache_recorder());
             let bytes = bald_input_io::read_stream(file)
                 .map_err(|error| io_msg(error, format!("cannot read {}", path.display())))?;

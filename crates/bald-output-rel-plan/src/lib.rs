@@ -202,7 +202,7 @@ fn plan_for<'link, const LLD: bool>(
             if ty == STT_SECTION || sym.is_undef() {
                 continue; // section refs remap via section_sym at reloc rewrite
             }
-            if LLD && bald_output_rel_metadata::merge_temporary(obj, i) {
+            if LLD && !options.keep_merge_temps && bald_output_rel_metadata::merge_temporary(obj, i) {
                 if referenced.is_none() {
                     referenced = Some(bald_output_rel_metadata::referenced_locals(obj, placements[fi])?);
                 }
