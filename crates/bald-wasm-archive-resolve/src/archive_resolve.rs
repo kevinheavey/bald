@@ -799,35 +799,32 @@ fn replay(
     for (name, &library) in shared.0 {
         libraries[library].1.extend(names.find(name));
     }
-    bald_wasm_load_order::reuse::order(
-        &load_order::Input {
-            trace: opts.input_trace.is_some() || opts.why_extract.is_some(),
-            eager,
-            positions,
-            definitions,
-            provider: &|id| match &providers.providers {
-                bald_archive_providers::IdProviders::Single(providers) => {
-                    providers.get(id).copied().filter(|&member| member != usize::MAX)
-                }
-                bald_archive_providers::IdProviders::Multiple(providers) => {
-                    providers.get(id).and_then(|row| row.first().copied())
-                }
-            },
-            members,
-            symbols,
-            bitcode: &bitcode,
-            bitcode_positions,
-            bitcode_members,
-            selected_for,
-            roots: &roots,
-            generated,
-            active,
-            names: names.symbol_count() + spelled.map_or(0, |spelled| spelled.len()),
-            libraries: &libraries,
-            variants,
+    load_order::order(&load_order::Input {
+        trace: opts.input_trace.is_some() || opts.why_extract.is_some(),
+        eager,
+        positions,
+        definitions,
+        provider: &|id| match &providers.providers {
+            bald_archive_providers::IdProviders::Single(providers) => {
+                providers.get(id).copied().filter(|&member| member != usize::MAX)
+            }
+            bald_archive_providers::IdProviders::Multiple(providers) => {
+                providers.get(id).and_then(|row| row.first().copied())
+            }
         },
-        opts.archive_order_reuse.as_deref(),
-    )
+        members,
+        symbols,
+        bitcode: &bitcode,
+        bitcode_positions,
+        bitcode_members,
+        selected_for,
+        roots: &roots,
+        generated,
+        active,
+        names: names.symbol_count() + spelled.map_or(0, |spelled| spelled.len()),
+        libraries: &libraries,
+        variants,
+    })
 }
 /// For each name that wasm-ld meets defined more than once, a bitcode file
 /// taking part, the file defining it first: an LTO input, or None for an

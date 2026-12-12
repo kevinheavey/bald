@@ -73,8 +73,6 @@ pub struct Options {
     pub input_trace: Option<std::sync::Arc<trace::Trace>>,
     /// Link-owned dependency-keyed relocation results for structural relinks.
     pub replan: Option<std::sync::Arc<bald_relink_reuse::Session>>,
-    /// Archive-order graphs proved independently of whole-output reuse.
-    pub archive_order_reuse: Option<std::sync::Arc<bald_relink_reuse::Session>>,
     pub reproduce: Option<PathBuf>,
     pub dependency_file: Option<PathBuf>,
     pub report_transaction: Option<std::sync::Arc<bald_output_io::OutputTransaction>>,

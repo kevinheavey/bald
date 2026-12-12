@@ -6,7 +6,7 @@
 /// signature: its object, its position among that object's symbols, its
 /// signature's class among the name's signatures and whether it is called
 /// directly. Sorted by object and position.
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Clone, Copy)]
 pub struct Variant {
     pub file: u32,
     pub position: u32,
